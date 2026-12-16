@@ -19,12 +19,13 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { componentCopy } from '../copy/components';
 import { swipeOffset } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
-import { spring, theme } from '../theme';
+import { shapes, spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { Badge, type BadgeVariant } from './Badge';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
-import { swipeArmFraction } from './metrics';
+import { rowBleed, rowSettingHeight, rowTallHeight, swipeArmFraction } from './metrics';
+import { usePressPhysics } from './motion';
 import { Skeleton } from './Skeleton';
 import { Switch } from './Switch';
 
@@ -99,6 +100,8 @@ const wiggle = 16;
 
 const noop = () => undefined;
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 function label(parts: readonly (string | undefined)[]): string {
   return parts.filter((part): part is string => part !== undefined && part !== '').join(', ');
 }
@@ -126,6 +129,8 @@ export function Row({
 }: RowProps) {
   const [livePressed, setLivePressed] = useState(false);
   const [armed, setArmed] = useState(false);
+  const physics = usePressPhysics({ soft: true });
+  const grouped = surface === 'card';
   const width = useSharedValue(0);
   const translateX = useSharedValue(0);
   const start = useSharedValue(0);
@@ -249,8 +254,11 @@ export function Row({
   const accessibleLabel = label([title, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
     styles.row,
+    grouped ? styles.grouped : styles.listed,
+    // The swipe wrapper carries the bleed, or it would clip the row's own.
+    swipeable ? styles.unbled : null,
     {
-      minHeight: theme.size['row-min'],
+      minHeight: grouped ? rowSettingHeight : rowTallHeight,
       backgroundColor: pressed
         ? theme.color.background[surface === 'card' ? 'surface-2' : 'surface-1']
         : 'transparent',
@@ -284,11 +292,14 @@ export function Row({
           </View>
         )}
         <View style={styles.text}>
-          <AppText variant="body" weight="600">
+          <AppText variant="body" weight={grouped ? '500' : '600'}>
             {title}
           </AppText>
           {subtitle === undefined ? null : (
-            <AppText variant="callout" color="secondary">
+            <AppText
+              variant={grouped ? 'footnote' : 'subhead'}
+              color={grouped ? 'tertiary' : 'secondary'}
+            >
               {subtitle}
             </AppText>
           )}
@@ -299,14 +310,17 @@ export function Row({
           {value === undefined ? null : (
             <View style={styles.value}>
               <AppText
-                variant="body"
-                weight="600"
-                style={[styles.money, { color: toneColors[valueTone] }]}
+                variant={grouped ? 'callout' : 'body'}
+                weight={grouped ? '500' : '600'}
+                style={[
+                  styles.money,
+                  { color: grouped ? theme.color.text.secondary : toneColors[valueTone] },
+                ]}
               >
                 {value}
               </AppText>
               {subValue === undefined ? null : (
-                <AppText variant="footnote" color="secondary" style={styles.money}>
+                <AppText variant="subhead" color="secondary" style={styles.money}>
                   {subValue}
                 </AppText>
               )}
@@ -330,15 +344,12 @@ export function Row({
             </View>
           ) : null}
           {showChevron ? (
-            <AppText
+            <Icon
               testID="row-chevron"
-              variant="title-3"
-              color="secondary"
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            >
-              {'\u203a'}
-            </AppText>
+              name="chevR"
+              size={theme.size['icon-sm']}
+              color={theme.color.text.disabled}
+            />
           ) : null}
         </View>
       )}
@@ -357,7 +368,7 @@ export function Row({
   };
 
   const body = pressable ? (
-    <Pressable
+    <AnimatedPressable
       {...shared}
       disabled={disabled}
       accessibilityRole={asSwitch ? 'switch' : 'button'}
@@ -373,15 +384,18 @@ export function Row({
               onLongPress();
             }
       }
+      onLayout={physics.onLayout}
       onPressIn={() => {
         setLivePressed(true);
+        physics.pressIn();
       }}
       onPressOut={() => {
         setLivePressed(false);
+        physics.pressOut();
       }}
     >
       {content}
-    </Pressable>
+    </AnimatedPressable>
   ) : (
     <View
       {...shared}
@@ -397,7 +411,10 @@ export function Row({
   if (!swipeable) return body;
 
   return (
-    <Animated.View style={[styles.swipe, collapseStyle]} onLayout={handleLayout}>
+    <Animated.View
+      style={[styles.swipe, grouped ? null : styles.bled, collapseStyle]}
+      onLayout={handleLayout}
+    >
       <Animated.View
         testID="row-revoke-layer"
         importantForAccessibility="no-hide-descendants"
@@ -441,15 +458,25 @@ const styles = StyleSheet.create({
     // moves under the title instead of squeezing it.
     flexWrap: 'wrap',
     alignItems: 'center',
-    columnGap: theme.space['3'],
+    columnGap: theme.space['3.5'],
     rowGap: theme.space['1'],
+  },
+  // A list row sits on the canvas: padded 10 all round, its touch area bleeding 10 points past
+  // the content so the content lines up with the screen gutter.
+  listed: {
+    borderRadius: shapes.row,
+    marginHorizontal: -rowBleed,
+    padding: rowBleed,
+  },
+  // A settings row sits in a group card, edge to edge, and the card clips it.
+  unbled: { marginHorizontal: 0 },
+  grouped: {
     paddingHorizontal: theme.space['4'],
-    paddingVertical: theme.space['2.5'],
-    borderRadius: theme.radius.md,
+    paddingVertical: theme.space['3'],
   },
   main: {
     alignItems: 'center',
-    columnGap: theme.space['3'],
+    columnGap: theme.space['3.5'],
     flexDirection: 'row',
     flexGrow: 1,
     flexShrink: 1,
@@ -466,7 +493,8 @@ const styles = StyleSheet.create({
   value: { alignItems: 'flex-end', gap: theme.space['0.5'] },
   // Money is never truncated, shrunk or wrapped inside its number group.
   money: { fontVariant: ['tabular-nums'], flexShrink: 0 },
-  swipe: { alignSelf: 'stretch', borderRadius: theme.radius.md, overflow: 'hidden' },
+  bled: { marginHorizontal: -rowBleed },
+  swipe: { alignSelf: 'stretch', borderRadius: shapes.row, overflow: 'hidden' },
   revoke: {
     position: 'absolute',
     top: 0,

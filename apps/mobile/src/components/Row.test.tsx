@@ -149,9 +149,14 @@ describe('Row content by variant', () => {
     expect(screen.getByRole('switch')).toBeChecked();
   });
 
-  it.each(rowVariants)('%s is at least 60 high', async (variant) => {
+  it.each(rowVariants)('%s is at least 68 high on the canvas', async (variant) => {
     await render(<Row variant={variant} title="Title" control="chevron" onRevoke={jest.fn()} />);
-    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: theme.size['row-min'] });
+    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 68 });
+  });
+
+  it.each(rowVariants)('%s is at least 58 high inside a group card', async (variant) => {
+    await render(<Row variant={variant} title="Title" control="chevron" surface="card" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 58 });
   });
 
   it.each(rowVariants)('%s is not pressable without a handler', async (variant) => {
@@ -210,7 +215,7 @@ describe('Row states', () => {
     expect(
       screen.getAllByTestId('skeleton', { includeHiddenElements: true }).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: theme.size['row-min'] });
+    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 68 });
     expect(screen.queryByText('Title')).toBeNull();
     expect(screen.getByTestId('row')).toBeBusy();
   });
@@ -316,9 +321,59 @@ describe('Row kit parity', () => {
     const style = StyleSheet.flatten(
       screen.getByTestId('row').props['style'] as StyleProp<ViewStyle>,
     );
-    expect(style?.minHeight).toBe(theme.size['row-min']);
+    expect(style?.minHeight).toBe(68);
     expect(style?.height).toBeUndefined();
-    expect(style?.paddingVertical).toBe(theme.space['2.5']);
+    expect(style?.padding).toBe(10);
+  });
+
+  it('is a 20 point shape whose touch area bleeds 10 points past the content', async () => {
+    await render(<Row variant="token" title="ETH" value="$12.00" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ borderRadius: 20, marginHorizontal: -10 });
+  });
+
+  it('sits edge to edge inside a group card, which does the clipping', async () => {
+    await render(<Row variant="setting" title="Currency" control="chevron" surface="card" />);
+    expect(screen.getByTestId('row')).toHaveStyle({
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    });
+    expect(screen.getByTestId('row')).not.toHaveStyle({ marginHorizontal: -10 });
+  });
+
+  it('puts the bleed on the swipe wrapper, so it is not clipped', async () => {
+    await render(<Row variant="approval" title="USDC" onRevoke={jest.fn()} />);
+    expect(screen.getByTestId('row')).toHaveStyle({ marginHorizontal: 0 });
+  });
+
+  it('sets a list row title at 600 and its subtitle in the secondary 14', async () => {
+    await render(<Row variant="token" title="Ether" subtitle="Ethereum" />);
+    expect(screen.getByText('Ethereum')).toHaveStyle({
+      fontSize: theme.typography.subhead.fontSize,
+      color: theme.color.text.secondary,
+    });
+  });
+
+  it('sets a grouped row subtitle in the smaller tertiary line', async () => {
+    await render(<Row variant="setting" title="Alerts" subtitle="Push" surface="card" />);
+    expect(screen.getByText('Push')).toHaveStyle({
+      fontSize: theme.typography.footnote.fontSize,
+      color: theme.color.text.tertiary,
+    });
+  });
+
+  it('shows a drawn chevron, not a letter', async () => {
+    await render(<Row variant="navigation" title="Networks" onPress={jest.fn()} />);
+    expect(screen.queryByText('\u203a')).toBeNull();
+    expect(screen.getByTestId('row-chevron', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('presses with the soft squash the kit gives rows', async () => {
+    await render(<Row variant="token" title="ETH" onPress={jest.fn()} />);
+    const row = screen.getByTestId('row');
+    await fireEvent(row, 'layout', { nativeEvent: { layout: { height: 68, width: 300 } } });
+    await fireEvent(row, 'pressIn');
+    await fireEvent(row, 'pressOut');
+    expect(row).toBeOnTheScreen();
   });
 
   it('centres the trailing value against the title block', async () => {

@@ -91,3 +91,8 @@ export const dialogTextButtonHeight = 40;
 /** The iOS dialog's inner padding, and the room between its text and its buttons. */
 export const dialogPadding = { top: 22, side: 20, bottom: 16 } as const;
 export const dialogActionsGap = 18;
+
+/** A settings row inside a grouped card is a little shorter than a list row on its own. */
+export const rowSettingHeight = 58;
+/** A list row's touch area reaches this far past its content on each side, so the content lines up with the screen gutter. */
+export const rowBleed = 10;
