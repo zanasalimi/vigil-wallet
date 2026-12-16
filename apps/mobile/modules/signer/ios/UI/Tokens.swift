@@ -90,6 +90,9 @@ enum Size {
   static let avatarToken: CGFloat = 40
   static let avatarChainBadge: CGFloat = 16
   static let fieldMin: CGFloat = 52
+  static let iconField: CGFloat = 20
+  static let fieldPill: CGFloat = 58
+  static let bioPlate: CGFloat = 74
   static let sheetHandleWidth: CGFloat = 38
   static let sheetHandleHeight: CGFloat = 5
   static let checkbox: CGFloat = 26

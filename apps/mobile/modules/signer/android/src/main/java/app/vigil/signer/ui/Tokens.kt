@@ -80,6 +80,9 @@ internal object Sizes {
   const val AVATAR_TOKEN = 40
   const val AVATAR_CHAIN_BADGE = 16
   const val FIELD_MIN = 52
+  const val ICON_FIELD = 20
+  const val FIELD_PILL = 58
+  const val BIO_PLATE = 74
   const val SHEET_HANDLE_WIDTH = 38
   const val SHEET_HANDLE_HEIGHT = 5
   const val CHECKBOX = 26
