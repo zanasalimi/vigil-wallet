@@ -50,6 +50,13 @@ describe('Button variants and sizes', () => {
     expect(screen.getByRole('button')).toHaveStyle({ alignSelf: 'flex-start' });
   });
 
+  it('trims a medium button to 16 points either side when it shares a row, as the kit does', async () => {
+    const { rerender } = await render(<Button label="Copy" size="md" width="auto" />);
+    expect(screen.getByRole('button')).toHaveStyle({ paddingHorizontal: 20 });
+    await rerender(<Button label="Copy" size="md" width="auto" compact />);
+    expect(screen.getByRole('button')).toHaveStyle({ paddingHorizontal: 16 });
+  });
+
   it('renders an optional leading icon before the label', async () => {
     await render(<Button label="Send" icon={<Button.Icon glyph="+" />} />);
     expect(screen.getByText('+', { includeHiddenElements: true })).toBeOnTheScreen();

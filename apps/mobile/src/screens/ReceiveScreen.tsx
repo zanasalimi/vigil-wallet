@@ -121,6 +121,7 @@ export function ReceiveScreen({
                 label={copied ? copy.receive.copiedLabel : copy.receive.copy}
                 size="md"
                 width="auto"
+                compact
                 variant="secondary"
                 icon={
                   <Animated.View key={copied ? 'done' : 'ready'} entering={stampIn}>
@@ -143,6 +144,7 @@ export function ReceiveScreen({
                 variant="secondary"
                 size="md"
                 width="auto"
+                compact
                 label={copy.receive.share}
                 icon={
                   <Icon

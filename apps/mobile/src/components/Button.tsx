@@ -47,6 +47,8 @@ export interface ButtonProps {
   /** `fill` shares a row equally with its siblings, which then end up the same height. */
   width?: 'full' | 'auto' | 'fill';
   icon?: ReactNode;
+  /** Two buttons side by side take less padding, so a pair fits the width. */
+  compact?: boolean;
   hint?: string;
   /** Why the button is disabled, shown under it when the cause is not obvious. */
   reason?: string;
@@ -189,6 +191,7 @@ export function Button({
   state = 'default',
   width = 'full',
   icon,
+  compact = false,
   hint,
   reason,
   testID,
@@ -199,7 +202,8 @@ export function Button({
   const { spinning, swap } = useSpinnerSwap(busy);
   const labelSwap = useAnimatedStyle(() => swapStyle(swap.value, 1));
   const spinnerSwap = useAnimatedStyle(() => swapStyle(1 - swap.value, -1));
-  const { height, paddingX, gap, type } = metrics[size];
+  const { height, gap, type } = metrics[size];
+  const paddingX = compact ? theme.space['4'] : metrics[size].paddingX;
   const palette = buttonColors[variant];
 
   const inert = state === 'disabled' || state === 'loading';
