@@ -31,6 +31,19 @@ describe('Screen', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('offers Close instead of Back on a screen that opens over the others', async () => {
+    const onBack = jest.fn();
+    await render(
+      <Screen title="Receive" onBack={onBack} leading="close">
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByLabelText('Close')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Back')).toBeNull();
+    await fireEvent.press(screen.getByTestId('nav-back'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
   it('lets a long title use two lines and a text button take the width it needs', async () => {
     await render(
       <Screen

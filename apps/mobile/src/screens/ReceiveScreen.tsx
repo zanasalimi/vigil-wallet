@@ -63,7 +63,7 @@ export function ReceiveScreen({
   };
 
   return (
-    <Screen title={copy.receive.title} onBack={onBack}>
+    <Screen title={copy.receive.title} onBack={onBack} leading="close">
       <ScrollView contentContainerStyle={styles.content}>
         {chains.length > 1 ? (
           <ScrollView

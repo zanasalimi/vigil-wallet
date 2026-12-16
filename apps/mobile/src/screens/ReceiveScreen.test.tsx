@@ -47,6 +47,12 @@ describe('ReceiveScreen', () => {
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
+  it('leaves with Close, as the screen opens over the others', async () => {
+    await show(testServices());
+    expect(screen.getByLabelText('Close')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Back')).toBeNull();
+  });
+
   it('notes test mode on a test network', async () => {
     await show(testServices());
     expect(screen.getByText('Test mode')).toBeOnTheScreen();

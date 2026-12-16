@@ -395,6 +395,7 @@ export function SendScreen({
     <Screen
       {...(title === undefined ? {} : { title })}
       {...(step === 'done' ? {} : { onBack: back })}
+      leading={step === 'recipient' ? 'close' : 'back'}
       trailing={
         step === 'recipient' ? (
           <IconButton icon="scan" label={sendCopy.scan} onPress={onScan} testID="send-scan" />

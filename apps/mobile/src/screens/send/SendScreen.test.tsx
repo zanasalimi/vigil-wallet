@@ -295,6 +295,14 @@ describe('SendScreen', () => {
     });
   });
 
+  it('closes from the first step and goes back from the later ones', async () => {
+    await show(services({ kind: 'unavailable' }));
+    expect(screen.getByLabelText('Close')).toBeOnTheScreen();
+    await toAmountStep();
+    expect(screen.getByLabelText('Back')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Close')).toBeNull();
+  });
+
   it('names the asset and the network above the amount', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();

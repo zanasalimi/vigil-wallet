@@ -30,6 +30,8 @@ export function useScreenScrollOffset(): SharedValue<number> | null {
 export interface ScreenProps {
   title?: string;
   onBack?: () => void;
+  /** A screen that opens over the others leaves with Close, as the design shows; the rest go Back. */
+  leading?: 'back' | 'close';
   trailing?: ReactNode;
   /** `large` puts the title big and left-aligned under the bar, as the design system does for lists. */
   heading?: 'bar' | 'large';
@@ -45,6 +47,7 @@ export interface ScreenProps {
 export function Screen({
   title,
   onBack,
+  leading = 'back',
   trailing,
   heading = 'bar',
   footer,
@@ -76,8 +79,8 @@ export function Screen({
               <View style={styles.side}>
                 {onBack === undefined ? null : (
                   <IconButton
-                    icon="back"
-                    label={componentCopy.back}
+                    icon={leading}
+                    label={leading === 'close' ? componentCopy.close : componentCopy.back}
                     onPress={onBack}
                     testID="nav-back"
                   />
