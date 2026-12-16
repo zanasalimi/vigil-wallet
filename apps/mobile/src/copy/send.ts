@@ -133,10 +133,10 @@ export const sendCopy = {
     sources: 'sources',
   },
   sent: {
-    title: 'Sent',
     to: (who: string) => `to ${who}`,
     body: (amount: string, who: string) => `${amount} to ${who}.`,
-    pending: 'Waiting for the network to confirm',
+    status: 'On its way',
+    fee: 'Fee',
     pendingHint: 'It can take about 15 seconds to confirm.',
     done: 'Done',
     viewActivity: 'View in activity',
@@ -148,7 +148,6 @@ export const sendCopy = {
     error: "Couldn't send. Nothing left your wallet. Try again.",
     errorOffline: 'Connect to the internet and try again.',
     tryAgain: 'Try again',
-    details: 'Details',
     explorer: 'Open in explorer',
   },
 } as const;

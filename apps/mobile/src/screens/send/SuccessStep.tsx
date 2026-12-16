@@ -5,14 +5,19 @@ import { Announce } from '../../components/Announce';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
-import { Disclosure } from '../../components/Disclosure';
 import { GuardianMark } from '../../components/GuardianMark';
 import { haptic } from '../../components/haptics';
+import { Icon } from '../../components/Icon';
+import { tokenLogoSizeSmall } from '../../components/metrics';
 import { ProgressLine } from '../../components/ProgressLine';
 import type { SlowOpPhase } from '../../components/slowOp';
+import { Row } from '../../components/Row';
 import { Spinner } from '../../components/Spinner';
+import { TokenAvatar } from '../../components/TokenAvatar';
 import { sendCopy } from '../../copy/send';
+import type { NetworkFeeText } from '../../send/feeText';
 import { theme } from '../../theme';
+import { networkLogoOf } from '../../tokens/logos';
 
 export type SuccessView =
   { kind: 'sending' } | { kind: 'sent' } | { kind: 'error'; offline: boolean };
@@ -24,6 +29,8 @@ export interface SuccessStepProps {
   /** "0x71C7…976F (Ana)" or just the short address. */
   to: string;
   networkName: string;
+  chainId: number;
+  fee: NetworkFeeText;
   onDone: () => void;
   onActivity: () => void;
   onRetry: () => void;
@@ -44,6 +51,8 @@ export function SuccessStep({
   amount,
   to,
   networkName,
+  chainId,
+  fee,
   onDone,
   onActivity,
   onRetry,
@@ -116,35 +125,60 @@ export function SuccessStep({
       </View>
     );
   }
+  const networkLogo = networkLogoOf(chainId);
   return (
     <View style={styles.step}>
       <Announce message={sendCopy.sent.body(amount, to)} />
       <GuardianMark mood="happy" size="lg" decorative />
-      <AppText variant="title-2" accessibilityRole="header">
-        {sendCopy.sent.title}
-      </AppText>
-      <AppText variant="display" style={styles.amount} testID="sent-amount">
-        {amount}
-      </AppText>
-      <AppText variant="body" color="secondary" style={styles.centre} testID="sent-to">
-        {sendCopy.sent.to(to)}
-      </AppText>
-      <View style={styles.pending} testID="sent-pending">
-        <Spinner size={theme.size['icon-sm']} />
-        <View style={styles.pendingText}>
-          <AppText variant="callout">{sendCopy.sent.pending}</AppText>
-          <AppText variant="footnote" color="secondary">
-            {sendCopy.sent.pendingHint}
-          </AppText>
-        </View>
+      <View style={styles.summary}>
+        <AppText variant="display" style={styles.centre} testID="sent-amount">
+          {amount}
+        </AppText>
+        <AppText variant="body" color="secondary" style={styles.centre} testID="sent-to">
+          {sendCopy.sent.to(to)}
+        </AppText>
       </View>
-      <Disclosure label={sendCopy.sent.details}>
-        <View style={styles.fact}>
-          <AppText variant="subhead" color="secondary">
-            {sendCopy.checks.network}
-          </AppText>
-          <AppText variant="subhead">{networkName}</AppText>
+      <View style={styles.card} testID="sent-card">
+        <View testID="sent-pending">
+          <Row
+            variant="transaction"
+            dense
+            title={sendCopy.sent.status}
+            subtitle={sendCopy.sent.pendingHint}
+            leading={
+              <View style={styles.plate}>
+                <Spinner size={theme.size['icon-sm']} />
+              </View>
+            }
+          />
         </View>
+        <Row
+          variant="transaction"
+          dense
+          title={sendCopy.checks.network}
+          leading={
+            <TokenAvatar
+              size="sm"
+              symbol={networkName}
+              {...(networkLogo === undefined ? {} : { logo: networkLogo })}
+            />
+          }
+          value={networkName}
+        />
+        <Row
+          variant="transaction"
+          dense
+          title={sendCopy.sent.fee}
+          leading={
+            <View style={styles.plate}>
+              <Icon name="gas" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+            </View>
+          }
+          value={sendCopy.checks.feeValue(fee.headline)}
+          subValue={fee.exact}
+        />
+      </View>
+      <View style={styles.actions}>
         {onExplorer === undefined ? null : (
           <Button
             variant="secondary"
@@ -154,8 +188,6 @@ export function SuccessStep({
             testID="sent-explorer"
           />
         )}
-      </Disclosure>
-      <View style={styles.actions}>
         <Button label={sendCopy.sent.done} size="lg" onPress={onDone} testID="sent-done" />
         <Button
           variant="ghost"
@@ -172,20 +204,22 @@ const styles = StyleSheet.create({
   step: { alignItems: 'center', gap: theme.space['3'], paddingTop: theme.space['4'] },
   amount: { marginTop: theme.space['2'], textAlign: 'center' },
   centre: { textAlign: 'center' },
-  pending: {
-    alignItems: 'center',
+  summary: { alignItems: 'center', gap: theme.space['1'], marginTop: theme.space['4'] },
+  card: {
     alignSelf: 'stretch',
     backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
-    flexDirection: 'row',
-    gap: theme.space['3'],
-    padding: theme.space['4'],
+    borderRadius: theme.radius.tile,
+    marginTop: theme.space['4'],
+    paddingHorizontal: theme.space['4'],
+    paddingVertical: theme.space['1.5'],
   },
-  pendingText: { flex: 1 },
-  fact: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: theme.space['2'],
+  plate: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-2'],
+    borderRadius: theme.radius.full,
+    height: tokenLogoSizeSmall,
+    justifyContent: 'center',
+    width: tokenLogoSizeSmall,
   },
-  actions: { alignSelf: 'stretch', gap: theme.space['2'], marginTop: theme.space['4'] },
+  actions: { alignSelf: 'stretch', gap: theme.space['2'], marginTop: theme.space['2'] },
 });

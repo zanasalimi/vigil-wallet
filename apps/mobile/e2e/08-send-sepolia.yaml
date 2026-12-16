@@ -128,7 +128,7 @@ env:
     visible:
       id: sent-done
     timeout: 120000
-- assertVisible: Sent
+- assertVisible: On its way
 - assertVisible: Waiting for the network to confirm
 - tapOn:
     id: sent-done

@@ -330,7 +330,7 @@ describe('SendScreen', () => {
     await settle();
     expect(wallet.signer.requests).toHaveLength(1);
     expect(wallet.signer.requests[0]?.chainId).toBe(11155111);
-    expect(screen.getByText('Sent')).toBeOnTheScreen();
+    expect(screen.getByText('On its way')).toBeOnTheScreen();
     expect(onSent).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('sent-done'));
     expect(onSent).toHaveBeenCalledTimes(1);
@@ -349,7 +349,6 @@ describe('SendScreen', () => {
     await toChecks();
     await confirmHold('checks-hold');
     await settle();
-    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
     await fireEvent.press(screen.getByTestId('sent-explorer'));
     expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/.+\/tx\/0x[0-9a-f]{64}$/));
     open.mockRestore();

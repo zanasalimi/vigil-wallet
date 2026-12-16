@@ -19,6 +19,12 @@ function setup(props: Partial<SuccessStepProps> = {}) {
         amount="0.2500 ETH"
         to={'0x71C7…976F (Ana)'}
         networkName="Sepolia"
+        chainId={11155111}
+        fee={{
+          headline: 'about $0.03',
+          exact: 'up to 0.0000252 ETH',
+          both: 'about $0.03 (up to 0.0000252 ETH)',
+        }}
         {...handlers}
         {...props}
       />
@@ -60,12 +66,11 @@ describe('SuccessStep while sending', () => {
 });
 
 describe('SuccessStep', () => {
-  it('says Sent with the amount, the recipient and that it is waiting to confirm', async () => {
+  it('says it is on its way with the amount, the recipient and how long it can take', async () => {
     await render(setup().view);
-    expect(screen.getByText('Sent')).toBeOnTheScreen();
+    expect(screen.getByText('On its way')).toBeOnTheScreen();
     expect(screen.getByTestId('sent-amount')).toHaveTextContent('0.2500 ETH');
     expect(screen.getByTestId('sent-to')).toHaveTextContent('to 0x71C7…976F (Ana)');
-    expect(screen.getByText('Waiting for the network to confirm')).toBeOnTheScreen();
     expect(screen.getByText('It can take about 15 seconds to confirm.')).toBeOnTheScreen();
     expect(haptic).toHaveBeenCalledWith('success');
   });
@@ -80,13 +85,25 @@ describe('SuccessStep', () => {
     expect(screen.queryByText('Cancel')).toBeNull();
   });
 
-  it('keeps the explorer link under Details', async () => {
+  it('lists the network and the fee in a card, as the review did', async () => {
+    await render(setup().view);
+    expect(screen.getByText('Network')).toBeOnTheScreen();
+    expect(screen.getByText('Sepolia')).toBeOnTheScreen();
+    expect(screen.getByText('Fee')).toBeOnTheScreen();
+    expect(screen.getByText('About $0.03')).toBeOnTheScreen();
+    expect(screen.getByText('up to 0.0000252 ETH')).toBeOnTheScreen();
+  });
+
+  it('offers the explorer as a secondary button above Done when the network has one', async () => {
     const onExplorer = jest.fn();
     await render(setup({ onExplorer }).view);
-    expect(screen.queryByTestId('sent-explorer')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
     await fireEvent.press(screen.getByTestId('sent-explorer'));
     expect(onExplorer).toHaveBeenCalled();
+  });
+
+  it('shows no explorer button when the network has none', async () => {
+    await render(setup().view);
+    expect(screen.queryByTestId('sent-explorer')).toBeNull();
   });
 
   it('says nothing left the wallet and offers Try again', async () => {

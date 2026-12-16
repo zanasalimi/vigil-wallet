@@ -503,6 +503,8 @@ export function SendScreen({
                 : `${shortAddress(stage.job.draft.recipient)} (${stage.job.recipientName})`
             }
             networkName={chain.name}
+            chainId={chain.id}
+            fee={summaryOf(stage.job).fee}
             onDone={() => {
               finish(stage.job, () => undefined);
             }}
