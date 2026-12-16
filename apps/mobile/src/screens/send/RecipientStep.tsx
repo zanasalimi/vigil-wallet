@@ -390,7 +390,7 @@ export function RecipientStep({
 }
 
 const styles = StyleSheet.create({
-  step: { gap: theme.space['4'] },
+  step: { gap: theme.space['4'], paddingTop: theme.space['2'] },
   field: { gap: theme.space['2'] },
   meta: { paddingHorizontal: theme.space['1.5'] },
   looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2.5'] },
