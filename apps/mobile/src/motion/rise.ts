@@ -1,5 +1,11 @@
 import { Platform } from 'react-native';
-import { withSpring, withTiming, type LayoutAnimation } from 'react-native-reanimated';
+import {
+  withSpring,
+  withTiming,
+  type EntryAnimationsValues,
+  type ExitAnimationsValues,
+  type LayoutAnimation,
+} from 'react-native-reanimated';
 
 import { reducedMotionDuration, spring, type SpringName } from '../theme';
 import { reduceMotion } from './reduceMotion';
@@ -153,6 +159,55 @@ export function popOut(): LayoutAnimation {
     animations: {
       opacity: withTiming(0, { duration: popFadeMs }),
       transform: [{ [shape.axis]: withSpring(shape.from, spring(shape.closeSpring)) }],
+    },
+  };
+}
+
+/** A character that joins a number, such as the digit a balance gains, is 20 percent of its height off. */
+const growSlide = 0.2;
+
+/**
+ * A character joining an odometer opens its own width from nothing on the smooth spring while it
+ * fades in and slides 20 percent of its height from the direction the number moved, as the kit's does.
+ */
+export function growIn(direction: 1 | -1) {
+  return (values: Pick<EntryAnimationsValues, 'targetWidth' | 'targetHeight'>): LayoutAnimation => {
+    'worklet';
+    if (reduceMotion.value) {
+      return {
+        initialValues: { opacity: 0 },
+        animations: { opacity: withTiming(1, { duration: reducedMotionDuration }) },
+      };
+    }
+    return {
+      initialValues: {
+        width: 0,
+        opacity: 0,
+        transform: [{ translateY: values.targetHeight * growSlide * direction }],
+      },
+      animations: {
+        width: withSpring(values.targetWidth, spring('smooth')),
+        opacity: withTiming(1, { duration: riseFadeMs }),
+        transform: [{ translateY: withSpring(0, spring('smooth')) }],
+      },
+    };
+  };
+}
+
+/** A character leaving an odometer closes up to nothing on the same spring. */
+export function shrinkOut(values: Pick<ExitAnimationsValues, 'currentWidth'>): LayoutAnimation {
+  'worklet';
+  if (reduceMotion.value) {
+    return {
+      initialValues: { opacity: 1 },
+      animations: { opacity: withTiming(0, { duration: reducedMotionDuration }) },
+    };
+  }
+  return {
+    initialValues: { width: values.currentWidth, opacity: 1 },
+    animations: {
+      width: withSpring(0, spring('smooth')),
+      opacity: withTiming(0, { duration: riseFadeMs }),
     },
   };
 }

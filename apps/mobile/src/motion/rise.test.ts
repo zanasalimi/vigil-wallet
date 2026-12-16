@@ -6,6 +6,7 @@ import {
   morphDistance,
   morphIn,
   morphOut,
+  growIn,
   morphScale,
   popIn,
   popOut,
@@ -13,6 +14,7 @@ import {
   riseDistance,
   riseIn,
   riseOut,
+  shrinkOut,
 } from './rise';
 
 afterEach(async () => {
@@ -110,5 +112,31 @@ describe('popShape', () => {
     });
     expect(Object.keys(popIn().animations)).toEqual(['opacity']);
     expect(Object.keys(popOut().animations)).toEqual(['opacity']);
+  });
+});
+
+describe('growIn and shrinkOut', () => {
+  it('grows a new character from nothing to its width, sliding in from the direction of the change', () => {
+    const up = growIn(1)({ targetWidth: 20, targetHeight: 50 });
+    expect(up.initialValues).toEqual({ width: 0, opacity: 0, transform: [{ translateY: 10 }] });
+    expect(Object.keys(up.animations)).toEqual(['width', 'opacity', 'transform']);
+    const down = growIn(-1)({ targetWidth: 20, targetHeight: 50 });
+    expect(down.initialValues).toEqual({ width: 0, opacity: 0, transform: [{ translateY: -10 }] });
+  });
+
+  it('collapses a removed character to nothing from the width it had', () => {
+    const gone = shrinkOut({ currentWidth: 20 });
+    expect(gone.initialValues).toEqual({ width: 20, opacity: 1 });
+    expect(Object.keys(gone.animations)).toEqual(['width', 'opacity']);
+  });
+
+  it('only fades under reduced motion', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
+    expect(Object.keys(growIn(1)({ targetWidth: 20, targetHeight: 50 }).animations)).toEqual([
+      'opacity',
+    ]);
+    expect(Object.keys(shrinkOut({ currentWidth: 20 }).animations)).toEqual(['opacity']);
   });
 });

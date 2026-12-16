@@ -14,7 +14,8 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, spring, theme } from '../theme';
+import { growIn, shrinkOut } from '../motion/rise';
+import { spring, theme } from '../theme';
 import { useTextStyle, type TextColor, type TextVariant } from './AppText';
 import {
   columnSpeed,
@@ -67,7 +68,8 @@ interface DigitProps {
   variant: TextVariant;
   color: TextColor;
   style: TextStyle | undefined;
-  fresh: boolean;
+  /** A character that joins a number already on screen opens its width; the first value just appears. */
+  grow: boolean;
   tracking: number;
   flashColor: SharedValue<number>;
 }
@@ -79,7 +81,7 @@ function Digit({
   variant,
   color,
   style,
-  fresh,
+  grow,
   tracking,
   flashColor,
 }: DigitProps) {
@@ -87,7 +89,6 @@ function Digit({
   const position = useSharedValue(Number(cell.char));
   const unit = useSharedValue(0);
   const speed = useSharedValue(0);
-  const fade = useSharedValue(fresh ? 0 : 1);
 
   useEffect(() => {
     const target = Number(cell.char);
@@ -102,11 +103,6 @@ function Digit({
       withSpring(position.value + delta, spring('gentle')),
     );
   }, [cell.char, direction, order, position]);
-
-  useEffect(() => {
-    if (!fresh) return;
-    fade.value = reduceMotion.value ? 1 : withTiming(1, { duration: reducedMotionDuration });
-  }, [fresh, fade]);
 
   useAnimatedReaction(
     () => position.value,
@@ -125,7 +121,6 @@ function Digit({
     };
   });
   const cellStyle = useAnimatedStyle(() => ({
-    opacity: fade.value,
     color: interpolateColor(
       flashColor.value,
       [-1, 0, 1],
@@ -138,7 +133,11 @@ function Digit({
   }
 
   return (
-    <View style={[styles.cell, { marginRight: tracking }]}>
+    <Animated.View
+      {...(grow ? { entering: growIn(direction) } : {})}
+      exiting={shrinkOut}
+      style={[styles.cell, { marginRight: tracking }]}
+    >
       {/* Sizes the cell: a digit of the real text, invisible, so tabular widths come for free. */}
       <Animated.Text onLayout={measure} style={[base, styles.sizer]}>
         {cell.char}
@@ -152,7 +151,7 @@ function Digit({
           ))}
         </Animated.View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -162,7 +161,11 @@ function Fixed({
   color,
   style,
   tracking,
+  grow,
+  direction,
 }: {
+  grow: boolean;
+  direction: 1 | -1;
   char: string;
   variant: TextVariant;
   color: TextColor;
@@ -170,13 +173,21 @@ function Fixed({
   tracking: number;
 }) {
   const base = [useTextStyle(variant, color), style, { marginRight: tracking }];
-  return <Animated.Text style={base}>{char}</Animated.Text>;
+  return (
+    <Animated.View
+      {...(grow ? { entering: growIn(direction) } : {})}
+      exiting={shrinkOut}
+      style={styles.cell}
+    >
+      <Animated.Text style={base}>{char}</Animated.Text>
+    </Animated.View>
+  );
 }
 
 /**
  * Money that rolls. Only the digits that changed move, each on `gentle` a beat after its
  * neighbour, and a change flashes green or red with an arrow so colour is never the only cue.
- * The first value fades in; reduced motion sets every digit at once. Screen readers hear the
+ * The first value appears at once, a digit that joins later grows in, and reduced motion sets every digit at once. Screen readers hear the
  * whole amount, refreshed at most every five seconds.
  */
 export function Odometer({
@@ -243,7 +254,7 @@ export function Odometer({
             variant={cellVariant}
             color={cellColor}
             style={custom?.style}
-            fresh={first || cell.previous === null}
+            grow={!first && cell.previous === null}
             tracking={tracking}
             flashColor={flashColor}
           />
@@ -255,6 +266,8 @@ export function Odometer({
             color={cellColor}
             style={custom?.style}
             tracking={tracking}
+            grow={!first && cell.previous === null}
+            direction={direction}
           />
         );
       })}
