@@ -200,7 +200,6 @@ export function RecipientStep({
             onChangeText(next);
           }}
           placeholder={sendCopy.field.placeholder}
-          helper={sendCopy.field.helper}
           autoCapitalize="none"
           autoCorrect={false}
           {...(problem === undefined ? {} : { error: problem })}
@@ -216,7 +215,7 @@ export function RecipientStep({
         )}
 
         {text.trim() === '' && state.kind === 'empty' ? (
-          <AppText variant="callout" color="tertiary" style={styles.meta}>
+          <AppText variant="footnote" color="tertiary" style={styles.meta}>
             {sendCopy.status.idle}
           </AppText>
         ) : null}

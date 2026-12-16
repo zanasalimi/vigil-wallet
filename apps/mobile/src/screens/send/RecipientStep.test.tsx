@@ -59,6 +59,12 @@ describe('RecipientStep empty and recents', () => {
     expect(screen.getByTestId('send-continue')).toBeDisabled();
   });
 
+  it('asks for a name, an ENS name or an address, with the one hint under the field', async () => {
+    await render(setup().view);
+    expect(screen.getByPlaceholderText('Name, ENS or 0x address')).toBeOnTheScreen();
+    expect(screen.queryByText('Paste an address, scan a code or type a name.')).toBeNull();
+  });
+
   it('lists recent recipients as a list, named from the address book when there is one', async () => {
     const { view, handlers } = setup({
       recents: [

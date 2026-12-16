@@ -23,7 +23,7 @@ env:
       WORD_COUNT: '12'
       PASSWORD: ${PASSWORD}
 - tapOn: Send
-- assertVisible: Address or name
+- assertVisible: Name, ENS or 0x address
 - assertVisible: People you send to will appear here.
 # A new wallet has no contacts, so the address book section is not shown.
 - assertNotVisible: Address book

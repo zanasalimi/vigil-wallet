@@ -8,8 +8,7 @@ export const sendCopy = {
   scan: 'Scan QR code',
   field: {
     label: 'To',
-    placeholder: 'Address or name',
-    helper: 'Paste an address, scan a code or type a name.',
+    placeholder: 'Name, ENS or 0x address',
     paste: 'Paste',
   },
   status: {
