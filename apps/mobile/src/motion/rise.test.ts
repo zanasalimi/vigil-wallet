@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import { setReduceMotion } from './reduceMotion';
 import {
@@ -6,6 +7,9 @@ import {
   morphIn,
   morphOut,
   morphScale,
+  popIn,
+  popOut,
+  popShape,
   riseDistance,
   riseIn,
   riseOut,
@@ -72,5 +76,39 @@ describe('morphIn and morphOut', () => {
     });
     expect(Object.keys(morphIn().animations)).toEqual(['opacity']);
     expect(Object.keys(morphOut().animations)).toEqual(['opacity']);
+  });
+});
+
+describe('popShape', () => {
+  it('opens on Android as a drop that grows down from 70 percent on the smooth spring', () => {
+    expect(popShape('android')).toEqual({
+      axis: 'scaleY',
+      from: 0.7,
+      openSpring: 'smooth',
+      closeSpring: 'snappy',
+    });
+  });
+
+  it('opens on iOS from 35 percent on the bouncy spring', () => {
+    expect(popShape('ios')).toEqual({
+      axis: 'scale',
+      from: 0.35,
+      openSpring: 'bouncy',
+      closeSpring: 'snappy',
+    });
+  });
+
+  it('hands the open and close animations a transform on that axis', () => {
+    const { axis, from } = popShape(Platform.OS === 'android' ? 'android' : 'ios');
+    expect(popIn().initialValues).toEqual({ opacity: 0, transform: [{ [axis]: from }] });
+    expect(Object.keys(popOut().animations)).toEqual(['opacity', 'transform']);
+  });
+
+  it('only fades under reduced motion', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
+    expect(Object.keys(popIn().animations)).toEqual(['opacity']);
+    expect(Object.keys(popOut().animations)).toEqual(['opacity']);
   });
 });

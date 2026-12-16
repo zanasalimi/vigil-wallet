@@ -1,6 +1,7 @@
+import { Platform } from 'react-native';
 import { withSpring, withTiming, type LayoutAnimation } from 'react-native-reanimated';
 
-import { reducedMotionDuration, spring } from '../theme';
+import { reducedMotionDuration, spring, type SpringName } from '../theme';
 import { reduceMotion } from './reduceMotion';
 
 /** How far a message or banner starts above its place, and how long its fade takes. */
@@ -100,9 +101,27 @@ export function morphOut(): LayoutAnimation {
   };
 }
 
-/** A menu opens from the control that asked for it: it grows from 92 percent while it fades in. */
-export const popScale = 0.92;
-const popFadeMs = 150;
+/**
+ * A menu opens from the control that asked for it, as the kit's menu does. On Android it drops
+ * down from 70 percent of its height on the smooth spring; on iOS it grows from 35 percent on the
+ * bouncy one. Either way it closes on the snappy spring, and it is opaque well before it settles.
+ */
+export type PopPlatform = 'ios' | 'android';
+
+export function popShape(platform: PopPlatform): {
+  axis: 'scale' | 'scaleY';
+  from: number;
+  openSpring: SpringName;
+  closeSpring: SpringName;
+} {
+  return platform === 'android'
+    ? { axis: 'scaleY', from: 0.7, openSpring: 'smooth', closeSpring: 'snappy' }
+    : { axis: 'scale', from: 0.35, openSpring: 'bouncy', closeSpring: 'snappy' };
+}
+
+/** The kit reaches full opacity at 62 percent of the spring, which is about this long. */
+const popFadeMs = 100;
+const shape = popShape(Platform.OS === 'android' ? 'android' : 'ios');
 
 export function popIn(): LayoutAnimation {
   'worklet';
@@ -113,20 +132,27 @@ export function popIn(): LayoutAnimation {
     };
   }
   return {
-    initialValues: { opacity: 0, transform: [{ scale: popScale }] },
+    initialValues: { opacity: 0, transform: [{ [shape.axis]: shape.from }] },
     animations: {
       opacity: withTiming(1, { duration: popFadeMs }),
-      transform: [{ scale: withSpring(1, spring('bouncy')) }],
+      transform: [{ [shape.axis]: withSpring(1, spring(shape.openSpring)) }],
     },
   };
 }
 
 export function popOut(): LayoutAnimation {
   'worklet';
+  if (reduceMotion.value) {
+    return {
+      initialValues: { opacity: 1 },
+      animations: { opacity: withTiming(0, { duration: reducedMotionDuration }) },
+    };
+  }
   return {
-    initialValues: { opacity: 1 },
+    initialValues: { opacity: 1, transform: [{ [shape.axis]: 1 }] },
     animations: {
-      opacity: withTiming(0, { duration: reduceMotion.value ? reducedMotionDuration : popFadeMs }),
+      opacity: withTiming(0, { duration: popFadeMs }),
+      transform: [{ [shape.axis]: withSpring(shape.from, spring(shape.closeSpring)) }],
     },
   };
 }
