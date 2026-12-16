@@ -68,7 +68,11 @@ export default function RootLayout() {
               headerShown: false,
               contentStyle: { backgroundColor: theme.color.background.canvas },
             }}
-          />
+          >
+            {/* Send and Receive open over the screen that started them and leave with Close. */}
+            <Stack.Screen name="send" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="receive" options={{ animation: 'slide_from_bottom' }} />
+          </Stack>
         </VaultsHost>
       </AppRoot>
       <LinkWaitingCapsule inbox={linkInbox} />
