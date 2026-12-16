@@ -2,8 +2,8 @@ import { act, render, screen } from '@testing-library/react-native';
 import { PixelRatio } from 'react-native';
 
 import { theme } from '../theme';
-import { skeletonDelayMs } from './metrics';
-import { Skeleton, SkeletonGroup, textSkeletonHeight } from './Skeleton';
+import { skeletonDelayMs, skeletonSweepMs } from './metrics';
+import { Skeleton, SkeletonGroup, sweepOffset, textSkeletonHeight } from './Skeleton';
 import * as reduced from './useReducedMotion';
 
 // The skeleton is hidden from assistive tech on purpose, so queries must look past that.
@@ -47,17 +47,26 @@ describe('Skeleton', () => {
     expect(screen.getByTestId('skeleton', hidden)).toHaveStyle({ width: '60%' });
   });
 
-  it('sits on the lowest surface with a lighter shimmer layer above it', async () => {
+  it('sits on the lowest surface with a gradient layer that runs from surface 1 through 2 and back', async () => {
     await render(<Skeleton width={120} height={20} />);
     expect(screen.getByTestId('skeleton', hidden)).toHaveStyle({
       backgroundColor: theme.color.background['surface-1'],
     });
-    expect(screen.getByTestId('skeleton-shimmer', hidden)).toHaveStyle({
-      backgroundColor: theme.color.background['surface-2'],
-    });
+    const match = /"gradient":\[([^\]]+)\]/.exec(JSON.stringify(screen.toJSON()));
+    const stops = (match?.[1] ?? '').split(',').map(Number);
+    const offsets = [stops[0], stops[2], stops[4], stops[6]];
+    const colours = [stops[1], stops[3], stops[5], stops[7]];
+    expect(offsets).toEqual([0, 0.4, 0.8, 1]);
+    expect(colours[0]).toBe(colours[2]);
+    expect(colours[0]).toBe(colours[3]);
+    expect(colours[1]).not.toBe(colours[0]);
   });
 
-  it('is hidden from screen readers because it carries no content', async () => {
+  it('sweeps linearly once every 1.4 seconds', () => {
+    expect(skeletonSweepMs).toBe(1400);
+  });
+
+  it('is hidden from screen readers/ because it carries no content', async () => {
     await render(<Skeleton width={120} height={20} />);
     expect(screen.queryByTestId('skeleton', { includeHiddenElements: false })).toBeNull();
     expect(screen.getByTestId('skeleton', { includeHiddenElements: true })).toHaveProp(
@@ -66,13 +75,16 @@ describe('Skeleton', () => {
     );
   });
 
-  it('holds still when reduce motion is on', async () => {
+  it('holds still on the plain surface when reduce motion is on', async () => {
     jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
     await render(<Skeleton width={120} height={20} />);
     await act(async () => {
       await jest.advanceTimersByTimeAsync(skeletonDelayMs);
     });
-    expect(screen.getByTestId('skeleton-shimmer', hidden)).toHaveStyle({ opacity: 0 });
+    expect(screen.queryByTestId('skeleton-shimmer', hidden)).toBeNull();
+    expect(screen.getByTestId('skeleton', hidden)).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+    });
   });
 
   it('clears its timer on unmount', async () => {
@@ -83,6 +95,22 @@ describe('Skeleton', () => {
       await jest.advanceTimersByTimeAsync(skeletonDelayMs);
     });
     expect(jest.getTimerCount()).toBeLessThanOrEqual(before);
+  });
+});
+
+describe('sweepOffset', () => {
+  it("starts with the gradient's right end on the left edge", () => {
+    expect(sweepOffset(0, 200)).toBe(-400);
+  });
+
+  it("ends with the gradient's left end on the right edge", () => {
+    expect(sweepOffset(1, 200)).toBe(200);
+  });
+
+  it('moves at a constant speed', () => {
+    expect(sweepOffset(0.5, 200) - sweepOffset(0.25, 200)).toBe(
+      sweepOffset(0.25, 200) - sweepOffset(0, 200),
+    );
   });
 });
 

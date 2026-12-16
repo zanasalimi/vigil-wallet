@@ -40,8 +40,8 @@ export const holdFillOpacity = { primary: 0.1, destructive: 0.18 } as const;
 /** Fill shown when a hold button is previewed mid-hold. */
 export const holdPreviewProgress = 0.6;
 
-/** One slow breath of the skeleton shimmer, in either direction. */
-export const skeletonPulseMs = 1400;
+/** One pass of the skeleton's light across its width, then straight round again. */
+export const skeletonSweepMs = 1400;
 
 /** Share of a row's width a swipe must cover before revoke is armed. */
 export const swipeArmFraction = 0.4;
