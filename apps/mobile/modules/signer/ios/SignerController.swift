@@ -232,7 +232,7 @@ final class SignerController: SecretHost {
   ) async -> Data? {
     let held = SecretStage()
     let spec = SecretWindowSpec(
-      title: title, body: body, label: label, purpose: .set, submitLabel: .next, warning: warning, notice: notice)
+      title: title, body: body, label: label, purpose: .set, submitLabel: .continue, warning: warning, notice: notice, pair: true)
     let accepted = await askSecret(spec, counted: false) { [weak self] entered in
       guard let self else { return .retry(.message(Copy.passwordFailed)) }
       if held.kind == nil {

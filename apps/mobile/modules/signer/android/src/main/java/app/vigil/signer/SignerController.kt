@@ -1957,7 +1957,7 @@ class SignerController(
     warning: String? = null,
     notice: String? = null,
   ): ByteArray? {
-    val window = openSecret(SecretWindowSpec(title, body, label, SecretPurpose.Set, SubmitLabel.Next, warning = warning))
+    val window = openSecret(SecretWindowSpec(title, body, label, SecretPurpose.Set, SubmitLabel.Continue, warning = warning, pair = true))
     val unregister = register { window.events.trySend(SecretEvent.Cancel) }
     var first: ByteArray? = null
     try {

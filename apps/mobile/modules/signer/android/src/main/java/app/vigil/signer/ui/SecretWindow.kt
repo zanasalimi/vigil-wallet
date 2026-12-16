@@ -29,6 +29,8 @@ internal data class SecretWindowSpec(
   val encoding: SecretEncoding = SecretEncoding.Password,
   /** Shown above the field and never dismissed, as on the second password window. */
   val warning: String? = null,
+  /** Asks for the new password twice on this one page, as the password step does. */
+  val pair: Boolean = false,
 )
 
 /**
@@ -50,7 +52,14 @@ internal class SecretWindow(host: Activity, spec: SecretWindowSpec, rules: Secre
     rules,
     spec.encoding,
     onSubmit = { events.trySend(SecretEvent.Submit(it)) },
+    repeat = spec.pair,
+    // Both go to the same reader, one after the other: it checks the first and then the repeat.
+    onSubmitPair = { first, second ->
+      events.trySend(SecretEvent.Submit(first))
+      events.trySend(SecretEvent.Submit(second))
+    },
   )
+  private val paired = spec.pair
 
   init {
     val content = LinearLayout(context).apply {
@@ -84,7 +93,8 @@ internal class SecretWindow(host: Activity, spec: SecretWindowSpec, rules: Secre
   fun setPrompt(newTitle: String, newBody: String, newLabel: String) {
     title.text = newTitle
     body.text = newBody
-    field.setLabel(newLabel)
+    // On the paired page both entries are already on screen, so there is no next label.
+    if (!paired) field.setLabel(newLabel)
     field.render(FieldState.Idle)
     field.focus()
   }

@@ -11,6 +11,8 @@ struct SecretWindowSpec {
   var warning: String?
   /// Shown before anything is typed, for example after a new password was refused.
   var notice: String?
+  /// Asks for the new password twice on this one page, as the password step does.
+  var pair = false
 }
 
 /// How the controller answers one submit in a window.
@@ -40,6 +42,7 @@ struct SecretWindowView: View {
   let spec: SecretWindowSpec
   let cancel: () -> Void
   @StateObject private var model: SecretFieldModel
+  private let again: SecretFieldModel?
 
   init(
     spec: SecretWindowSpec, rules: SecretRules?, gate: @escaping () -> AttemptGate,
@@ -51,16 +54,31 @@ struct SecretWindowView: View {
       purpose: spec.purpose, label: spec.label, submitTitle: spec.submitLabel.text, encoding: spec.encoding,
       rules: rules, gate: gate)
     model.onSubmit = { [weak model] bytes in
-      switch await answer(bytes) {
+      var reply = await answer(bytes)
+      // The repeat is read once the first was taken, so the owner checks both in turn.
+      if spec.pair, case .next = reply, let repeated = model?.takeRepeat(), let rules,
+        var second = rules.normalise(repeated)
+      {
+        reply = await answer(second)
+        wipe(&second)
+      }
+      switch reply {
       case .accepted:
         finish(true)
         return .busy
       case let .retry(state):
         return state
       case let .next(label, notice):
-        model?.relabel(label)
+        if !spec.pair { model?.relabel(label) }
         return notice.map(FieldState.message) ?? .idle
       }
+    }
+    if spec.pair {
+      let second = SecretFieldModel(purpose: .confirmSet, label: Copy.passwordTypeAgain, submitTitle: nil, rules: rules)
+      second.onTextChanged = { [weak model] in model?.clearMessage() }
+      again = second
+    } else {
+      again = nil
     }
     _model = StateObject(wrappedValue: model)
   }
@@ -80,7 +98,7 @@ struct SecretWindowView: View {
             .background(Palette.warningBackground)
             .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         }
-        SecretFieldContent(model: model)
+        SecretFieldContent(model: model, repeatModel: again)
       }
       .padding(Space.gutter)
     }
