@@ -13,6 +13,7 @@ export const lockCopy = {
   checkingStuck: 'Checking is taking longer than usual.',
   tryAgain: 'Try again',
   wrong: "That password isn't right.",
+  failed: "Couldn't check that. Try again.",
   triesLeft: (count: number) => `${String(count)} tries left before a short wait.`,
   lockedOutTitle: 'Too many tries',
   lockedOut: (time: string) => `Try again in ${time}.`,

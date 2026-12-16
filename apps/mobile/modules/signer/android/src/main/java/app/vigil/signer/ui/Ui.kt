@@ -176,10 +176,10 @@ internal fun View.spring(property: DynamicAnimation.ViewProperty, target: Float,
 }
 
 /** A single horizontal shake that settles on a spring, never a loop. Skipped under reduced motion. */
-internal fun View.shake() {
+internal fun View.shake(spring: Spring = Springs.bouncy) {
   if (context.reducedMotion()) return
   translationX = context.dp(SHAKE_DISTANCE).toFloat()
-  spring(DynamicAnimation.TRANSLATION_X, 0f, Springs.bouncy, velocity = -context.dp(SHAKE_VELOCITY).toFloat())
+  spring(DynamicAnimation.TRANSLATION_X, 0f, spring, velocity = -context.dp(SHAKE_VELOCITY).toFloat())
 }
 
 private const val SHAKE_DISTANCE = 12

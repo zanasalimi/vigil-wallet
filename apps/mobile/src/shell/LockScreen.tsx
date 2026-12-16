@@ -18,7 +18,6 @@ import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
 import { Icon } from '../components/Icon';
-import { settle } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
 import { useSlowOp } from '../components/useSlowOp';
 import { lockCopy } from '../copy/lock';
@@ -35,11 +34,6 @@ import { lockFaceSize, lockFaceOffset, lockKeyboardScale } from './lockMetrics';
 import { useKeyboardVisible } from './useKeyboardVisible';
 import { useLockout } from './useLockout';
 import { useSecureScreen } from './useSecureScreen';
-
-/** Wrong tries from which the screen starts to count them down; the native side owns the real counter. */
-/** The native field draws its own rules and, on Android, a keyboard warning above itself. */
-const fieldHeight = theme.size['button-lg'] + theme.space['2'];
-const bioPlate = 74;
 
 export type LockNotice = 'connection' | 'device' | null;
 
@@ -111,8 +105,6 @@ export function LockScreen({
     if (offerBiometrics && !lockedOut && phase === 'locked') void shell.unlock();
   }, []);
 
-  const shake = useSharedValue(0);
-  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
   const fade = useSharedValue(1);
   const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
 
@@ -132,8 +124,6 @@ export function LockScreen({
         setFailedOnce(false);
         setWrong((count) => count + 1);
         setTriesLeft(vault.triesLeft());
-        shake.value = 14;
-        shake.value = settle(0, 'shake-field');
         return;
       case 'locked_out':
         haptic('error');
@@ -152,14 +142,15 @@ export function LockScreen({
     }
   }
 
+  const problem = lockedOut || wrong > 0 || failedOnce;
   const message = lockedOut
     ? lockCopy.lockedOut(formatCountdown(remaining))
     : wrong > 0 && !failedOnce
       ? triesLeft !== null
         ? `${lockCopy.wrong} ${lockCopy.triesLeft(triesLeft)}`
         : lockCopy.wrong
-      : passwordNeeded
-        ? lockCopy.reauth
+      : failedOnce
+        ? lockCopy.failed
         : lockCopy.prompt;
 
   const kind = sensorKind(vault);
@@ -242,9 +233,19 @@ export function LockScreen({
                 <Announce message={`${lockCopy.changed.title}. ${lockCopy.changed.body}`} />
               </View>
             ) : null}
+            {passwordNeeded ? (
+              <AppText
+                variant="callout"
+                color="secondary"
+                style={[styles.center, styles.note]}
+                testID="lock-reauth"
+              >
+                {lockCopy.reauth}
+              </AppText>
+            ) : null}
             <AppText
               color="secondary"
-              style={[styles.center, styles.message]}
+              style={[styles.center, styles.message, problem ? styles.problem : undefined]}
               {...liveRegion(wrong > 0 || lockedOut ? 'assertive' : 'polite')}
               testID="lock-message"
             >
@@ -261,7 +262,7 @@ export function LockScreen({
           >
             <Animated.View
               pointerEvents={lockedOut ? 'none' : 'auto'}
-              style={[styles.field, shakeStyle, fadeStyle, lockedOut ? styles.fieldOff : undefined]}
+              style={[styles.field, fadeStyle, lockedOut ? styles.fieldOff : undefined]}
             >
               <View ref={field} collapsable={false}>
                 <VigilSecretField
@@ -324,16 +325,18 @@ export function LockScreen({
                 )}
               </Pressable>
             ) : null}
-            <Button
-              label={lockCopy.forgot}
-              variant="ghost"
-              size="sm"
-              width="auto"
-              testID="forgot-password"
-              onPress={() => {
-                setForgot(true);
-              }}
-            />
+            <View style={styles.forgot}>
+              <Button
+                label={lockCopy.forgot}
+                variant="ghost"
+                size="sm"
+                width="auto"
+                testID="forgot-password"
+                onPress={() => {
+                  setForgot(true);
+                }}
+              />
+            </View>
           </Reveal>
         </View>
       </ScrollView>
@@ -366,6 +369,8 @@ const styles = StyleSheet.create({
   },
   center: { textAlign: 'center' },
   message: { paddingHorizontal: theme.space['6'] },
+  note: { paddingHorizontal: theme.space['6'] },
+  problem: { color: theme.color.status.danger },
   notice: { alignItems: 'center', gap: theme.space['0.5'], marginHorizontal: theme.space['6'] },
   noticeText: { color: theme.color.status.warning, textAlign: 'center' },
   changed: {
@@ -381,7 +386,7 @@ const styles = StyleSheet.create({
   fieldBlock: { gap: theme.space['3'], marginTop: theme.space['6'], width: '100%' },
   field: { paddingHorizontal: theme.space['6'] },
   fieldOff: { opacity: theme.opacity.disabled },
-  native: { height: fieldHeight, width: '100%' },
+  native: { height: theme.size['field-pill'], width: '100%' },
   bottom: {
     alignItems: 'center',
     flexGrow: 1,
@@ -390,14 +395,15 @@ const styles = StyleSheet.create({
     marginTop: theme.space['6'],
     width: '100%',
   },
+  forgot: { alignSelf: 'center' },
   bio: { alignItems: 'center', gap: theme.space['2.5'], minHeight: theme.size['touch-min-ios'] },
   bioPlatePressed: { backgroundColor: theme.color.background['surface-3'] },
   bioPlate: {
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-1'],
-    borderRadius: bioPlate / 2,
-    height: bioPlate,
+    borderRadius: theme.size['bio-plate'] / 2,
+    height: theme.size['bio-plate'],
     justifyContent: 'center',
-    width: bioPlate,
+    width: theme.size['bio-plate'],
   },
 });

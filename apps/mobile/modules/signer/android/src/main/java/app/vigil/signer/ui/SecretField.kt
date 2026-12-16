@@ -5,9 +5,12 @@ import android.os.Build
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputFilter
+import android.content.res.ColorStateList
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.method.PasswordTransformationMethod
 import android.view.ActionMode
 import android.view.Gravity
@@ -19,7 +22,9 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import app.vigil.signer.logic.AttemptSchedule
 import app.vigil.signer.logic.InputMethod
@@ -66,6 +71,11 @@ internal interface SecretRules {
  * [SecretRules.normalise] or as ASCII, and handed to [onSubmit], which owns and wipes them. The
  * char array is wiped and the field cleared at once. Nothing about the text, not even its
  * length, leaves this view; [onEmptyChanged] tells only whether it is empty.
+ *
+ * The entry is a pill with a lock icon and a show/hide eye, and the label is its placeholder, as
+ * in the design kit. With [inline] the submit is a round button beside the pill instead of a
+ * wide button below it, which is how the lock screen draws it; the words about the outcome are
+ * then the screen's own, so the field shows none.
  */
 internal class SecretField(
   context: Context,
@@ -76,17 +86,24 @@ internal class SecretField(
   private val encoding: SecretEncoding = SecretEncoding.Password,
   private val onSubmit: (ByteArray) -> Unit,
   private val onEmptyChanged: (Boolean) -> Unit = { },
+  private val inline: Boolean = false,
 ) : LinearLayout(context) {
   private val keyboardWarning = keyboardWarning()
-  private val labelView = context.text(label, Typography.subhead.size, Palette.textSecondary)
   private val field = SecretEditText(context)
-  private val toggle = context.text(Copy.PASSWORD_SHOW, Typography.callout.size, Palette.textSecondary, gravity = Gravity.CENTER)
+  private val pill = LinearLayout(context)
+  private val eyeGlyph = GlyphView(context, Glyph.Eye, Palette.textTertiary, Sizes.ICON_FIELD)
+  private val toggle = FrameLayout(context)
   private val lengthRule = context.text("", Typography.callout.size, Palette.textSecondary)
   private val commonRule = context.text("", Typography.callout.size, Palette.textSecondary)
   private val meter = StrengthMeter(context)
   private val status = context.text("", Typography.callout.size, Palette.textSecondary)
   private val submitText = submitLabel?.text().orEmpty()
-  private val submit: TextView? = submitLabel?.let { context.primaryButton(submitText) { submitNow() } }
+  private val submit: TextView? = submitLabel?.takeUnless { inline }?.let { context.primaryButton(submitText) { submitNow() } }
+  private val goSpinner = ProgressBar(context)
+  private var goGlyph: GlyphView? = null
+  private val go: View? = submitLabel?.takeIf { inline }?.let { goButton(submitText) }
+  private var focused = false
+  private var errored = false
   private var state: FieldState = FieldState.Idle
   private var shown = false
   private var empty = true
@@ -110,15 +127,17 @@ internal class SecretField(
 
   init {
     orientation = VERTICAL
+    // The pill shakes sideways and must not be cut off at the edge of this view.
+    clipChildren = false
     addView(keyboardWarning.spaced(bottom = Space.S3))
-    addView(labelView.spaced(bottom = Space.S2))
-    addView(fieldRow())
+    addView(fieldRow(label))
     if (purpose.choosesPassword) {
       addView(lengthRule.spaced(top = Space.S3))
       addView(commonRule.spaced(top = Space.S1))
       addView(meter.spaced(top = Space.S3))
     }
     addView(status.spaced(top = Space.S2))
+    if (inline) status.visibility = View.GONE
     submit?.let { addView(it.spaced(top = Space.S4)) }
     if (purpose.choosesPassword) status.text = Copy.PASSWORD_PASTE_OFF
     refreshRules()
@@ -131,7 +150,7 @@ internal class SecretField(
   }
 
   fun setLabel(text: String) {
-    labelView.text = text
+    field.hint = text
     field.contentDescription = text
     clear()
   }
@@ -144,8 +163,14 @@ internal class SecretField(
     field.isEnabled = enabled
     submit?.isEnabled = enabled
     submit?.alpha = if (enabled) 1f else Sizes.DISABLED_ALPHA
-    field.alpha = if (next is FieldState.LockedOut) Sizes.DISABLED_ALPHA else 1f
-    field.background = fieldBackground(error = next is FieldState.Wrong)
+    go?.isEnabled = enabled
+    go?.alpha = if (enabled || next == FieldState.Busy) 1f else Sizes.DISABLED_ALPHA
+    goSpinner.visibility = if (next == FieldState.Busy) View.VISIBLE else View.GONE
+    goGlyph?.visibility = if (next == FieldState.Busy) View.INVISIBLE else View.VISIBLE
+    // On the lock screen the whole block is dimmed by the screen while locked out.
+    pill.alpha = if (next is FieldState.LockedOut && !inline) Sizes.DISABLED_ALPHA else 1f
+    errored = next is FieldState.Wrong
+    drawPill()
     when (next) {
       FieldState.Idle -> {
         status.text = if (purpose.choosesPassword) Copy.PASSWORD_PASTE_OFF else ""
@@ -161,7 +186,7 @@ internal class SecretField(
         status.setTextColor(Palette.danger)
         clear()
         ticker.run()
-        status.announceForAccessibility(Copy.PASSWORD_LOCKED_TITLE)
+        announceForAccessibility(Copy.PASSWORD_LOCKED_TITLE)
       }
       is FieldState.Message -> {
         showError(next.text)
@@ -174,9 +199,11 @@ internal class SecretField(
   private fun showError(line: String) {
     status.text = line
     status.setTextColor(Palette.danger)
-    field.shake()
+    errored = true
+    drawPill()
+    pill.shake(Springs.shakeField)
     reject()
-    status.announceForAccessibility(line)
+    announceForAccessibility(line)
     field.requestFocus()
   }
 
@@ -208,22 +235,31 @@ internal class SecretField(
     super.onDetachedFromWindow()
   }
 
-  private fun fieldRow(): View {
+  private fun fieldRow(label: String): View {
     field.apply {
       // Password variation, no suggestions, and the keyboard asked not to learn from it.
       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
       imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
       transformationMethod = PasswordTransformationMethod.getInstance()
+      // The password input type switches to a monospaced face; the kit's field uses the UI face.
+      typeface = Typeface.DEFAULT
       importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
       // A cap in characters; the byte cap is checked natively on submit.
       filters = arrayOf(InputFilter.LengthFilter(PasswordRules.MAX_BYTES))
       setTextColor(Palette.textPrimary)
-      setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Typography.body.size)
-      background = fieldBackground(error = false)
-      setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S2), context.dp(Space.S3))
-      minHeight = context.dp(FIELD_MIN_HEIGHT)
-      contentDescription = labelView.text
+      setHintTextColor(Palette.textTertiary)
+      setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Typography.headline.size)
+      hint = label
+      background = null
+      setPadding(0, 0, 0, 0)
+      gravity = Gravity.CENTER_VERTICAL
+      contentDescription = label
+      whiteCaret()
       onPasteRefused = { refusePaste() }
+      setOnFocusChangeListener { _, hasFocus ->
+        focused = hasFocus
+        drawPill()
+      }
       setOnEditorActionListener { _, _, _ ->
         submitNow()
         true
@@ -231,7 +267,13 @@ internal class SecretField(
       addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
 
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+          // Typing again takes the red off, as in the kit.
+          if (count > 0 && errored) {
+            errored = false
+            drawPill()
+          }
+        }
 
         override fun afterTextChanged(s: Editable?) {
           val nowEmpty = s.isNullOrEmpty()
@@ -247,23 +289,80 @@ internal class SecretField(
       })
     }
     toggle.apply {
-      minWidth = context.dp(Sizes.TOUCH_MIN)
-      minHeight = context.dp(Sizes.TOUCH_MIN)
       isClickable = true
       isFocusable = true
+      contentDescription = Copy.PASSWORD_SHOW
       asButton()
       setOnClickListener { setShown(!shown) }
+      addView(eyeGlyph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
+    pill.apply {
+      orientation = HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      minimumHeight = context.dp(Sizes.FIELD_PILL)
+      // Tapping anywhere on the pill types into it, as a label would in the kit.
+      isClickable = true
+      setOnClickListener { focus() }
+      setPadding(context.dp(Space.S5), 0, context.dp(Space.S1), 0)
+      addView(GlyphView(context, Glyph.Lock, Palette.textTertiary, Sizes.ICON_FIELD))
+      addView(field, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = context.dp(Space.S2_5) })
+      addView(toggle, LayoutParams(context.dp(Sizes.TOUCH_MIN), context.dp(Sizes.TOUCH_MIN)).apply { marginStart = context.dp(Space.S2_5) })
+    }
+    drawPill()
+    val goButton = go ?: return pill
     return LinearLayout(context).apply {
       orientation = HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      addView(field, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-      addView(toggle.spaced(start = Space.S2))
+      clipChildren = false
+      addView(pill, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(goButton, LayoutParams(context.dp(Sizes.FIELD_PILL), context.dp(Sizes.FIELD_PILL)).apply { marginStart = context.dp(Space.S2_5) })
     }
   }
 
-  private fun fieldBackground(error: Boolean) =
-    context.roundedBackground(Palette.surface1, Radius.SM, if (error) Palette.danger else Palette.hairline)
+  // Round, white, with a chevron: the kit's go button. It is named for what it does, not for its shape.
+  private fun goButton(name: String): View =
+    FrameLayout(context).apply {
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Palette.actionPrimary)
+      }
+      isClickable = true
+      isFocusable = true
+      contentDescription = name
+      asButton()
+      setOnClickListener { submitNow() }
+      val glyph = GlyphView(context, Glyph.ChevronRight, Palette.onPrimary, Sizes.ICON_FIELD)
+      goGlyph = glyph
+      addView(glyph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+      goSpinner.apply {
+        isIndeterminate = true
+        indeterminateTintList = ColorStateList.valueOf(Palette.onPrimary)
+        visibility = View.GONE
+      }
+      addView(goSpinner, FrameLayout.LayoutParams(context.dp(Sizes.ICON_FIELD), context.dp(Sizes.ICON_FIELD), Gravity.CENTER))
+    }
+
+  // Raised while focused, red with a ring after a miss; the ring sits inside the pill so nothing grows.
+  private fun drawPill() {
+    val fill = when {
+      errored -> Palette.dangerBackground
+      focused -> Palette.surface2
+      else -> Palette.surface1
+    }
+    pill.background = GradientDrawable().apply {
+      setColor(fill)
+      cornerRadius = context.dp(Sizes.FIELD_PILL).toFloat()
+      if (errored) setStroke((context.resources.displayMetrics.density * ERROR_RING).toInt(), Palette.danger)
+    }
+  }
+
+  private fun EditText.whiteCaret() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    textCursorDrawable = GradientDrawable().apply {
+      setColor(Palette.textPrimary)
+      setSize(context.dp(CARET_WIDTH), 0)
+    }
+  }
 
   private fun setShown(show: Boolean) {
     shown = show
@@ -271,8 +370,8 @@ internal class SecretField(
     val selection = field.selectionEnd
     field.transformationMethod = if (show) null else PasswordTransformationMethod.getInstance()
     if (selection >= 0) field.setSelection(selection.coerceAtMost(field.length()))
-    toggle.text = if (show) Copy.PASSWORD_HIDE else Copy.PASSWORD_SHOW
-    toggle.contentDescription = toggle.text
+    eyeGlyph.glyph = if (show) Glyph.EyeOff else Glyph.Eye
+    toggle.contentDescription = if (show) Copy.PASSWORD_HIDE else Copy.PASSWORD_SHOW
     if (show) postDelayed(hideAgain, SHOWN_MILLIS)
   }
 
@@ -357,7 +456,7 @@ internal class SecretField(
   private fun refusePaste() {
     status.text = Copy.PASSWORD_PASTE_OFF
     status.setTextColor(Palette.textSecondary)
-    status.announceForAccessibility(Copy.PASSWORD_PASTE_OFF)
+    announceForAccessibility(Copy.PASSWORD_PASTE_OFF)
   }
 
   private fun reject() {
@@ -398,7 +497,8 @@ internal class SecretField(
   }
 
   private companion object {
-    const val FIELD_MIN_HEIGHT = 52
+    const val ERROR_RING = 1.5f
+    const val CARET_WIDTH = 2
     const val SHOWN_MILLIS = 10_000L
     const val RULES_DELAY_MILLIS = 150L
     const val BUSY_LABEL_DELAY_MILLIS = 300L

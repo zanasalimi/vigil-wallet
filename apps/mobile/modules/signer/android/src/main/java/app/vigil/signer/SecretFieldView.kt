@@ -54,6 +54,11 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
 
   override val shouldUseAndroidLayout = true
 
+  init {
+    // The field shakes sideways past its own edge.
+    clipChildren = false
+  }
+
   /** Builds the field once both props are known, and again only if either changes. */
   internal fun build() {
     val purpose = purpose ?: return
@@ -70,6 +75,8 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       rules,
       onSubmit = { secret -> submit(purpose, secret) },
       onEmptyChanged = { empty -> stateEvent(purpose, empty)?.let { onState(it) } },
+      // The lock screen puts the submit beside the field and words the outcome itself.
+      inline = purpose == SecretPurpose.Unlock,
     )
     field = next
     unhook?.invoke()

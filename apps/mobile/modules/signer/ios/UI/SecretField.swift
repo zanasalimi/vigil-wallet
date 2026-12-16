@@ -33,6 +33,7 @@ final class SecretFieldModel: ObservableObject {
   @Published private(set) var revealed = false
   @Published private(set) var shakes = 0
   @Published private(set) var showsBusyLabel = false
+  @Published var isFocused = false
 
   let purpose: SecretPurpose
   @Published private(set) var label: String
@@ -258,9 +259,11 @@ struct SecretInput: UIViewRepresentable {
     field.keyboardType = model.encoding == .ascii ? .asciiCapable : .default
     field.returnKeyType = model.submitTitle == nil ? .done : .go
     field.textColor = UIColor(Palette.textPrimary)
+    field.tintColor = UIColor(Palette.textPrimary)
     field.font = .preferredFont(forTextStyle: .body)
     field.adjustsFontForContentSizeCategory = true
     field.accessibilityLabel = model.label
+    field.attributedPlaceholder = SecretInput.placeholder(model.label)
     field.delegate = context.coordinator
     field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
     model.readInput = { [weak field] in field?.text ?? "" }
@@ -273,8 +276,14 @@ struct SecretInput: UIViewRepresentable {
     return field
   }
 
+  /// The label is the placeholder, as in the kit.
+  static func placeholder(_ label: String) -> NSAttributedString {
+    NSAttributedString(string: label, attributes: [.foregroundColor: UIColor(Palette.textTertiary)])
+  }
+
   func updateUIView(_ field: SecretTextField, context: Context) {
     field.accessibilityLabel = model.label
+    field.attributedPlaceholder = SecretInput.placeholder(model.label)
     if field.isSecureTextEntry == model.revealed {
       if model.revealed { field.resignFirstResponder() }
       field.isSecureTextEntry = !model.revealed
@@ -289,6 +298,10 @@ struct SecretInput: UIViewRepresentable {
     init(_ model: SecretFieldModel) { self.model = model }
 
     @objc func changed(_ field: UITextField) { model.textChanged(field.text ?? "") }
+
+    func textFieldDidBeginEditing(_ field: UITextField) { model.isFocused = true }
+
+    func textFieldDidEndEditing(_ field: UITextField) { model.isFocused = false }
 
     // The edit is applied here rather than by UIKit: a secure field otherwise empties itself when
     // typing resumes after the text was shown, and the length is capped at what opening accepts.
@@ -313,35 +326,21 @@ struct SecretInput: UIViewRepresentable {
   }
 }
 
-/// The field with its label, the show button, the rules and meter where a password is chosen,
-/// the status line and the submit button.
+/// The pill with a lock icon and the show button, the rules and meter where a password is chosen,
+/// the status line and the submit button. With `inline` the submit is a round button beside the
+/// pill, as on the lock screen, and the words about the outcome are the screen's own.
 struct SecretFieldContent: View {
   @ObservedObject var model: SecretFieldModel
   var autoFocus = true
+  var inline = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s3) {
-      Text(model.label).font(.subheadline.weight(.medium)).foregroundColor(Palette.textSecondary)
-        .accessibilityHidden(true)
-      HStack(spacing: Space.s2) {
-        SecretInput(model: model, autoFocus: autoFocus).frame(minHeight: Size.fieldMin)
-        Button { model.toggleReveal() } label: {
-          Image(systemName: model.revealed ? "eye.slash" : "eye").font(.body)
-            .frame(width: Size.touchMin, height: Size.touchMin)
-        }
-        .foregroundColor(Palette.textSecondary)
-        .accessibilityLabel(model.revealed ? Copy.passwordHide : Copy.passwordShow)
+      HStack(spacing: Space.s2_5) {
+        pill
+        if inline, let title = model.submitTitle { goButton(title) }
       }
-      .padding(.leading, Space.s4)
-      .background(Palette.surface1)
-      .overlay(
-        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-          .strokeBorder(borderColour, lineWidth: 1))
-      .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-      .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
-      .animation(reduceMotion ? nil : Motion.snappy, value: model.shakes)
-      .opacity(model.acceptsInput ? 1 : Size.disabledOpacity)
 
       if model.purpose.choosesPassword {
         RuleLine(text: Copy.passwordRuleLength, met: model.check?.longEnough == true)
@@ -349,9 +348,9 @@ struct SecretFieldContent: View {
         StrengthMeter(strength: model.check?.strength)
       }
 
-      status
+      if !inline { status }
 
-      if let title = model.submitTitle {
+      if !inline, let title = model.submitTitle {
         Button(title) { model.submitFromButton() }
         .buttonStyle(FilledButtonStyle(kind: .primary))
         .disabled(!model.canSubmit)
@@ -360,11 +359,60 @@ struct SecretFieldContent: View {
     }
   }
 
-  private var borderColour: Color {
-    switch model.state {
-    case .wrong, .message: return Palette.danger
-    default: return Palette.borderControl
+  private var pill: some View {
+    HStack(spacing: Space.s2_5) {
+      Image(systemName: "lock").font(.system(size: Size.iconField, weight: .light))
+        .foregroundColor(Palette.textTertiary).accessibilityHidden(true)
+      SecretInput(model: model, autoFocus: autoFocus)
+      Button { model.toggleReveal() } label: {
+        Image(systemName: model.revealed ? "eye.slash" : "eye")
+          .font(.system(size: Size.iconField, weight: .light))
+          .frame(width: Size.touchMin, height: Size.touchMin)
+      }
+      .foregroundColor(Palette.textTertiary)
+      .accessibilityLabel(model.revealed ? Copy.passwordHide : Copy.passwordShow)
     }
+    .padding(.leading, Space.s5)
+    .padding(.trailing, Space.s1)
+    .frame(minHeight: Size.fieldPill)
+    .background(Capsule(style: .continuous).fill(pillFill))
+    .overlay(Capsule(style: .continuous).strokeBorder(Palette.danger, lineWidth: 1.5).opacity(errored ? 1 : 0))
+    .contentShape(Capsule(style: .continuous))
+    .onTapGesture { model.focusInput() }
+    .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
+    .animation(reduceMotion ? nil : Motion.shakeField, value: model.shakes)
+    .opacity(model.acceptsInput || inline ? 1 : Size.disabledOpacity)
+  }
+
+  // Round, white, with a chevron: the kit's go button, named for what it does.
+  private func goButton(_ title: String) -> some View {
+    Button { model.submitFromButton() } label: {
+      ZStack {
+        Circle().fill(Palette.actionPrimary)
+        if model.state == .busy {
+          ProgressView().tint(Palette.onPrimary)
+        } else {
+          Image(systemName: "chevron.right").font(.system(size: Size.iconField, weight: .medium))
+            .foregroundColor(Palette.onPrimary)
+        }
+      }
+      .frame(width: Size.fieldPill, height: Size.fieldPill)
+    }
+    .disabled(!model.acceptsInput && model.state != .busy)
+    .accessibilityLabel(title)
+  }
+
+  private var errored: Bool {
+    switch model.state {
+    case .wrong, .message: return true
+    default: return false
+    }
+  }
+
+  // Raised while focused, red after a miss; the ring is inside the pill so nothing grows.
+  private var pillFill: Color {
+    if errored { return Palette.dangerBackground }
+    return model.isFocused ? Palette.surface2 : Palette.surface1
   }
 
   // Colour is never the only signal: every state carries its sentence.

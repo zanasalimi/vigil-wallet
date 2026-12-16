@@ -77,7 +77,7 @@ final class SecretFieldView: ExpoView {
     model.onEmptyChanged = { [weak self] empty in
       if let event = stateEvent(purpose, empty: empty) { self?.onState(event) }
     }
-    let controller = UIHostingController(rootView: SecretFieldContent(model: model, autoFocus: false))
+    let controller = UIHostingController(rootView: SecretFieldContent(model: model, autoFocus: false, inline: purpose == .unlock))
     controller.view.backgroundColor = .clear
     controller.view.frame = container.contentView.bounds
     controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

@@ -4,6 +4,7 @@ import { AccessibilityInfo, Platform } from 'react-native';
 import { secretFieldHarness } from '../../test/fakes/secretField';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { lockCopy } from '../copy/lock';
+import { theme } from '../theme';
 import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
@@ -109,17 +110,27 @@ describe('S02 lock, biometric kind', () => {
 });
 
 describe('S02 lock, password required', () => {
-  it('hides the biometric button and asks for the password with the longer line', async () => {
+  it('hides the biometric button and keeps the prompt, with the longer line as a note under the title', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
     vault.passwordNeeded = true;
     await setup(vault);
     expect(screen.queryByTestId('lock-biometric')).toBeNull();
-    expect(screen.getByText(lockCopy.reauth)).toBeOnTheScreen();
+    expect(screen.getByTestId('lock-message')).toHaveTextContent(lockCopy.prompt);
+    expect(screen.getByTestId('lock-reauth')).toHaveTextContent(lockCopy.reauth);
     expect(vault.calls).not.toContain('unlock');
   });
 });
 
 describe('S02 lock, error', () => {
+  it('draws the status line in the danger colour after a wrong password, and not before', async () => {
+    await setup();
+    expect(screen.getByTestId('lock-message')).not.toHaveStyle({
+      color: theme.color.status.danger,
+    });
+    await answer({ outcome: 'wrong' });
+    expect(screen.getByTestId('lock-message')).toHaveStyle({ color: theme.color.status.danger });
+  });
+
   it('says the password is wrong and names no count at first', async () => {
     await setup();
     await answer({ outcome: 'wrong' });
@@ -150,7 +161,7 @@ describe('S02 lock, error', () => {
     await setup();
     await answer({ outcome: 'failed' });
     expect(screen.queryByText(lockCopy.wrong)).toBeNull();
-    expect(screen.getByTestId('lock-message')).toBeOnTheScreen();
+    expect(screen.getByTestId('lock-message')).toHaveTextContent(lockCopy.failed);
   });
 });
 
