@@ -675,3 +675,76 @@ fn a_vault_owner_account_is_listed_once_even_below_the_next_index() {
         Some(WalletError::Full)
     );
 }
+
+#[test]
+fn reconcile_lists_owner_account_zero_unless_it_is_reserved() {
+    let session = session();
+    let list = new_list(&session);
+    let (two, _) = session.wallet_add_derived(&list, "Savings").unwrap();
+    let without_main = two.remove(WalletId(0), &PairingBook::empty()).unwrap();
+    let relisted = session
+        .wallet_list_reconcile(&without_main, &owner_book(0))
+        .unwrap();
+    assert_eq!(
+        relisted.changes,
+        [Reconciled::OwnerListed {
+            id: WalletId(2),
+            index: 0
+        }]
+    );
+
+    let mut guarding = self::session();
+    let account_zero = derived(&guarding, 0);
+    guarding.reserve_legacy_guardian(account_zero).unwrap();
+    let reserved = guarding.wallet_list_create(&owner_book(0), None).unwrap();
+    assert!(!kinds(&reserved.list).contains(&WalletKind::Derived { index: 0 }));
+    assert!(reserved.changes.is_empty());
+    let other = guarding
+        .wallet_list_reconcile(&reserved.list, &owner_book(9))
+        .unwrap();
+    assert!(kinds(&other.list).contains(&WalletKind::Derived { index: 9 }));
+}
+
+#[test]
+fn only_account_zero_is_refused_as_an_owner_while_it_is_reserved() {
+    let mut session = session();
+    let account_zero = derived(&session, 0);
+    session.reserve_legacy_guardian(account_zero).unwrap();
+    let list = new_list(&session);
+    assert_eq!(
+        session.wallet_list_add_owner(&list, 0).err(),
+        Some(WalletError::AccountReserved)
+    );
+    let (_, added) = session.wallet_list_add_owner(&list, 5).unwrap();
+    assert_eq!(added.unwrap().kind, WalletKind::Derived { index: 5 });
+}
+
+#[test]
+fn a_full_list_previews_no_import_and_each_import_takes_its_own_slot() {
+    let mut session = session();
+    let mut list = new_list(&session);
+    let (watching, _) = session
+        .wallet_add_watch(&list, Address::repeat_byte(0x42), "Watched")
+        .unwrap();
+    // A watch entry for another address does not block the import.
+    assert!(session.wallet_import_preview(&watching, &IMPORTED).is_ok());
+
+    let first = session.wallet_import(&list, &IMPORTED, "One").unwrap();
+    let second = session
+        .wallet_import(&first.list, &[0x32; 32], "Two")
+        .unwrap();
+    assert_eq!(second.entry.kind, WalletKind::Imported { slot: 1 });
+    assert_eq!(session.imported_keys().unwrap().len(), 2);
+
+    list = second.list;
+    while !list.view().full {
+        list = session
+            .wallet_add_derived(&list, &format!("W {}", list.view().entries.len()))
+            .unwrap()
+            .0;
+    }
+    assert_eq!(
+        session.wallet_import_preview(&list, &[0x33; 32]).err(),
+        Some(WalletError::Full)
+    );
+}

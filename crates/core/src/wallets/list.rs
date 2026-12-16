@@ -212,21 +212,13 @@ impl WalletList {
         next
     }
 
-    /// Ends the first-open discovery: `next_index` goes past every listed derived index and
-    /// is never lowered.
+    /// Ends the first-open discovery. `push` has already raised `next_index` past every
+    /// account it listed.
     pub(crate) fn discovered(&self) -> Self {
-        let mut next = self.clone();
-        let highest = self
-            .occupied()
-            .filter_map(|entry| match entry.kind {
-                WalletKind::Derived { index } => Some(index.saturating_add(1)),
-                _ => None,
-            })
-            .max()
-            .unwrap_or(0);
-        next.next_index = next.next_index.max(highest);
-        next.discovery_pending = false;
-        next
+        Self {
+            discovery_pending: false,
+            ..self.clone()
+        }
     }
 
     pub(crate) fn derived_index_listed(&self, index: u32) -> bool {
