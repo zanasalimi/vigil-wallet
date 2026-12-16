@@ -49,7 +49,6 @@ export function Screen({
   children,
 }: ScreenProps) {
   const { side, column, insets } = useLayout();
-  const centred = Platform.OS === 'ios';
   const large = heading === 'large' && title !== undefined;
   const offset = useSharedValue(0);
   const collapsed = useDerivedValue(() => {
@@ -92,7 +91,7 @@ export function Screen({
                   <AppText
                     variant="headline"
                     numberOfLines={2}
-                    style={{ textAlign: centred ? 'center' : 'left' }}
+                    style={styles.centred}
                   >
                     {title}
                   </AppText>
@@ -102,7 +101,7 @@ export function Screen({
                   variant="headline"
                   accessibilityRole="header"
                   numberOfLines={2}
-                  style={[styles.title, { textAlign: centred ? 'center' : 'left' }]}
+                  style={[styles.title, styles.centred]}
                 >
                   {title}
                 </AppText>
@@ -142,6 +141,7 @@ const styles = StyleSheet.create({
   trailingSide: { alignItems: 'flex-end' },
   spacer: { flex: 1 },
   title: { flex: 1 },
+  centred: { textAlign: 'center' },
   fill: { flex: 1 },
   column: { alignSelf: 'center', flex: 1, width: '100%' },
   footer: {
