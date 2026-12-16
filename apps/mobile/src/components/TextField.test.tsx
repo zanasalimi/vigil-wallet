@@ -5,7 +5,13 @@ import * as Reanimated from 'react-native-reanimated';
 import { theme } from '../theme';
 import { haptic } from './haptics';
 import { setReduceMotion } from '../motion/reduceMotion';
-import { TextField, resolveFieldState, textFieldStates } from './TextField';
+import {
+  FieldButton,
+  TextField,
+  fieldTransition,
+  resolveFieldState,
+  textFieldStates,
+} from './TextField';
 
 jest.mock('react-native-reanimated', () => {
   const actual =
@@ -40,10 +46,30 @@ describe('resolveFieldState', () => {
 });
 
 describe('TextField anatomy', () => {
-  it('shows the label above, names the input by it and shows the value', async () => {
+  it('names the input by its label and shows the value', async () => {
     await render(<TextField label="Recipient" value="vitalik.eth" onChangeText={noop} />);
-    expect(screen.getByText('Recipient')).toBeOnTheScreen();
     expect(screen.getByLabelText('Recipient')).toHaveDisplayValue('vitalik.eth');
+  });
+
+  it('shows the label inside the empty field, as the kit draws it, and no label above', async () => {
+    await render(<TextField label="Recipient" value="" onChangeText={noop} />);
+    expect(screen.getByPlaceholderText('Recipient')).toBeOnTheScreen();
+    expect(screen.queryByText('Recipient')).toBeNull();
+  });
+
+  it('draws the placeholder in the tertiary text colour', async () => {
+    await render(<TextField label="Recipient" value="" onChangeText={noop} />);
+    expect(screen.getByPlaceholderText('Recipient')).toHaveProp(
+      'placeholderTextColor',
+      theme.color.text.tertiary,
+    );
+  });
+
+  it('draws a leading icon when given one', async () => {
+    await render(
+      <TextField label="Search" value="" icon="search" onChangeText={noop} testID="search" />,
+    );
+    expect(screen.getByTestId('text-field-box').children.length).toBeGreaterThan(2);
   });
 
   it('shows the placeholder while empty', async () => {
@@ -60,12 +86,20 @@ describe('TextField anatomy', () => {
     expect(onChangeText).toHaveBeenCalledWith('0xabc');
   });
 
-  it('is at least 52 high and radius 14, and grows with the text size', async () => {
+  it('is a pill at least 58 high, and grows with the text size', async () => {
     await render(<TextField label="Recipient" value="" onChangeText={noop} />);
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      minHeight: 52,
-      borderRadius: theme.radius.sm,
+      minHeight: 58,
+      borderRadius: theme.radius.full,
     });
+  });
+
+  it('eases its fill and ring between states, and not at all under reduce motion', async () => {
+    expect(fieldTransition(false)).toEqual({
+      transitionProperty: ['backgroundColor', 'borderColor'],
+      transitionDuration: 200,
+    });
+    expect(fieldTransition(true).transitionDuration).toBe(0);
   });
 
   it('shows helper text below', async () => {
@@ -111,38 +145,39 @@ describe('TextField error announcements', () => {
 });
 
 describe('TextField states', () => {
-  it('default sits on the lowest surface with a 3:1 outline', async () => {
+  it('default sits on the lowest surface with no outline', async () => {
     await render(<TextField label="L" value="" onChangeText={noop} />);
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
       backgroundColor: theme.color.background['surface-1'],
-      borderColor: theme.color.border.control,
+      borderColor: 'transparent',
     });
   });
 
-  it('focused brightens the outline', async () => {
+  it('focused lifts the field one surface', async () => {
     await render(<TextField label="L" value="" onChangeText={noop} />);
     await fireEvent(screen.getByLabelText('L'), 'focus');
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      borderColor: theme.color.text.primary,
+      backgroundColor: theme.color.background['surface-2'],
     });
     await fireEvent(screen.getByLabelText('L'), 'blur');
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      borderColor: theme.color.border.control,
+      backgroundColor: theme.color.background['surface-1'],
     });
   });
 
   it('filled keeps the default look and the value', async () => {
     await render(<TextField label="L" value="abc" onChangeText={noop} />);
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
-      borderColor: theme.color.border.control,
+      backgroundColor: theme.color.background['surface-1'],
     });
   });
 
-  it('error colours the border and states the problem below in words', async () => {
+  it('error tints the field red, rings it and states the problem below in words', async () => {
     await render(
       <TextField label="L" value="0x12" error="That is not a valid address." onChangeText={noop} />,
     );
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
+      backgroundColor: theme.color.status['danger-bg'],
       borderColor: theme.color.status.danger,
     });
     const message = screen.getByText('That is not a valid address.');
@@ -214,5 +249,32 @@ describe('TextField error motion', () => {
     expect(screen.getByTestId('text-field-box')).toHaveStyle({
       borderColor: theme.color.status.danger,
     });
+  });
+});
+
+describe('FieldButton', () => {
+  it('is a named button that presses with a tick', async () => {
+    const onPress = jest.fn();
+    await render(<FieldButton label="Paste" icon="clipboard" onPress={onPress} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Paste' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(haptic).toHaveBeenCalledWith('selection');
+  });
+
+  it('is a 42 point pill on the third surface', async () => {
+    await render(<FieldButton label="Paste" onPress={noop} />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      height: 42,
+      borderRadius: theme.radius.full,
+      backgroundColor: theme.color.background['surface-3'],
+    });
+  });
+
+  it('is dimmed and ignores presses when disabled', async () => {
+    const onPress = jest.fn();
+    await render(<FieldButton label="Paste" onPress={onPress} disabled />);
+    await fireEvent.press(screen.getByRole('button'));
+    expect(onPress).not.toHaveBeenCalled();
+    expect(screen.getByRole('button')).toHaveStyle({ opacity: theme.opacity.disabled });
   });
 });

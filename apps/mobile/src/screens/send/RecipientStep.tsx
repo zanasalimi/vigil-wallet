@@ -18,7 +18,7 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { Row } from '../../components/Row';
 import { SectionHeader } from '../../components/SectionHeader';
 import { Spinner } from '../../components/Spinner';
-import { TextField } from '../../components/TextField';
+import { FieldButton, TextField } from '../../components/TextField';
 import { slowOpTimeouts } from '../../components/slowOp';
 import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
@@ -204,9 +204,8 @@ export function RecipientStep({
           autoCapitalize="none"
           autoCorrect={false}
           {...(problem === undefined ? {} : { error: problem })}
-          trailing={
-            <Button variant="ghost" size="sm" label={sendCopy.field.paste} onPress={onPaste} />
-          }
+          icon="search"
+          trailing={<FieldButton icon="clipboard" label={sendCopy.field.paste} onPress={onPaste} />}
           testID="send-recipient-input"
         />
 
