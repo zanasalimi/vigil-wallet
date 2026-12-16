@@ -85,6 +85,8 @@ registry! {
     ReplacementAttempts => "replacement_attempts", Refused, false;
     AccountReserved => "account_reserved", Refused, false;
     NotVaultOwner => "not_vault_owner", Refused, false;
+    WalletNotListed => "wallet_not_listed", Refused, false;
+    WatchOnly => "watch_only", Refused, false;
     SpenderIsEoa => "spender_is_eoa", Red, true;
     HiddenTransfer => "hidden_transfer", Red, false;
     OrderNoPayment => "order_no_payment", Red, false;

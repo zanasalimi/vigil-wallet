@@ -53,6 +53,8 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::ReplacementAttempts => "Too many guardian replacements were signed for this step",
         R::AccountReserved => "This account is kept for guarding and does not sign anything else",
         R::NotVaultOwner => "Only the vault's owner account can sign for this vault",
+        R::WalletNotListed => "This wallet is not in your wallet list",
+        R::WatchOnly => "This is a watch-only wallet, so Vigil can't sign for it",
         R::GuardianTopupOverCap => {
             "This is more than a guardian account needs. Funds sent there can't be moved back except as fees"
         }

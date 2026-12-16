@@ -30,6 +30,8 @@ const REFUSED: &[&str] = &[
     "replacement_attempts",
     "account_reserved",
     "not_vault_owner",
+    "wallet_not_listed",
+    "watch_only",
 ];
 const RED: &[&str] = &[
     "spender_is_eoa",

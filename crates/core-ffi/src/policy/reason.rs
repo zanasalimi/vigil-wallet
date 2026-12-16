@@ -63,6 +63,8 @@ mirror! {
     ReplacementAttempts,
     AccountReserved,
     NotVaultOwner,
+    WalletNotListed,
+    WatchOnly,
     SpenderIsEoa,
     HiddenTransfer,
     OrderNoPayment,
