@@ -30,6 +30,7 @@ import { biometricKind as sensorKind } from './biometricKind';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
 import { ForgotSheet } from './ForgotSheet';
+import { LockFace } from './LockFace';
 import {
   lockBottomOffset,
   lockFaceOffset,
@@ -199,12 +200,7 @@ export function LockScreen({
         >
           {hideFace ? null : (
             <Reveal index={0} revealed={revealed} start={reveal.lockStart} step={reveal.lockStep}>
-              <GuardianMark
-                size={lockFaceSize(height)}
-                mood={faceMood}
-                decorative
-                testID="lock-guardian"
-              />
+              <LockFace size={lockFaceSize(height)} mood={faceMood} testID="lock-guardian" />
             </Reveal>
           )}
           <Reveal
