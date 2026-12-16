@@ -78,7 +78,7 @@ describe('ActionTile badge, glyph and reflow', () => {
     });
   });
 
-  it('draws a glyph that can lean while held, and sits still under reduced motion', async () => {
+  it('draws a glyph that plays its own gesture when tapped, and sits still under reduced motion', async () => {
     setReduceMotion(true);
     await render(<ActionTile label="Send" icon="send" />);
     expect(screen.getByTestId('action-tile-glyph')).toBeOnTheScreen();

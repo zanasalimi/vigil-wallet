@@ -1,12 +1,13 @@
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { Icon, type IconName } from './Icon';
-import { settle, usePressPhysics } from './motion';
+import { useIconMotion } from './iconMotion';
+import { usePressPhysics } from './motion';
 
 export const actionTileVariants = ['primary', 'default'] as const;
 export const actionTileStates = ['default', 'pressed', 'disabled'] as const;
@@ -24,16 +25,6 @@ export interface ActionTileProps {
   testID?: string;
 }
 
-// Where each glyph leans while the tile is held, in points and degrees. Glyphs that point somewhere
-// lean that way; the rest give a small turn.
-const leans: Readonly<Partial<Record<IconName, { x: number; y: number; turn: number }>>> = {
-  send: { x: 3, y: -3, turn: 0 },
-  receive: { x: -3, y: 3, turn: 0 },
-  swap: { x: 0, y: 0, turn: 12 },
-  scan: { x: 0, y: 0, turn: 0 },
-};
-const fallbackLean = { x: 0, y: -2, turn: 0 };
-
 // The glyph box is a little wider than tall, with the label underneath.
 const boxAspect = 1.18;
 
@@ -48,15 +39,7 @@ export function ActionTile({
   testID = 'action-tile',
 }: ActionTileProps) {
   const physics = usePressPhysics();
-  const lean = leans[icon] ?? fallbackLean;
-  const held = useSharedValue(0);
-  const glyph = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: lean.x * held.value },
-      { translateY: lean.y * held.value },
-      { rotate: `${String(lean.turn * held.value)}deg` },
-    ],
-  }));
+  const gesture = useIconMotion(icon);
   const disabled = state === 'disabled';
   const primary = variant === 'primary';
   return (
@@ -73,14 +56,13 @@ export function ActionTile({
         disabled={disabled}
         onPressIn={() => {
           physics.pressIn();
-          held.value = settle(1, 'bouncy');
         }}
         onPressOut={() => {
           physics.pressOut();
-          held.value = settle(0, 'bouncy');
         }}
         onPress={() => {
           haptic('primary-press');
+          gesture.play();
           onPress?.();
         }}
         style={[styles.tile, { opacity: disabled ? theme.opacity.disabled : 1 }]}
@@ -98,7 +80,13 @@ export function ActionTile({
             },
           ]}
         >
-          <Animated.View testID={`${testID}-glyph`} style={glyph}>
+          <Animated.View
+            testID={`${testID}-glyph`}
+            style={[
+              gesture.style,
+              gesture.origin === undefined ? null : { transformOrigin: gesture.origin },
+            ]}
+          >
             <Icon
               name={icon}
               size={theme.size['icon-lg']}

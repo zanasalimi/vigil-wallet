@@ -36,7 +36,7 @@ export const homeCopy = {
   banners: {
     backup: {
       title: 'Back up your wallet',
-      message: 'Without a backup, a lost phone means lost funds.',
+      message: 'Takes a minute. Do it before you receive funds.',
       action: 'Back up now',
     },
     mainnet: (network: string) => ({

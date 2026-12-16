@@ -1,11 +1,11 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { BannerStack, type StackedBanner } from '../components/BannerStack';
+import { BannerStack, orderBanners, type StackedBanner } from '../components/BannerStack';
 import { NotificationPermissionSheet } from '../alerts/NotificationPermissionSheet';
-import { homeBannerGap } from '../components/metrics';
+import { homeBannerGap, homeBannerAboveGap, homeSectionGap } from '../components/metrics';
 import { homeCopy } from '../copy/home';
-import type { HomeBannerAction, HomeBannerSpec } from './banners';
+import { sitsAboveTiles, type HomeBannerAction, type HomeBannerSpec } from './banners';
 import { useHomeBanners, type HomeBanners as HomeBannerState } from './useHomeBanners';
 import type { WalletAccount } from '../wallet/services';
 
@@ -21,6 +21,11 @@ export interface HomeBannersProps {
   onAlerts: () => void;
   onProtection: () => void;
   onRetry: () => void;
+  /**
+   * The tiles. They sit between the two places a banner can go, and learn whether one is above
+   * them so the gap is not counted twice.
+   */
+  children: (bannerAbove: boolean) => ReactNode;
 }
 
 // Actions that go somewhere else make the whole banner the button, with a chevron, as in the kit.
@@ -95,6 +100,7 @@ export const HomeBanners = memo(function HomeBanners({
   onAlerts,
   onProtection,
   onRetry,
+  children,
 }: HomeBannersProps) {
   const [asking, setAsking] = useState(false);
   const state = useHomeBanners(account, unreachable, offline, offlineSince);
@@ -124,13 +130,20 @@ export const HomeBanners = memo(function HomeBanners({
     openSettings,
   ]);
 
+  const first = orderBanners(items)[0];
+  const above = first !== undefined && sitsAboveTiles(first);
+  const stack =
+    items.length === 0 ? null : (
+      <View style={above ? styles.stackAbove : styles.stackBelow}>
+        <BannerStack banners={items} />
+      </View>
+    );
+
   return (
     <>
-      {items.length === 0 ? null : (
-        <View style={styles.stack}>
-          <BannerStack banners={items} />
-        </View>
-      )}
+      {above ? stack : null}
+      {children(above)}
+      {above ? null : stack}
       <NotificationPermissionSheet
         visible={asking}
         permission={permission}
@@ -144,4 +157,7 @@ export const HomeBanners = memo(function HomeBanners({
   );
 });
 
-const styles = StyleSheet.create({ stack: { marginBottom: homeBannerGap } });
+const styles = StyleSheet.create({
+  stackAbove: { marginBottom: homeBannerAboveGap, marginTop: homeSectionGap },
+  stackBelow: { marginBottom: homeBannerGap },
+});

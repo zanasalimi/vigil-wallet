@@ -140,6 +140,8 @@ export const homeTilesTop = 26;
 export const homeSectionGap = 22;
 /** Gap under a banner before the tabs. */
 export const homeBannerGap = 18;
+/** A banner above the tiles leaves 14 before them, and 22 sits between it and the balance. */
+export const homeBannerAboveGap = 14;
 /** The unread dot on the bell, its ring and where it sits in the button. */
 export const pipSize = 8;
 export const pipRing = 2.5;

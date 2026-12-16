@@ -159,6 +159,43 @@ export function HomeScreen({
   const openCount = alertState.openCount;
   const pill = <ProtectionPill level={level} onPress={onProtection} />;
 
+  const tiles = (above: boolean) => (
+    <View
+      testID="home-tiles"
+      style={[
+        styles.tiles,
+        // The kit's test-mode frame leaves 22 above the tiles and its dollar frame leaves 26; a
+        // banner above them already sets the gap.
+        above
+          ? { marginTop: 0 }
+          : model.loaded && model.hero.kind === 'native'
+            ? { marginTop: homeSectionGap }
+            : null,
+      ]}
+    >
+      <ActionTile
+        label={copy.home.send}
+        icon="send"
+        variant="primary"
+        onPress={onSend}
+        testID="tile-send"
+      />
+      <ActionTile
+        label={copy.home.receive}
+        icon="receive"
+        onPress={onReceive}
+        testID="tile-receive"
+      />
+      <ActionTile
+        label={copy.home.approvals}
+        icon="approvals"
+        onPress={onApprovals}
+        testID="tile-approvals"
+      />
+      <ActionTile label={copy.vault.tile} icon="vault" onPress={onVault} testID="tile-vault" />
+    </View>
+  );
+
   const header = (
     <View style={styles.header}>
       <View style={styles.bar}>
@@ -194,35 +231,6 @@ export function HomeScreen({
         pill={pill}
       />
 
-      {/* The kit's test-mode frame leaves 22 above the tiles and its dollar frame leaves 26. */}
-      <View
-        style={[
-          styles.tiles,
-          model.loaded && model.hero.kind === 'native' ? { marginTop: homeSectionGap } : null,
-        ]}
-      >
-        <ActionTile
-          label={copy.home.send}
-          icon="send"
-          variant="primary"
-          onPress={onSend}
-          testID="tile-send"
-        />
-        <ActionTile
-          label={copy.home.receive}
-          icon="receive"
-          onPress={onReceive}
-          testID="tile-receive"
-        />
-        <ActionTile
-          label={copy.home.approvals}
-          icon="approvals"
-          onPress={onApprovals}
-          testID="tile-approvals"
-        />
-        <ActionTile label={copy.vault.tile} icon="vault" onPress={onVault} testID="tile-vault" />
-      </View>
-
       {settled ? (
         <HomeBanners
           account={account}
@@ -235,8 +243,12 @@ export function HomeScreen({
           onAlerts={onAlerts}
           onProtection={onProtection}
           onRetry={retry}
-        />
-      ) : null}
+        >
+          {tiles}
+        </HomeBanners>
+      ) : (
+        tiles(false)
+      )}
 
       <UnderlineTabs
         label={homeCopy.tabs.label}

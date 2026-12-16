@@ -19,6 +19,18 @@ export interface HomeBannerSpec {
   dismiss?: 'approvals' | 'delay-note';
 }
 
+/**
+ * The kit puts what is wrong with the service or the connection between the balance and the tiles,
+ * and every other notice below the tiles.
+ */
+export function sitsAboveTiles(banner: { id: string; variant: BannerVariant }): boolean {
+  return (
+    banner.variant === 'limited-protection' ||
+    banner.variant === 'delay-note' ||
+    banner.id === 'offline'
+  );
+}
+
 export interface ComposeInput {
   alerts: readonly AlertBanner[];
   protection: ProtectionBanner | null;

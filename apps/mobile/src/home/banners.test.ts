@@ -1,6 +1,6 @@
 import type { AlertBanner } from '../alerts/banners';
 import type { ProtectionBanner } from '../protection/banner';
-import { composeHomeBanners, type ComposeInput } from './banners';
+import { composeHomeBanners, sitsAboveTiles, type ComposeInput } from './banners';
 
 const base: ComposeInput = {
   alerts: [],
@@ -181,5 +181,26 @@ describe('composeHomeBanners', () => {
       'protection-device_modified-all',
       'offline',
     ]);
+  });
+});
+
+describe('sitsAboveTiles', () => {
+  it('puts the service and connection notices above the tiles', () => {
+    expect(sitsAboveTiles({ id: 'x', variant: 'limited-protection' })).toBe(true);
+    expect(sitsAboveTiles({ id: 'offline', variant: 'info' })).toBe(true);
+    expect(sitsAboveTiles({ id: 'delay-note', variant: 'delay-note' })).toBe(true);
+  });
+
+  it('leaves every other notice below the tiles', () => {
+    for (const variant of [
+      'danger',
+      'warning',
+      'backup',
+      'permission',
+      'device',
+      'info',
+    ] as const) {
+      expect(sitsAboveTiles({ id: 'other', variant })).toBe(false);
+    }
   });
 });

@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 import { theme } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { hitSlopFor, iconButtonSize, iconButtonSmall } from './metrics';
+import { useIconMotion } from './iconMotion';
 import { usePressPhysics } from './motion';
 
 export const iconButtonSizes = ['md', 'sm'] as const;
@@ -43,6 +44,7 @@ export function IconButton({
 }: IconButtonProps) {
   const [pressed, setPressed] = useState(false);
   const physics = usePressPhysics();
+  const gesture = useIconMotion(icon);
   const { box, glyph } = dimensions[size];
   return (
     <AnimatedPressable
@@ -52,7 +54,10 @@ export function IconButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={hitSlopFor(box)}
-      onPress={onPress}
+      onPress={() => {
+        gesture.play();
+        onPress();
+      }}
       onLayout={physics.onLayout}
       onPressIn={() => {
         setPressed(true);
@@ -79,7 +84,14 @@ export function IconButton({
         physics.style,
       ]}
     >
-      <Icon name={icon} size={glyph} color={theme.color.text.primary} />
+      <Animated.View
+        style={[
+          gesture.style,
+          gesture.origin === undefined ? null : { transformOrigin: gesture.origin },
+        ]}
+      >
+        <Icon name={icon} size={glyph} color={theme.color.text.primary} />
+      </Animated.View>
     </AnimatedPressable>
   );
 }

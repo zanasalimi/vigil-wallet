@@ -322,6 +322,12 @@ describe('HomeScreen', () => {
     expect(screen.queryByText(/Can't reach/)).toBeNull();
   });
 
+  it('keeps its own gap above the tiles when the notice sits below them', async () => {
+    await show(testServices({ access: accessWith([funded(1n)]) }));
+    await screen.findByText(homeCopy.banners.backup.title);
+    expect(screen.getByTestId('home-tiles')).not.toHaveStyle({ marginTop: 0 });
+  });
+
   it('tells a new account how to get its first tokens', async () => {
     const onReceive = jest.fn();
     await show(testServices({ access: accessWith([funded(0n), funded(0n)]) }), { onReceive });
