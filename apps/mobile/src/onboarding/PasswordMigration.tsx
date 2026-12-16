@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, StyleSheet } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
 import { Announce } from '../components/Announce';
+import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
 import { HoldButton } from '../components/HoldButton';
 import { IconPlate } from '../components/IconPlate';
 import { ProgressLine } from '../components/ProgressLine';
+import { secretPairDifferentHeight } from '../components/secretFieldSizes';
 import { Toast } from '../components/Toast';
 import { useSlowOp } from '../components/useSlowOp';
 import { componentCopy } from '../copy/components';
@@ -17,9 +19,10 @@ import type { Shell } from '../shell/controller';
 import { useSecureScreen } from '../shell/useSecureScreen';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
+import { Screen } from '../screens/Screen';
 import { StepLayout } from './StepLayout';
 
-type Part = 'choose' | 'second' | 'done';
+type Part = 'choose' | 'second' | 'pick' | 'done';
 
 export interface PasswordMigrationProps {
   shell: Pick<Shell, 'finishMigration'>;
@@ -47,12 +50,16 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
   const copy = migrationCopy;
 
   useEffect(() => {
-    // The step has no way out: Back does nothing, so the old PIN is never left half replaced.
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+    // The password step has no way out: Back does nothing, so the old PIN is never left half
+    // replaced. The second password page is past that point, so Back returns to the question.
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (part === 'pick') setPart('second');
+      return true;
+    });
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [part]);
 
   // The toast carries the error haptic itself.
   function refuse(kind: 'failed' | 'second') {
@@ -81,6 +88,8 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
     }
   }
 
+  // The field has staged and confirmed the second password; the signer now asks for the password
+  // just chosen, a hold and the person's presence before it seals.
   async function setSecond() {
     setProblem(null);
     setWorking(true);
@@ -95,11 +104,75 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
     }
   }
 
+  function onSecondField(result: SecretOutcome) {
+    if (result.outcome === 'done') void setSecond();
+  }
+
   const stepNumber = part === 'second' ? 2 : 1;
   const stepLine = copy.step(stepNumber, total);
   const centred = part === 'done';
   const message =
     problem === 'failed' ? copy.failed : problem === 'second' ? copy.secondFailed : null;
+
+  if (part === 'pick') {
+    return (
+      <Screen
+        title={copy.pickTitle}
+        onBack={() => {
+          setPart('second');
+        }}
+      >
+        <ScrollView
+          testID="migration-pick"
+          contentContainerStyle={styles.pick}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Announce message={copy.pickTitle} />
+          <AppText variant="sub" color="secondary" style={styles.pickBody}>
+            {copy.pickBody}
+          </AppText>
+          <View style={styles.pickField}>
+            <VigilSecretField
+              purpose="second"
+              submitLabel="second"
+              placeholder="second"
+              repeat
+              different
+              style={styles.differentField}
+              onResult={onSecondField}
+              onSubmitting={(submitting) => {
+                if (submitting) setProblem(null);
+              }}
+            />
+          </View>
+          {working ? (
+            <ProgressLine
+              phase={slow}
+              words={copy.securing}
+              stuckWords={copy.securingStuck}
+              actions={[
+                {
+                  label: componentCopy.slowOp.keepWaiting,
+                  onPress: () => {
+                    setAttempt((count) => count + 1);
+                  },
+                },
+              ]}
+              testID="migration-slow"
+            />
+          ) : null}
+        </ScrollView>
+        <Toast
+          visible={message !== null}
+          kind="error"
+          message={message ?? ''}
+          onDismiss={() => {
+            setProblem(null);
+          }}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <StepLayout
@@ -122,35 +195,17 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
       actions={
         part === 'second' ? (
           <>
-            {working ? (
-              <ProgressLine
-                phase={slow}
-                words={copy.securing}
-                stuckWords={copy.securingStuck}
-                actions={[
-                  {
-                    label: componentCopy.slowOp.keepWaiting,
-                    onPress: () => {
-                      setAttempt((count) => count + 1);
-                    },
-                  },
-                ]}
-                testID="migration-slow"
-              />
-            ) : null}
             <HoldButton
               label={copy.setSecond}
               verb={copy.holdVerb}
-              state={working ? 'loading' : 'default'}
               testID="migration-set-second"
               onConfirm={() => {
-                void setSecond();
+                setPart('pick');
               }}
             />
             <Button
               label={copy.skip}
               variant="ghost"
-              state={working ? 'disabled' : 'default'}
               testID="migration-skip"
               onPress={() => {
                 setPart('done');
@@ -201,4 +256,8 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
 
 const styles = StyleSheet.create({
   field: { height: pairHeight, width: '100%' },
+  differentField: { height: secretPairDifferentHeight, width: '100%' },
+  pick: { paddingBottom: theme.space['8'], paddingHorizontal: theme.space['screen-gutter'] },
+  pickBody: { marginHorizontal: theme.space['1'], marginTop: theme.space['0.5'] },
+  pickField: { marginTop: theme.space['4'] },
 });

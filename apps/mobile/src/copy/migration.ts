@@ -14,6 +14,8 @@ export const migrationCopy = {
   secondTitle: nativeCopy['duress.migrate_second'],
   secondBody: nativeCopy['duress.migrate_second_body'],
   setSecond: nativeCopy['duress.migrate_set'],
+  pickTitle: nativeCopy['duress.second_title'],
+  pickBody: nativeCopy['duress.migrate_pick_body'],
   skip: nativeCopy['duress.migrate_skip'],
   failed: nativeCopy['duress.migrate_failed'],
   secondFailed: nativeCopy['duress.migrate_second_failed'],

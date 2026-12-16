@@ -94,15 +94,48 @@ describe('S79 password after the update', () => {
     expect(shell.finishMigration).toHaveBeenCalled();
   });
 
-  it('sets a second password after a full hold, then finishes', async () => {
-    jest.useFakeTimers();
-    const { vault, shell } = await setup();
-    await answer('done');
-    const hold = await screen.findByTestId('migration-set-second');
-    await fireEvent(hold, 'pressIn');
+  async function holdToSetSecond() {
+    await fireEvent(await screen.findByTestId('migration-set-second'), 'pressIn');
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1300);
     });
+  }
+
+  it('asks for the second password on its own page after a full hold, as the kit does', async () => {
+    jest.useFakeTimers();
+    const { vault } = await setup();
+    await answer('done');
+    await holdToSetSecond();
+    expect(await screen.findByTestId('migration-pick')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: migrationCopy.pickTitle })).toBeOnTheScreen();
+    expect(screen.getByText(migrationCopy.pickBody)).toBeOnTheScreen();
+    expect(secretFieldHarness.latest()).toMatchObject({
+      purpose: 'second',
+      submitLabel: 'second',
+      repeat: true,
+      different: true,
+      placeholder: 'second',
+    });
+    expect(vault.calls).not.toContain('setSecondPassword');
+    jest.useRealTimers();
+  });
+
+  it('goes back from that page to the question with the back button', async () => {
+    jest.useFakeTimers();
+    await setup();
+    await answer('done');
+    await holdToSetSecond();
+    await fireEvent.press(await screen.findByTestId('nav-back'));
+    expect(await screen.findByTestId('migration-second')).toBeOnTheScreen();
+    jest.useRealTimers();
+  });
+
+  it('seals the second password once the field has taken it, then finishes', async () => {
+    jest.useFakeTimers();
+    const { vault, shell } = await setup();
+    await answer('done');
+    await holdToSetSecond();
+    await answer('done');
     expect(vault.calls).toContain('setSecondPassword');
     expect(await screen.findByTestId('migration-done')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('migration-open'));
@@ -115,12 +148,33 @@ describe('S79 password after the update', () => {
     const { vault, shell } = await setup();
     vault.results.duress = 'failed';
     await answer('done');
-    await fireEvent(await screen.findByTestId('migration-set-second'), 'pressIn');
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1300);
-    });
+    await holdToSetSecond();
+    await answer('done');
     expect(screen.getByText(migrationCopy.secondFailed)).toBeOnTheScreen();
     expect(shell.finishMigration).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
+  it('stays on the page without a word when the native prompt is cancelled', async () => {
+    jest.useFakeTimers();
+    const { vault } = await setup();
+    vault.results.duress = 'cancelled';
+    await answer('done');
+    await holdToSetSecond();
+    await answer('done');
+    expect(screen.queryByText(migrationCopy.secondFailed)).toBeNull();
+    expect(screen.getByTestId('migration-pick')).toBeOnTheScreen();
+    jest.useRealTimers();
+  });
+
+  it('leaves a refused second password to the field, which words it', async () => {
+    jest.useFakeTimers();
+    const { vault } = await setup();
+    await answer('done');
+    await holdToSetSecond();
+    await answer('weak');
+    expect(vault.calls).not.toContain('setSecondPassword');
+    expect(screen.queryByText(migrationCopy.secondFailed)).toBeNull();
     jest.useRealTimers();
   });
 
@@ -132,6 +186,24 @@ describe('S79 password after the update', () => {
     });
     await setup();
     expect(back?.()).toBe(true);
+    expect(screen.getByTestId('migration-password')).toBeOnTheScreen();
+  });
+
+  it('takes hardware Back on the second password page to the question', async () => {
+    jest.useFakeTimers();
+    let back: (() => boolean | null | undefined) | undefined;
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, handler) => {
+      back = () => handler({} as never);
+      return { remove: jest.fn() };
+    });
+    await setup();
+    await answer('done');
+    await holdToSetSecond();
+    await act(() => {
+      expect(back?.()).toBe(true);
+    });
+    expect(await screen.findByTestId('migration-second')).toBeOnTheScreen();
+    jest.useRealTimers();
   });
 
   it('blocks screenshots', async () => {
