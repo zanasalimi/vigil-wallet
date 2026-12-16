@@ -13,6 +13,7 @@ use vigil_core::keys::{
     BACKUP_FILE_LEN, BACKUP_FLOOR, BackupError, DEVICE_FLOOR, KeyError, STORE_BLOB_LEN, Session,
     open_backup, restore, unlock,
 };
+use vigil_core::wallets::LIST_LEN;
 
 const PASSPHRASE: &[u8] = b"k9#Lm2$vQx7!pR4z";
 const DURESS_PASSPHRASE: &[u8] = b"Tq5&zW1^nB8*cD3y";
@@ -57,7 +58,14 @@ fn a_new_backup_is_the_documented_size_and_opens_with_its_passphrase() {
     let store = store_with_lists(&world);
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
     assert_eq!(BACKUP_FILE_LEN, 65_663);
     assert_eq!(written.file.len(), 65_663);
@@ -77,7 +85,14 @@ fn restoring_rebuilds_both_personas_and_only_the_address_book() {
     let store = store_with_lists(&world);
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
 
     let new_hardware = TestHardware::android();
@@ -138,7 +153,14 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
     let store = store_with_lists(&world);
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
 
     let hardware = TestHardware::android();
@@ -147,7 +169,7 @@ fn the_restored_slot_keeps_the_section_link_so_later_writes_update_the_same_file
     let mut session = unlock(PASSWORD, &restored.slot_a, &restored.slot_b, &hardware).unwrap();
     session.import_key(&[0x44; 32]).unwrap();
     let updated = session
-        .backup_update(&written.file, &restored.store_a)
+        .backup_update(&written.file, &restored.store_a, &wallets())
         .unwrap();
     assert_eq!(updated.len(), BACKUP_FILE_LEN);
     assert_ne!(updated, written.file);
@@ -164,9 +186,19 @@ fn updating_rewrites_only_this_slots_section() {
     let store = world.store.clone();
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
-    let updated = world.session.backup_update(&written.file, &store).unwrap();
+    let updated = world
+        .session
+        .backup_update(&written.file, &store, &wallets())
+        .unwrap();
     let changed: Vec<usize> = (0..2)
         .filter(|section| {
             let range = 15 + section * 32_824..15 + (section + 1) * 32_824;
@@ -183,7 +215,14 @@ fn a_wrong_passphrase_a_flipped_byte_and_weakened_parameters_all_look_alike() {
     let store = world.store.clone();
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
     assert_eq!(
         open_backup(&written.file, b"wrong passphrase").err(),
@@ -239,7 +278,14 @@ fn weak_passphrases_are_refused_before_any_work() {
         assert_eq!(
             world
                 .session
-                .backup_seal(weak, &BACKUP_FLOOR, None, &store, &world.hardware)
+                .backup_seal(
+                    weak,
+                    &BACKUP_FLOOR,
+                    None,
+                    &store,
+                    &wallets(),
+                    &world.hardware
+                )
                 .err(),
             Some(KeyError::WeakPassphrase)
         );
@@ -274,7 +320,8 @@ fn the_password_cannot_be_the_backup_passphrase() {
                 &BACKUP_FLOOR,
                 None,
                 &provisioned.store_a,
-                &hardware
+                &wallets(),
+                &hardware,
             )
             .err(),
         Some(KeyError::PassphraseInUse)
@@ -288,7 +335,14 @@ fn parameters_below_the_backup_floor_are_refused_for_a_new_file() {
     assert_eq!(
         world
             .session
-            .backup_seal(PASSPHRASE, &DEVICE_FLOOR, None, &store, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &DEVICE_FLOOR,
+                None,
+                &store,
+                &wallets(),
+                &world.hardware
+            )
             .err(),
         Some(KeyError::InvalidParams)
     );
@@ -300,7 +354,14 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
     let store = world.store.clone();
     let real = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
 
     let sealed = world
@@ -316,7 +377,9 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
     .unwrap();
     // The decoy has no key for its section yet, so there is nothing to update.
     assert_eq!(
-        decoy.backup_update(&real.file, &sealed.store).err(),
+        decoy
+            .backup_update(&real.file, &sealed.store, &wallets())
+            .err(),
         Some(KeyError::NotAvailable)
     );
     // Its section was fixed when the decoy was sealed, so the real passphrase is simply taken.
@@ -327,7 +390,8 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
                 &BACKUP_FLOOR,
                 Some(&real.file),
                 &sealed.store,
-                &world.hardware
+                &wallets(),
+                &world.hardware,
             )
             .err(),
         Some(KeyError::PassphraseInUse)
@@ -340,6 +404,7 @@ fn the_two_personas_keep_separate_sections_and_cannot_share_a_passphrase() {
             &BACKUP_FLOOR,
             None,
             &sealed.store,
+            &wallets(),
             &world.hardware,
         )
         .unwrap();
@@ -364,7 +429,14 @@ fn a_document_that_does_not_fit_fails_instead_of_truncating() {
     assert_eq!(
         world
             .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &big, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &big,
+                &wallets(),
+                &world.hardware
+            )
             .err(),
         Some(KeyError::BackupTooLarge)
     );
@@ -377,7 +449,14 @@ fn a_store_that_is_not_the_apps_document_cannot_be_backed_up() {
     assert_eq!(
         world
             .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &not_a_map, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &not_a_map,
+                &wallets(),
+                &world.hardware
+            )
             .err(),
         Some(KeyError::Corrupted)
     );
@@ -413,7 +492,14 @@ fn the_decoy_claims_its_own_section_in_a_file_the_real_slot_created() {
         let store = world.store.clone();
         let real = world
             .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &store,
+                &wallets(),
+                &world.hardware,
+            )
             .unwrap();
         let sealed = world
             .session
@@ -433,6 +519,7 @@ fn the_decoy_claims_its_own_section_in_a_file_the_real_slot_created() {
                 &BACKUP_FLOOR,
                 Some(&real.file),
                 &sealed.store,
+                &wallets(),
                 &world.hardware,
             )
             .unwrap();
@@ -450,7 +537,9 @@ fn the_decoy_claims_its_own_section_in_a_file_the_real_slot_created() {
             TEST_JUNK_ADDRESS_0
         );
         // The decoy now holds the key to its section and can update it later.
-        let updated = decoy.backup_update(&both.file, &sealed.store).unwrap();
+        let updated = decoy
+            .backup_update(&both.file, &sealed.store, &wallets())
+            .unwrap();
         assert_eq!(updated.len(), BACKUP_FILE_LEN);
     }
 }
@@ -477,6 +566,7 @@ fn the_real_slot_claims_its_own_section_in_a_file_the_decoy_created() {
                 &BACKUP_FLOOR,
                 None,
                 &sealed.store,
+                &wallets(),
                 &world.hardware,
             )
             .unwrap();
@@ -488,6 +578,7 @@ fn the_real_slot_claims_its_own_section_in_a_file_the_decoy_created() {
                 &BACKUP_FLOOR,
                 Some(&first.file),
                 &store,
+                &wallets(),
                 &world.hardware,
             )
             .unwrap();
@@ -512,7 +603,14 @@ fn a_restored_install_keeps_the_two_sections_apart() {
     let store = world.store.clone();
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
 
     let hardware = TestHardware::android();
@@ -529,6 +627,7 @@ fn a_restored_install_keeps_the_two_sections_apart() {
             &BACKUP_FLOOR,
             Some(&written.file),
             &sealed.store,
+            &wallets(),
             &hardware,
         )
         .unwrap();
@@ -556,7 +655,14 @@ fn a_file_looks_the_same_whoever_wrote_first() {
         let (first, second) = if real_first {
             let real = world
                 .session
-                .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+                .backup_seal(
+                    PASSPHRASE,
+                    &BACKUP_FLOOR,
+                    None,
+                    &store,
+                    &wallets(),
+                    &world.hardware,
+                )
                 .unwrap();
             let both = decoy
                 .backup_seal(
@@ -564,6 +670,7 @@ fn a_file_looks_the_same_whoever_wrote_first() {
                     &BACKUP_FLOOR,
                     Some(&real.file),
                     &sealed.store,
+                    &wallets(),
                     &world.hardware,
                 )
                 .unwrap();
@@ -575,6 +682,7 @@ fn a_file_looks_the_same_whoever_wrote_first() {
                     &BACKUP_FLOOR,
                     None,
                     &sealed.store,
+                    &wallets(),
                     &world.hardware,
                 )
                 .unwrap();
@@ -585,6 +693,7 @@ fn a_file_looks_the_same_whoever_wrote_first() {
                     &BACKUP_FLOOR,
                     Some(&own.file),
                     &store,
+                    &wallets(),
                     &world.hardware,
                 )
                 .unwrap();
@@ -603,7 +712,14 @@ fn a_real_update_after_the_decoy_wrote_its_section_keeps_the_real_backup_openabl
         let store = world.store.clone();
         let real = world
             .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &store,
+                &wallets(),
+                &world.hardware,
+            )
             .unwrap();
         let sealed = world
             .session
@@ -622,11 +738,15 @@ fn a_real_update_after_the_decoy_wrote_its_section_keeps_the_real_backup_openabl
                 &BACKUP_FLOOR,
                 Some(&real.file),
                 &sealed.store,
+                &wallets(),
                 &world.hardware,
             )
             .unwrap();
 
-        let updated = world.session.backup_update(&both.file, &store).unwrap();
+        let updated = world
+            .session
+            .backup_update(&both.file, &store, &wallets())
+            .unwrap();
 
         assert_eq!(
             address_in(&updated, PASSPHRASE, &world.hardware),
@@ -646,7 +766,14 @@ fn a_real_update_refuses_a_file_whose_section_was_replaced() {
         let store = world.store.clone();
         world
             .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &store,
+                &wallets(),
+                &world.hardware,
+            )
             .unwrap();
         let sealed = world
             .session
@@ -666,12 +793,16 @@ fn a_real_update_refuses_a_file_whose_section_was_replaced() {
                 &BACKUP_FLOOR,
                 None,
                 &sealed.store,
+                &wallets(),
                 &world.hardware,
             )
             .unwrap();
 
         assert_eq!(
-            world.session.backup_update(&replaced.file, &store).err(),
+            world
+                .session
+                .backup_update(&replaced.file, &store, &wallets())
+                .err(),
             Some(KeyError::Corrupted)
         );
     }
@@ -683,12 +814,26 @@ fn a_slot_that_already_wrote_a_section_cannot_start_a_new_file() {
     let store = world.store.clone();
     world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
     assert_eq!(
         world
             .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+            .backup_seal(
+                PASSPHRASE,
+                &BACKUP_FLOOR,
+                None,
+                &store,
+                &wallets(),
+                &world.hardware
+            )
             .err(),
         Some(KeyError::NotAvailable)
     );
@@ -700,9 +845,19 @@ fn updating_uses_the_stored_salt_not_the_one_in_the_file() {
     let store = world.store.clone();
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
-    let updated = world.session.backup_update(&written.file, &store).unwrap();
+    let updated = world
+        .session
+        .backup_update(&written.file, &store, &wallets())
+        .unwrap();
     // The section keeps the salt it was sealed under, so the passphrase still opens it.
     assert_eq!(
         address_in(&updated, PASSPHRASE, &world.hardware),
@@ -740,10 +895,14 @@ fn a_store_the_signer_module_wrote_can_be_backed_up() {
         .session
         .store_seal(&native_store_document(CONTACTS))
         .unwrap();
-    let written =
-        world
-            .session
-            .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware);
+    let written = world.session.backup_seal(
+        PASSPHRASE,
+        &BACKUP_FLOOR,
+        None,
+        &store,
+        &wallets(),
+        &world.hardware,
+    );
     assert!(written.is_ok(), "{:?}", written.err());
 }
 
@@ -756,7 +915,14 @@ fn a_restored_store_is_a_document_the_app_reads_and_keeps_the_address_book() {
         .unwrap();
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
 
     let hardware = TestHardware::android();
@@ -785,7 +951,14 @@ fn a_store_with_an_empty_address_book_restores_to_the_empty_store() {
         .unwrap();
     let written = world
         .session
-        .backup_seal(PASSPHRASE, &BACKUP_FLOOR, None, &store, &world.hardware)
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
         .unwrap();
     let hardware = TestHardware::android();
     let backup = open_backup(&written.file, PASSPHRASE).unwrap();
@@ -794,5 +967,97 @@ fn a_store_with_an_empty_address_book_restores_to_the_empty_store() {
     assert_eq!(
         session.store_open(&restored.store_a).unwrap().as_slice(),
         b"\xa0"
+    );
+}
+
+/// A valid wallet list: Main at account 0 of the test words.
+fn wallets() -> Vec<u8> {
+    let mut out = vec![0u8; LIST_LEN];
+    out[..5].copy_from_slice(b"VGWL\x01");
+    out[6] = 1;
+    out[8..12].copy_from_slice(&1u32.to_be_bytes());
+    out[12] = 1;
+    out[16] = 1;
+    let address: alloy_primitives::Address = TEST_JUNK_ADDRESS_0.parse().unwrap();
+    out[22..42].copy_from_slice(address.as_slice());
+    out[42] = 4;
+    out[43..47].copy_from_slice(b"Main");
+    out
+}
+
+#[test]
+fn the_wallet_list_travels_in_the_backup() {
+    let mut world = world();
+    let store = store_with_lists(&world);
+    let written = world
+        .session
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
+        .unwrap();
+    assert_eq!(written.file.len(), BACKUP_FILE_LEN);
+    let opened = open_backup(&written.file, PASSPHRASE).unwrap();
+    assert_eq!(opened.wallet_list(), Some(wallets()));
+    // Renaming changes the list; an update carries the new one.
+    let mut renamed = wallets();
+    renamed[43..47].copy_from_slice(b"Home");
+    let reopened = unlock(PASSWORD, &written.slot_blob, &world.slot_b, &world.hardware).unwrap();
+    let updated = reopened
+        .backup_update(&written.file, &store, &renamed)
+        .unwrap();
+    assert_eq!(updated.len(), BACKUP_FILE_LEN);
+    assert_eq!(
+        open_backup(&updated, PASSPHRASE).unwrap().wallet_list(),
+        Some(renamed)
+    );
+}
+
+#[test]
+fn a_wallet_list_that_does_not_decode_is_refused_before_anything_is_written() {
+    let mut world = world();
+    let store = store_with_lists(&world);
+    let mut broken = wallets();
+    broken[7] = 0x80;
+    world.hardware.reset();
+    for list in [broken.as_slice(), &[], &wallets()[..LIST_LEN - 1]] {
+        assert_eq!(
+            world
+                .session
+                .backup_seal(
+                    PASSPHRASE,
+                    &BACKUP_FLOOR,
+                    None,
+                    &store,
+                    list,
+                    &world.hardware
+                )
+                .err(),
+            Some(KeyError::Corrupted)
+        );
+    }
+    // No password attempt was counted for the refusals.
+    assert!(world.hardware.calls().is_empty());
+    let written = world
+        .session
+        .backup_seal(
+            PASSPHRASE,
+            &BACKUP_FLOOR,
+            None,
+            &store,
+            &wallets(),
+            &world.hardware,
+        )
+        .unwrap();
+    assert_eq!(
+        world
+            .session
+            .backup_update(&written.file, &store, &broken)
+            .err(),
+        Some(KeyError::Corrupted)
     );
 }

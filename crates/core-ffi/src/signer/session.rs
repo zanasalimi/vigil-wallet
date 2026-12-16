@@ -545,13 +545,15 @@ impl Session {
     /// `None` creates a new file that replaces any existing one; `Some` updates this slot's
     /// section (`NotAvailable` if this slot has none yet) and keeps the file's KDF parameters.
     /// Always tries the passphrase as this slot's password (a counted attempt) and against the other
-    /// section, and refuses with `PassphraseInUse` if either opens.
+    /// section, and refuses with `PassphraseInUse` if either opens. `wallets` is the stored
+    /// wallet list; one that does not decode is `Corrupted`.
     pub fn backup_seal(
         &self,
         passphrase: Vec<u8>,
         params: KdfParams,
         file: Option<Vec<u8>>,
         store: Vec<u8>,
+        wallets: Vec<u8>,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<BackupWritten, KeyError> {
         let passphrase = Zeroizing::new(passphrase);
@@ -562,6 +564,7 @@ impl Session {
                     &params.into(),
                     file.as_deref(),
                     &store,
+                    &wallets,
                     &Native(hardware),
                 )
                 .map(|written| BackupWritten {
@@ -573,8 +576,13 @@ impl Session {
 
     /// Rewrites this slot's section with its stored section key after imports or list changes.
     /// `NotAvailable` if this slot has no backup.
-    pub fn backup_update(&self, file: Vec<u8>, store: Vec<u8>) -> Result<Vec<u8>, KeyError> {
-        self.with(|session| session.backup_update(&file, &store))
+    pub fn backup_update(
+        &self,
+        file: Vec<u8>,
+        store: Vec<u8>,
+        wallets: Vec<u8>,
+    ) -> Result<Vec<u8>, KeyError> {
+        self.with(|session| session.backup_update(&file, &store, &wallets))
     }
 
     pub fn lock(&self) {

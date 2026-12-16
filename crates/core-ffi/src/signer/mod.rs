@@ -277,6 +277,17 @@ pub struct OpenedBackup {
     inner: core::OpenedBackup,
 }
 
+#[uniffi::export]
+impl OpenedBackup {
+    /// The wallet list the section was written with; `None` for a file from before lists were
+    /// kept, which restores to the default list. A panic here also gives `None`: the default
+    /// list holds fewer wallets, never a wrong one.
+    pub fn wallet_list(&self) -> Option<Vec<u8>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.inner.wallet_list()))
+            .unwrap_or(None)
+    }
+}
+
 /// Runs both section key derivations to completion whatever the passphrase.
 #[uniffi::export]
 pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBackup>, BackupError> {

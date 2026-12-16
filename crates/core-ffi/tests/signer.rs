@@ -379,7 +379,7 @@ fn backups_round_trip_through_the_object_surface() {
     .unwrap();
     assert_eq!(
         session
-            .backup_update(vec![0; 65_663], provisioned.store_a.clone())
+            .backup_update(vec![0; 65_663], provisioned.store_a.clone(), wallets())
             .err(),
         Some(KeyError::NotAvailable)
     );
@@ -389,6 +389,7 @@ fn backups_round_trip_through_the_object_surface() {
             BACKUP_FLOOR,
             None,
             provisioned.store_a.clone(),
+            wallets(),
             hardware(),
         )
         .unwrap();
@@ -399,6 +400,7 @@ fn backups_round_trip_through_the_object_surface() {
     );
 
     let opened = open_backup(written.file, passphrase).unwrap();
+    assert_eq!(opened.wallet_list(), Some(wallets()));
     let restored = restore(opened, PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     let again = unlock(
         PASSWORD.to_vec(),
@@ -524,4 +526,18 @@ fn the_failure_count_is_read_by_the_core_and_damaged_state_reads_as_the_most() {
     for damaged in [Vec::new(), vec![0xff; 47], vec![0; 46]] {
         assert_eq!(attempt_failures(damaged), u32::MAX);
     }
+}
+
+/// A valid wallet list: Main at account 0.
+fn wallets() -> Vec<u8> {
+    let mut out = vec![0u8; 1040];
+    out[..5].copy_from_slice(b"VGWL\x01");
+    out[6] = 1;
+    out[8..12].copy_from_slice(&1u32.to_be_bytes());
+    out[12] = 1;
+    out[16] = 1;
+    out[22..42].copy_from_slice(&[0x11; 20]);
+    out[42] = 4;
+    out[43..47].copy_from_slice(b"Main");
+    out
 }
