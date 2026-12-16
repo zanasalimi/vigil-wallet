@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { StyleSheet } from 'react-native';
 
+import { confirmHold } from '../../../test/fakes/hold';
 import { theme } from '../../theme';
 import { ChecksStep, type ChecksStepProps, type ChecksSummary } from './ChecksStep';
 
@@ -57,7 +58,7 @@ function setup(props: Partial<ChecksStepProps> = {}) {
 }
 
 describe('ChecksStep results', () => {
-  it('says Looks safe, shows what is sent and to whom in full, and offers a plain Sign', async () => {
+  it('says Looks safe, shows what is sent and to whom in full, and signs with a white hold', async () => {
     const { view, handlers } = setup();
     await render(view);
     expect(screen.getByText('Looks safe')).toBeOnTheScreen();
@@ -69,9 +70,11 @@ describe('ChecksStep results', () => {
     };
     expect(card.borderRadius).toBe(theme.radius.tile);
     expect(screen.getByText('About $0.03')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('checks-sign'));
-    expect(handlers.onSign).toHaveBeenCalled();
-    expect(screen.queryByTestId('checks-hold')).toBeNull();
+    expect(screen.getByText('Hold to sign')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('checks-hold'));
+    expect(handlers.onSign).not.toHaveBeenCalled();
+    await confirmHold('checks-hold');
+    expect(handlers.onSign).toHaveBeenCalledTimes(1);
   });
 
   it('keeps chain id, gas and raw data out of the first view', async () => {
@@ -85,7 +88,7 @@ describe('ChecksStep results', () => {
     expect(screen.getByText('0x02f86a')).toBeOnTheScreen();
   });
 
-  it('asks to check, lists why and needs a hold when the app raised a caution', async () => {
+  it('asks to check, lists why and needs a red hold when the app raised a caution', async () => {
     await render(
       setup({ view: { kind: 'result', outcome: 'caution' }, cautions: ['recipient_is_contract'] })
         .view,
@@ -93,7 +96,7 @@ describe('ChecksStep results', () => {
     expect(screen.getByText('Check this')).toBeOnTheScreen();
     expect(screen.getByTestId('checks-reasons')).toBeOnTheScreen();
     expect(screen.getByTestId('checks-hold')).toBeOnTheScreen();
-    expect(screen.queryByTestId('checks-sign')).toBeNull();
+    expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
   });
 
   it('never makes signing easier when the simulation could not answer', async () => {
@@ -102,7 +105,7 @@ describe('ChecksStep results', () => {
     expect(
       screen.getByText("Vigil couldn't simulate it. You can still send it if you're sure."),
     ).toBeOnTheScreen();
-    expect(screen.getByTestId('checks-hold')).toBeOnTheScreen();
+    expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
   });
 
   it('shows Blocked with a reason and what to do, and no way to sign', async () => {
@@ -110,19 +113,19 @@ describe('ChecksStep results', () => {
     expect(screen.getAllByText('Blocked').length).toBeGreaterThan(0);
     expect(screen.getByText('This looks like a drainer.')).toBeOnTheScreen();
     expect(screen.getByText('What to do instead')).toBeOnTheScreen();
-    expect(screen.queryByTestId('checks-sign')).toBeNull();
     expect(screen.queryByTestId('checks-hold')).toBeNull();
+    expect(screen.queryByText(/Hold to sign/)).toBeNull();
   });
 
   it('says signing failed and that nothing was sent, keeping the action available', async () => {
     await render(setup({ error: "Couldn't sign. Nothing was sent. Try again." }).view);
     expect(screen.getByText("Couldn't sign. Nothing was sent. Try again.")).toBeOnTheScreen();
-    expect(screen.getByTestId('checks-sign')).toBeEnabled();
+    expect(screen.getByTestId('checks-hold')).toBeEnabled();
   });
 
-  it('shows the sign button busy while the native sheet is up', async () => {
+  it('shows the hold busy while the native sheet is up', async () => {
     await render(setup({ signing: true }).view);
-    expect(screen.getByTestId('checks-sign')).toBeBusy();
+    expect(screen.getByTestId('checks-hold')).toBeBusy();
   });
 });
 
@@ -137,7 +140,6 @@ describe('ChecksStep scanning and the slow ladder', () => {
   it('shows how many sources are being asked and offers no way to sign yet', async () => {
     await render(setup({ view: { kind: 'scanning' } }).view);
     expect(screen.getByText('Checking with 2 sources')).toBeOnTheScreen();
-    expect(screen.queryByTestId('checks-sign')).toBeNull();
     expect(screen.queryByTestId('checks-hold')).toBeNull();
   });
 

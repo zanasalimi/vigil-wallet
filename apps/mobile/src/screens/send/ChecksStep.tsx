@@ -1,10 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
-import { Button } from '../../components/Button';
 import { Disclosure } from '../../components/Disclosure';
 import { Spinner } from '../../components/Spinner';
 import { Enter } from '../../components/Enter';
@@ -135,6 +134,8 @@ export function ChecksStep({
   const scanning = view.kind === 'scanning';
   const phase = useSlowOp({ running: scanning, timeoutMs: 15_000, attempt });
   const stuck = scanning && phase === 'stuck';
+  // A finished hold stays finished, so each attempt gets a fresh control for after the sheet.
+  const [attemptKey, setAttemptKey] = useState(0);
 
   // Fifteen seconds without an answer ends the scan; the result is "unavailable", which only
   // ever makes signing harder.
@@ -145,7 +146,8 @@ export function ChecksStep({
   const level = levelOf(view);
   const outcome = view.kind === 'result' ? view.outcome : null;
   const mood = scanning ? 'scan' : level === 'low' ? 'ok' : level === 'high' ? 'alarm' : 'warn';
-  const hold = outcome === 'caution' || outcome === 'unavailable';
+  // Every result that can be signed is held; one the checks could not clear is held on red.
+  const anyway = outcome === 'caution' || outcome === 'unavailable';
   const reasons = cautions
     .map((code) => reasonText(code)?.body)
     .filter((text): text is string => text !== undefined);
@@ -311,22 +313,18 @@ export function ChecksStep({
         />
       )}
 
-      {view.kind === 'blocked' || scanning ? null : hold ? (
+      {view.kind === 'blocked' || scanning ? null : (
         <HoldButton
+          key={attemptKey}
           verb="sign"
-          label={sendCopy.checks.holdToSign}
-          state={signing ? 'disabled' : 'default'}
-          onConfirm={onSign}
-          testID="checks-hold"
-        />
-      ) : (
-        <Button
-          label={sendCopy.checks.sign}
-          variant="confirm"
-          size="lg"
+          label={anyway ? sendCopy.checks.holdAnyway : sendCopy.checks.holdToSign}
+          variant={anyway ? 'destructive' : 'primary'}
           state={signing ? 'loading' : 'default'}
-          onPress={onSign}
-          testID="checks-sign"
+          onConfirm={() => {
+            setAttemptKey((key) => key + 1);
+            onSign();
+          }}
+          testID="checks-hold"
         />
       )}
     </View>

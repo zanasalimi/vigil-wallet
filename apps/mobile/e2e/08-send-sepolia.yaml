@@ -91,13 +91,12 @@ env:
     timeout: 20000
 - assertVisible: 0x0000.*0B0b
 - assertNotVisible: gwei
-- assertVisible:
-    id: checks-sign
-- tapOn:
-    id: checks-sign
+- longPressOn:
+    id: checks-hold
 
 # The native sheet: what leaves, to whom, and one clear way forward. It is the only place that
-# can sign, so everything is read from it and nothing from the JavaScript screen.
+# can sign, so everything is read from it and nothing from the JavaScript screen. Its checks land
+# one by one, and the hold works only once the status line says how they came out.
 - extendedWaitUntil:
     visible:
       id: sign-sheet
@@ -105,15 +104,20 @@ env:
 - assertVisible:
     id: sign-requester
     text: You
-- assertVisible:
-    id: sign-badge
-    text: Looks safe
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: All clear. Hold to sign.
+    timeout: 10000
 - assertVisible: 0x0000.*0B0b
-- assertVisible:
+- assertNotVisible:
     id: sign-confirm
-    text: Sign
-- tapOn:
-    id: sign-confirm
+- scrollUntilVisible:
+    element:
+      id: sign-hold
+    direction: DOWN
+- longPressOn:
+    id: sign-hold
 
 - runFlow:
     file: subflows/presence.yaml

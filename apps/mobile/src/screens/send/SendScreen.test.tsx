@@ -2,6 +2,7 @@ import { Linking } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { fakeReader } from '../../../test/fakes/reader';
+import { confirmHold } from '../../../test/fakes/hold';
 import { fakeSigner } from '../../../test/fakes/signer';
 import { accessWith, testAccount, testServices } from '../../../test/fakes/services';
 import { balanceKey } from '../../store/persona';
@@ -317,7 +318,7 @@ describe('SendScreen', () => {
     await toChecks();
     expect(screen.getByText('Looks safe')).toBeOnTheScreen();
     expect(wallet.signer.requests).toHaveLength(0);
-    await fireEvent.press(screen.getByTestId('checks-sign'));
+    await confirmHold('checks-hold');
     await settle();
     expect(wallet.signer.requests).toHaveLength(1);
     expect(wallet.signer.requests[0]?.chainId).toBe(11155111);
@@ -338,7 +339,7 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await toChecks();
-    await fireEvent.press(screen.getByTestId('checks-sign'));
+    await confirmHold('checks-hold');
     await settle();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
     await fireEvent.press(screen.getByTestId('sent-explorer'));
@@ -358,7 +359,7 @@ describe('SendScreen', () => {
     await toChecks();
     expect(screen.getByText("Couldn't check this transaction")).toBeOnTheScreen();
     expect(screen.getByTestId('checks-hold')).toBeOnTheScreen();
-    expect(screen.queryByTestId('checks-sign')).toBeNull();
+    expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
   });
 
   it('lists recent recipients from sends already made', async () => {
@@ -401,7 +402,7 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await toChecks();
-    await fireEvent.press(screen.getByTestId('checks-sign'));
+    await confirmHold('checks-hold');
     await settle();
     expect(screen.getByText("Couldn't sign. Nothing was sent. Try again.")).toBeOnTheScreen();
     expect(onSent).not.toHaveBeenCalled();
@@ -416,11 +417,11 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await toChecks();
-    await fireEvent.press(screen.getByTestId('checks-sign'));
+    await confirmHold('checks-hold');
     await settle();
     expect(screen.getByTestId('checks-blocked')).toBeOnTheScreen();
     expect(screen.getByText(/Its code was swapped after Vigil checked it/)).toBeOnTheScreen();
-    expect(screen.queryByTestId('checks-sign')).toBeNull();
+    expect(screen.queryByTestId('checks-hold')).toBeNull();
   });
 
   it('keeps the user on the checks screen when they cancel in the sheet', async () => {
@@ -429,10 +430,10 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await toChecks();
-    await fireEvent.press(screen.getByTestId('checks-sign'));
+    await confirmHold('checks-hold');
     await settle();
     expect(onSent).not.toHaveBeenCalled();
-    expect(screen.getByTestId('checks-sign')).toBeEnabled();
+    expect(screen.getByTestId('checks-hold')).toBeEnabled();
   });
 
   it('turns Review off while offline', async () => {
