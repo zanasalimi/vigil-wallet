@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
-import { theme } from '../theme';
+import { riseIn, riseOut } from '../motion/rise';
+import { surfaces, theme } from '../theme';
 import { Banner, bannerVariants, type BannerVariant } from './Banner';
 
 const background: Record<BannerVariant, string> = {
@@ -32,6 +33,26 @@ describe('Banner variants', () => {
     expect(screen.getByText('Title here')).toBeOnTheScreen();
     expect(screen.getByText('One line of detail.')).toBeOnTheScreen();
     expect(screen.getByTestId('banner')).toHaveStyle({ backgroundColor: background[variant] });
+  });
+
+  it('is a 24 point card with a 40 point icon disc', async () => {
+    await render(<Banner variant="warning" title="Title here" message="Detail." />);
+    expect(screen.getByTestId('banner')).toHaveStyle({ borderRadius: theme.radius.tile });
+  });
+
+  it.each([
+    ['info', theme.color.text.secondary],
+    ['warning', surfaces.warningText],
+    ['danger', surfaces.dangerText],
+  ] as const)('%s tints its body line to suit the banner', async (variant, color) => {
+    await render(<Banner variant={variant} title="Title here" message="Detail." />);
+    expect(screen.getByText('Detail.')).toHaveStyle({ color });
+  });
+
+  it('rises in and lifts out, like the kit banner slot', async () => {
+    await render(<Banner variant="info" title="Title here" message="Detail." />);
+    expect(screen.getByTestId('banner')).toHaveProp('entering', riseIn);
+    expect(screen.getByTestId('banner')).toHaveProp('exiting', riseOut);
   });
 
   it.each(bannerVariants)('%s names its kind in words, not colour alone', async (variant) => {
@@ -132,6 +153,33 @@ describe('Banner action', () => {
     expect(screen.getByText('Title here')).toBeOnTheScreen();
   });
 
+  it('draws the action as a small secondary pill button', async () => {
+    await render(
+      <Banner variant="info" title="T" message="M" actionLabel="Turn on" onAction={jest.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Turn on' })).toHaveStyle({
+      minHeight: theme.size['button-sm'],
+      backgroundColor: theme.color.action.secondary,
+    });
+  });
+
+  it('presses as one control when it is a link', async () => {
+    const onAction = jest.fn();
+    await render(
+      <Banner
+        variant="backup"
+        title="Back up"
+        message="Takes a minute."
+        actionLabel="Back up now"
+        onAction={onAction}
+        link
+      />,
+    );
+    await fireEvent.press(screen.getByRole('button'));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
   it('swaps the action for a spinner while it works and refuses a second press', async () => {
     const onAction = jest.fn();
     await render(
@@ -147,8 +195,7 @@ describe('Banner action', () => {
     const action = screen.getByRole('button', { name: 'Retry' });
     expect(action).toBeBusy();
     expect(action).toBeDisabled();
-    expect(screen.getByTestId('banner-spinner', { includeHiddenElements: true })).toBeOnTheScreen();
-    expect(screen.queryByText('Retry')).toBeNull();
+    expect(screen.getByTestId('button-spinner', { includeHiddenElements: true })).toBeOnTheScreen();
     await fireEvent.press(action);
     expect(onAction).not.toHaveBeenCalled();
   });
@@ -162,13 +209,23 @@ describe('Banner action', () => {
     await render(
       <Banner variant="info" title="T" message="M" actionLabel="Fix it" onAction={jest.fn()} />,
     );
-    expect(screen.getByRole('button', { name: 'Fix it' })).toHaveStyle({
-      minHeight: theme.size['touch-min-ios'],
+    expect(screen.getByRole('button', { name: 'Fix it' })).toHaveProp('hitSlop', {
+      top: 4,
+      bottom: 4,
+      left: 4,
+      right: 4,
     });
   });
 });
 
 describe('Banner dismissal', () => {
+  it('dismisses with a small clear close button, not a letter', async () => {
+    await render(<Banner variant="info" title="T" message="M" onDismiss={jest.fn()} />);
+    const close = screen.getByRole('button', { name: 'Dismiss' });
+    expect(close).toHaveStyle({ width: 36, height: 36, backgroundColor: 'transparent' });
+    expect(screen.queryByText('×')).toBeNull();
+  });
+
   it.each(['info', 'warning'] as const)('%s can be dismissed', async (variant) => {
     const onDismiss = jest.fn();
     await render(<Banner variant={variant} title="T" message="M" onDismiss={onDismiss} />);

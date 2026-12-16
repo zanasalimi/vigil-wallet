@@ -1,12 +1,16 @@
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
-import { theme } from '../theme';
+import { riseIn, riseOut } from '../motion/rise';
+import { surfaces, theme } from '../theme';
 import { liveRegion, useAnnounceChange } from './a11y';
 import { AppText } from './AppText';
+import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
-import { minTouchTarget } from './metrics';
-import { Spinner } from './Spinner';
+import { IconButton } from './IconButton';
+import { bannerDisc } from './metrics';
+import { usePressPhysics } from './motion';
 
 export const bannerVariants = [
   'info',
@@ -27,9 +31,9 @@ interface BannerBase {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
-  /** Makes the whole banner the button, with a chevron instead of the action text. */
+  /** Makes the whole banner the button, with a chevron instead of the action button. */
   link?: boolean;
-  /** The action is working: it shows a spinner, says so to a screen reader and cannot be pressed again. */
+  /** The action is working: its button spins, says so to a screen reader and cannot be pressed again. */
   loading?: boolean;
   testID?: string;
 }
@@ -50,78 +54,45 @@ interface Look {
   background: string;
   iconBackground: string;
   iconForeground: string;
+  /** The line under the title is tinted to suit the banner; plain information stays grey. */
+  body: string;
   alert: boolean;
 }
 
+const neutral = {
+  background: theme.color.background['surface-1'],
+  iconBackground: theme.color.background['surface-3'],
+  iconForeground: theme.color.text.primary,
+  body: theme.color.text.secondary,
+} as const;
+
+const warn = {
+  background: theme.color.status['warning-bg'],
+  iconBackground: theme.color.status.warning,
+  iconForeground: theme.color.text.inverse,
+  body: surfaces.warningText,
+} as const;
+
+const danger = {
+  background: theme.color.status['danger-bg'],
+  iconBackground: theme.color.status.danger,
+  iconForeground: theme.color.action['on-destructive'],
+  body: surfaces.dangerText,
+} as const;
+
 const looks: Readonly<Record<BannerVariant, Look>> = {
-  info: {
-    name: 'Information',
-    icon: 'info',
-    background: theme.color.background['surface-1'],
-    iconBackground: theme.color.background['surface-3'],
-    iconForeground: theme.color.text.primary,
-    alert: false,
-  },
-  warning: {
-    name: 'Warning',
-    icon: 'alert',
-    background: theme.color.status['warning-bg'],
-    iconBackground: theme.color.status.warning,
-    iconForeground: theme.color.text.inverse,
-    alert: false,
-  },
-  danger: {
-    name: 'Danger',
-    icon: 'alert',
-    background: theme.color.status['danger-bg'],
-    iconBackground: theme.color.status.danger,
-    iconForeground: theme.color.action['on-destructive'],
-    alert: true,
-  },
-  backup: {
-    name: 'Backup needed',
-    icon: 'key',
-    background: theme.color.status['warning-bg'],
-    iconBackground: theme.color.status.warning,
-    iconForeground: theme.color.text.inverse,
-    alert: false,
-  },
-  'limited-protection': {
-    name: 'Limited protection',
-    icon: 'alert',
-    background: theme.color.status['warning-bg'],
-    iconBackground: theme.color.status.warning,
-    iconForeground: theme.color.text.inverse,
-    alert: true,
-  },
+  info: { ...neutral, name: 'Information', icon: 'info', alert: false },
+  warning: { ...warn, name: 'Warning', icon: 'alert', alert: false },
+  danger: { ...danger, name: 'Danger', icon: 'alert', alert: true },
+  backup: { ...warn, name: 'Backup needed', icon: 'key', alert: false },
+  'limited-protection': { ...warn, name: 'Limited protection', icon: 'alert', alert: true },
   // A phone that may be compromised cannot be dismissed: hiding it would hide the risk.
-  device: {
-    name: 'Device',
-    icon: 'secWarn',
-    background: theme.color.status['danger-bg'],
-    iconBackground: theme.color.status.danger,
-    iconForeground: theme.color.action['on-destructive'],
-    alert: true,
-  },
-  'delay-note': {
-    name: 'Delay',
-    icon: 'timer',
-    background: theme.color.background['surface-1'],
-    iconBackground: theme.color.background['surface-3'],
-    iconForeground: theme.color.text.primary,
-    alert: false,
-  },
-  permission: {
-    name: 'Permission needed',
-    icon: 'bellOff',
-    background: theme.color.status['warning-bg'],
-    iconBackground: theme.color.status.warning,
-    iconForeground: theme.color.text.inverse,
-    alert: false,
-  },
+  device: { ...danger, name: 'Device', icon: 'secWarn', alert: true },
+  'delay-note': { ...neutral, name: 'Delay', icon: 'timer', alert: false },
+  permission: { ...warn, name: 'Permission needed', icon: 'bellOff', alert: false },
 };
 
-const iconSize = theme.size['button-md'] - theme.space['2'];
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function Banner({
   variant,
@@ -136,17 +107,18 @@ export function Banner({
 }: BannerProps) {
   const look = looks[variant];
   const spoken = `${look.name}. ${title}. ${message}`;
+  const physics = usePressPhysics({ soft: true });
   useAnnounceChange(spoken);
   const content = (
     <>
       <View style={[styles.icon, { backgroundColor: look.iconBackground }]}>
-        <Icon name={look.icon} size={theme.size['icon-md']} color={look.iconForeground} />
+        <Icon name={look.icon} size={theme.size['icon-field']} color={look.iconForeground} />
       </View>
       <View style={styles.text}>
         <AppText variant="callout" weight="600">
           {title}
         </AppText>
-        <AppText variant="callout" color="secondary">
+        <AppText variant="subhead" style={{ color: look.body }}>
           {message}
         </AppText>
       </View>
@@ -157,60 +129,55 @@ export function Banner({
     accessibilityRole: look.alert ? ('alert' as const) : undefined,
     ...liveRegion(look.alert ? 'assertive' : 'polite'),
   };
+  const motion = { entering: riseIn, exiting: riseOut } as const;
 
   // A link banner is one button, as in the design system; the chevron only hints at it.
   if (link && actionLabel !== undefined && onAction !== undefined) {
     return (
-      <Pressable
+      <AnimatedPressable
         testID={testID}
+        {...motion}
         {...liveRegion(look.alert ? 'assertive' : 'polite')}
         accessibilityRole="button"
         accessibilityLabel={`${actionLabel}. ${look.name}. ${title}. ${message}`}
         onPress={onAction}
-        style={[container, styles.pressable]}
+        onLayout={physics.onLayout}
+        onPressIn={physics.pressIn}
+        onPressOut={physics.pressOut}
+        style={[container, physics.style]}
       >
         {content}
-        <Icon name="chevR" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
-      </Pressable>
+        <Icon name="chevR" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+      </AnimatedPressable>
     );
   }
 
   return (
-    <View testID={testID} {...live} style={container}>
+    <Animated.View testID={testID} {...motion} {...live} style={container}>
       <View accessible accessibilityLabel={spoken} style={styles.group}>
         {content}
       </View>
       {actionLabel !== undefined && onAction !== undefined ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-          accessibilityState={{ busy: loading, disabled: loading }}
-          disabled={loading}
+        <Button
+          label={actionLabel}
+          variant="secondary"
+          size="sm"
+          width="auto"
+          state={loading ? 'loading' : 'default'}
           onPress={onAction}
-          style={styles.action}
-        >
-          {loading ? (
-            <Spinner size={theme.size['icon-sm']} testID="banner-spinner" />
-          ) : (
-            <AppText variant="subhead" weight="600">
-              {actionLabel}
-            </AppText>
-          )}
-        </Pressable>
+        />
       ) : null}
       {onDismiss === undefined ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={componentCopy.banner.dismiss}
+        <IconButton
+          icon="close"
+          label={componentCopy.banner.dismiss}
+          size="sm"
+          tone="clear"
           onPress={onDismiss}
-          style={styles.action}
-        >
-          <AppText variant="headline" color="secondary" importantForAccessibility="no">
-            {'×'}
-          </AppText>
-        </Pressable>
+          testID="banner-dismiss"
+        />
       )}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -220,14 +187,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.space['3'],
-    padding: theme.space['4'],
-    borderRadius: theme.radius.lg,
+    // The kit leaves a little less room on the right, where the button or chevron sits.
+    paddingVertical: theme.space['3'],
+    paddingLeft: theme.space['3.5'],
+    paddingRight: theme.space['3'],
+    borderRadius: theme.radius.tile,
   },
-  pressable: { minHeight: minTouchTarget() },
   icon: {
-    width: iconSize,
-    height: iconSize,
-    borderRadius: iconSize / 2,
+    width: bannerDisc,
+    height: bannerDisc,
+    borderRadius: bannerDisc / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -239,10 +208,4 @@ const styles = StyleSheet.create({
     gap: theme.space['3'],
   },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
-  action: {
-    minHeight: minTouchTarget(),
-    minWidth: minTouchTarget(),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

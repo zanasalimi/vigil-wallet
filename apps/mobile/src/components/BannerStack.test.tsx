@@ -71,6 +71,22 @@ describe('BannerStack', () => {
     expect(haptic).toHaveBeenCalledTimes(1);
   });
 
+  it('makes room for a banner on the smooth spring', async () => {
+    await render(<BannerStack banners={[make('w', 'warning')]} />);
+    const layout = screen.getByTestId('banner-stack').props.layout as {
+      stiffnessV?: number;
+      dampingV?: number;
+    };
+    expect(layout.stiffnessV).toBe(320);
+    expect(layout.dampingV).toBe(32);
+  });
+
+  it('does not slide the stack under reduced motion', async () => {
+    setReduceMotion(true);
+    await render(<BannerStack banners={[make('w', 'warning')]} />);
+    expect(screen.getByTestId('banner-stack').props.layout).toBeUndefined();
+  });
+
   it('still lays out under reduced motion', async () => {
     setReduceMotion(true);
     await render(<BannerStack banners={[make('w', 'warning'), make('i', 'info')]} />);

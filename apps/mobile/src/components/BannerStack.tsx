@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
 import { spring, theme } from '../theme';
@@ -10,7 +10,8 @@ import { haptic } from './haptics';
 import { minTouchTarget } from './metrics';
 import { useReducedMotion } from './useReducedMotion';
 
-const gentle = spring('gentle');
+// What sits below a banner slides to its new place on the smooth spring when one appears or leaves.
+const smooth = spring('smooth');
 
 // Danger first, because it can mean funds are at risk; plain information is last.
 const priority: readonly BannerVariant[] = [
@@ -40,7 +41,7 @@ const urgent: ReadonlySet<BannerVariant> = new Set(['danger', 'device', 'limited
 
 /**
  * Shows the most urgent banner only and folds the rest behind a "{n} more" row, on every screen
- * size. A new urgent banner buzzes once; the stack settles to its new height on the gentle spring.
+ * size. A new urgent banner buzzes once; the stack settles to its new height on the smooth spring.
  */
 export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackProps) {
   const reduced = useReducedMotion();
@@ -62,22 +63,15 @@ export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackPro
     ? {}
     : {
         layout: LinearTransition.springify()
-          .stiffness(gentle.stiffness)
-          .damping(gentle.damping)
-          .mass(gentle.mass),
+          .stiffness(smooth.stiffness)
+          .damping(smooth.damping)
+          .mass(smooth.mass),
       };
 
   return (
     <Animated.View testID={testID} {...reflow} style={styles.stack}>
       {visible.map((banner) => (
-        <Animated.View
-          key={banner.id}
-          entering={reduced ? FadeIn.duration(0) : FadeIn}
-          exiting={reduced ? FadeOut.duration(0) : FadeOut}
-          {...reflow}
-        >
-          <Banner {...banner} testID={`banner-${banner.id}`} />
-        </Animated.View>
+        <Banner key={banner.id} {...banner} testID={`banner-${banner.id}`} />
       ))}
       {rest.length === 0 ? null : (
         <Pressable
