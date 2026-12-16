@@ -48,7 +48,8 @@ describe('HoldButton hold timing', () => {
       await jest.advanceTimersByTimeAsync(holdMs * 2);
     });
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(haptic).not.toHaveBeenCalled();
+    expect(haptic).not.toHaveBeenCalledWith('success');
+    expect(haptic).not.toHaveBeenCalledWith('hold-tick');
   });
 
   it('does not confirm when released just before the full duration', async () => {
@@ -72,7 +73,40 @@ describe('HoldButton hold timing', () => {
       await jest.advanceTimersByTimeAsync(holdMs * 2);
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(haptic).toHaveBeenCalledWith('hold-complete');
+    expect(haptic).toHaveBeenCalledWith('success');
+  });
+
+  it('taps lightly as the hold starts and softly at each quarter, three times before the finish', async () => {
+    await render(<HoldButton onConfirm={jest.fn()} />);
+    const button = screen.getByRole('button');
+    await fireEvent(button, 'pressIn');
+    expect(haptic).toHaveBeenCalledWith('primary-press');
+    expect(haptic).not.toHaveBeenCalledWith('hold-tick');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(holdMs / 4);
+    });
+    expect(haptic).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(holdMs / 2);
+    });
+    expect(jest.mocked(haptic).mock.calls.filter(([event]) => event === 'hold-tick')).toHaveLength(
+      3,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(holdMs / 4);
+    });
+    expect(haptic).toHaveBeenLastCalledWith('success');
+  });
+
+  it('stops ticking when the hold is let go', async () => {
+    await render(<HoldButton onConfirm={jest.fn()} />);
+    const button = await press(holdMs / 4 + 10);
+    await fireEvent(button, 'pressOut');
+    jest.mocked(haptic).mockClear();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(holdMs * 2);
+    });
+    expect(haptic).not.toHaveBeenCalled();
   });
 
   it('starts over after a cancelled hold instead of resuming', async () => {
@@ -144,12 +178,12 @@ describe('HoldButton labels and progress', () => {
 
   it('draws progress as a fill inside the button', async () => {
     await render(<HoldButton onConfirm={jest.fn()} state="holding" />);
-    expect(screen.getByTestId('hold-progress')).toHaveStyle({ width: '60%' });
+    expect(screen.getByTestId('hold-progress')).toHaveStyle({ transform: [{ scaleX: 0.6 }] });
   });
 
   it('starts with an empty fill', async () => {
     await render(<HoldButton onConfirm={jest.fn()} />);
-    expect(screen.getByTestId('hold-progress')).toHaveStyle({ width: '0%' });
+    expect(screen.getByTestId('hold-progress')).toHaveStyle({ transform: [{ scaleX: 0 }] });
   });
 });
 
@@ -222,7 +256,7 @@ describe('HoldButton accessibility', () => {
       });
       await fireEvent.press(button);
       expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(haptic).toHaveBeenCalledWith('hold-complete');
+      expect(haptic).toHaveBeenCalledWith('success');
     });
 
     it('disarms if the second step never comes', async () => {

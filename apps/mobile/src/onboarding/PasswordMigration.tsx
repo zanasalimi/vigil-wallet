@@ -71,7 +71,12 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
       case 'mismatch':
         // The field words these under itself and rattles; saying them again here would be a second message.
         return;
-      default:
+      case 'cancelled':
+      case 'failed':
+      case 'locked_out':
+      case 'unlocked':
+      case 'wrong':
+        // Anything else fails closed: the old PIN still works and the toast says so.
         refuse('failed');
     }
   }

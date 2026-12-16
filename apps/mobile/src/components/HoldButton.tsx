@@ -4,16 +4,19 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
-import { theme } from '../theme';
-import { AppText, type TextVariant } from './AppText';
+import { reduceMotion } from '../motion/reduceMotion';
+import { spring, theme } from '../theme';
+import type { TextVariant } from './AppText';
 import { buttonColors } from './Button';
 import { haptic } from './haptics';
 import { hitSlopFor, holdDurationMs, holdFillOpacity, holdPreviewProgress } from './metrics';
 import { DotMatrix } from './DotMatrix';
+import { MorphText } from './MorphText';
 import { settle, useShake, usePressPhysics } from './motion';
 import { Spinner } from './Spinner';
 import { announce, useAssistiveTechnology } from './a11y';
@@ -48,6 +51,9 @@ const dimensions: Readonly<
   md: { height: theme.size['button-md'], paddingX: theme.space['5'], type: 'body' },
 };
 
+// The kit ticks at every quarter of the hold, three times before the finish.
+const holdTicks = 4;
+const finishScale = 0.97;
 const armWindowMs = 5000;
 // An activation can arrive as both an accessibility action and a press; one gesture must
 // never arm and sign.
@@ -75,6 +81,7 @@ export function HoldButton({
   const [armed, setArmed] = useState(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tickTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const lastAdvance = useRef(0);
   // The timer outlives the render that started it, so it must call the latest handler.
   const onConfirmRef = useRef(onConfirm);
@@ -82,7 +89,11 @@ export function HoldButton({
     onConfirmRef.current = onConfirm;
   }, [onConfirm]);
   const progress = useSharedValue(state === 'holding' ? holdPreviewProgress : 0);
-  const fillStyle = useAnimatedStyle(() => ({ width: `${String(progress.value * 100)}%` }));
+  // The fill grows from the left edge as a scale, not a width, so it never triggers a layout.
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: progress.value }] }));
+  // The kit squashes the finished button to 97 percent and lets it spring back.
+  const finish = useSharedValue(1);
+  const finishStyle = useAnimatedStyle(() => ({ transform: [{ scale: finish.value }] }));
 
   // The button shakes once on entering `error`, with the error haptic; reduced motion flashes.
   useEffect(() => {
@@ -100,6 +111,8 @@ export function HoldButton({
     if (armTimer.current !== null) clearTimeout(armTimer.current);
     holdTimer.current = null;
     armTimer.current = null;
+    tickTimers.current.forEach(clearTimeout);
+    tickTimers.current = [];
   }, []);
 
   useEffect(() => clearTimers, [clearTimers]);
@@ -108,14 +121,28 @@ export function HoldButton({
     clearTimers();
     setArmed(false);
     setPhase('confirmed');
-    haptic('hold-complete');
+    haptic('success');
+    if (!reduceMotion.value) {
+      finish.value = finishScale;
+      finish.value = withSpring(1, spring('bouncy'));
+    }
     onConfirmRef.current();
-  }, [clearTimers]);
+  }, [clearTimers, finish]);
 
   function handlePressIn() {
     physics.pressIn();
     if (inert || phase !== 'idle') return;
+    haptic('primary-press');
     setPhase('holding');
+    // A soft tick at each quarter tells the thumb how far along it is.
+    tickTimers.current = [1, 2, 3].map((quarter) =>
+      setTimeout(
+        () => {
+          haptic('hold-tick');
+        },
+        (holdDurationMs * quarter) / holdTicks,
+      ),
+    );
     progress.value = withTiming(1, { duration: holdDurationMs, easing: Easing.linear });
     holdTimer.current = setTimeout(confirm, holdDurationMs);
   }
@@ -176,65 +203,73 @@ export function HoldButton({
 
   return (
     <Animated.View style={shaker.style}>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={visibleLabel}
-        accessibilityHint={hint}
-        accessibilityActions={[{ name: 'activate', label: actionLabel }]}
-        onAccessibilityAction={handleAction}
-        accessibilityState={{ disabled: inert, busy: state === 'loading' || confirmed }}
-        disabled={inert}
-        hitSlop={hitSlopFor(height)}
-        onLayout={physics.onLayout}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={handlePress}
-        // Sliding off the button counts as releasing it, so a drifting thumb cancels the hold.
-        pressRetentionOffset={0}
-        style={[
-          styles.base,
-          {
-            minHeight: height,
-            borderRadius: height / 2,
-            paddingHorizontal: paddingX,
-            backgroundColor: palette.background,
-            opacity: state === 'disabled' ? theme.opacity.disabled : 1,
-          },
-        ]}
-      >
-        <Animated.View style={[styles.fill, physics.style]} pointerEvents="none">
-          <Animated.View
-            testID="hold-progress"
-            style={[
-              styles.bar,
-              {
-                backgroundColor: palette.foreground,
-                opacity:
-                  variant === 'destructive' ? holdFillOpacity.destructive : holdFillOpacity.primary,
-              },
-              fillStyle,
-            ]}
-          />
-        </Animated.View>
-        <View style={styles.ring} pointerEvents="none">
-          {state === 'loading' ? (
-            <Spinner testID="hold-spinner" color={ringColor} />
-          ) : (
-            <DotMatrix
-              testID="hold-ring"
-              pattern={confirmed ? 'check' : 'ring'}
-              progress={progress}
-              size={ringSize}
-              color={ringColor}
-              floor={0.18}
+      <Animated.View style={[finishStyle, physics.style]}>
+        <Pressable
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityLabel={visibleLabel}
+          accessibilityHint={hint}
+          accessibilityActions={[{ name: 'activate', label: actionLabel }]}
+          onAccessibilityAction={handleAction}
+          accessibilityState={{ disabled: inert, busy: state === 'loading' || confirmed }}
+          disabled={inert}
+          hitSlop={hitSlopFor(height)}
+          onLayout={physics.onLayout}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          onPress={handlePress}
+          // Sliding off the button counts as releasing it, so a drifting thumb cancels the hold.
+          pressRetentionOffset={0}
+          style={[
+            styles.base,
+            {
+              minHeight: height,
+              borderRadius: height / 2,
+              paddingHorizontal: paddingX,
+              backgroundColor: palette.background,
+              opacity: state === 'disabled' ? theme.opacity.disabled : 1,
+            },
+          ]}
+        >
+          <Animated.View style={styles.fill} pointerEvents="none">
+            <Animated.View
+              testID="hold-progress"
+              style={[
+                styles.bar,
+                {
+                  backgroundColor: palette.foreground,
+                  opacity:
+                    variant === 'destructive'
+                      ? holdFillOpacity.destructive
+                      : holdFillOpacity.primary,
+                },
+                fillStyle,
+              ]}
             />
-          )}
-        </View>
-        <AppText variant={type} weight="600" style={[styles.label, { color: palette.foreground }]}>
-          {visibleLabel}
-        </AppText>
-      </Pressable>
+          </Animated.View>
+          <View style={styles.ring} pointerEvents="none">
+            {state === 'loading' ? (
+              <Spinner testID="hold-spinner" color={ringColor} />
+            ) : (
+              <DotMatrix
+                testID="hold-ring"
+                pattern={confirmed ? 'check' : 'ring'}
+                progress={progress}
+                size={ringSize}
+                color={ringColor}
+                floor={0.18}
+              />
+            )}
+          </View>
+          <MorphText
+            variant={type}
+            weight="600"
+            style={[styles.label, { color: palette.foreground }]}
+          >
+            {visibleLabel}
+          </MorphText>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -251,7 +286,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fill: StyleSheet.absoluteFill,
-  bar: { height: '100%' },
+  bar: { height: '100%', transformOrigin: 'left', width: '100%' },
   ring: { height: ringSize, width: ringSize },
   label: { flexShrink: 1, textAlign: 'center' },
 });

@@ -8,7 +8,7 @@ export type HapticEvent =
   | 'success'
   | 'warning'
   | 'error'
-  | 'hold-complete'
+  | 'hold-tick'
   | 'swipe-armed'
   | 'swipe-disarmed';
 
@@ -23,7 +23,7 @@ const ios: Readonly<Record<HapticEvent, Pulse>> = {
   success: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
   warning: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
   error: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
-  'hold-complete': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
+  'hold-tick': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft),
   'swipe-armed': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid),
   'swipe-disarmed': () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft),
 };
@@ -35,7 +35,9 @@ const android: Readonly<Record<HapticEvent, Pulse | null>> = {
   success: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm),
   warning: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Reject),
   error: () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Reject),
-  'hold-complete': () => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press),
+  // A quarter tick is a soft touch on iOS; on Android the weak motors would turn four of them
+  // into a buzz, so the kit skips it there.
+  'hold-tick': null,
   // The threshold constants (API 34) are not in this version of expo-haptics, so Android stays
   // silent here, which is also what the spec says for older releases.
   'swipe-armed': null,
