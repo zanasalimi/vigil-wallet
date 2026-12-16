@@ -62,7 +62,8 @@ const styles = StyleSheet.create({
     padding: theme.space['6'],
   },
   guardian: { marginBottom: theme.space['2'] },
-  // An auto-width button aligns itself to the start, so it needs its own centred slot.
-  action: { alignItems: 'center', alignSelf: 'stretch' },
+  // An auto-width button aligns itself to the start of the cross axis, which would pin it to the left
+  // of a column; in a row the same alignment is vertical and the slot centres it.
+  action: { flexDirection: 'row', justifyContent: 'center', alignSelf: 'stretch' },
   center: { textAlign: 'center' },
 });

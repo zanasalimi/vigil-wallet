@@ -25,7 +25,8 @@ describe('EmptyState', () => {
   it('centres its action under the text', async () => {
     await render(<EmptyState title="t" body="b" actionLabel="Receive" onAction={jest.fn()} />);
     const slot = screen.getByRole('button', { name: 'Receive' }).parent;
-    expect(slot).toHaveStyle({ alignItems: 'center' });
+    // The button aligns itself to the start of the cross axis, so the slot centres along the main one.
+    expect(slot).toHaveStyle({ flexDirection: 'row', justifyContent: 'center' });
   });
 
   it('marks the title as a header and leaves out an empty body', async () => {
