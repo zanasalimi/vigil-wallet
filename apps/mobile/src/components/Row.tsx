@@ -26,6 +26,7 @@ import { haptic } from './haptics';
 import { Icon } from './Icon';
 import {
   rowBleed,
+  rowDenseHeight,
   rowSettingHeight,
   rowTallHeight,
   swipeArmFraction,
@@ -77,6 +78,8 @@ export interface RowProps {
   onRevoke?: () => void;
   /** `card` for rows inside a grouped surface, where a press has to lift past the card itself. */
   surface?: 'canvas' | 'card';
+  /** A 60 point row for a short list inside a card, where 68 would look loose. */
+  dense?: boolean;
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
   state?: RowState;
   /** For a row that opens or closes more rows below it; read out as expanded or collapsed. */
@@ -142,6 +145,7 @@ export function Row({
   state = 'default',
   expanded,
   surface = 'canvas',
+  dense = false,
   testID = 'row',
 }: RowProps) {
   const [livePressed, setLivePressed] = useState(false);
@@ -275,7 +279,7 @@ export function Row({
     // The swipe wrapper carries the bleed, or it would clip the row's own.
     swipeable ? styles.unbled : null,
     {
-      minHeight: grouped ? rowSettingHeight : rowTallHeight,
+      minHeight: grouped ? rowSettingHeight : dense ? rowDenseHeight : rowTallHeight,
       backgroundColor: pressed
         ? theme.color.background[surface === 'card' ? 'surface-2' : 'surface-1']
         : 'transparent',

@@ -155,6 +155,11 @@ describe('Row content by variant', () => {
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 68 });
   });
 
+  it('is 60 high when dense, as the rows of the review card are', async () => {
+    await render(<Row variant="transaction" title="Title" dense />);
+    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 60 });
+  });
+
   it.each(rowVariants)('%s is at least 58 high inside a group card', async (variant) => {
     await render(<Row variant={variant} title="Title" control="chevron" surface="card" />);
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 58 });

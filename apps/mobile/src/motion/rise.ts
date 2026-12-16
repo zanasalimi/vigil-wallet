@@ -232,3 +232,23 @@ export function stampIn(): LayoutAnimation {
     },
   };
 }
+
+/** A finished check's result slides in from this far to its left. */
+export const slideDistance = 8;
+
+export function slideIn(): LayoutAnimation {
+  'worklet';
+  if (reduceMotion.value) {
+    return {
+      initialValues: { opacity: 0 },
+      animations: { opacity: withTiming(1, { duration: reducedMotionDuration }) },
+    };
+  }
+  return {
+    initialValues: { opacity: 0, transform: [{ translateX: -slideDistance }] },
+    animations: {
+      opacity: withTiming(1, { duration: riseFadeMs }),
+      transform: [{ translateX: withSpring(0, spring('smooth')) }],
+    },
+  };
+}

@@ -6,6 +6,15 @@ import { confirmHold } from '../../../test/fakes/hold';
 import { theme } from '../../theme';
 import { ChecksStep, type ChecksStepProps, type ChecksSummary } from './ChecksStep';
 
+// The dot grids run a frame loop that the fake clock would spin through for the whole 15 second
+// ladder; their own tests cover the drawing, so here they only report which figure they show.
+jest.mock('../../components/DotMatrix', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    DotMatrix: ({ pattern }: { pattern: string }) => <View testID={`dots-${pattern}`} />,
+  };
+});
+
 jest.mock('../../components/useReducedMotion', () => ({
   useReducedMotion: () => false,
   useScreenReaderEnabled: () => false,
@@ -137,10 +146,11 @@ describe('ChecksStep scanning and the slow ladder', () => {
     jest.useRealTimers();
   });
 
-  it('shows how many sources are being asked and offers no way to sign yet', async () => {
+  it('shows how many sources are being asked and keeps the hold dimmed until they answer', async () => {
     await render(setup({ view: { kind: 'scanning' } }).view);
     expect(screen.getByText('Checking with 2 sources')).toBeOnTheScreen();
-    expect(screen.queryByTestId('checks-hold')).toBeNull();
+    expect(screen.getByTestId('checks-hold')).toBeDisabled();
+    expect(screen.getByText('Hold to sign')).toBeOnTheScreen();
   });
 
   it('explains at 2 s, then offers Keep waiting and Cancel at 10 s', async () => {
@@ -167,5 +177,55 @@ describe('ChecksStep scanning and the slow ladder', () => {
       jest.advanceTimersByTime(15_100);
     });
     expect(handlers.onTimeout).toHaveBeenCalled();
+  });
+});
+
+describe('ChecksStep rows and check lines', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('draws the token and network logos and says whose network gets the fee', async () => {
+    await render(setup().view);
+    expect(screen.getAllByTestId('token-avatar', { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.getByText('Paid to Sepolia, not to Vigil')).toBeOnTheScreen();
+    expect(screen.getByText('up to 0.0000252 ETH')).toBeOnTheScreen();
+  });
+
+  it('lists the checks while they run, each without a result yet', async () => {
+    await render(setup({ view: { kind: 'scanning' } }).view);
+    expect(screen.getByTestId('checks-list')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Simulated, checking')).toBeOnTheScreen();
+    expect(screen.queryByText('Answered')).toBeNull();
+    expect(screen.getAllByTestId('dots-scan', { includeHiddenElements: true })).toHaveLength(3);
+  });
+
+  it('lands each result in turn once the answer is in', async () => {
+    await render(setup().view);
+    expect(screen.queryByText('Answered')).toBeNull();
+    await act(() => {
+      jest.advanceTimersByTime(650);
+    });
+    expect(screen.getByText('Answered')).toBeOnTheScreen();
+    expect(screen.queryByText('Sent here before')).toBeNull();
+    await act(() => {
+      jest.advanceTimersByTime(480);
+    });
+    expect(screen.getByText('Sent here before')).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(480);
+    });
+    expect(screen.getByText('Plain transfer')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('dots-check', { includeHiddenElements: true })).toHaveLength(3);
+    expect(screen.queryByTestId('dots-scan', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('speaks every result as soon as the answer is in, whatever has landed on screen', async () => {
+    await render(setup().view);
+    expect(screen.getByLabelText('Simulated, Answered')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Address, Sent here before')).toBeOnTheScreen();
   });
 });

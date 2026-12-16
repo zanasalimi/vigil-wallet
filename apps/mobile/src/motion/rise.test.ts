@@ -14,6 +14,8 @@ import {
   riseDistance,
   riseIn,
   riseOut,
+  slideDistance,
+  slideIn,
   shrinkOut,
   stampIn,
 } from './rise';
@@ -157,5 +159,23 @@ describe('stampIn', () => {
       setReduceMotion(true);
     });
     expect(Object.keys(stampIn().animations)).toEqual(['opacity']);
+  });
+});
+
+describe('slideIn', () => {
+  it('brings a result in from eight points to the left, as the kit does for a finished check', () => {
+    const animation = slideIn();
+    expect(animation.initialValues).toEqual({
+      opacity: 0,
+      transform: [{ translateX: -slideDistance }],
+    });
+    expect(Object.keys(animation.animations)).toEqual(['opacity', 'transform']);
+  });
+
+  it('only fades under reduced motion', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
+    expect(Object.keys(slideIn().animations)).toEqual(['opacity']);
   });
 });

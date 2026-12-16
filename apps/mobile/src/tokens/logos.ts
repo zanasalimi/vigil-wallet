@@ -51,6 +51,11 @@ export interface AvatarLogos {
  * The pictures for a token's avatar. A token gets its logo only when the bundled list names it
  * at this address: a look-alike with the same symbol must not borrow the real one's face.
  */
+/** The picture of a network itself: its own logo, or the coin that stands for it (Ethereum and its test network). */
+export function networkLogoOf(chainId: number): ImageSourcePropType | undefined {
+  return networkLogos[chainId] ?? tokenLogos['ETH'];
+}
+
 export function avatarLogos(chainId: number, token: string | null, symbol: string): AvatarLogos {
   const networkLogo = networkLogos[chainId];
   if (token === null && networkLogo !== undefined && testNetworks.has(chainId)) {

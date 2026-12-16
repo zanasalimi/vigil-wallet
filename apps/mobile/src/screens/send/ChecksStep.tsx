@@ -1,26 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Disclosure } from '../../components/Disclosure';
+import { DotMatrix } from '../../components/DotMatrix';
 import { Spinner } from '../../components/Spinner';
 import { Enter } from '../../components/Enter';
 import { GuardianMark } from '../../components/GuardianMark';
 import { HoldButton } from '../../components/HoldButton';
+import { haptic } from '../../components/haptics';
 import { Icon } from '../../components/Icon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { RiskBadge, type RiskLevel } from '../../components/RiskBadge';
 import { Row } from '../../components/Row';
+import { tokenLogoSizeSmall } from '../../components/metrics';
 import { TokenAvatar } from '../../components/TokenAvatar';
+import { useReducedMotion } from '../../components/useReducedMotion';
 import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
+import { slideIn } from '../../motion/rise';
 import type { CheckOutcome } from '../../send/checks';
 import type { NetworkFeeText } from '../../send/feeText';
 import { reasonText } from '../../signing/reasons';
 import type { ClientCaution } from '../../signing/signer';
 import { theme } from '../../theme';
+import { avatarLogos, networkLogoOf } from '../../tokens/logos';
+import { useRevealedChecks } from './useRevealedChecks';
 
 export type ChecksView =
   | { kind: 'scanning' }
@@ -83,24 +91,63 @@ function badgeLabel(view: ChecksView): string {
 
 type Mark = 'ok' | 'warn';
 
-function Check({ label, value, mark }: { label: string; value: string; mark: Mark }) {
+const checkDotSize = 26;
+
+interface CheckLineProps {
+  label: string;
+  value: string;
+  mark: Mark;
+  /** The answer is known, so a screen reader hears it now. */
+  resolved: boolean;
+  /** The line has had its turn on screen: its dots have become a tick or a mark. */
+  landed: boolean;
+}
+
+/** A line of the checklist: dots that scan while it runs, then settle into a tick or a warning. */
+function CheckLine({ label, value, mark, resolved, landed }: CheckLineProps) {
+  const ink = !landed
+    ? theme.color.text.primary
+    : mark === 'ok'
+      ? theme.color.status.safe
+      : theme.color.status.warning;
   return (
-    <View style={styles.check} accessible accessibilityLabel={`${label}, ${value}`}>
-      <Icon
-        name={mark === 'ok' ? 'check' : 'alert'}
-        size={theme.size['icon-md']}
-        color={mark === 'ok' ? theme.color.status.safe : theme.color.status.warning}
+    <View
+      style={styles.check}
+      accessible
+      accessibilityLabel={`${label}, ${resolved ? value : sendCopy.checks.checking}`}
+    >
+      <DotMatrix
+        pattern={!landed ? 'scan' : mark === 'ok' ? 'check' : 'bang'}
+        size={checkDotSize}
+        color={ink}
+        floor={0.15}
       />
-      <AppText variant="body" style={styles.checkLabel}>
+      <AppText variant="callout" color={landed ? 'primary' : 'tertiary'} style={styles.checkLabel}>
         {label}
       </AppText>
-      <AppText
-        variant="subhead"
-        color="secondary"
-        style={mark === 'warn' ? { color: theme.color.status.warning } : undefined}
-      >
-        {value}
-      </AppText>
+      {landed ? (
+        <Animated.View entering={slideIn}>
+          <AppText
+            variant="subhead"
+            color="secondary"
+            style={mark === 'warn' ? { color: theme.color.status.warning } : undefined}
+          >
+            {value}
+          </AppText>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+
+function GasMark() {
+  return (
+    <View
+      style={styles.gas}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Icon name="gas" size={theme.size['icon-sm']} color={theme.color.text.primary} />
     </View>
   );
 }
@@ -143,11 +190,28 @@ export function ChecksStep({
     if (scanning && phase === 'timeout') onTimeout();
   }, [scanning, phase, onTimeout]);
 
+  const reduced = useReducedMotion();
+  const networkLogo = networkLogoOf(summary.technical.chainId);
   const level = levelOf(view);
   const outcome = view.kind === 'result' ? view.outcome : null;
   const mood = scanning ? 'scan' : level === 'low' ? 'ok' : level === 'high' ? 'alarm' : 'warn';
   // Every result that can be signed is held; one the checks could not clear is held on red.
   const anyway = outcome === 'caution' || outcome === 'unavailable';
+  const marks: readonly Mark[] = [
+    outcome === 'unavailable' ? 'warn' : 'ok',
+    summary.knownAddress === 'new' ? 'warn' : 'ok',
+    summary.plainTransfer ? 'ok' : 'warn',
+  ];
+  const landed = useRevealedChecks({
+    resolved: view.kind === 'result',
+    total: marks.length,
+    reduced,
+  });
+  const hapticFor = useRef(0);
+  useEffect(() => {
+    if (landed > hapticFor.current) haptic(marks[landed - 1] === 'ok' ? 'selection' : 'warning');
+    hapticFor.current = landed;
+  }, [landed, marks]);
   const reasons = cautions
     .map((code) => reasonText(code)?.body)
     .filter((text): text is string => text !== undefined);
@@ -189,12 +253,22 @@ export function ChecksStep({
         <View style={styles.card} testID="checks-card">
           <Row
             variant="transaction"
-            surface="card"
+            dense
             title={sendCopy.checks.youSend}
             {...(summary.recipientName === null
               ? {}
               : { subtitle: sendCopy.checks.receives(summary.recipientName) })}
-            leading={<TokenAvatar symbol={summary.symbol} />}
+            leading={
+              <TokenAvatar
+                size="sm"
+                symbol={summary.symbol}
+                {...avatarLogos(
+                  summary.technical.chainId,
+                  summary.technical.contract,
+                  summary.symbol,
+                )}
+              />
+            }
             value={`−${summary.amount}`}
             {...(summary.fiat === null ? {} : { subValue: summary.fiat })}
           />
@@ -205,55 +279,85 @@ export function ChecksStep({
             <AddressText address={summary.address} />
           </View>
           <Row
-            variant="setting"
-            surface="card"
+            variant="transaction"
+            dense
             title={sendCopy.checks.network}
+            leading={
+              <TokenAvatar
+                size="sm"
+                symbol={summary.networkName}
+                {...(networkLogo === undefined ? {} : { logo: networkLogo })}
+              />
+            }
             value={summary.networkName}
           />
           <Row
-            variant="setting"
-            surface="card"
+            variant="transaction"
+            dense
             title={sendCopy.checks.fee}
+            subtitle={sendCopy.checks.feePaidTo(summary.networkName)}
+            leading={<GasMark />}
             value={sendCopy.checks.feeValue(summary.fee.headline)}
+            subValue={summary.fee.exact}
           />
         </View>
       </Enter>
 
-      {view.kind === 'result' ? (
-        <Enter index={2}>
-          <View testID="checks-list" accessibilityRole="list">
-            <Check
-              label={sendCopy.checks.checkSimulated}
-              value={
-                outcome === 'unavailable'
-                  ? sendCopy.checks.checkSimulatedNo
-                  : sendCopy.checks.checkSimulatedOk
-              }
-              mark={outcome === 'unavailable' ? 'warn' : 'ok'}
-            />
-            <Check
-              label={sendCopy.checks.checkAddress}
-              value={
-                summary.knownAddress === 'book'
-                  ? sendCopy.checks.checkAddressBook
-                  : summary.knownAddress === 'sent'
-                    ? sendCopy.checks.checkAddressKnown
-                    : sendCopy.checks.checkAddressNew
-              }
-              mark={summary.knownAddress === 'new' ? 'warn' : 'ok'}
-            />
-            <Check
-              label={sendCopy.checks.checkTransfer}
-              value={
-                summary.plainTransfer
-                  ? sendCopy.checks.checkTransferPlain
-                  : sendCopy.checks.checkTransferContract
-              }
-              mark={summary.plainTransfer ? 'ok' : 'warn'}
-            />
-          </View>
-        </Enter>
-      ) : null}
+      {view.kind === 'blocked' ? null : (
+        <Disclosure label={sendCopy.checks.details}>
+          <Fact
+            label={sendCopy.checks.network}
+            value={`${summary.networkName} · ${String(summary.technical.chainId)}`}
+          />
+          <Fact label={sendCopy.checks.fee} value={summary.fee.exact} />
+          <Fact label={sendCopy.checks.gasLimit} value={summary.technical.gasLimit} />
+          <Fact label={sendCopy.checks.maxPrice} value={summary.technical.maxPrice} />
+          {summary.technical.contract === null ? null : (
+            <Fact label={sendCopy.checks.contract} value={summary.technical.contract} />
+          )}
+          <Fact label={sendCopy.checks.data} value={summary.technical.data} />
+        </Disclosure>
+      )}
+
+      {view.kind === 'blocked' ? null : (
+        <View testID="checks-list" accessibilityRole="list">
+          <CheckLine
+            label={sendCopy.checks.checkSimulated}
+            value={
+              outcome === 'unavailable'
+                ? sendCopy.checks.checkSimulatedNo
+                : sendCopy.checks.checkSimulatedOk
+            }
+            mark={marks[0] ?? 'ok'}
+            resolved={!scanning}
+            landed={landed > 0}
+          />
+          <CheckLine
+            label={sendCopy.checks.checkAddress}
+            value={
+              summary.knownAddress === 'book'
+                ? sendCopy.checks.checkAddressBook
+                : summary.knownAddress === 'sent'
+                  ? sendCopy.checks.checkAddressKnown
+                  : sendCopy.checks.checkAddressNew
+            }
+            mark={marks[1] ?? 'ok'}
+            resolved={!scanning}
+            landed={landed > 1}
+          />
+          <CheckLine
+            label={sendCopy.checks.checkTransfer}
+            value={
+              summary.plainTransfer
+                ? sendCopy.checks.checkTransferPlain
+                : sendCopy.checks.checkTransferContract
+            }
+            mark={marks[2] ?? 'ok'}
+            resolved={!scanning}
+            landed={landed > 2}
+          />
+        </View>
+      )}
 
       {outcome === 'unavailable' ? (
         <Banner
@@ -288,22 +392,6 @@ export function ChecksStep({
         </View>
       ) : null}
 
-      {view.kind === 'blocked' ? null : (
-        <Disclosure label={sendCopy.checks.details}>
-          <Fact
-            label={sendCopy.checks.network}
-            value={`${summary.networkName} · ${String(summary.technical.chainId)}`}
-          />
-          <Fact label={sendCopy.checks.fee} value={summary.fee.exact} />
-          <Fact label={sendCopy.checks.gasLimit} value={summary.technical.gasLimit} />
-          <Fact label={sendCopy.checks.maxPrice} value={summary.technical.maxPrice} />
-          {summary.technical.contract === null ? null : (
-            <Fact label={sendCopy.checks.contract} value={summary.technical.contract} />
-          )}
-          <Fact label={sendCopy.checks.data} value={summary.technical.data} />
-        </Disclosure>
-      )}
-
       {error === null ? null : (
         <Banner
           variant="danger"
@@ -313,13 +401,13 @@ export function ChecksStep({
         />
       )}
 
-      {view.kind === 'blocked' || scanning ? null : (
+      {view.kind === 'blocked' ? null : (
         <HoldButton
           key={attemptKey}
           verb="sign"
           label={anyway ? sendCopy.checks.holdAnyway : sendCopy.checks.holdToSign}
           variant={anyway ? 'destructive' : 'primary'}
-          state={signing ? 'loading' : 'default'}
+          state={scanning ? 'disabled' : signing ? 'loading' : 'default'}
           onConfirm={() => {
             setAttemptKey((key) => key + 1);
             onSign();
@@ -355,6 +443,14 @@ const styles = StyleSheet.create({
     minHeight: theme.size['touch-min-ios'],
   },
   checkLabel: { flex: 1 },
+  gas: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-2'],
+    borderRadius: theme.radius.full,
+    height: tokenLogoSizeSmall,
+    justifyContent: 'center',
+    width: tokenLogoSizeSmall,
+  },
   reason: { paddingVertical: theme.space['1'] },
   blocked: { gap: theme.space['2'] },
   fact: {
