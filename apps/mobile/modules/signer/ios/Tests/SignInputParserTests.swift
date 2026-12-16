@@ -6,10 +6,10 @@ final class SignInputParserTests: XCTestCase {
   private let requestHash = String(repeating: "ab", count: 32)
 
   private func request(
-    kind: String = "transaction", signer: [String: Any] = ["kind": "derived", "index": 0],
+    kind: String = "transaction", walletId: Any = 0,
     chainId: Any = "11155111", payload: Any = "02f0"
   ) -> [String: Any] {
-    ["kind": kind, "signer": signer, "chainId": chainId, "payload": payload]
+    ["kind": kind, "walletId": walletId, "chainId": chainId, "payload": payload]
   }
 
   private func context(
@@ -29,7 +29,7 @@ final class SignInputParserTests: XCTestCase {
   func testAValidTransactionRequestIsParsed() throws {
     let input = try parse(request())
     XCTAssertEqual(input.kind, .transaction)
-    XCTAssertEqual(input.signer, .derived(index: 0))
+    XCTAssertEqual(input.wallet, 0)
     XCTAssertEqual(input.chainId, 11_155_111)
     XCTAssertEqual([UInt8](input.payload), [0x02, 0xf0])
   }
@@ -48,9 +48,9 @@ final class SignInputParserTests: XCTestCase {
 
   func testImportedSignersAndDappRequestersAreParsed() throws {
     let input = try parse(
-      request(signer: ["kind": "imported", "slot": 3]),
+      request(walletId: 3),
       context: context(requester: ["kind": "dapp", "domain": "app.uniswap.org"]))
-    XCTAssertEqual(input.signer, .imported(slot: 3))
+    XCTAssertEqual(input.wallet, 3)
     XCTAssertEqual(input.context.requester, .dapp(domain: "app.uniswap.org"))
   }
 
@@ -70,10 +70,12 @@ final class SignInputParserTests: XCTestCase {
 
   func testUnknownKindsAndSignersAreRefused() {
     XCTAssertThrowsError(try parse(request(kind: "eth_sign")))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "derived", "index": -1])))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "derived", "index": 0x8000_0000])))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "imported", "slot": 8])))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "other"])))
+    XCTAssertThrowsError(try parse(request(walletId: -1)))
+    XCTAssertThrowsError(try parse(request(walletId: 4_294_967_296)))
+    XCTAssertThrowsError(try parse(request(walletId: 1.5)))
+    XCTAssertThrowsError(try parse(request(walletId: "0")))
+    XCTAssertThrowsError(try parse(request(walletId: ["kind": "derived", "index": 0])))
+    XCTAssertEqual(try parse(request(walletId: 4_294_967_295)).wallet, UInt32.max)
   }
 
   func testVerdictsNeedBase64AndA32ByteRequestHash() throws {
@@ -153,7 +155,7 @@ final class SignInputParserTests: XCTestCase {
   private let safe = "0x" + String(repeating: "33", count: 20)
 
   private func vaultRequest(_ kind: String, _ key: String, _ body: Any) -> [String: Any] {
-    ["kind": kind, "signer": ["kind": "derived", "index": 0], "chainId": "84532", key: body]
+    ["kind": kind, "walletId": 0, "chainId": "84532", key: body]
   }
 
   private func invalidField(_ request: [String: Any]) -> String? {

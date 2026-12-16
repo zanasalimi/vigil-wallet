@@ -90,8 +90,20 @@ private final class FakeExchange: CorePairing {
   func close() { closed = true }
 }
 
+private let walletList = Data([2])
+
+private final class FakeLookup: WalletLookup {
+  private let accounts: [UInt32: UInt32]
+
+  init(_ accounts: [UInt32: UInt32]) { self.accounts = accounts }
+
+  func list() throws -> Data { walletList }
+
+  func walletOfAccount(_ index: UInt32) -> UInt32? { accounts[index] }
+}
+
 private final class FakeSession: PairingSession {
-  var begunMain: (account: UInt32, label: String, ownerName: String, settings: PairingSettings)?
+  var begunMain: (wallets: Data, wallet: UInt32, label: String, ownerName: String, settings: PairingSettings)?
   var exchange: CorePairing = FakeExchange()
   var signPlanFrames: Result<[String], Error> = .failure(Unexpected(name: "signPlan"))
   var recoveredBook: (Bool) -> RecoveredBook = { _ in RecoveredBook(book: FakeBookCore.accepted, reserveAccountZero: false, pinned: true) }
@@ -110,8 +122,10 @@ private final class FakeSession: PairingSession {
     reservedFor = guardian
     return resealedSlot
   }
-  func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing {
-    begunMain = (account, label, ownerName, settings)
+  func beginMain(wallets: Data, wallet: UInt32, label: String, ownerName: String, settings: PairingSettings) throws
+    -> CorePairing
+  {
+    begunMain = (wallets, wallet, label, ownerName, settings)
     return exchange
   }
   func beginGuardian(label: String, book: Data, usedOnChain: [Bool]) throws -> CorePairing {
@@ -218,7 +232,7 @@ final class BookFlowTests: XCTestCase {
     session.exchange = exchange
     let flow = BookFlow(core: FakeBookCore(bookView()), session: session, store: store)
 
-    try flow.beginMain(account: 2, label: "This phone", ownerName: "Sam", settings: settings)
+    try flow.beginMain(wallets: walletList, wallet: 2, label: "This phone", ownerName: "Sam", settings: settings)
     var shown: String?
     let id = try await flow.compare {
       shown = $0
@@ -237,7 +251,7 @@ final class BookFlowTests: XCTestCase {
     let store = MemoryBook(stored)
     let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: store)
 
-    try flow.beginMain(account: 2, label: "This phone", ownerName: "Sam", settings: settings)
+    try flow.beginMain(wallets: walletList, wallet: 2, label: "This phone", ownerName: "Sam", settings: settings)
     let id = try await flow.compare { _ in false }
 
     XCTAssertNil(id)
@@ -487,19 +501,29 @@ final class BookFlowTests: XCTestCase {
       bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress, account: 5)]))
     let session = FakeSession()
 
-    try BookFlow(core: core, session: session, store: MemoryBook(stored)).beginReplacement(vault, label: "New phone")
+    try BookFlow(core: core, session: session, store: MemoryBook(stored))
+      .beginReplacement(vault, label: "New phone", wallets: FakeLookup([5: 9]))
 
-    XCTAssertEqual(session.begunMain?.account, 5)
+    XCTAssertEqual(session.begunMain?.wallet, 9)
+    XCTAssertEqual(session.begunMain?.wallets, walletList)
     XCTAssertEqual(session.begunMain?.label, "New phone")
     XCTAssertEqual(session.begunMain?.ownerName, "Sam")
     XCTAssertEqual(session.begunMain?.settings, settings)
+  }
+
+  func testAReplacementForAnAccountNoWalletHoldsIsRefused() async {
+    let core = FakeBookCore(
+      bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress, account: 5)]))
+    let flow = BookFlow(core: core, session: FakeSession(), store: MemoryBook(stored))
+
+    await expectFailure(.notAvailable) { try flow.beginReplacement(vault, label: "New phone", wallets: FakeLookup([6: 9])) }
   }
 
   func testAVaultNotYetCheckedOnChainCannotGetAReplacementGuardian() async {
     let flow = BookFlow(
       core: FakeBookCore(bookView([held(.owner, .provisional)])), session: FakeSession(), store: MemoryBook(stored))
 
-    await expectFailure(.notAvailable) { try flow.beginReplacement(vault, label: "New phone") }
+    await expectFailure(.notAvailable) { try flow.beginReplacement(vault, label: "New phone", wallets: FakeLookup([5: 9])) }
   }
 
   func testAStepWithNoExchangeInProgressIsRefused() async {

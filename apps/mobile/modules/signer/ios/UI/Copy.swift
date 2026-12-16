@@ -77,6 +77,12 @@ enum Copy {
   static let passwordGuardedTitle = "Enter your password to confirm"
   static let passwordGuardedBody = "Changing a vault needs your password, not only a tap."
   static let passwordForgetTitle = "Enter your password to forget this vault"
+  static let passwordRemoveWalletTitle = "Enter your password to remove this wallet"
+
+  static let importKeyTitle = "Add a private key"
+  static let importKeyBody = "Paste or type the key. Vigil keeps it on this phone and clears the clipboard."
+  static let importKeyLabel = "Private key"
+
   static let passwordGuardianWordsTitle = "Enter your password to see your guardian words"
 
   static let duressSecondTitle = "Second password"
@@ -384,6 +390,8 @@ enum Copy {
     "safe_not_paired": "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
     "replacement_attempts": "This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.",
     "account_reserved": "This account is kept for guarding a vault, so it signs nothing else. Vigil refuses it.",
+    "wallet_not_listed": "This wallet is not in your list on this phone, so Vigil refuses to sign with it.",
+    "watch_only": "This wallet is watch-only, so it has no key here to sign with. Vigil refuses it.",
     "not_vault_owner": "Only the vault's owner account can sign for this vault. Vigil refuses it.",
     "spender_is_eoa": "The spender is a personal account, not a contract. Real apps use contracts, so Vigil blocks this.",
     "hidden_transfer": "Part of this sends your assets to a personal account you didn't pick. Vigil blocks it.",

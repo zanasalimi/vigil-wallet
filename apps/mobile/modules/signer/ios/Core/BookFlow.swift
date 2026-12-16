@@ -6,6 +6,14 @@ protocol BookStore: AnyObject {
   func write(_ book: Data) throws
 }
 
+/// The stored wallet list, as far as a pairing needs it.
+protocol WalletLookup: AnyObject {
+  /// The stored list, or throws `PairFailure` with `.notAvailable` when it cannot be read.
+  func list() throws -> Data
+  /// The id of the derived wallet at account `index`, or nil.
+  func walletOfAccount(_ index: UInt32) -> UInt32?
+}
+
 /// Drives pairings and vault pins for the open persona. Every rule is the core's: this class reads the stored book,
 /// hands it to one core transition and stores exactly the bytes that come back. A refused transition stores
 /// nothing, so a failure can never leave a book with fewer pins than before.
@@ -23,9 +31,9 @@ final class BookFlow {
 
   func view() throws -> BookView { try transition { try core.view(try store.read()) } }
 
-  func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws {
+  func beginMain(wallets: Data, wallet: UInt32, label: String, ownerName: String, settings: PairingSettings) throws {
     cancel()
-    current = try session.beginMain(account: account, label: label, ownerName: ownerName, settings: settings)
+    current = try session.beginMain(wallets: wallets, wallet: wallet, label: label, ownerName: ownerName, settings: settings)
   }
 
   /// `usedOnChain` answers, for each guardian key, whether its address has a nonce or a balance.
@@ -36,12 +44,13 @@ final class BookFlow {
 
   /// Owner: pairs the guardian that is to take over `vault`. The account and the settings are those of the pairing
   /// that holds it, which the app cannot change, so the new guardian is paired for the same vault terms.
-  func beginReplacement(_ vault: VaultKey, label: String) throws {
+  func beginReplacement(_ vault: VaultKey, label: String, wallets: WalletLookup) throws {
     let book = try view()
     guard let held = book.vault(vault), held.role == .owner, held.state == .checked,
       let pairing = book.pairing(held.pairing), case let .account(account) = pairing.key
     else { throw PairFailure(code: .notAvailable) }
-    try beginMain(account: account, label: label, ownerName: pairing.ownerName, settings: pairing.settings)
+    guard let wallet = wallets.walletOfAccount(account) else { throw PairFailure(code: .notAvailable) }
+    try beginMain(wallets: try wallets.list(), wallet: wallet, label: label, ownerName: pairing.ownerName, settings: pairing.settings)
   }
 
   func frames() throws -> [String] { try step { try $0.frames() } }
@@ -203,6 +212,8 @@ final class BookFlow {
   /// Returns false when the user did not. A guardian vault found on account 0 reseals the slot for `keepSlot`.
   func recovered(
     _ vault: RecoveredVaultData, reads: [Data], other: String, keepSlot: (Data) throws -> Void,
+    // Stores the new book. The owner's recovery supplies one that lists the owner wallet in the same write.
+    commit: ((Data) throws -> Void)? = nil,
     confirm: (String) async -> Bool
   ) async throws -> Bool {
     let book = try store.read()
@@ -220,7 +231,7 @@ final class BookFlow {
     if result.reserveAccountZero, let slot = try session.reserveAccountZero(guardian: vault.config.guardian) {
       try keepSlot(slot)
     }
-    try store.write(result.book)
+    if let commit { try commit(result.book) } else { try store.write(result.book) }
     return true
   }
 

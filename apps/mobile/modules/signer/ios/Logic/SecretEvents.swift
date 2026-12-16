@@ -16,6 +16,11 @@ enum SecretPurpose: String, CaseIterable {
   /// The password of a backup file, typed on the page that saves it. It is staged here and used by
   /// the save that follows; the page draws the meter from the score the field reports.
   case backupFile = "backup_file"
+  /// A private key to import, typed or pasted into a native window.
+  case importKey = "import_key"
+
+  /// Only a key is long enough to need the clipboard; a password never goes through it.
+  var allowsPaste: Bool { self == .importKey }
 
   /// The steps where a new password is chosen show the rule lines and the strength meter.
   var choosesPassword: Bool { self == .set || self == .change || self == .second || self == .replace }

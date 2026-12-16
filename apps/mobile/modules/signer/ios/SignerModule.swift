@@ -184,6 +184,7 @@ public class SignerModule: Module {
       let made = SignerController(
         core: CoreKeysProvider.make(), crypto: parts.crypto, storage: parts.storage,
         attempts: parts.attempts, unlocked: unlocked)
+      made.onWalletsChanged = { [weak self] dropped in self?.sendEvent("onWalletsChanged", WalletWire.dropped(dropped)) }
       built = made
       return made
     } catch {
@@ -206,6 +207,23 @@ public class SignerModule: Module {
   }
 
   /// Pairing failures are outcomes for the app to show, not exceptions.
+  /// A wallet call's refusals are statuses for the app to show, not exceptions.
+  private func walletCall(_ body: @MainActor (SignerController) async throws -> [String: Any]) async throws
+    -> [String: Any]
+  {
+    do {
+      return try await call(body)
+    } catch let failure as WalletFailure {
+      return ["status": WalletWire.status(failure.code)]
+    } catch is SignInputError {
+      return ["status": "unknown"]
+    } catch let failure as KeyFailure {
+      return ["status": failure.code == .locked ? "locked" : "failed"]
+    } catch {
+      return ["status": "failed"]
+    }
+  }
+
   private func pairCall(_ body: @MainActor (SignerController) async throws -> [String: Any]) async throws
     -> [String: Any]
   {
@@ -224,7 +242,7 @@ public class SignerModule: Module {
     // The trust anchor is set here, below JavaScript, before any response is verified.
     // Bundled keys cannot fail to install; if they somehow did, verification reports
     // NoTrustAnchor and every response is treated as unavailable.
-    Events("onDeviceLock")
+    Events("onDeviceLock", "onWalletsChanged")
 
     OnCreate {
       try? installTrustAnchor(anchor: .bundled)
@@ -358,10 +376,6 @@ public class SignerModule: Module {
       try await self.call { try await $0.showRecoveryPhrase() }
     }
 
-    AsyncFunction("address") { (index: Int) -> String in
-      try await self.call { try $0.address(index: index) }
-    }
-
     // Screens that show a pairing code or a request to approve. The app switcher is covered for
     // every screen already.
     Function("setScreenSecure") { (secure: Bool) in
@@ -387,6 +401,76 @@ public class SignerModule: Module {
 
     AsyncFunction("reservedAccounts") { () -> [Int] in
       try await self.call { try $0.reservedAccounts() }
+    }
+
+    // Wallets. JavaScript sees ids, names, addresses and kinds; the list itself and every key stay in native code.
+    AsyncFunction("wallets") { () -> [String: Any] in
+      try await self.call { WalletWire.result($0.walletsResult()) }
+    }
+
+    AsyncFunction("checkWalletName") { (name: String, renaming: Double?) -> [String: Any] in
+      try await self.walletCall { controller in
+        let id = try renaming.map { try SignInputParser.walletId($0) }
+        return ["status": "ok", "name": try controller.checkWalletName(name, renaming: id)]
+      }
+    }
+
+    AsyncFunction("addWallet") { (name: String) -> [String: Any] in
+      try await self.walletCall { ["status": "added", "wallet": WalletWire.wallet(try $0.addWallet(name))] }
+    }
+
+    AsyncFunction("addWatchWallet") { (address: String, name: String) -> [String: Any] in
+      try await self.walletCall {
+        ["status": "added", "wallet": WalletWire.wallet(try $0.addWatchWallet(address: address, name: name))]
+      }
+    }
+
+    AsyncFunction("renameWallet") { (id: Double, name: String) -> [String: Any] in
+      try await self.walletCall { controller in
+        try controller.renameWallet(try SignInputParser.walletId(id), name: name)
+        return ["status": "renamed"]
+      }
+    }
+
+    AsyncFunction("removeWallet") { (id: Double, pending: Bool) -> String in
+      guard let wallet = try? SignInputParser.walletId(id) else { return "unknown" }
+      return try await self.call { await $0.removeWallet(wallet, pending: pending) }
+    }
+
+    AsyncFunction("walletAddressesForRefresh") { () -> [String] in
+      try await self.call { (try? $0.walletAddressesForRefresh()) ?? [] }
+    }
+
+    AsyncFunction("walletDiscoveryAddresses") { () -> [String]? in
+      try await self.call { (try? $0.walletDiscoveryAddresses()) ?? nil }
+    }
+
+    AsyncFunction("discoverWallets") { (activity: [Bool]) -> [String: Any] in
+      try await self.walletCall { controller in
+        ["status": "done", "added": try controller.discoverWallets(activity: activity).map(WalletWire.wallet)]
+      }
+    }
+
+    // The key is typed or pasted into a native window and held until the name arrives. The handle is all JavaScript gets.
+    AsyncFunction("importKeyBegin") { () -> [String: Any] in
+      try await self.call { controller in
+        let begun = await controller.importKeyBegin()
+        guard begun.status == "ready", let handle = begun.handle, let address = begun.address else {
+          return ["status": begun.status]
+        }
+        return ["status": "ready", "handle": handle, "address": address]
+      }
+    }
+
+    AsyncFunction("importKeyCommit") { (handle: String, name: String) -> [String: Any] in
+      try await self.walletCall { controller in
+        guard let row = try controller.importKeyCommit(handle: handle, name: name) else { return ["status": "expired"] }
+        return ["status": "added", "wallet": WalletWire.wallet(row)]
+      }
+    }
+
+    AsyncFunction("importKeyDiscard") { (handle: String) in
+      try await self.call { $0.importKeyDiscard(handle: handle) }
     }
 
     Function("vaultLimits") { () throws -> [String: Int] in
@@ -415,13 +499,11 @@ public class SignerModule: Module {
 
     // Only this phone's label, the account and the terms come from the app; the core checks each.
     AsyncFunction("pairBeginMain") {
-      (label: String, account: Int, settings: [String: Any], ownerName: String) -> [String: Any] in
+      (label: String, walletId: Double, settings: [String: Any], ownerName: String) -> [String: Any] in
       try await self.pairCall { controller in
-        guard let index = UInt32(exactly: account), account < 0x8000_0000 else {
-          throw PairFailure(code: .badParams)
-        }
+        let wallet = try parsed { try SignInputParser.walletId(walletId) }
         try controller.pairBeginMain(
-          account: index, label: label, ownerName: ownerName, settings: try pairingSettings(settings))
+          wallet: wallet, label: label, ownerName: ownerName, settings: try pairingSettings(settings))
         return ["status": "ok"]
       }
     }
@@ -572,11 +654,11 @@ public class SignerModule: Module {
     }
 
     AsyncFunction("guardianSweep") {
-      (chainId: String, safe: String, toAccount: Int, balance: String, fee: [String: Any]) -> [String: Any] in
+      (chainId: String, safe: String, toWalletId: Double, balance: String, fee: [String: Any]) -> [String: Any] in
       try await self.pairCall { controller in
-        guard let account = UInt32(exactly: toAccount) else { throw PairFailure(code: .badParams) }
+        let wallet = try parsed { try SignInputParser.walletId(toWalletId) }
         let outcome = await controller.guardianSweep(
-          vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), toAccount: account,
+          vault: VaultKey(chainId: try releaseChain(chainId), safe: safe), toWallet: wallet,
           balance: try parsed { try SignInputParser.amountOf(balance, "balance") },
           fee: try parsed { try SignInputParser.parseFee(fee) })
         return guardianMap(outcome)

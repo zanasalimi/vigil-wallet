@@ -112,4 +112,47 @@ final class BookSectionTests: XCTestCase {
     XCTAssertTrue(BookSection.guardianWordsChecked(checked))
     XCTAssertEqual(checked.count, stored.count)
   }
+
+  private var list: Data { Data((0..<BookSection.walletListBytes).map { UInt8($0 % 251) }) }
+
+  func testASectionWithNoWalletListReadsAsAbsent() throws {
+    XCTAssertEqual(BookSection.wallets(nil), .absent)
+    XCTAssertEqual(BookSection.wallets(try document(section: nil)), .absent)
+    XCTAssertEqual(BookSection.wallets(try BookSection.write(try document(section: nil), book: Data([1]), inserts: "")), .absent)
+  }
+
+  func testTheWalletListIsWrittenWithTheBookAndReadBack() throws {
+    let written = try BookSection.write(try document(section: nil), book: Data([1]), inserts: "", wallets: list)
+
+    XCTAssertEqual(BookSection.wallets(written), .list(list))
+    guard case let .book(book) = BookSection.read(written) else { return XCTFail("no book") }
+    XCTAssertEqual(book, Data([1]))
+  }
+
+  func testAWriteAboutSomethingElseKeepsTheStoredWalletList() throws {
+    let first = try BookSection.write(try document(section: nil), book: Data([1]), inserts: "", wallets: list)
+    let second = try BookSection.write(first, book: Data([2, 2]), inserts: "QUJD")
+
+    XCTAssertEqual(BookSection.wallets(second), .list(list))
+    XCTAssertEqual(try BookSection.write(first, book: Data([9]), inserts: "").count, first.count)
+  }
+
+  func testAListOfTheWrongSizeOrTextThatIsNotBase64IsUnreadable() throws {
+    for value in [("AAAA" as Any), ("not base64!" as Any), (5 as Any)] {
+      let section: [String: Any] = ["book": "AA==", "wallets": value]
+      XCTAssertEqual(BookSection.wallets(try document(section: section)), .unreadable)
+    }
+  }
+
+  func testAListOfTheWrongSizeIsNeverWritten() throws {
+    XCTAssertThrowsError(try BookSection.write(try document(section: nil), book: Data([1]), inserts: "", wallets: Data(count: 3)))
+  }
+
+  func testTheAppCannotReplaceOrDropTheWalletList() throws {
+    let stored = try BookSection.write(try document(section: nil), book: Data([5]), inserts: "", wallets: list)
+    let forged = try json(["v": 1, "native": ["book": "AA==", "wallets": "AAAA"]])
+    XCTAssertEqual(BookSection.wallets(try BookSection.carryOver(stored: stored, incoming: forged)), .list(list))
+    let bare = try json(["v": 1])
+    XCTAssertEqual(BookSection.wallets(try BookSection.carryOver(stored: stored, incoming: bare)), .list(list))
+  }
 }

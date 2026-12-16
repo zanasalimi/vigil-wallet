@@ -40,6 +40,8 @@ protocol FilterSession: AnyObject {
 protocol KeyCore: WakeCore {
   /// The pairing book's pure functions.
   var book: BookCore { get }
+  /// The wallet list's pure functions.
+  var wallets: WalletCore { get }
   func bip39Words() -> [String]
   func generateSeed(_ wordCount: WordCount) throws -> CoreSeed
   /// Throws `KeyFailure` with `.invalidChecksum` for a phrase that is not valid.
@@ -70,6 +72,8 @@ protocol KeyCore: WakeCore {
 
 /// A decrypted backup section. Closing it zeroizes the Rust copy.
 protocol CoreBackup: AnyObject {
+  /// The wallet list the backup carries, or nil for a backup made before wallets had names.
+  func walletList() -> Data?
   func close()
 }
 
@@ -191,7 +195,8 @@ protocol PairingSession: AnyObject {
   /// Reserves account 0 as the legacy guardian key of `guardian`; the resealed slot to store, or nil when it already was.
   func reserveAccountZero(guardian: String) throws -> Data?
   /// Starts the exchange that makes this phone the owner of a vault. Throws `PairFailure`.
-  func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing
+  /// Starts the exchange that makes this phone the owner of a vault, keyed by the derived wallet `wallet` of `wallets`.
+  func beginMain(wallets: Data, wallet: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing
   /// Starts the exchange that makes this phone a guardian, with the lowest guardian key `book` does not use and the
   /// chain shows unused. `usedOnChain` holds one answer per guardian key. Throws `PairFailure`.
   func beginGuardian(label: String, book: Data, usedOnChain: [Bool]) throws -> CorePairing
@@ -210,8 +215,7 @@ protocol PairingSession: AnyObject {
 }
 
 /// Decrypted slot contents. Every method throws `KeyFailure(.locked)` after `lock()`.
-protocol CoreSession: FilterSession, PasswordSession, PairingSession {
-  func address(_ index: UInt32) throws -> String
+protocol CoreSession: FilterSession, PasswordSession, PairingSession, WalletSession {
   /// The slot blob to store once after the first unlock of a slot from an older version, or nil.
   func migratedSlot() throws -> Data?
   /// The address guardian `key` of this persona signs from.
@@ -233,7 +237,7 @@ protocol CoreSession: FilterSession, PasswordSession, PairingSession {
   func guardianRelease(book: Data, ticket: ReleaseTicket, chainId: UInt64, replace: ReplaceGuardianData?) throws
     -> GuardianRequest
   /// Throws `GuardianFailure`.
-  func guardianSweep(book: Data, vault: VaultKey, toAccount: UInt32, balance: String, fee: FeeFields) throws
+  func guardianSweep(book: Data, vault: VaultKey, wallets: Data, toWallet: UInt32, balance: String, fee: FeeFields) throws
     -> GuardianRequest
   /// The sheet for a guardian request. Throws `SignFailure`.
   func guardianPrepare(request: GuardianRequest, verdicts: [VerdictData], context: ContextData) throws -> Prepared
@@ -258,8 +262,8 @@ protocol CoreSession: FilterSession, PasswordSession, PairingSession {
   /// sheet showed and the signature covers, so JavaScript hands this on instead of building its own.
   /// Throws `SignFailure`.
   func replacement(chainId: UInt64, _ replace: ReplaceGuardianData) throws -> GuardianReplacement
-  /// Throws `SignFailure` only for requests that cannot be decoded at all.
-  func prepare(_ input: SignInput) throws -> Prepared
+  /// Throws `SignFailure` only for requests that cannot be decoded at all. `wallets` is the stored list.
+  func prepare(_ input: SignInput, wallets: Data) throws -> Prepared
   /// The answers to offer for the request `from` this address signs, already shuffled by the core, or nil
   /// when this kind of request has none and is prepared with no intent. Throws `SignFailure`.
   func intentOptions(_ input: SignInput, from: String) throws -> [IntentChip]?
@@ -268,7 +272,7 @@ protocol CoreSession: FilterSession, PasswordSession, PairingSession {
   func compareChoice(_ input: SignInput, from: String, chipId: String) throws -> ChoiceResult
   /// Throws `SignFailure`. Returns the signed transaction or the signature.
   func sign(
-    _ input: SignInput, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice
+    _ input: SignInput, wallets: Data, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice
   ) throws -> Data
   func storeOpen(_ sealed: Data) throws -> Data
   func storeSeal(_ document: Data) throws -> Data
@@ -279,7 +283,7 @@ protocol CoreSession: FilterSession, PasswordSession, PairingSession {
   /// `file` is the existing backup file whenever there is one: the core refuses to begin a new
   /// file for a slot that has already written to the old one.
   func backupSeal(
-    passphrase: Data, params: KdfParams, file: Data?, store: Data, hardware: HardwareDevice
+    passphrase: Data, params: KdfParams, file: Data?, store: Data, wallets: Data, hardware: HardwareDevice
   ) throws -> BackupWritten
 }
 

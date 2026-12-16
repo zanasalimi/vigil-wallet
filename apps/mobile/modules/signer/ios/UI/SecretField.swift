@@ -329,11 +329,20 @@ final class SecretFieldModel: ObservableObject {
 
 /// A secure text field with nothing that could keep or move the text: no autofill, no
 /// suggestions, no learning, no spellcheck, and no menu at all, so paste, copy, cut, share and
-/// text from the camera are off.
+/// text from the camera are off. A private key is the exception: 64 characters cannot be typed reliably, so a key
+/// field takes a paste and empties the clipboard as soon as the text is in.
 final class SecretTextField: UITextField {
-  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+  var allowsPaste = false
 
-  override func paste(_ sender: Any?) {}
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    allowsPaste && action == #selector(UIResponder.paste(_:))
+  }
+
+  override func paste(_ sender: Any?) {
+    guard allowsPaste else { return }
+    super.paste(sender)
+    UIPasteboard.general.items = []
+  }
 
   override func copy(_ sender: Any?) {}
 
@@ -352,6 +361,7 @@ struct SecretInput: UIViewRepresentable {
 
   func makeUIView(context: Context) -> SecretTextField {
     let field = SecretTextField()
+    field.allowsPaste = model.purpose.allowsPaste
     field.isSecureTextEntry = true
     field.textContentType = nil
     field.passwordRules = nil

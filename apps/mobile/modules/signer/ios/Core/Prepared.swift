@@ -90,6 +90,7 @@ struct SheetModel: Equatable {
   let kind: RequestKind
   /// The dapp's host, or nil when the wallet built the request itself.
   let requester: String?
+  /// The address the request signs from.
   let from: String
   let chainId: UInt64
   let chainName: String
@@ -103,6 +104,8 @@ struct SheetModel: Equatable {
   let verdictExpiresAt: UInt64?
   /// Every reason code behind the outcome, in the registry's wire names.
   var codes: [String] = []
+  /// The user's name for the wallet it signs from; empty where no list was consulted.
+  var fromName = ""
   var typedData: TypedDataView?
   var delegations: [DelegationView] = []
   var calls: [CallView] = []

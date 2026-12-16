@@ -44,6 +44,13 @@ final class SignerController: SecretHost, PhraseHost {
   private let stage = SecretStage()
   /// Set when an old PIN opened the wallet: the next step chooses a password without the current one.
   private var mustSetPassword = false
+  private var walletBook: WalletBook?
+
+  /// The list a restored backup carried, kept until the restored persona's first open creates its list.
+  private var restoredWalletList: Data?
+
+  /// Called after every stored change to the wallet list; set by the module.
+  var onWalletsChanged: ([DroppedWallet]) -> Void = { _ in }
   private let marker = OwnPromptMarker { DeviceBootClock().elapsedMillis() }
 
   init(
@@ -271,6 +278,7 @@ final class SignerController: SecretHost, PhraseHost {
     }
     guard var password = await newPassword() else { return ["status": "cancelled"] }
     defer { wipe(&password) }
+    restoredWalletList = restoring.walletList()
 
     do {
       let params = try core.calibrateKdf()
@@ -380,6 +388,9 @@ final class SignerController: SecretHost, PhraseHost {
   }
 
   func lock() {
+    walletBook?.close()
+    walletBook = nil
+    discardImport()
     session?.lock()
     session = nil
     mustSetPassword = false
@@ -416,6 +427,8 @@ final class SignerController: SecretHost, PhraseHost {
     case .confirm: return confirmWithPassword(secret)
     // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
     case .signFallback: return .failed
+    // A key is typed only in the native window, never in a field a screen draws.
+    case .importKey: return .failed
     }
   }
 
@@ -761,11 +774,12 @@ final class SignerController: SecretHost, PhraseHost {
         // The existing file goes in whenever there is one; the core refuses a second new file.
         let written = try open.backupSeal(
           passphrase: passphrase, params: params, file: try storage.read(.backup), store: store,
-          hardware: hardware)
+          wallets: try wallets().signingList(), hardware: hardware)
         // The file goes first: a kill between the two leaves a slot that is a step behind a file
         // it can still open, never the reverse.
         let slotName: VaultStorage.Name = slot == .a ? .slotA : .slotB
         try storage.update([.backup: written.file, slotName: written.slotBlob])
+        markBackedUp()
         return ["status": "sealed"]
       } catch let failure as KeyFailure {
         switch failure.code {
@@ -854,11 +868,6 @@ final class SignerController: SecretHost, PhraseHost {
   }
 
   // MARK: Persona data
-
-  func address(index: Int) throws -> String {
-    guard index >= 0 && index < 0x8000_0000 else { throw SignerError.invalid }
-    return try requireSession().address(UInt32(index))
-  }
 
   private var storeName: VaultStorage.Name {
     session.map { VaultStorage.Name.store(of: $0.slot()) } ?? .storeA
@@ -954,10 +963,8 @@ final class SignerController: SecretHost, PhraseHost {
 
   private static let notPaired = "safe_not_paired"
   private static let replacementAttempts = "replacement_attempts"
-  private static let accountReserved = "account_reserved"
   private static let balanceTooLow = "balance_too_low"
   private static let guardianKeys = 64
-  private static let migrationAccounts = 64
 
   private func slotName(_ slot: SlotLetter) -> VaultStorage.Name { slot == .a ? .slotA : .slotB }
 
@@ -987,23 +994,26 @@ final class SignerController: SecretHost, PhraseHost {
     let migrated = try open.migratedSlot()
     var document = try openOwnStore(open)
     defer { wipe(&document) }
-    var next: Data?
-    defer { next?.wipeInPlace() }
+    var converted: Data?
     switch BookSection.read(document) {
     case .book, .unreadable:
       break
     case .nothing:
-      next = try BookSection.write(document, book: core.book.empty(), inserts: "")
+      converted = try BookSection.write(document, book: core.book.empty(), inserts: "")
     case let .record(json):
-      // Every persona derives the same number of accounts, so the work does not say how many it used.
-      let accounts = try (0..<Self.migrationAccounts).map { try open.address(UInt32($0)) }
+      // A throwaway list names the accounts this persona can use; every persona derives the same number of them.
+      let accounts = try open.walletAddresses(list: try open.walletListCreate(book: core.book.empty(), restored: nil).list)
       do {
-        next = try BookSection.write(
+        converted = try BookSection.write(
           document, book: try core.book.fromRecordJson(json, accounts: accounts), inserts: BookSection.inserts(document))
       } catch is BookFailure {
-        next = nil
+        converted = nil
       }
     }
+    // The list is made in the same sealed write as the book, once, at a persona's first open.
+    let withList = try withNewWalletList(open, converted ?? document)
+    var next = withList ?? converted
+    defer { next?.wipeInPlace() }
     if migrated == nil && next == nil { return }
     let store = try open.storeSeal(next ?? document)
     let slot = open.slot()
@@ -1014,12 +1024,28 @@ final class SignerController: SecretHost, PhraseHost {
     }
   }
 
+  /// `document` with a fresh wallet list when it has a readable book and no list yet; nil when nothing is to be added.
+  private func withNewWalletList(_ open: CoreSession, _ document: Data) throws -> Data? {
+    guard BookSection.wallets(document) == .absent, case let .book(book) = BookSection.read(document) else { return nil }
+    let restored = open.slot() == .a ? restoredWalletList : nil
+    restoredWalletList = nil
+    guard let created = try? open.walletListCreate(book: book, restored: restored) else { return nil }
+    return try BookSection.write(document, book: book, inserts: BookSection.inserts(document), wallets: created.list)
+  }
+
   /// Opens `open` as the session and brings its stored state up to date.
   private func adopt(_ open: CoreSession) {
     session = open
     guard let core else { return }
     // An unlock is not undone by a migration that could not be written; it runs again at the next unlock.
     try? migrate(open, core)
+    guard let storageForList = try? SessionWalletStorage(open, storage: storage, core: core.book) else { return }
+    let book = WalletBook(
+      core: core.wallets, session: open, storage: storageForList, owners: { [weak self] in self?.ownerAccounts() ?? [] },
+      onChanged: { [weak self] dropped in self?.onWalletsChanged(dropped) })
+    walletBook = book
+    // The list is read again at the next unlock; until then the wallets call reports it unreadable.
+    try? book.open()
   }
 
   /// "ok", or "conversion_failed" while a record from before the book has not converted.
@@ -1060,8 +1086,10 @@ final class SignerController: SecretHost, PhraseHost {
     return try (0..<Self.guardianKeys).map { try open.guardianAddress(.tree(index: $0)) }
   }
 
-  func pairBeginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws {
-    try bookFlow().beginMain(account: account, label: label, ownerName: ownerName, settings: settings)
+  func pairBeginMain(wallet: UInt32, label: String, ownerName: String, settings: PairingSettings) throws {
+    let list: Data
+    do { list = try wallets().storedList() } catch { throw PairFailure(code: .notAvailable) }
+    try bookFlow().beginMain(wallets: list, wallet: wallet, label: label, ownerName: ownerName, settings: settings)
   }
 
   /// Guardian side. The guardian words are shown and checked first if they never were, because a guardian whose
@@ -1076,7 +1104,7 @@ final class SignerController: SecretHost, PhraseHost {
 
   /// Owner: pairs the guardian that is to take over a vault, with the terms of the pairing that holds it.
   func pairBeginReplacement(vault: VaultKey, label: String) throws {
-    try bookFlow().beginReplacement(vault, label: label)
+    try bookFlow().beginReplacement(vault, label: label, wallets: walletLookup)
   }
 
   func pairFrames() throws -> [String] { try bookFlow().frames() }
@@ -1207,12 +1235,11 @@ final class SignerController: SecretHost, PhraseHost {
   }
 
   /// Guardian: the guardian address's balance, less the fee, to wallet account `toAccount` of this persona.
-  func guardianSweep(vault: VaultKey, toAccount: UInt32, balance: String, fee: FeeFields) async -> GuardianSigning {
-    // Account 0 of a reserved slot is a guardian key, not a wallet account to sweep into.
-    guard let reserved = try? session?.reservesAccountZero() else { return .failed }
-    if reserved && toAccount == 0 { return .blocked([Self.accountReserved]) }
+  func guardianSweep(vault: VaultKey, toWallet: UInt32, balance: String, fee: FeeFields) async -> GuardianSigning {
+    // The core refuses a wallet that is not a signing derived one, including account 0 while it guards.
+    guard let list = try? wallets().storedList() else { return .failed }
     return await guardianTransaction { open, book in
-      try open.guardianSweep(book: book, vault: vault, toAccount: toAccount, balance: balance, fee: fee)
+      try open.guardianSweep(book: book, vault: vault, wallets: list, toWallet: toWallet, balance: balance, fee: fee)
     }
   }
 
@@ -1334,8 +1361,30 @@ final class SignerController: SecretHost, PhraseHost {
   func pairRecover(vault: RecoveredVaultData, snapshot: [Data]) async throws -> Bool {
     let other = vault.role == .owner ? vault.config.guardian : vault.config.owner
     let words: ConfirmGuardianView.Words = vault.role == .owner ? .guardian : .owner
-    return try await bookFlow().recovered(vault, reads: snapshot, other: other, keepSlot: { [self] slot in try keepResealedSlot(slot) }) { [self] address in
+    // The resealed slot waits for the one write that also stores the book and the list that goes with it.
+    var resealed: Data?
+    return try await bookFlow().recovered(
+      vault, reads: snapshot, other: other, keepSlot: { slot in resealed = slot },
+      commit: { [self] book in try commitRecovered(vault, book, resealed: resealed) }
+    ) { [self] address in
       await askAbout(address, words)
+    }
+  }
+
+  /// Stores a recovered vault's book with its wallet list in one write; a full list refuses the owner's recovery.
+  private func commitRecovered(_ vault: RecoveredVaultData, _ book: Data, resealed: Data?) throws {
+    do {
+      try wallets().recovered(book: book, ownerIndex: vault.role == .owner ? vault.account : nil, slotBlob: resealed)
+    } catch let failure as WalletFailure {
+      switch failure.code {
+      case .full: throw PairFailure(code: .walletsFull)
+      // Without a readable list there is none to keep in step, so the book is stored as before.
+      case .unreadable:
+        if vault.role == .owner { throw PairFailure(code: .notAvailable) }
+        if let resealed { try keepResealedSlot(resealed) }
+        try bookStore(try requireSession()).write(book)
+      default: throw PairFailure(code: .internal)
+      }
     }
   }
 
@@ -1359,6 +1408,195 @@ final class SignerController: SecretHost, PhraseHost {
 
   /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
   func pairAbandon() throws { try bookFlow().abandon() }
+
+  // MARK: Wallets
+
+  private func wallets() throws -> WalletBook {
+    guard let walletBook else { throw WalletFailure(code: .locked) }
+    return walletBook
+  }
+
+  /// Signing needs the list the stored one resolves to; one that cannot be had is a signing failure, not a crash.
+  private func signingList() throws -> Data {
+    do { return try wallets().signingList() } catch { throw SignFailure(code: .locked) }
+  }
+
+  private func ownerAccounts() -> Set<UInt32> {
+    guard let view = try? bookFlow().view() else { return [] }
+    var accounts = Set<UInt32>()
+    for pairing in view.pairings where pairing.role == .owner {
+      if case let .account(index) = pairing.key { accounts.insert(index) }
+    }
+    return accounts
+  }
+
+  private lazy var walletLookup = SessionWalletLookup { [weak self] in try self?.wallets() }
+
+  /// The list is marked as backed up only when it is the stored one; a backup of the in-memory list marks nothing.
+  private func markBackedUp() {
+    // Nothing stored to mark, or the reminder stays until the next backup; the backup itself is written.
+    try? wallets().markBackedUp()
+  }
+
+  func walletsResult() -> WalletsResult { walletBook?.result() ?? .locked }
+
+  func walletAddressesForRefresh() throws -> [String] { try wallets().addressesForRefresh() }
+
+  func walletDiscoveryAddresses() throws -> [String]? { try wallets().discoveryAddresses() }
+
+  func checkWalletName(_ name: String, renaming: UInt32?) throws -> String {
+    try wallets().checkName(name, renaming: renaming)
+  }
+
+  func addWallet(_ name: String) throws -> WalletRow { try wallets().add(name) }
+
+  func addWatchWallet(address: String, name: String) throws -> WalletRow {
+    try wallets().addWatch(address: address, name: name)
+  }
+
+  func renameWallet(_ id: UInt32, name: String) throws { try wallets().rename(id, name: name) }
+
+  func discoverWallets(activity: [Bool]) throws -> [WalletRow] { try wallets().discover(activity: activity) }
+
+  /// Removes a wallet. An imported one asks for the password first, in a native window; cancelling there changes
+  /// nothing. Returns the wire status.
+  func removeWallet(_ id: UInt32, pending: Bool) async -> String {
+    guard session != nil else { return "locked" }
+    if pending { return "pending" }
+    guard case let .ok(overview) = walletsResult() else {
+      if case .unreadable = walletsResult() { return "unreadable" }
+      return "locked"
+    }
+    guard let row = overview.wallets.first(where: { $0.entry.id == id }) else { return "unknown" }
+    var password: Data?
+    defer { if var kept = password { wipe(&kept) } }
+    if case .imported = row.entry.kind {
+      guard let entered = await askCurrentPasswordKept(Copy.passwordRemoveWalletTitle) else { return "cancelled" }
+      password = entered
+    }
+    do {
+      try wallets().remove(id, password: password, hardware: hardware)
+      onWalletsChanged([])
+      return "removed"
+    } catch let failure as WalletFailure {
+      switch failure.code {
+      case .ownsVault: return "owns_vault"
+      case .lastDerived: return "last_derived"
+      case .unknownWallet: return "unknown"
+      case .unreadable: return "unreadable"
+      case .locked: return "locked"
+      default: return "failed"
+      }
+    } catch {
+      return "failed"
+    }
+  }
+
+  // A key being imported waits here, in native memory only, between the key window and the name.
+
+  private struct ImportHold {
+    let handle: String
+    var key: Data
+    let address: String
+  }
+
+  private var importHold: ImportHold?
+  private var importExpiry: Task<Void, Never>?
+  private static let importHoldSeconds: UInt64 = 5 * 60
+
+  private func discardImport() {
+    if var held = importHold { wipe(&held.key) }
+    importHold = nil
+    importExpiry?.cancel()
+    importExpiry = nil
+  }
+
+  /// Opens the key window, checks what was typed with the core and keeps the key for `importKeyCommit`.
+  /// Returns the wire status and, when ready, the handle and the address.
+  func importKeyBegin() async -> (status: String, handle: String?, address: String?) {
+    discardImport()
+    guard session != nil else { return ("locked", nil, nil) }
+    do {
+      let book = try wallets()
+      if book.full() { return ("full", nil, nil) }
+      _ = try book.storedList()
+    } catch let failure as WalletFailure {
+      return (failure.code == .locked ? "locked" : "failed", nil, nil)
+    } catch {
+      return ("failed", nil, nil)
+    }
+    var outcome: (status: String, handle: String?, address: String?) = ("cancelled", nil, nil)
+    let spec = SecretWindowSpec(
+      title: Copy.importKeyTitle, body: Copy.importKeyBody, label: Copy.importKeyLabel, purpose: .importKey,
+      encoding: .ascii)
+    _ = await askSecret(spec, counted: false) { [self] typed in
+      outcome = importPreview(typed)
+      return .accepted
+    }
+    UIPasteboard.general.items = []
+    return outcome
+  }
+
+  private func importPreview(_ typed: Data) -> (status: String, handle: String?, address: String?) {
+    guard var key = ImportKeyText.parse(typed) else { return ("invalid", nil, nil) }
+    let address: String
+    do {
+      address = try wallets().previewImport(key)
+    } catch let failure as WalletFailure {
+      wipe(&key)
+      switch failure.code {
+      case .invalidKey: return ("invalid", nil, nil)
+      case .keyHeld: return ("key_held", nil, nil)
+      case .watchExists: return ("watch_exists", nil, nil)
+      case .full: return ("full", nil, nil)
+      case .locked: return ("locked", nil, nil)
+      default: return ("failed", nil, nil)
+      }
+    } catch {
+      wipe(&key)
+      return ("failed", nil, nil)
+    }
+    var random = [UInt8](repeating: 0, count: 16)
+    guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else {
+      wipe(&key)
+      return ("failed", nil, nil)
+    }
+    let handle = random.map { String(format: "%02x", $0) }.joined()
+    importHold = ImportHold(handle: handle, key: key, address: address)
+    importExpiry = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: Self.importHoldSeconds * 1_000_000_000)
+      if !Task.isCancelled { self?.discardImport() }
+    }
+    return ("ready", handle, address)
+  }
+
+  /// Stores the held key as a wallet named `name`; nil when the handle is not the held one. A name the core refuses
+  /// keeps the key for another try.
+  func importKeyCommit(handle: String, name: String) throws -> WalletRow? {
+    guard let held = importHold, Self.sameText(held.handle, handle) else { return nil }
+    do {
+      let row = try wallets().import(held.key, name: name)
+      discardImport()
+      return row
+    } catch let failure as WalletFailure {
+      let nameFailures: Set<WalletFailureCode> = [.nameEmpty, .nameTooLong, .nameAddressLike, .nameTaken]
+      if !nameFailures.contains(failure.code) { discardImport() }
+      throw failure
+    }
+  }
+
+  func importKeyDiscard(handle: String) {
+    if let held = importHold, Self.sameText(held.handle, handle) { discardImport() }
+  }
+
+  private static func sameText(_ left: String, _ right: String) -> Bool {
+    let a = Array(left.utf8)
+    let b = Array(right.utf8)
+    guard a.count == b.count else { return false }
+    var difference: UInt8 = 0
+    for index in a.indices { difference |= a[index] ^ b[index] }
+    return difference == 0
+  }
 
   // MARK: Guardian words
 
@@ -1581,7 +1819,7 @@ final class SignerController: SecretHost, PhraseHost {
     input.context.intent = nil
     var prepared: Prepared
     do {
-      prepared = try open.prepare(input).withGuardian(guardian)
+      prepared = try open.prepare(input, wallets: try signingList()).withGuardian(guardian)
     } catch let failure as SignFailure where failure.code == .refused || failure.code == .blocked {
       return ["status": "blocked", "reasons": failure.reasons]
     } catch {
@@ -1695,7 +1933,7 @@ final class SignerController: SecretHost, PhraseHost {
         do { try keepVaultRecord(open, input) } catch { return refusal(error) }
         do {
           let signed = try open.sign(
-            input, confirmDigest: prepared.confirmDigest, confirmation: .presence(signature: der),
+            input, wallets: try signingList(), confirmDigest: prepared.confirmDigest, confirmation: .presence(signature: der),
             hardware: hardware)
           return .signed(signed)
         } catch let failure as SignFailure where failure.code == .confirmationInvalid {
@@ -1732,13 +1970,14 @@ final class SignerController: SecretHost, PhraseHost {
       }
       do {
         signature = try open.sign(
-          input, confirmDigest: prepared.confirmDigest, confirmation: .password(entered), hardware: self.hardware)
+          input, wallets: try self.signingList(), confirmDigest: prepared.confirmDigest, confirmation: .password(entered),
+          hardware: self.hardware)
         self.attempts.passwordSucceeded()
         return .accepted
       } catch let failure as SignFailure where failure.code == .confirmationInvalid {
         // The core says the same thing for a wrong password and a changed sheet; rebuilding
         // tells them apart.
-        if let again = try? open.prepare(input), again.confirmDigest != prepared.confirmDigest {
+        if let again = try? open.prepare(input, wallets: try self.signingList()), again.confirmDigest != prepared.confirmDigest {
           stale = true
           return .accepted
         }
@@ -1825,5 +2064,66 @@ private final class SessionBookStore: BookStore {
     } catch { throw PairFailure(code: .internal) }
     defer { wipe(&updated) }
     try storage.update([name: try open.storeSeal(updated)])
+  }
+}
+
+/// The stored wallet list for a pairing step, read through whatever list the controller holds now.
+private final class SessionWalletLookup: WalletLookup {
+  private let book: () throws -> WalletBook?
+
+  init(_ book: @escaping () throws -> WalletBook?) { self.book = book }
+
+  func list() throws -> Data {
+    do {
+      guard let book = try book() else { throw PairFailure(code: .notAvailable) }
+      return try book.storedList()
+    } catch { throw PairFailure(code: .notAvailable) }
+  }
+
+  func walletOfAccount(_ index: UInt32) -> UInt32? { (try? book())??.walletOfAccount(index) }
+}
+
+/// The wallet list's place in the persona's sealed document. It reads and writes through the same store the book uses.
+private final class SessionWalletStorage: WalletStorage {
+  private let open: CoreSession
+  private let storage: VaultStorage
+  private let core: BookCore
+  private let name: VaultStorage.Name
+
+  init(_ open: CoreSession, storage: VaultStorage, core: BookCore) throws {
+    self.open = open
+    self.storage = storage
+    self.core = core
+    name = VaultStorage.Name.store(of: open.slot())
+  }
+
+  func read() throws -> BookSection.StoredWallets {
+    var document = try openPersonaStore(open, from: storage, as: name)
+    defer { wipe(&document) }
+    return BookSection.wallets(document)
+  }
+
+  func book() throws -> Data {
+    do { return try SessionBookStore(open, storage: storage, core: core).read() } catch { throw WalletFailure(code: .unreadable) }
+  }
+
+  func write(list: Data, book: Data?, slotBlob: Data?) throws {
+    var document = try openPersonaStore(open, from: storage, as: name)
+    defer { wipe(&document) }
+    let current: Data
+    switch BookSection.read(document) {
+    case let .book(stored): current = stored
+    case .nothing: current = core.empty()
+    case .record, .unreadable: throw WalletFailure(code: .unreadable)
+    }
+    var updated = try BookSection.write(document, book: book ?? current, inserts: BookSection.inserts(document), wallets: list)
+    defer { wipe(&updated) }
+    let sealed = try open.storeSeal(updated)
+    if let slotBlob {
+      let slot = open.slot()
+      try storage.update([slot == .a ? .slotA : .slotB: slotBlob, name: sealed])
+    } else {
+      try storage.update([name: sealed])
+    }
   }
 }

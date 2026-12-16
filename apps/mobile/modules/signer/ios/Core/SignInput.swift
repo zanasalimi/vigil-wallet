@@ -3,7 +3,8 @@ import Foundation
 /// What JavaScript hands over for one signature, validated and typed.
 struct SignInput {
   let kind: RequestKind
-  let signer: SignerRef
+  /// The id of a signing wallet of the stored list. Native resolves it; an unlisted id is refused by the core.
+  let wallet: UInt32
   let chainId: UInt64
   let payload: Data
   let verdicts: [VerdictData]
@@ -91,11 +92,6 @@ enum VaultRequest: Equatable {
   case create(VaultCreateData)
   case replaceGuardian(ReplaceGuardianData)
   case replaceOwn(ReplaceOwnData)
-}
-
-enum SignerRef: Equatable {
-  case derived(index: UInt32)
-  case imported(slot: UInt8)
 }
 
 struct VerdictData {

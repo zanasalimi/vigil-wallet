@@ -20,6 +20,8 @@ enum PairFailureCode: String {
   case notPaired = "not_paired"
   // Too many guardian replacements were signed for one Safe step and none has run.
   case attemptsExhausted = "attempts_exhausted"
+  // The wallet list has no room for the owner wallet a recovered vault needs.
+  case walletsFull = "wallets_full"
 
   var wire: String { rawValue }
 }

@@ -26,6 +26,10 @@ enum BookSection {
   private static let bookKey = "book"
   private static let insertsKey = "filterInserts"
   private static let wordsKey = "guardianWordsChecked"
+  private static let walletsKey = "wallets"
+
+  /// The wallet list has one size whatever it holds, which is what the core's encoding gives.
+  static let walletListBytes = 1040
 
   /// What the native section of a document holds.
   enum Stored {
@@ -34,6 +38,14 @@ enum BookSection {
     /// The pairing record native code kept before the book, as its JSON section.
     case record(Data)
     /// A section that exists but cannot be read. Writing over it would drop every pairing.
+    case unreadable
+  }
+
+  /// What the native section holds as the wallet list.
+  enum StoredWallets: Equatable {
+    case absent
+    case list(Data)
+    /// Present but not a list of the fixed size. It is never overwritten: that could drop imported wallets.
     case unreadable
   }
 
@@ -71,16 +83,29 @@ enum BookSection {
     return .book(book)
   }
 
-  /// `document` with its native section replaced by `book`, the `inserts` and the words check it had.
-  static func write(_ document: Data?, book: Data, inserts: String) throws -> Data {
+  static func wallets(_ document: Data?) -> StoredWallets {
+    guard let section = parse(document)?[sectionKey] as? [String: Any], section[walletsKey] != nil else { return .absent }
+    guard let text = section[walletsKey] as? String, text.utf8.count % 4 == 0, let bytes = Data(base64Encoded: text) else {
+      return .unreadable
+    }
+    return bytes.count == walletListBytes ? .list(bytes) : .unreadable
+  }
+
+  /// `document` with its native section replaced by `book`, the `inserts`, the words check it had and the wallet
+  /// list. A nil `wallets` keeps the list the document holds, so a write about something else never touches it.
+  static func write(_ document: Data?, book: Data, inserts: String, wallets: Data? = nil) throws -> Data {
     // The store starts as an empty map; the app's own reader takes the version tag as its sign of a document it wrote.
     var root = parse(document) ?? ["v": 1]
-    let checked = (root[sectionKey] as? [String: Any])?[wordsKey] as? String
-    let section: [String: Any] = [
+    let previous = root[sectionKey] as? [String: Any]
+    let checked = previous?[wordsKey] as? String
+    if let wallets, wallets.count != walletListBytes { throw BookFailure(code: .unreadable) }
+    let list = wallets?.base64EncodedString() ?? previous?[walletsKey] as? String
+    var section: [String: Any] = [
       bookKey: try frame(book).base64EncodedString(),
       insertsKey: inserts,
       wordsKey: checked ?? String(repeating: "0", count: checkedDigits),
     ]
+    if let list { section[walletsKey] = list }
     root[sectionKey] = section
     return try serialise(root)
   }

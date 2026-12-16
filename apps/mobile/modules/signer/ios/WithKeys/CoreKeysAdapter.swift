@@ -9,6 +9,7 @@ import Foundation
 
 final class CoreKeysAdapter: KeyCore {
   let book: BookCore = UniffiBookCore()
+  let wallets: WalletCore = UniffiWalletCore()
 
   func bip39Words() -> [String] { CoreFfi.bip39Words() }
 
@@ -117,6 +118,8 @@ private final class AdapterBackup: CoreBackup {
 
   init(_ backup: CoreFfi.OpenedBackup) { self.backup = backup }
 
+  func walletList() -> Data? { backup?.walletList() }
+
   func close() { backup = nil }
 }
 
@@ -170,10 +173,6 @@ private final class AdapterSession: CoreSession {
 
   func slot() -> SlotLetter { letter }
 
-  func address(_ index: UInt32) throws -> String {
-    try guardKey { try session.address(index: index) }
-  }
-
   func reservesAccountZero() throws -> Bool { try guardKey { try session.reservesAccountZero() } }
 
   func reserveAccountZero(guardian: String) throws -> Data? {
@@ -184,6 +183,69 @@ private final class AdapterSession: CoreSession {
 
   func guardianAddress(_ key: GuardianKeyRef) throws -> String {
     try guardKey { try session.guardianAddress(key: ffiGuardianKey(key)) }
+  }
+
+  func walletListCreate(book: Data, restored: Data?) throws -> WalletReconciledData {
+    try guardWallet { reconciled(try session.walletListCreate(book: book, restored: restored)) }
+  }
+
+  func walletListReconcile(list: Data, book: Data) throws -> WalletReconciledData {
+    try guardWallet { reconciled(try session.walletListReconcile(list: list, book: book)) }
+  }
+
+  func walletListAddOwner(list: Data, index: UInt32) throws -> WalletChangeSetData {
+    try guardWallet {
+      let change = try session.walletListAddOwner(list: list, index: index)
+      return WalletChangeSetData(list: change.list, added: change.added.map(walletEntry))
+    }
+  }
+
+  func walletAddresses(list: Data) throws -> [String] { try guardWallet { try session.walletAddresses(list: list) } }
+
+  func walletAddDerived(list: Data, name: String) throws -> WalletChangeData {
+    try guardWallet {
+      let change = try session.walletAddDerived(list: list, name: name)
+      return WalletChangeData(list: change.list, entry: walletEntry(change.entry))
+    }
+  }
+
+  func walletAddWatch(list: Data, address: String, name: String) throws -> WalletChangeData {
+    try guardWallet {
+      let change = try session.walletAddWatch(list: list, address: address, name: name)
+      return WalletChangeData(list: change.list, entry: walletEntry(change.entry))
+    }
+  }
+
+  func walletImportPreview(list: Data, privateKey: Data) throws -> String {
+    try guardWallet { try session.walletImportPreview(list: list, privateKey: privateKey) }
+  }
+
+  func walletImport(list: Data, privateKey: Data, name: String) throws -> WalletImportedData {
+    try guardWallet {
+      let imported = try session.walletImport(list: list, privateKey: privateKey, name: name)
+      return WalletImportedData(list: imported.list, entry: walletEntry(imported.entry), slotBlob: imported.slotBlob)
+    }
+  }
+
+  func walletRemove(list: Data, book: Data, id: UInt32, password: Data?, hardware: HardwareDevice) throws
+    -> WalletRemovedData
+  {
+    try guardWallet {
+      let removed = try session.walletRemove(
+        list: list, book: book, id: id, password: password, hardware: HardwareBridge(hardware))
+      return WalletRemovedData(reconciled: reconciled(removed.reconciled), slotBlob: removed.slotBlob)
+    }
+  }
+
+  func walletDiscoveryAddresses(list: Data) throws -> [String] {
+    try guardWallet { try session.walletDiscoveryAddresses(list: list) }
+  }
+
+  func walletDiscover(list: Data, book: Data, activity: [Bool]) throws -> WalletChangeSetData {
+    try guardWallet {
+      let found = try session.walletDiscover(list: list, book: book, activity: activity)
+      return WalletChangeSetData(list: found.list, added: found.added.map(walletEntry))
+    }
   }
 
   func updateFilter(installSalt: Data, filter: Data, previousInserts: Data, own: [FilterEntry]) throws
@@ -201,11 +263,13 @@ private final class AdapterSession: CoreSession {
     try guardKey { try session.decoyAddress(accountIndex: index) }
   }
 
-  func beginMain(account: UInt32, label: String, ownerName: String, settings: PairingSettings) throws -> CorePairing {
+  func beginMain(wallets: Data, wallet: UInt32, label: String, ownerName: String, settings: PairingSettings) throws
+    -> CorePairing
+  {
     try guardPair {
       AdapterExchange(
         try CoreFfi.Pairing.beginMain(
-          session: session, account: account, label: label, ownerName: ownerName,
+          session: session, wallets: wallets, wallet: wallet, label: label, ownerName: ownerName,
           params: CoreFfi.PairParams(
             chainId: settings.chainId, cooldownSecs: settings.cooldownSecs, expirationSecs: settings.expirationSecs)),
         session: session)
@@ -334,13 +398,14 @@ private final class AdapterSession: CoreSession {
     }
   }
 
-  func guardianSweep(book: Data, vault: VaultKey, toAccount: UInt32, balance: String, fee: FeeFields) throws
+  func guardianSweep(book: Data, vault: VaultKey, wallets: Data, toWallet: UInt32, balance: String, fee: FeeFields) throws
     -> GuardianRequest
   {
     try guardGuardian { () -> GuardianRequest in
       AdapterGuardianRequest(
         try session.guardianSweep(
-          book: book, vault: ffiVaultKey(vault), toAccount: toAccount, balance: balance, feeInput: ffiFee(fee)))
+          book: book, vault: ffiVaultKey(vault), wallets: wallets, toWallet: toWallet, balance: balance,
+          feeInput: ffiFee(fee)))
     }
   }
 
@@ -420,11 +485,11 @@ private final class AdapterSession: CoreSession {
     } catch { throw SignFailure(code: .refused) }
   }
 
-  func prepare(_ input: SignInput) throws -> Prepared {
+  func prepare(_ input: SignInput, wallets: Data) throws -> Prepared {
     do {
       let prepared = try session.prepare(
         request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input),
-        context: try mapContext(input.context, vaults: input.vaults))
+        context: try mapContext(input.context, vaults: input.vaults), wallets: wallets)
       return mapPrepared(prepared, context: input.context)
     } catch { throw signFailure(error) }
   }
@@ -448,12 +513,12 @@ private final class AdapterSession: CoreSession {
   }
 
   func sign(
-    _ input: SignInput, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice
+    _ input: SignInput, wallets: Data, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice
   ) throws -> Data {
     do {
       return try session.sign(
         request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input),
-        context: try mapContext(input.context, vaults: input.vaults), confirmed: confirmDigest,
+        context: try mapContext(input.context, vaults: input.vaults), wallets: wallets, confirmed: confirmDigest,
         confirmation: ffiConfirmation(confirmation), hardware: HardwareBridge(hardware))
     } catch { throw signFailure(error) }
   }
@@ -492,14 +557,14 @@ private final class AdapterSession: CoreSession {
   }
 
   func backupSeal(
-    passphrase: Data, params: KdfParams, file: Data?, store: Data, hardware: HardwareDevice
+    passphrase: Data, params: KdfParams, file: Data?, store: Data, wallets: Data, hardware: HardwareDevice
   ) throws -> BackupWritten {
     try guardKey {
       let written = try session.backupSeal(
         passphrase: passphrase,
         params: CoreFfi.KdfParams(
           memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism),
-        file: file, store: store, hardware: HardwareBridge(hardware))
+        file: file, store: store, wallets: wallets, hardware: HardwareBridge(hardware))
       return BackupWritten(file: written.file, slotBlob: written.slotBlob)
     }
   }
@@ -730,6 +795,97 @@ private func guardianFailure(_ error: Error) -> GuardianFailure {
   return GuardianFailure(code: code)
 }
 
+// MARK: Wallets
+
+private func guardWallet<T>(_ body: () throws -> T) throws -> T {
+  do { return try body() } catch { throw walletFailure(error) }
+}
+
+private func walletKind(_ kind: CoreFfi.WalletKind) -> WalletKindData {
+  switch kind {
+  case let .derived(index): return .derived(index: index)
+  case let .imported(slot): return .imported(slot: slot)
+  case .watch: return .watch
+  }
+}
+
+private func walletEntry(_ entry: CoreFfi.WalletEntry) -> WalletEntryData {
+  WalletEntryData(
+    id: entry.id, kind: walletKind(entry.kind), name: entry.name, address: entry.address, canSign: entry.canSign)
+}
+
+private func reconciled(_ value: CoreFfi.WalletReconciled) -> WalletReconciledData {
+  WalletReconciledData(
+    list: value.list,
+    changes: value.changes.map { change in
+      switch change {
+      case let .importListed(id, slot): return .importListed(id: id, slot: slot)
+      case let .ownerListed(id, index): return .ownerListed(id: id, index: index)
+      case let .becameGuardian(id, name): return .becameGuardian(id: id, name: name)
+      case let .unlisted(kind): return .unlisted(kind: walletKind(kind))
+      }
+    },
+    unlisted: Int(value.unlisted))
+}
+
+/// Switched exhaustively, so a variant the core adds stops this file compiling instead of becoming an internal failure.
+private func walletFailure(_ error: Error) -> WalletFailure {
+  if let failure = error as? WalletFailure { return failure }
+  guard let mapped = error as? CoreFfi.WalletError else { return WalletFailure(code: .internal) }
+  let code: WalletFailureCode
+  switch mapped {
+  case .Unreadable: code = .unreadable
+  case .Full: code = .full
+  case .KeysExhausted: code = .keysExhausted
+  case .NameEmpty: code = .nameEmpty
+  case .NameTooLong: code = .nameTooLong
+  case .NameAddressLike: code = .nameAddressLike
+  case .NameTaken: code = .nameTaken
+  case .AddressTaken: code = .addressTaken
+  case .OwnAddress: code = .ownAddress
+  case .UnknownWallet: code = .unknownWallet
+  case .NotSigning: code = .notSigning
+  case .AccountReserved: code = .accountReserved
+  case .OwnsVault: code = .ownsVault
+  case .LastDerived: code = .lastDerived
+  case .InvalidKey: code = .invalidKey
+  case .KeyHeld: code = .keyHeld
+  case .WatchExists: code = .watchExists
+  case .DiscoveryDone: code = .discoveryDone
+  case .WrongPin: code = .wrongPin
+  case .Locked: code = .locked
+  case .Internal: code = .internal
+  }
+  return WalletFailure(code: code)
+}
+
+/// The wallet list's pure functions, mapped onto the generated free functions.
+private struct UniffiWalletCore: WalletCore {
+  func maxWallets() -> Int { Int(CoreFfi.maxWallets()) }
+
+  func view(_ list: Data) throws -> WalletListViewData {
+    try guardWallet {
+      let view = try CoreFfi.walletListView(list: list)
+      return WalletListViewData(
+        entries: view.entries.map(walletEntry), firstIndex: view.firstIndex, nextIndex: view.nextIndex,
+        full: view.full, keysExhausted: view.keysExhausted, discoveryPending: view.discoveryPending,
+        backupStale: view.backupStale)
+    }
+  }
+
+  func nameCheck(_ list: Data, name: String, renaming: UInt32?) throws -> String {
+    try guardWallet { try CoreFfi.walletNameCheck(list: list, name: name, renaming: renaming) }
+  }
+
+  func rename(_ list: Data, id: UInt32, name: String) throws -> Data {
+    try guardWallet { try CoreFfi.walletListRename(list: list, id: id, name: name) }
+  }
+
+  func markBackedUp(_ list: Data) throws -> Data { try guardWallet { try CoreFfi.walletListMarkBackedUp(list: list) } }
+
+  func padAddress(position: Int) -> String { CoreFfi.padWalletAddress(position: UInt8(position)) }
+}
+
 // MARK: Errors
 
 /// Each generated error enum is switched exhaustively, so a variant the core adds or renames stops
@@ -806,28 +962,21 @@ private func wireName(_ reason: CoreFfi.ReasonCode) -> String { ReasonCode.wireN
 
 // MARK: Requests
 
-private func mapSigner(_ signer: SignerRef) -> CoreFfi.Signer {
-  switch signer {
-  case let .derived(index): return .derived(index: index)
-  case let .imported(slot): return .imported(slot: slot)
-  }
-}
-
 private func mapRequest(
   _ input: SignInput, replacement: (ReplaceGuardianData, UInt64) throws -> CoreFfi.ReplaceGuardian
 ) throws -> CoreFfi.SignRequest {
-  let signer = mapSigner(input.signer)
+  let wallet = input.wallet
   switch input.kind {
-  case .transaction: return .transaction(signer: signer, chainId: input.chainId, tx: input.payload)
-  case .personalMessage: return .personalMessage(signer: signer, chainId: input.chainId, message: input.payload)
-  case .typedData: return .typedData(signer: signer, chainId: input.chainId, json: input.payload)
+  case .transaction: return .transaction(wallet: wallet, chainId: input.chainId, tx: input.payload)
+  case .personalMessage: return .personalMessage(wallet: wallet, chainId: input.chainId, message: input.payload)
+  case .typedData: return .typedData(wallet: wallet, chainId: input.chainId, json: input.payload)
   case .safeTx:
     guard case let .safe(tx)? = input.vault else { throw SignFailure(code: .refused) }
-    return .safeTx(signer: signer, tx: mapSafeTx(tx, chainId: input.chainId), ticket: nil)
+    return .safeTx(wallet: wallet, tx: mapSafeTx(tx, chainId: input.chainId), ticket: nil)
   case .vaultCreate:
     guard case let .create(create)? = input.vault else { throw SignFailure(code: .refused) }
     return .vaultCreate(
-      signer: signer,
+      wallet: wallet,
       params: CoreFfi.VaultParams(
         chainId: input.chainId, owner: create.owner, guardian: create.guardian, cooldownSecs: create.cooldownSecs,
         salt: create.salt),
@@ -836,7 +985,7 @@ private func mapRequest(
     // Only the core can mint the ticket, and it does so from fresh reads of the vault's owners and modules.
     guard case let .replaceGuardian(replace)? = input.vault else { throw SignFailure(code: .refused) }
     let built = try replacement(replace, input.chainId)
-    return .safeTx(signer: signer, tx: built.tx, ticket: built.ticket)
+    return .safeTx(wallet: wallet, tx: built.tx, ticket: built.ticket)
   }
 }
 
@@ -1120,11 +1269,12 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   }
 
   var model = SheetModel(
-    kind: kind, requester: requester, from: summary.from, chainId: summary.chainId,
+    kind: kind, requester: requester, from: summary.from.address, chainId: summary.chainId,
     chainName: summary.chainName, lines: lines, reasons: outcomeReasons.map(wireName),
     simulation: simulation, transaction: transaction, message: summary.message,
     verdictExpiresAt: expires)
   model.codes = outcomeReasons.map(wireName)
+  model.fromName = summary.from.name
   model.vault = summary.vault.map { VaultView(safe: $0.safe, kind: mapVaultKind($0.kind)) }
   model.typedData = summary.typedData.map(mapTypedData)
   model.delegations = summary.delegations.map {

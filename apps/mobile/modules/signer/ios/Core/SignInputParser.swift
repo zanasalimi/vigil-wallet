@@ -31,7 +31,7 @@ enum SignInputParser {
     let vault = try vaultRequest(kind, request)
     return SignInput(
       kind: kind,
-      signer: try signer(request["signer"]),
+      wallet: try walletId(request["walletId"]),
       chainId: try decimal(request["chainId"], "chainId"),
       payload: try vault == nil ? hex(request["payload"], "payload") : Data(),
       verdicts: try verdicts.map(verdict),
@@ -191,18 +191,9 @@ enum SignInputParser {
     return Data(bytes)
   }
 
-  private static func signer(_ value: Any?) throws -> SignerRef {
-    guard let map = value as? [String: Any], let kind = map["kind"] as? String else {
-      throw bad("signer")
-    }
-    switch kind {
-    case "derived":
-      // Derivation indices stay below 2^31 so none of them is hardened.
-      return .derived(index: UInt32(try integer(map["index"], "signer.index", max: 0x7fff_ffff)))
-    case "imported":
-      return .imported(slot: UInt8(try integer(map["slot"], "signer.slot", max: 7)))
-    default: throw bad("signer")
-    }
+  /// A wallet id is a never-reused serial of the stored list; the core decides whether it is listed and signs.
+  static func walletId(_ value: Any?, _ field: String = "walletId") throws -> UInt32 {
+    UInt32(try integer(value, field, max: Int(UInt32.max)))
   }
 
   private static func verdict(_ map: [String: Any]) throws -> VerdictData {
