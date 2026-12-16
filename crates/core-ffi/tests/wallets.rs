@@ -17,7 +17,8 @@ use sha2::Sha256;
 use vigil_core_ffi::{
     FeeInput, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams, PairError,
     PairParams, Pairing, Reconciled, Seed, Session, SlotId, VaultKey, WalletError, WalletKind,
-    book_empty, max_wallets, pad_wallet_address, provision, unlock, wallet_list_view,
+    book_empty, max_wallets, pad_wallet_address, provision, unlock, wallet_list_mark_backed_up,
+    wallet_list_rename, wallet_list_view, wallet_name_check,
 };
 use wallets_support::{MAIN, wallets};
 
@@ -330,4 +331,50 @@ fn only_a_derived_wallet_that_signs_can_own_a_vault_or_take_a_sweep() {
     assert_eq!(sweep(watched.entry.id), Some(GuardianError::BadInput));
     // Main passes the check and fails later only because this phone guards no vault.
     assert_ne!(sweep(MAIN), Some(GuardianError::BadInput));
+}
+
+#[test]
+fn names_are_checked_renamed_and_the_backup_mark_cleared_on_the_list() {
+    let session = phone();
+    let list = wallets(&session);
+    assert_eq!(
+        wallet_name_check(list.clone(), "  Savings ".into(), None).unwrap(),
+        "Savings"
+    );
+    assert_eq!(
+        wallet_name_check(list.clone(), "main".into(), None).err(),
+        Some(WalletError::NameTaken)
+    );
+    assert_eq!(
+        wallet_name_check(list.clone(), "MAIN".into(), Some(MAIN)).unwrap(),
+        "MAIN"
+    );
+    assert_eq!(
+        wallet_name_check(list.clone(), String::new(), None).err(),
+        Some(WalletError::NameEmpty)
+    );
+
+    let renamed = wallet_list_rename(list.clone(), MAIN, "Daily".into()).unwrap();
+    assert_eq!(
+        wallet_list_view(renamed.clone()).unwrap().entries[0].name,
+        "Daily"
+    );
+    assert_eq!(
+        wallet_list_rename(list, 7, "Daily".into()).err(),
+        Some(WalletError::UnknownWallet)
+    );
+    assert!(wallet_list_view(renamed.clone()).unwrap().backup_stale);
+    let marked = wallet_list_mark_backed_up(renamed).unwrap();
+    let view = wallet_list_view(marked).unwrap();
+    assert!(!view.backup_stale);
+    assert_eq!(view.entries[0].name, "Daily");
+}
+
+#[test]
+fn a_book_that_cannot_be_read_is_an_internal_error() {
+    let session = phone();
+    assert_eq!(
+        session.wallet_list_create(vec![0xff; 3], None).err(),
+        Some(WalletError::Internal)
+    );
 }

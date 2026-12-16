@@ -1155,6 +1155,15 @@ fn only_a_listed_wallet_that_holds_a_key_can_sign() {
             .err(),
         refused(ReasonCode::WatchOnly)
     );
+    // A list that says account 0 now guards a vault does not sign with it.
+    let mut reserved = wallets(&w.session);
+    reserved[5] = 1;
+    assert_eq!(
+        w.session
+            .prepare(send(5), vec![], context(), reserved)
+            .err(),
+        refused(ReasonCode::AccountReserved)
+    );
     // A list that cannot be read lists nothing.
     assert_eq!(
         w.session
