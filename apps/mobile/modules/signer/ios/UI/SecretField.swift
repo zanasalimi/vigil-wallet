@@ -486,7 +486,7 @@ private struct SecretPill: View {
     .contentShape(Capsule(style: .continuous))
     .onTapGesture { model.focusInput() }
     .modifier(ShakeEffect(travel: reduceMotion ? 0 : 10, shakes: CGFloat(model.shakes)))
-    .animation(reduceMotion ? nil : Motion.shakeField, value: model.shakes)
+    .animation(reduceMotion ? nil : Motion.shakePin, value: model.shakes)
     .opacity(model.acceptsInput || inline ? 1 : Size.disabledOpacity)
   }
 

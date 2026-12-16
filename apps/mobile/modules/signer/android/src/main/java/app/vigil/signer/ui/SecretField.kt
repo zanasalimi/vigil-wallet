@@ -223,7 +223,7 @@ internal class SecretField(
     status.setTextColor(Palette.danger)
     entry.errored = true
     entry.draw()
-    entry.pill.shake(Springs.shakeField)
+    entry.pill.shake(Springs.shakePin, kick = PIN_SHAKE_KICK)
     reject()
     announceForAccessibility(line)
     entry.field.requestFocus()
@@ -582,6 +582,8 @@ internal class SecretField(
     const val CARET_WIDTH = 2
 
     // The kit's gap between rule lines, which no spacing token holds.
+    // dp per second: the kit kicks a rejected password harder than other fields.
+    const val PIN_SHAKE_KICK = 1100
     const val RULE_GAP = 7
   }
 }
