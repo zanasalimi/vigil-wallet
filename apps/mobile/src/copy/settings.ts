@@ -70,13 +70,7 @@ export const autoLockCopy = {
 export const changePasswordCopy = {
   title: 'Change password',
   body: 'Type the one you use now, then the new one.',
-  doneBody: "You'll use it the next time you open Vigil.",
-  done: 'Done',
-  wrong: "That password isn't right.",
-  different: 'Choose a different password.',
-  mismatch: "Those passwords don't match.",
   failed: "Couldn't change your password. Try again.",
-  lockedOut: 'Too many tries. Wait a moment and try again.',
   saved: 'Password changed',
 } as const;
 
@@ -153,21 +147,35 @@ export const advancedSecurityCopy = {
 
 export const secondPasswordCopy = {
   title: 'Second password',
-  body: 'A second password opens a different wallet on this phone.',
+  intro: {
+    title: 'A second password',
+    body: 'Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.',
+    points: [
+      { icon: 'wallet', text: 'It works like any other wallet' },
+      { icon: 'eyeOff', text: 'Nothing on this phone shows which password opened it' },
+      { icon: 'refresh', text: 'Set it again here any time to change it' },
+    ],
+    start: 'Set a second password',
+  },
+  create: {
+    body: "Pick one you'll remember. It has to be different from the password you use now.",
+  },
+  ready: {
+    title: 'Second password is set',
+    body: "This is the separate wallet's address. Send a little to it so it looks used.",
+    done: 'Done',
+  },
   warning:
     "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file.",
-  set: 'Hold to set second password',
   remove: 'Remove second password',
   removeTitle: 'Remove second password?',
   cancel: 'Cancel',
   removeVerb: 'remove',
-  setVerb: 'set',
   wrong: "That password isn't right.",
   different: 'Choose a different password.',
   working: 'Securing your wallet...',
   stuck: 'This is taking longer than usual.',
   keepWaiting: 'Keep waiting',
-  saved: 'Second password saved',
   removed: 'Second password removed',
   failed: "Couldn't finish. Try again.",
   mismatch: "Those passwords don't match.",
@@ -175,12 +183,9 @@ export const secondPasswordCopy = {
 
 export const secondWalletCopy = {
   title: 'Second wallet',
-  body: 'The wallet your second password opens. This is its address.',
-  guidance: 'To add to it, open Vigil with your second password and use Receive.',
-  warning: 'Sending between your two wallets can link them.',
-  copy: 'Copy',
-  showQr: 'Show QR code',
-  hideQr: 'Hide QR code',
+  body: 'This is the address of your second wallet. Vigil never shows its balance here.',
+  note: 'Same address on every network',
+  copy: 'Copy address',
   copied: 'Address copied',
   unavailable: "Can't show this address",
   unavailableBody: 'Try again in a moment.',

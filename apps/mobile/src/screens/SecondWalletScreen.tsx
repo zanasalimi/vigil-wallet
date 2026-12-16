@@ -1,50 +1,43 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { getAddress, type Address } from 'viem';
 
-import { AddressText } from '../components/AddressText';
+import { AddressCard } from '../components/AddressCard';
 import { AppText } from '../components/AppText';
-import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
+import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
-import { QrCode } from '../components/QrCode';
 import { Toast } from '../components/Toast';
-import { secondWalletCopy } from '../copy/settings';
+import { useAsyncAction } from '../components/useAsyncAction';
+import { secondPasswordCopy, secondWalletCopy } from '../copy/settings';
 import { useSecureScreen } from '../shell/useSecureScreen';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
 import { Screen } from './Screen';
-
-type Lookup = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; address: Address };
+import { useSecondAddress } from './useSecondAddress';
 
 /**
  * The address the second password opens, derived on this phone. It shows nothing else: no
- * balance, no history and no request, so it works the same offline and in both wallets.
+ * balance, no history and no request, so it works the same offline and in both wallets. Removing
+ * the second password sits here too, so no other screen has to say whether one is set.
  */
 export function SecondWalletScreen({ onBack }: { onBack: () => void }) {
-  const { native, vault, platform } = useWallet();
+  const { vault, platform, persona } = useWallet();
   useSecureScreen(vault);
-  const [lookup, setLookup] = useState<Lookup>({ status: 'loading' });
-  const [qr, setQr] = useState(false);
+  const { lookup, reload } = useSecondAddress();
   const [toast, setToast] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const { running, run } = useAsyncAction();
 
-  const load = useCallback(() => {
-    setLookup({ status: 'loading' });
-    if (native.decoyAddress === null) {
-      setLookup({ status: 'failed' });
-      return;
-    }
-    native
-      .decoyAddress(0)
-      .then((address) => {
-        setLookup({ status: 'ready', address: getAddress(address) });
-      })
-      .catch(() => {
-        setLookup({ status: 'failed' });
-      });
-  }, [native]);
-
-  useEffect(load, [load]);
+  function remove(): void {
+    setRemoving(false);
+    void run(async () => {
+      const result = await vault.removeSecondPassword();
+      if (result === 'removed') {
+        persona.set((data) => ({ ...data, duressSet: false }));
+        setToast(secondPasswordCopy.removed);
+      } else if (result === 'failed') setToast(secondPasswordCopy.failed);
+    });
+  }
 
   return (
     <Screen title={secondWalletCopy.title} onBack={onBack}>
@@ -53,45 +46,51 @@ export function SecondWalletScreen({ onBack }: { onBack: () => void }) {
           title={secondWalletCopy.unavailable}
           body={secondWalletCopy.unavailableBody}
           actionLabel={secondWalletCopy.retry}
-          onAction={load}
+          onAction={reload}
         />
       ) : lookup.status === 'ready' ? (
         <ScrollView contentContainerStyle={styles.content}>
-          <AppText color="secondary">{secondWalletCopy.body}</AppText>
-          <AddressText address={lookup.address} testID="second-wallet-address" />
-          <View style={styles.actions}>
-            <Button
-              label={secondWalletCopy.copy}
-              variant="secondary"
-              width="fill"
-              onPress={() => {
+          <AppText variant="sub" color="secondary" style={styles.body}>
+            {secondWalletCopy.body}
+          </AppText>
+          <View style={styles.card}>
+            <AddressCard
+              address={lookup.address}
+              note={secondWalletCopy.note}
+              copyLabel={secondWalletCopy.copy}
+              onCopy={() => {
                 void platform.copyText(lookup.address).then(() => {
                   setToast(secondWalletCopy.copied);
                 });
               }}
             />
-            <Button
-              label={qr ? secondWalletCopy.hideQr : secondWalletCopy.showQr}
-              variant="ghost"
-              width="fill"
-              onPress={() => {
-                setQr((value) => !value);
-              }}
-            />
           </View>
-          {qr ? (
-            <View style={styles.qr}>
-              <QrCode
-                value={lookup.address}
-                label={secondWalletCopy.body}
-                testID="second-wallet-qr"
-              />
-            </View>
-          ) : null}
-          <AppText color="secondary">{secondWalletCopy.guidance}</AppText>
-          <Banner variant="warning" title={secondWalletCopy.warning} message="" />
+          <Button
+            label={secondPasswordCopy.remove}
+            variant="ghost"
+            state={running ? 'disabled' : 'default'}
+            testID="second-wallet-remove"
+            onPress={() => {
+              setRemoving(true);
+            }}
+          />
         </ScrollView>
       ) : null}
+      <Dialog
+        visible={removing}
+        variant="hold"
+        verb={secondPasswordCopy.removeVerb}
+        title={secondPasswordCopy.removeTitle}
+        body={secondPasswordCopy.warning}
+        confirm={{ label: secondPasswordCopy.remove, onPress: remove }}
+        cancel={{
+          label: secondPasswordCopy.cancel,
+          onPress: () => {
+            setRemoving(false);
+          },
+        }}
+        testID="second-password-remove"
+      />
       <Toast
         visible={toast !== null}
         message={toast ?? ''}
@@ -104,11 +103,7 @@ export function SecondWalletScreen({ onBack }: { onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  content: {
-    paddingHorizontal: theme.space['screen-gutter'],
-    paddingBottom: theme.space['8'],
-    gap: theme.space['4'],
-  },
-  actions: { flexDirection: 'row', gap: theme.space['3'] },
-  qr: { alignItems: 'center' },
+  content: { paddingHorizontal: theme.space['screen-gutter'], paddingBottom: theme.space['8'] },
+  body: { marginHorizontal: theme.space['1'], marginTop: theme.space['0.5'] },
+  card: { marginBottom: theme.space['4'], marginTop: theme.space['4'] },
 });

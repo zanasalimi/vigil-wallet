@@ -35,7 +35,13 @@ describe('route table', () => {
     expect(isKnownRoute('/nope')).toBe(false);
     expect(holdsSecret('/handover')).toBe(true);
     expect(holdsSecret('/token')).toBe(false);
-    expect(parentOf('/decoy')).toBe('/advanced-security');
+    expect(parentOf('/second-password')).toBe('/advanced-security');
+    expect(parentOf('/second-password-new')).toBe('/second-password');
+    expect(parentOf('/second-wallet')).toBe('/advanced-security');
+    expect(parentOf('/change-password')).toBe('/settings');
+    expect(holdsSecret('/second-password-new')).toBe(true);
+    expect(holdsSecret('/second-password-set')).toBe(true);
+    expect(holdsSecret('/second-password')).toBe(false);
     expect(parentOf('/')).toBeNull();
     expect(parentOf('/nope')).toBe('/');
   });

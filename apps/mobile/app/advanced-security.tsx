@@ -8,6 +8,9 @@ export default function AdvancedSecurityRoute() {
       onBack={() => {
         nav.back();
       }}
+      onSecondPassword={() => {
+        nav.open('/second-password');
+      }}
       onSecondWallet={() => {
         nav.open('/second-wallet');
       }}

@@ -16,7 +16,11 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/protection': '/settings',
   '/connected-apps': '/settings',
   '/advanced-security': '/settings',
-  '/decoy': '/advanced-security',
+  '/second-password': '/advanced-security',
+  '/second-password-new': '/second-password',
+  '/second-password-set': '/advanced-security',
+  '/second-wallet': '/advanced-security',
+  '/change-password': '/settings',
   '/reset': '/settings',
   '/pair': '/vault',
   '/withdraw': '/vault',
@@ -38,6 +42,9 @@ const secretRoutes: ReadonlySet<string> = new Set([
   '/guardian-backup',
   '/guardian-restore',
   '/migration-password',
+  '/second-password-new',
+  '/second-password-set',
+  '/second-wallet',
   '/wc',
 ]);
 

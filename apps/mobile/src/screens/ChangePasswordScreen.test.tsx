@@ -34,64 +34,62 @@ beforeEach(() => {
 });
 
 describe('ChangePasswordScreen', () => {
-  it('asks in the native field for the change and keeps the screen out of captures', async () => {
+  it('asks for the current password and a new pair in one native field', async () => {
     const { vault } = await mount();
     expect(screen.getByRole('header', { name: changePasswordCopy.title })).toBeOnTheScreen();
     expect(screen.getByText(changePasswordCopy.body)).toBeOnTheScreen();
-    expect(secretFieldHarness.latest().purpose).toBe('change');
+    expect(secretFieldHarness.latest()).toMatchObject({
+      purpose: 'replace',
+      submitLabel: 'change',
+    });
     expect(vault.calls).toContain('setScreenSecure:true');
   });
 
-  it.each([
-    ['wrong', changePasswordCopy.wrong],
-    ['different_required', changePasswordCopy.different],
-    ['weak', changePasswordCopy.different],
-    ['mismatch', changePasswordCopy.mismatch],
-    ['failed', changePasswordCopy.failed],
-  ] as const)('says %s in words and keeps the field', async (outcome, words) => {
-    await mount();
-    await act(() => {
-      secretFieldHarness.emit({ outcome });
-    });
-    expect(screen.getByText(words)).toBeOnTheScreen();
-    expect(screen.getByTestId('secret-field-change')).toBeOnTheScreen();
-  });
-
-  it('says a lock-out in words', async () => {
-    await mount();
-    await act(() => {
-      secretFieldHarness.emit({ outcome: 'locked_out', remainingMs: 30_000 });
-    });
-    expect(screen.getByText(changePasswordCopy.lockedOut)).toBeOnTheScreen();
-  });
-
-  it('clears the error when the person types again', async () => {
-    await mount();
-    await act(() => {
-      secretFieldHarness.emit({ outcome: 'wrong' });
-    });
-    await act(() => {
-      secretFieldHarness.state(false);
-    });
-    expect(screen.queryByText(changePasswordCopy.wrong)).toBeNull();
-  });
-
-  it('confirms the change and leaves with Done', async () => {
+  it('goes back from the bar', async () => {
     const { onBack } = await mount();
+    await fireEvent.press(screen.getByTestId('nav-back'));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['wrong', 'different_required', 'weak', 'mismatch'] as const)(
+    'leaves a %s answer to the field, which words it under the right entry',
+    async (outcome) => {
+      await mount();
+      await act(() => {
+        secretFieldHarness.emit({ outcome });
+      });
+      expect(screen.queryByText(changePasswordCopy.failed)).toBeNull();
+      expect(screen.queryByText(changePasswordCopy.saved)).toBeNull();
+    },
+  );
+
+  it('says it could not change the password when the signer fails', async () => {
+    await mount();
+    await act(() => {
+      secretFieldHarness.emit({ outcome: 'failed' });
+    });
+    expect(screen.getByText(changePasswordCopy.failed)).toBeOnTheScreen();
+  });
+
+  it('clears that message when the person submits again', async () => {
+    await mount();
+    await act(() => {
+      secretFieldHarness.emit({ outcome: 'failed' });
+    });
+    await act(() => {
+      secretFieldHarness.latest().onSubmitting?.(true);
+    });
+    expect(screen.queryByText(changePasswordCopy.failed)).toBeNull();
+  });
+
+  it('says the password changed and shows a fresh form for the next time', async () => {
+    await mount();
+    const before = secretFieldHarness.mounted.length;
     await act(() => {
       secretFieldHarness.emit({ outcome: 'done' });
     });
-    expect(screen.getAllByText(changePasswordCopy.saved).length).toBeGreaterThan(0);
-    expect(screen.queryByTestId('secret-field-change')).toBeNull();
-    await fireEvent.press(screen.getByText(changePasswordCopy.done));
-    expect(onBack).toHaveBeenCalledTimes(1);
-  });
-
-  it('goes back when the native field is cancelled', async () => {
-    const { onBack } = await mount();
-    await act(() => {
-      secretFieldHarness.emit({ outcome: 'cancelled' });
-    });
-    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(changePasswordCopy.saved)).toBeOnTheScreen();
+    expect(secretFieldHarness.mounted.length).toBeGreaterThan(before);
+    expect(screen.getByTestId('secret-field-replace')).toBeOnTheScreen();
   });
 });
