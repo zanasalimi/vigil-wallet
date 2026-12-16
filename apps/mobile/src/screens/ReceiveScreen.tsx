@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { AddressText } from '../components/AddressText';
+import { AddressLine } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
@@ -102,15 +102,16 @@ export function ReceiveScreen({
         ) : (
           <>
             <View style={styles.qr}>
-              <QrCode value={account.address} label={copy.receive.qrLabel} testID="receive-qr" />
-              {/* The code survives this cover: it hides about 5% of the area, well inside the error margin. */}
-              <View style={styles.cover} pointerEvents="none">
-                <GuardianMark size="badge" mood={copied ? 'happy' : 'idle'} decorative />
-              </View>
+              <QrCode
+                value={account.address}
+                label={copy.receive.qrLabel}
+                testID="receive-qr"
+                centre={<GuardianMark size="badge" mood={copied ? 'happy' : 'idle'} decorative />}
+              />
             </View>
             <View style={styles.identity}>
               <AppText variant="headline">{account.name}</AppText>
-              <AddressText address={account.address} align="center" testID="receive-address" />
+              <AddressLine address={account.address} testID="receive-address" />
             </View>
 
             <View style={styles.actions}>
@@ -202,30 +203,17 @@ export function ReceiveScreen({
   );
 }
 
-const cover = theme.size['button-md'];
-
 const styles = StyleSheet.create({
   content: {
     alignItems: 'center',
     paddingHorizontal: theme.space['screen-gutter'],
+    paddingTop: theme.space['4.5'],
     paddingBottom: theme.space['6'],
-    gap: theme.space['4'],
+    gap: theme.space['4.5'],
   },
   chips: { gap: theme.space['2'] },
   waiting: { alignItems: 'center', alignSelf: 'stretch', gap: theme.space['3'] },
-  qr: { alignItems: 'center', justifyContent: 'center', paddingTop: theme.space['4'] },
-  cover: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background.canvas,
-    borderColor: theme.color.text.primary,
-    borderRadius: theme.radius.sm,
-    borderWidth: theme.space['1'],
-    height: cover,
-    justifyContent: 'center',
-    marginTop: theme.space['4'],
-    position: 'absolute',
-    width: cover,
-  },
+  qr: { alignItems: 'center', justifyContent: 'center' },
   identity: { alignItems: 'center', gap: theme.space['1'] },
   center: { textAlign: 'center' },
   actions: { flexDirection: 'row', gap: theme.space['2.5'] },

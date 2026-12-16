@@ -88,7 +88,7 @@ describe('ReceiveScreen', () => {
 
   it('centres the address under the centred title', async () => {
     await show(testServices());
-    expect(screen.getByTestId('receive-address-groups')).toHaveStyle({ justifyContent: 'center' });
+    expect(screen.getByTestId('receive-address')).toHaveStyle({ textAlign: 'center' });
   });
 
   it('copies the address and confirms it', async () => {

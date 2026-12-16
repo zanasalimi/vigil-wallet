@@ -95,6 +95,37 @@ export function AddressText({
   );
 }
 
+/**
+ * The whole address on one line for a screen that only shows it, as Receive does. The first six and
+ * last four characters are the ones a sender checks, so they are bolder than the rest.
+ */
+export function AddressLine({
+  address,
+  testID = 'address-line',
+}: {
+  address: string;
+  testID?: string;
+}) {
+  return (
+    <AppText
+      testID={testID}
+      accessible
+      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
+      variant="footnote"
+      color="secondary"
+      style={styles.line}
+    >
+      <AppText testID={`${testID}-start`} variant="footnote" weight="600" style={styles.mono}>
+        {address.slice(0, 6)}
+      </AppText>
+      {address.slice(6, -4)}
+      <AppText testID={`${testID}-end`} variant="footnote" weight="600" style={styles.mono}>
+        {address.slice(-4)}
+      </AppText>
+    </AppText>
+  );
+}
+
 export interface AddressDiffProps {
   known: { label: string; address: string };
   candidate: string;
@@ -127,6 +158,7 @@ const styles = StyleSheet.create({
   centered: { justifyContent: 'center' },
   centeredText: { textAlign: 'center' },
   mono: { fontVariant: ['tabular-nums'] },
+  line: { fontVariant: ['tabular-nums'], textAlign: 'center' },
   marked: { textDecorationLine: 'underline' },
   diff: { gap: theme.space['1.5'] },
 });

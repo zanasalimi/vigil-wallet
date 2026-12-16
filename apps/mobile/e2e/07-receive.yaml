@@ -20,7 +20,7 @@ env:
 - assertVisible: .*Test funds have no real value.*
 - assertVisible: Works on every network
 
-# The address is shown whole, in groups, and checksummed; the label reads it out the same way.
+# The address is shown whole and checksummed; the label reads it out in groups of four.
 - assertVisible:
     id: receive-address
     text: Address 9858 EfFD 232B 4033 E47d 9000 3D41 EC34 EcaE da94

@@ -187,3 +187,11 @@ describe('alignmentCentres', () => {
     expect(centres).not.toContainEqual({ x: 6, y: 6 });
   });
 });
+
+describe('QrCode centre', () => {
+  it('shows a caller’s centre in place of the still eyes', async () => {
+    const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+    await render(<QrCode value={address} label="Your address" centre={<Text>mark</Text>} />);
+    expect(screen.getByText('mark')).toBeOnTheScreen();
+  });
+});

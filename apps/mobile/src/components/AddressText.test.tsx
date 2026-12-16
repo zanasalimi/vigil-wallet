@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react-native';
 
-import { AddressDiff, AddressText } from './AddressText';
+import { AddressDiff, AddressLine, AddressText } from './AddressText';
 
 const a = '0x1111111111111111111111111111111111111111';
 const b = '0x1111111111111111111111111111111111111112';
@@ -64,5 +64,23 @@ describe('AddressText alignment', () => {
   it('centres the groups when asked, for a centred heading', async () => {
     await render(<AddressText address={address} align="center" />);
     expect(screen.getByTestId('address-text-groups')).toHaveStyle({ justifyContent: 'center' });
+  });
+});
+
+describe('AddressLine', () => {
+  const full = '0x8F3a91C2d1e07Bb4c2a9F0e11D3c4e2B8F3a91C2';
+
+  it('shows the whole address as one line, with the first six and last four characters set apart', async () => {
+    await render(<AddressLine address={full} />);
+    expect(screen.getByTestId('address-line-start')).toHaveTextContent('0x8F3a');
+    expect(screen.getByTestId('address-line-end')).toHaveTextContent('91C2');
+    expect(screen.getByTestId('address-line')).toHaveTextContent(full);
+  });
+
+  it('is read out in groups of four, as the grouped address is', async () => {
+    await render(<AddressLine address={full} />);
+    expect(screen.getByTestId('address-line').props['accessibilityLabel']).toMatch(
+      /^Address 8F3a 91C2 /,
+    );
   });
 });

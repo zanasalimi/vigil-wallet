@@ -83,6 +83,7 @@ enum Space {
   static let s3: CGFloat = 12
   static let s3_5: CGFloat = 14
   static let s4: CGFloat = 16
+  static let s4_5: CGFloat = 18
   static let s5: CGFloat = 20
   static let s6: CGFloat = 24
   static let s8: CGFloat = 32
@@ -111,7 +112,7 @@ enum Size {
   static let sheetHandleHeight: CGFloat = 5
   static let checkbox: CGFloat = 26
   static let actionTile: CGFloat = 72
-  static let qrCode: CGFloat = 224
+  static let qrCode: CGFloat = 228
   static let scanFrame: CGFloat = 240
   static let frameDotWidth: CGFloat = 22
   static let chartHeight: CGFloat = 200

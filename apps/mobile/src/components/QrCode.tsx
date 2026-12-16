@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -21,6 +21,8 @@ export interface QrCodeProps {
   value: string;
   /** Shown to screen readers; the code itself is not readable by them. */
   label: string;
+  /** Drawn on the dark centre mark instead of the still eyes, for a mark that moves. */
+  centre?: ReactNode;
   testID?: string;
 }
 
@@ -41,7 +43,7 @@ function dotsPath(dots: QrGeometry['dots']): string {
  * Round dots, rounded finder patterns and a centre mark on a white plate. Error correction is
  * level H so the mark costs no reliability; the plate keeps the quiet zone scanners need.
  */
-export function QrCode({ value, label, testID = 'qr-code' }: QrCodeProps) {
+export function QrCode({ value, label, centre, testID = 'qr-code' }: QrCodeProps) {
   const geometry = useMemo(() => qrGeometry(value), [value]);
   const { width } = useWindowDimensions();
   const side = Math.min(theme.size['qr-code'], width - theme.space['screen-gutter'] * 2);
@@ -100,27 +102,47 @@ export function QrCode({ value, label, testID = 'qr-code' }: QrCodeProps) {
           d={roundedRectPath(mark.x, mark.y, mark.size, mark.size, mark.size * 0.32)}
           fill={ink}
         />
-        <Path
-          d={roundedRectPath(
-            mark.x + mark.size * 0.28 - eye.width / 2,
-            eyeY,
-            eye.width,
-            eye.height,
-            eye.radius,
-          )}
-          fill={plate}
-        />
-        <Path
-          d={roundedRectPath(
-            mark.x + mark.size * 0.72 - eye.width / 2,
-            eyeY,
-            eye.width,
-            eye.height,
-            eye.radius,
-          )}
-          fill={plate}
-        />
+        {centre === undefined ? (
+          <>
+            <Path
+              d={roundedRectPath(
+                mark.x + mark.size * 0.28 - eye.width / 2,
+                eyeY,
+                eye.width,
+                eye.height,
+                eye.radius,
+              )}
+              fill={plate}
+            />
+            <Path
+              d={roundedRectPath(
+                mark.x + mark.size * 0.72 - eye.width / 2,
+                eyeY,
+                eye.width,
+                eye.height,
+                eye.radius,
+              )}
+              fill={plate}
+            />
+          </>
+        ) : null}
       </Svg>
+      {centre === undefined ? null : (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.centre,
+            {
+              left: (mark.x / total) * side,
+              top: (mark.y / total) * side,
+              width: (mark.size / total) * side,
+              height: (mark.size / total) * side,
+            },
+          ]}
+        >
+          {centre}
+        </View>
+      )}
     </View>
   );
 }
@@ -131,4 +153,5 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.plate,
     overflow: 'hidden',
   },
+  centre: { alignItems: 'center', justifyContent: 'center', position: 'absolute' },
 });

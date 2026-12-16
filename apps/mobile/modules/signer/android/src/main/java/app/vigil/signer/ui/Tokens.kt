@@ -73,6 +73,7 @@ internal object Space {
   const val S3 = 12
   const val S3_5 = 14
   const val S4 = 16
+  const val S4_5 = 18
   const val S5 = 20
   const val S6 = 24
   const val S8 = 32
@@ -101,7 +102,7 @@ internal object Sizes {
   const val SHEET_HANDLE_HEIGHT = 5
   const val CHECKBOX = 26
   const val ACTION_TILE = 72
-  const val QR_CODE = 224
+  const val QR_CODE = 228
   const val SCAN_FRAME = 240
   const val FRAME_DOT_WIDTH = 22
   const val CHART_HEIGHT = 200
