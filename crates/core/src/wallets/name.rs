@@ -107,6 +107,17 @@ impl WalletName {
         list.free_name(stem, first)
     }
 
+    /// The name reconcile gives an import slot it lists: "Imported wallet", then
+    /// "Imported wallet {n}" from 2.
+    pub(crate) fn for_reconciled_import(list: &WalletList) -> Self {
+        let plain = Self("Imported wallet".to_owned());
+        let folded = plain.folded();
+        if list.occupied().all(|entry| entry.name.folded() != folded) {
+            return plain;
+        }
+        list.free_name("Imported wallet", 2)
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0

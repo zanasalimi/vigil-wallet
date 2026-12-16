@@ -763,3 +763,87 @@ fn the_book_names_owner_indices() {
     assert_eq!(owner_book(3).owner_indices(), [3]);
     assert!(PairingBook::empty().owner_indices().is_empty());
 }
+
+proptest! {
+    /// AW-1(e): whatever id the app names, only a listed derived or imported entry yields a
+    /// signer, and never one for a watch entry.
+    #[test]
+    fn only_listed_signing_entries_make_a_signer(list in arb_list(), id in 0u32..40) {
+        match list.signer(WalletId(id)) {
+            Ok(signer) => {
+                let entry = list.entry(WalletId(id)).unwrap();
+                match (entry.kind, signer) {
+                    (WalletKind::Derived { index }, Signer::Derived { index: signed }) => {
+                        prop_assert_eq!(index, signed);
+                        prop_assert!(!(index == 0 && list.reserve_seen));
+                    }
+                    (WalletKind::Imported { slot }, Signer::Imported { slot: signed }) => {
+                        prop_assert_eq!(slot, signed);
+                    }
+                    other => prop_assert!(false, "{other:?}"),
+                }
+            }
+            Err(error) => prop_assert!(matches!(
+                error,
+                WalletError::UnknownWallet | WalletError::NotSigning | WalletError::AccountReserved
+            )),
+        }
+    }
+
+    /// No transition lowers a high-water mark or changes what an entry is.
+    #[test]
+    fn transitions_are_monotonic(list in arb_list(), id in 0u32..40, text in "[g-z]{1,6}") {
+        let book = PairingBook::empty();
+        let before = list.view();
+        let results = [
+            list.rename(WalletId(id), &text),
+            list.remove(WalletId(id), &book),
+            list.push(WalletKind::Watch, name(&text), addr(0xee)).map(|(next, _)| next),
+            Ok(list.without(WalletId(id))),
+        ];
+        for next in results.into_iter().flatten() {
+            let after = next.view();
+            prop_assert!(after.next_index >= before.next_index);
+            prop_assert!(next.next_id >= list.next_id);
+            for entry in &after.entries {
+                if let Ok(old) = list.entry(entry.id) {
+                    prop_assert_eq!(old.kind, entry.kind);
+                    prop_assert_eq!(old.address, entry.address);
+                }
+            }
+            let ids: Vec<u32> = after.entries.iter().map(|e| e.id.0).collect();
+            prop_assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        }
+    }
+}
+
+#[test]
+fn a_pushed_entry_gets_the_next_id_and_raises_the_derived_mark() {
+    let (list, entry) = sample()
+        .push(WalletKind::Derived { index: 9 }, name("Nine"), addr(0x44))
+        .unwrap();
+    assert_eq!(entry.id, WalletId(6));
+    assert_eq!(list.view().next_index, 10);
+    assert!(list.view().backup_stale);
+    assert_eq!(WalletList::decode(&list.encode()), Ok(list.clone()));
+    assert_eq!(
+        sample()
+            .push(WalletKind::Watch, name("MAIN"), addr(0x44))
+            .err(),
+        Some(WalletError::Name(NameProblem::Taken))
+    );
+    assert_eq!(
+        sample()
+            .push(WalletKind::Watch, name("Other"), addr(0x33))
+            .err(),
+        Some(WalletError::AddressTaken)
+    );
+    let mut last_id = sample();
+    last_id.next_id = u32::MAX;
+    assert_eq!(
+        last_id
+            .push(WalletKind::Watch, name("Other"), addr(0x44))
+            .err(),
+        Some(WalletError::Full)
+    );
+}

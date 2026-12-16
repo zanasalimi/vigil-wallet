@@ -97,6 +97,43 @@ impl OwnAddresses {
     }
 }
 
+/// A change `wallet_list_reconcile` made, or could not make, for the app to explain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reconciled {
+    /// An import slot that held a key without an entry, listed as "Imported wallet".
+    ImportListed { id: WalletId, slot: u8 },
+    /// An owner account of the pairing book that was missing from the list.
+    OwnerListed { id: WalletId, index: u32 },
+    /// Account 0 became the legacy guardian key, so its entry was dropped.
+    BecameGuardian { id: WalletId, name: WalletName },
+    /// Could not be listed because the list is full; the key and the book are untouched.
+    Unlisted { kind: WalletKind },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalletReconciled {
+    pub list: WalletList,
+    pub changes: Vec<Reconciled>,
+    /// Import slots that hold a key but have no entry after the call.
+    pub unlisted: u8,
+}
+
+/// The key went into `slot_blob`'s slot and its entry into `list`; native stores both in one
+/// write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalletImported {
+    pub list: WalletList,
+    pub entry: WalletEntry,
+    pub slot_blob: Vec<u8>,
+}
+
+/// `slot_blob` is set when an imported key was deleted from the slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalletRemoved {
+    pub reconciled: WalletReconciled,
+    pub slot_blob: Option<Vec<u8>>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum WalletError {
     #[error("the wallet list cannot be read")]

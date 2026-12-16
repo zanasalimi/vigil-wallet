@@ -117,21 +117,7 @@ impl WalletList {
                 return Err(WalletError::LastDerived);
             }
         }
-        let mut kept: Vec<WalletEntry> = self
-            .occupied()
-            .filter(|entry| entry.id != id)
-            .cloned()
-            .collect();
-        let mut next = self.clone();
-        for slot in &mut next.entries {
-            *slot = if kept.is_empty() {
-                None
-            } else {
-                Some(kept.remove(0))
-            };
-        }
-        next.backup_stale = true;
-        Ok(next)
+        Ok(self.without(id))
     }
 
     /// Clears `backup_stale` once the backup file holds this list.
@@ -140,6 +126,117 @@ impl WalletList {
         let mut next = self.clone();
         next.backup_stale = false;
         next
+    }
+
+    /// A list holding one derived entry "Main" at `index`, waiting for its first discovery.
+    pub(crate) fn first(index: u32, address: Address, reserve_seen: bool) -> Self {
+        let mut entries: [Option<WalletEntry>; MAX_WALLETS] = Default::default();
+        if let Some(slot) = entries.first_mut() {
+            *slot = Some(WalletEntry {
+                id: WalletId(0),
+                kind: WalletKind::Derived { index },
+                name: WalletName::trusted("Main".to_owned()),
+                address,
+            });
+        }
+        Self {
+            reserve_seen,
+            next_index: index.saturating_add(1),
+            discovery_pending: true,
+            backup_stale: false,
+            next_id: 1,
+            entries,
+        }
+    }
+
+    /// The list with a new entry after the others. Does not check that `address` belongs to
+    /// `kind`; the session functions derive it.
+    ///
+    /// # Errors
+    ///
+    /// `Full`, `Name(Taken)`, or `AddressTaken` when an entry already has `address`.
+    pub(crate) fn push(
+        &self,
+        kind: WalletKind,
+        name: WalletName,
+        address: Address,
+    ) -> Result<(Self, WalletEntry), WalletError> {
+        let count = self.occupied().count();
+        if count >= MAX_WALLETS {
+            return Err(WalletError::Full);
+        }
+        let folded = name.folded();
+        if self.occupied().any(|entry| entry.name.folded() == folded) {
+            return Err(NameProblem::Taken.into());
+        }
+        if self.occupied().any(|entry| entry.address == address) {
+            return Err(WalletError::AddressTaken);
+        }
+        let entry = WalletEntry {
+            id: WalletId(self.next_id),
+            kind,
+            name,
+            address,
+        };
+        let mut next = self.clone();
+        // An id is never handed out twice, so a list that has used every u32 takes no more.
+        next.next_id = self.next_id.checked_add(1).ok_or(WalletError::Full)?;
+        if let WalletKind::Derived { index } = kind {
+            next.next_index = next.next_index.max(index.saturating_add(1));
+        }
+        let slot = next.entries.get_mut(count).ok_or(WalletError::Full)?;
+        *slot = Some(entry.clone());
+        next.backup_stale = true;
+        Ok((next, entry))
+    }
+
+    /// The list without entry `id`, others kept in order; no rule is checked.
+    pub(crate) fn without(&self, id: WalletId) -> Self {
+        let mut kept = self
+            .occupied()
+            .filter(|entry| entry.id != id)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter();
+        let mut next = self.clone();
+        for slot in &mut next.entries {
+            *slot = kept.next();
+        }
+        next.backup_stale = true;
+        next
+    }
+
+    pub(crate) fn with_reserve_seen(&self, reserve_seen: bool) -> Self {
+        let mut next = self.clone();
+        next.reserve_seen = reserve_seen;
+        next
+    }
+
+    /// Ends the first-open discovery: `next_index` goes past every listed derived index and
+    /// is never lowered.
+    pub(crate) fn discovered(&self) -> Self {
+        let mut next = self.clone();
+        let highest = self
+            .occupied()
+            .filter_map(|entry| match entry.kind {
+                WalletKind::Derived { index } => Some(index.saturating_add(1)),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        next.next_index = next.next_index.max(highest);
+        next.discovery_pending = false;
+        next
+    }
+
+    pub(crate) fn derived_index_listed(&self, index: u32) -> bool {
+        self.occupied()
+            .any(|entry| entry.kind == WalletKind::Derived { index })
+    }
+
+    pub(crate) fn import_slot_listed(&self, slot: u8) -> bool {
+        self.occupied()
+            .any(|entry| entry.kind == WalletKind::Imported { slot })
     }
 
     pub(super) fn occupied(&self) -> impl Iterator<Item = &WalletEntry> {
