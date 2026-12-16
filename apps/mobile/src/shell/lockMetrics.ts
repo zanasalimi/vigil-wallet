@@ -10,6 +10,9 @@ export const lockEdge = {
   compact: { top: 60, bottom: 20 },
 } as const;
 
+/** How long the eyes stay amber after a wrong password before they settle back, as in the kit. */
+export const lockWarnMs = 900;
+
 /** Under this height the face shrinks to `md` and hides while the keyboard is open (R8). */
 export const lockCompactHeight = 640;
 export const lockKeyboardScale = 1.5;

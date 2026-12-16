@@ -30,7 +30,13 @@ import { biometricKind as sensorKind } from './biometricKind';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
 import { ForgotSheet } from './ForgotSheet';
-import { lockBottomOffset, lockFaceOffset, lockFaceSize, lockKeyboardScale } from './lockMetrics';
+import {
+  lockBottomOffset,
+  lockFaceOffset,
+  lockFaceSize,
+  lockKeyboardScale,
+  lockWarnMs,
+} from './lockMetrics';
 import { useKeyboardVisible } from './useKeyboardVisible';
 import { useLockout } from './useLockout';
 import { useSecureScreen } from './useSecureScreen';
@@ -105,6 +111,17 @@ export function LockScreen({
     // field as it is. Never while the password is required.
     if (offerBiometrics && !lockedOut && phase === 'locked') void shell.unlock();
   }, []);
+
+  // The amber look is a flinch, not a state: the message below keeps saying what went wrong.
+  useEffect(() => {
+    if (mood !== 'warn') return undefined;
+    const settle = setTimeout(() => {
+      setMood('idle');
+    }, lockWarnMs);
+    return () => {
+      clearTimeout(settle);
+    };
+  }, [mood, wrong]);
 
   const fade = useSharedValue(1);
   const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
@@ -330,11 +347,11 @@ export function LockScreen({
                     <View style={[styles.bioPlate, pressed ? styles.bioPlatePressed : undefined]}>
                       <Icon
                         name={kind === 'face-id' || kind === 'face' ? 'faceid' : 'finger'}
-                        size={theme.size['icon-lg']}
+                        size={theme.size['icon-bio']}
                         color={theme.color.text.primary}
                       />
                     </View>
-                    <AppText variant="callout" weight="600" color="secondary">
+                    <AppText variant="subhead" weight="600" color="secondary">
                       {lockCopy.biometric(kind)}
                     </AppText>
                   </>

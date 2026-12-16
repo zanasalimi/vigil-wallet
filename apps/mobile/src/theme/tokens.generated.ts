@@ -214,6 +214,7 @@ export const tokens = {
     'guardian-md': 96,
     'guardian-sm': 56,
     'guardian-xl': 200,
+    'icon-bio': 28,
     'icon-field': 20,
     'icon-lg': 26,
     'icon-md': 22,

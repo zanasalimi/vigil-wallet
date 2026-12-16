@@ -9,6 +9,7 @@ import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
 import { createShell } from './controller';
+import { lockWarnMs } from './lockMetrics';
 import { LockScreen, type LockScreenProps } from './LockScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -16,6 +17,14 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
+jest.mock('../components/GuardianMark', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    GuardianMark: ({ mood, testID }: { mood: string; testID: string }) => (
+      <View testID={testID} accessibilityValue={{ text: mood }} />
+    ),
+  };
+});
 jest.mock('../../modules/signer/secretField', () => ({
   VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
     '../../test/fakes/secretField',
@@ -121,7 +130,42 @@ describe('S02 lock, password required', () => {
   });
 });
 
+const expectFace = (mood: string) => {
+  expect(screen.getByTestId('lock-guardian', { includeHiddenElements: true })).toHaveProp(
+    'accessibilityValue',
+    { text: mood },
+  );
+};
+
 describe('S02 lock, error', () => {
+  it('turns the eyes amber on a wrong password and back to idle as the kit does', async () => {
+    await setup();
+    expectFace('idle');
+    await answer({ outcome: 'wrong' });
+    expectFace('warn');
+    await act(() => {
+      jest.advanceTimersByTime(lockWarnMs - 1);
+    });
+    expectFace('warn');
+    await act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expectFace('idle');
+  });
+
+  it('restarts the wait when the password is wrong again', async () => {
+    await setup();
+    await answer({ outcome: 'wrong' });
+    await act(() => {
+      jest.advanceTimersByTime(lockWarnMs - 100);
+    });
+    await answer({ outcome: 'wrong' });
+    await act(() => {
+      jest.advanceTimersByTime(lockWarnMs - 100);
+    });
+    expectFace('warn');
+  });
+
   it('draws the status line in the danger colour after a wrong password, and not before', async () => {
     await setup();
     expect(screen.getByTestId('lock-message')).not.toHaveStyle({
