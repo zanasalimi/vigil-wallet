@@ -35,7 +35,7 @@ export const sendCopy = {
     clipboardPasted: 'You pasted',
     clipboardUse: 'Use the address I copied',
     clipboardCheck: 'I checked every character. The pasted address is the one I meant.',
-    invalid: "That's not an address or a name.",
+    invalid: "That's not an address or a name",
     typo: 'This address has a typo. Check it and try again.',
     nameNotFound: "We couldn't find that name. Check the spelling.",
     unusualName: "This name uses unusual characters and can't be used safely.",

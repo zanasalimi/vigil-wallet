@@ -133,7 +133,7 @@ describe('RecipientStep slow, loading and offline', () => {
 
 describe('RecipientStep errors', () => {
   it.each([
-    [{ kind: 'invalid' } as const, "That's not an address or a name."],
+    [{ kind: 'invalid' } as const, "That's not an address or a name"],
     [{ kind: 'typo' } as const, 'This address has a typo. Check it and try again.'],
     [
       { kind: 'name-problem', problem: { kind: 'no-address', name: 'x.eth' } } as const,

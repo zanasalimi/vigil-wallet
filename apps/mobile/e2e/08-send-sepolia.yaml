@@ -33,7 +33,7 @@ env:
     id: send-recipient-input
 - inputText: hello world
 - hideKeyboard
-- assertVisible: That's not an address or a name.
+- assertVisible: That's not an address or a name
 - tapOn:
     id: send-recipient-input
     # The cursor must sit at the end for the erase to take everything.
