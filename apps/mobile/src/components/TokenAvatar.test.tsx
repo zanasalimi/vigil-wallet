@@ -21,8 +21,13 @@ describe('TokenAvatar', () => {
     expect(screen.getByTestId('token-avatar-logo', hidden)).toBeOnTheScreen();
   });
 
+  it('draws no badge when the token has no network logo', async () => {
+    await render(<TokenAvatar symbol="ETH" />);
+    expect(screen.queryByTestId('token-avatar-network', hidden)).toBeNull();
+  });
+
   it('shows a network badge', async () => {
-    await render(<TokenAvatar symbol="ETH" network="Base" />);
+    await render(<TokenAvatar symbol="ETH" networkLogo={{ uri: 'bundled' }} />);
     expect(screen.getByTestId('token-avatar-network', hidden)).toBeOnTheScreen();
   });
 

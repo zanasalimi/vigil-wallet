@@ -3,15 +3,16 @@
 export const homeCopy = {
   bell: (open: number) => (open === 0 ? 'Alerts' : `Alerts, ${String(open)} open`),
   scan: 'Scan a code',
+  accountMenu: 'Account menu',
+  closeMenu: 'Close the account menu',
   heroLabel: (total: string, change: string | null) =>
     change === null ? `Total balance ${total}` : `Total balance ${total}, ${change}`,
   testModeChip: 'Test mode',
-  testFunds: 'Test funds have no real value.',
-  offlineUpdated: (age: string) => `Offline. Updated ${age}`,
-  updated: (age: string) => `Updated ${age}`,
+  testFunds: 'Test money \u00b7 no real value',
   pricesUnavailable: 'Prices unavailable',
   pricesUnavailableNote: 'Balances show in tokens only.',
   pricesUnavailableRow: 'Price unavailable',
+  testValue: 'Test',
   unpriced: (count: number) =>
     `Plus ${String(count)} token${count === 1 ? '' : 's'} without a price`,
   tabs: { label: 'Home view', tokens: 'Tokens', activity: 'Activity' },
@@ -57,6 +58,13 @@ export const homeCopy = {
       message:
         "Vigil checks every few seconds while it's open. When it's closed, alerts and vault updates can take about 20 seconds or more.",
     },
+    offline: (since: string | null) => ({
+      title: "You're offline",
+      message:
+        since === null
+          ? "Sending waits until you're back."
+          : `Balances are from ${since}. Sending waits until you're back.`,
+    }),
     checking: 'Checking...',
   },
 } as const;

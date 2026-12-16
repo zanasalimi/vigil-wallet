@@ -140,6 +140,3 @@ export const pipRight = 10;
 
 /** The bar under the chosen tab, a little thicker than the hairline it sits on. */
 export const underlineBarHeight = 2.5;
-
-/** The line under a banner's title is set a half point under `subhead`. */
-export const bannerBodySize = 13.5;

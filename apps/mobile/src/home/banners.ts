@@ -1,5 +1,6 @@
 import type { AlertBanner } from '../alerts/banners';
 import type { BannerVariant } from '../components/Banner';
+import type { IconName } from '../components/Icon';
 import { homeCopy } from '../copy/home';
 import type { ProtectionBanner } from '../protection/banner';
 
@@ -11,6 +12,8 @@ export interface HomeBannerSpec {
   variant: BannerVariant;
   title: string;
   message: string;
+  /** Replaces the variant's own glyph, for a notice the variant does not name, such as being offline. */
+  icon?: IconName;
   action?: { label: string; kind: HomeBannerAction };
   /** Present only for banners the person may close; the stack never offers it on the rest. */
   dismiss?: 'approvals' | 'delay-note';
@@ -28,6 +31,8 @@ export interface ComposeInput {
   delayNote: boolean;
   unreachable: readonly string[];
   offline: boolean;
+  /** When the balances on screen were read, as words ("4 min ago"); null before any read. */
+  offlineSince: string | null;
 }
 
 /**
@@ -114,10 +119,14 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
     }
   }
 
-  // Offline the pill says so; a banner about reaching a service would only repeat it.
-  return input.offline
-    ? specs.filter(
-        (spec) => spec.variant !== 'limited-protection' && !spec.id.startsWith('unreachable-'),
-      )
-    : specs;
+  if (!input.offline) return specs;
+  // Offline the pill says so and a banner about reaching a service would only repeat it. What the
+  // pill cannot say is how old the numbers are, so this notice does.
+  const words = homeCopy.banners.offline(input.offlineSince);
+  return [
+    ...specs.filter(
+      (spec) => spec.variant !== 'limited-protection' && !spec.id.startsWith('unreachable-'),
+    ),
+    { id: 'offline', variant: 'info', icon: 'wifiOff', ...words },
+  ];
 }

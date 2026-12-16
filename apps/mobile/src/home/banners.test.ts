@@ -11,6 +11,7 @@ const base: ComposeInput = {
   delayNote: false,
   unreachable: [],
   offline: false,
+  offlineSince: null,
 };
 
 const limitedAlert: AlertBanner = {
@@ -154,12 +155,31 @@ describe('composeHomeBanners', () => {
         unreachable: ['Sepolia'],
         backedUp: false,
       }),
-    ).toEqual(['permission', 'backup']);
+    ).toEqual(['permission', 'backup', 'offline']);
+  });
+
+  it('says how old the balances are when offline, and drops the age before any read', () => {
+    const offlineBanner = (offlineSince: string | null) =>
+      composeHomeBanners({ ...base, offline: true, offlineSince }).find(
+        (spec) => spec.id === 'offline',
+      );
+    expect(offlineBanner('4 min ago')).toMatchObject({
+      variant: 'info',
+      icon: 'wifiOff',
+      title: "You're offline",
+      message: "Balances are from 4 min ago. Sending waits until you're back.",
+    });
+    expect(offlineBanner(null)?.message).toBe("Sending waits until you're back.");
+  });
+
+  it('has no offline notice while online', () => {
+    expect(ids({ offline: false })).toEqual([]);
   });
 
   it('keeps a device banner offline', () => {
     expect(ids({ offline: true, protection: protection('device_modified', 'device') })).toEqual([
       'protection-device_modified-all',
+      'offline',
     ]);
   });
 });

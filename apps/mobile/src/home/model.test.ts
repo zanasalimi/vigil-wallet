@@ -63,6 +63,13 @@ describe('buildHome on testnets', () => {
     ]);
   });
 
+  it('names each native coin after its network', () => {
+    const home = buildHome(input({ snapshots: { '11155111': snapshot(11155111, 0n) } }));
+    expect(home.rows.map((row) => row.displayName)).toEqual(['Sepolia ETH', 'Base Sepolia ETH']);
+    const main = buildHome(input({ mode: 'mainnet', chains: [chainById(1), chainById(8453)] }));
+    expect(main.rows.map((row) => row.displayName)).toEqual(['Ethereum', 'Base ETH']);
+  });
+
   it('shows a listed token with a balance and hides unlisted ones', () => {
     const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
     const home = buildHome(
@@ -169,6 +176,29 @@ describe('buildHome on mainnet', () => {
       unpriced: 0,
       priceState: 'fresh',
     });
+  });
+
+  it('gives each priced row its 24 hour price change and none to a row without yesterday', () => {
+    const rows = buildHome(base).rows;
+    expect(rows.find((row) => row.symbol === 'ETH')?.change).toEqual({
+      text: '+3.45%',
+      direction: 'up',
+    });
+    expect(rows.find((row) => row.symbol === 'USDC')?.change).toBeNull();
+  });
+
+  it('marks a falling price as down and an unchanged one as flat, with no sign on zero', () => {
+    const entry = (usd: bigint, before: bigint) => ({
+      chainId: 1,
+      token: null,
+      usdE18: usd,
+      usd24hAgoE18: before,
+    });
+    const change = (usd: bigint, before: bigint) =>
+      buildHome({ ...base, prices: { asOfMs: now, entries: [entry(usd, before)] } }).rows[0]
+        ?.change;
+    expect(change(2900n * e18, 3000n * e18)).toEqual({ text: '\u22123.33%', direction: 'down' });
+    expect(change(3000n * e18, 3000n * e18)).toEqual({ text: '0.00%', direction: 'flat' });
   });
 
   it('sorts by dollar value, highest first', () => {

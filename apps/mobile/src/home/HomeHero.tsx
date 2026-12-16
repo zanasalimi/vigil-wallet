@@ -3,8 +3,10 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { AppText } from '../components/AppText';
+import { Badge } from '../components/Badge';
 import { BalanceText } from '../components/BalanceText';
 import { ProgressLine } from '../components/ProgressLine';
+import { heroTop } from '../components/metrics';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import type { SlowOpPhase } from '../components/slowOp';
 import { homeCopy } from '../copy/home';
@@ -14,9 +16,6 @@ import type { Hero } from './model';
 export interface HomeHeroProps {
   /** Null until the first balances arrive. */
   hero: Hero | null;
-  offline: boolean;
-  /** "5 min ago", from the oldest read; null before any read. */
-  age: string | null;
   phase: SlowOpPhase;
   onKeepWaiting: () => void;
   onTryAgain: () => void;
@@ -35,8 +34,6 @@ function spokenChange(hero: Extract<Hero, { kind: 'usd' }>): string | null {
 /** The balance, what changed and how fresh it is, with the slow-load words under it. */
 export const HomeHero = memo(function HomeHero({
   hero,
-  offline,
-  age,
   phase,
   onKeepWaiting,
   onTryAgain,
@@ -55,13 +52,6 @@ export const HomeHero = memo(function HomeHero({
       testID="home-progress"
     />
   );
-  const ageLine =
-    age === null ? null : (
-      <AppText variant="footnote" color="secondary" testID="home-updated">
-        {offline ? homeCopy.offlineUpdated(age) : homeCopy.updated(age)}
-      </AppText>
-    );
-
   if (hero === null) {
     return (
       <View style={styles.hero} testID="home-balance">
@@ -77,17 +67,14 @@ export const HomeHero = memo(function HomeHero({
   if (hero.kind === 'native') {
     return (
       <View style={styles.hero} testID="home-balance">
-        <View style={styles.chip} testID="test-mode-chip">
-          <AppText variant="caption" weight="600" style={styles.chipText}>
-            {homeCopy.testModeChip}
-          </AppText>
-        </View>
         <BalanceText text={hero.text} animated />
-        <AppText variant="footnote" color="secondary">
-          {homeCopy.testFunds}
-        </AppText>
-        {compact ? null : pill}
-        {ageLine}
+        <View style={styles.meta}>
+          <AppText variant="callout" color="secondary">
+            {homeCopy.testFunds}
+          </AppText>
+          {compact ? null : pill}
+          <Badge variant="neutral" label={homeCopy.testModeChip} testID="test-mode-chip" />
+        </View>
         {progress}
       </View>
     );
@@ -118,7 +105,7 @@ export const HomeHero = memo(function HomeHero({
       <View style={styles.meta}>
         {showDelta ? (
           <Delta
-            text={`${hero.delta ?? ''} (${hero.percent ?? ''})`}
+            text={`${withoutSign(hero.delta)} (${withoutSign(hero.percent)})`}
             negative={hero.deltaNegative}
           />
         ) : null}
@@ -129,21 +116,25 @@ export const HomeHero = memo(function HomeHero({
           {homeCopy.unpriced(hero.unpriced)}
         </AppText>
       ) : null}
-      {ageLine}
       {progress}
     </View>
   );
 });
 
+/** The arrow carries the direction, so the figures show size only. */
+function withoutSign(value: string | null): string {
+  return (value ?? '').replace(/^[+−-]/, '');
+}
+
 function Delta({ text, negative }: { text: string; negative: boolean }) {
   const color = negative ? theme.color.status.danger : theme.color.status.safe;
   return (
     <View style={styles.delta} testID="home-delta">
-      {/* The arrow and the sign say the direction too, so colour is never the only signal. */}
+      {/* The arrow says the direction too, so colour is never the only signal. */}
       <Svg width={theme.space['2.5']} height={theme.space['2.5']} viewBox="0 0 10 10">
         <Path d={negative ? 'M0 2h10L5 9z' : 'M5 1l5 7H0z'} fill={color} />
       </Svg>
-      <AppText variant="subhead" style={{ color }}>
+      <AppText variant="callout" style={[styles.money, { color }]}>
         {text}
       </AppText>
     </View>
@@ -151,15 +142,8 @@ function Delta({ text, negative }: { text: string; negative: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  hero: { gap: theme.space['2.5'] },
+  hero: { gap: theme.space['3'], paddingTop: heroTop },
   meta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2.5'] },
   delta: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
-  chip: {
-    alignSelf: 'flex-start',
-    backgroundColor: theme.color.background['surface-2'],
-    borderRadius: theme.radius.full,
-    paddingHorizontal: theme.space['2.5'],
-    paddingVertical: theme.space['0.5'],
-  },
-  chipText: { color: theme.color.status.info },
+  money: { fontVariant: ['tabular-nums'] },
 });

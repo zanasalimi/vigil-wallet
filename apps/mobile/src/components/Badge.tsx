@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
+import { badgeFontSize, badgeHeight } from './metrics';
 
 export const badgeVariants = ['neutral', 'safe', 'warning', 'danger'] as const;
 export type BadgeVariant = (typeof badgeVariants)[number];
@@ -14,7 +15,7 @@ export interface BadgeProps {
 
 const looks: Readonly<Record<BadgeVariant, { background: string; foreground: string }>> = {
   neutral: {
-    background: theme.color.background['surface-3'],
+    background: theme.color.background['surface-2'],
     foreground: theme.color.text.secondary,
   },
   safe: { background: theme.color.status['safe-bg'], foreground: theme.color.status.safe },
@@ -27,7 +28,7 @@ export function Badge({ variant, label, testID = 'badge' }: BadgeProps) {
   const look = looks[variant];
   return (
     <View testID={testID} style={[styles.badge, { backgroundColor: look.background }]}>
-      <AppText variant="caption" weight="600" style={{ color: look.foreground }}>
+      <AppText variant="caption" weight="600" style={[styles.label, { color: look.foreground }]}>
         {label}
       </AppText>
     </View>
@@ -36,9 +37,12 @@ export function Badge({ variant, label, testID = 'badge' }: BadgeProps) {
 
 const styles = StyleSheet.create({
   badge: {
+    alignItems: 'center',
     alignSelf: 'flex-start',
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: theme.space['2'],
-    paddingVertical: theme.space['0.5'],
+    borderRadius: theme.radius.full,
+    height: badgeHeight,
+    justifyContent: 'center',
+    paddingHorizontal: theme.space['2.5'],
   },
+  label: { fontSize: badgeFontSize, letterSpacing: 0 },
 });

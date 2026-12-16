@@ -9,13 +9,13 @@ describe('BalanceText', () => {
     expect(screen.getByRole('header', { name: '$12,480.32' })).toBeOnTheScreen();
   });
 
-  it('sets the cents smaller and quieter than the whole amount', async () => {
+  it('sets the cents quieter and the symbol smaller and quiet, as the kit does', async () => {
     await render(<BalanceText text="$12,480.32" />);
-    expect(screen.getByText('.32')).toHaveStyle({
-      fontSize: theme.typography['title-1'].fontSize,
+    expect(screen.getByText('.32')).toHaveStyle({ color: theme.color.text.tertiary });
+    expect(screen.getByText('$')).toHaveStyle({
+      fontSize: Math.round(theme.typography['display-lg'].fontSize * 0.62 * 100) / 100,
       color: theme.color.text.tertiary,
     });
-    expect(screen.getByText('$')).toHaveStyle({ color: theme.color.text.secondary });
   });
 
   it('keeps the thousands separators the formatter wrote', async () => {

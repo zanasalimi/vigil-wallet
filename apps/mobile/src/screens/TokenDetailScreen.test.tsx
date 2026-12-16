@@ -31,6 +31,7 @@ const row: HomeRow = {
   amount: '1.5',
   fiat: null,
   fiatE18: null,
+  change: null,
   listed: true,
   hiddenReason: null,
   lookalikeOf: null,
@@ -44,6 +45,7 @@ const mainnetRow: HomeRow = {
   chainName: 'Ethereum',
   fiat: '$4,500.00',
   fiatE18: 4500n * e18,
+  change: null,
 };
 
 const unlisted: HomeRow = {

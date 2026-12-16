@@ -1,7 +1,9 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type TextStyle } from 'react-native';
 
+import { theme } from '../theme';
 import { AppText } from './AppText';
 import { splitBalance } from './balance';
+import { balanceLine, balanceSymbolScale, balanceTracking } from './metrics';
 import { Odometer, type CellStyle } from './Odometer';
 
 export interface BalanceTextProps {
@@ -12,15 +14,28 @@ export interface BalanceTextProps {
   testID?: string;
 }
 
+const size = theme.typography['display-lg'].fontSize;
+
+// The kit sets the tracking and the line box in em of the balance, and the symbol at 62 percent of
+// it, pinned to the top of the line.
+const tracking = balanceTracking * size;
+const figures: TextStyle = { letterSpacing: 0, lineHeight: balanceLine * size };
+const symbol: TextStyle = {
+  fontSize: balanceSymbolScale * size,
+  letterSpacing: 0,
+  lineHeight: balanceLine * balanceSymbolScale * size,
+};
+
 function cellStyleFor(_char: string, index: number, text: string): CellStyle {
-  const { symbol } = splitBalance(text);
-  if (index < symbol.length) return { variant: 'title-1', color: 'secondary' };
+  const { symbol: lead } = splitBalance(text);
+  if (index < lead.length) return { color: 'tertiary', style: symbol };
   const point = text.indexOf('.');
-  if (point !== -1 && index >= point) return { variant: 'title-1', color: 'tertiary' };
-  return {};
+  // The decimal point itself stays as bright as the whole part; only what follows it is dimmed.
+  if (point !== -1 && index > point) return { color: 'tertiary', style: figures };
+  return { style: figures };
 }
 
-/** The big balance: the sign and the cents are smaller and quieter so the whole amount leads. */
+/** The big balance: the sign is small and the cents are quiet so the whole amount leads. */
 export function BalanceText({ text, animated = false, testID }: BalanceTextProps) {
   if (animated) {
     return (
@@ -30,11 +45,11 @@ export function BalanceText({ text, animated = false, testID }: BalanceTextProps
         accessibilityLabel={text}
         {...(testID === undefined ? {} : { testID })}
       >
-        <Odometer text={text} variant="display-lg" styleFor={cellStyleFor} />
+        <Odometer text={text} variant="display-lg" styleFor={cellStyleFor} tracking={tracking} />
       </View>
     );
   }
-  const { symbol, whole, fraction } = splitBalance(text);
+  const { symbol: lead, whole, fraction } = splitBalance(text);
   return (
     <AppText
       variant="display-lg"
@@ -43,14 +58,14 @@ export function BalanceText({ text, animated = false, testID }: BalanceTextProps
       style={styles.figures}
       {...(testID === undefined ? {} : { testID })}
     >
-      {symbol === '' ? null : (
-        <AppText variant="title-1" color="secondary" style={styles.small}>
-          {symbol}
+      {lead === '' ? null : (
+        <AppText variant="display-lg" color="tertiary" style={symbol}>
+          {lead}
         </AppText>
       )}
       {whole}
       {fraction === '' ? null : (
-        <AppText variant="title-1" color="tertiary" style={styles.small}>
+        <AppText variant="display-lg" color="tertiary" style={styles.cents}>
           {fraction}
         </AppText>
       )}
@@ -60,6 +75,6 @@ export function BalanceText({ text, animated = false, testID }: BalanceTextProps
 
 // Nested text has no baseline of its own; the letter spacing of the parent would crowd it.
 const styles = StyleSheet.create({
-  small: { letterSpacing: 0, fontVariant: ['tabular-nums'] },
-  figures: { fontVariant: ['tabular-nums'] },
+  cents: { fontVariant: ['tabular-nums'] },
+  figures: { ...figures, letterSpacing: tracking, fontVariant: ['tabular-nums'] },
 });

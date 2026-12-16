@@ -99,3 +99,34 @@ export function morphOut(): LayoutAnimation {
     },
   };
 }
+
+/** A menu opens from the control that asked for it: it grows from 92 percent while it fades in. */
+export const popScale = 0.92;
+const popFadeMs = 150;
+
+export function popIn(): LayoutAnimation {
+  'worklet';
+  if (reduceMotion.value) {
+    return {
+      initialValues: { opacity: 0 },
+      animations: { opacity: withTiming(1, { duration: reducedMotionDuration }) },
+    };
+  }
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: popScale }] },
+    animations: {
+      opacity: withTiming(1, { duration: popFadeMs }),
+      transform: [{ scale: withSpring(1, spring('bouncy')) }],
+    },
+  };
+}
+
+export function popOut(): LayoutAnimation {
+  'worklet';
+  return {
+    initialValues: { opacity: 1 },
+    animations: {
+      opacity: withTiming(0, { duration: reduceMotion.value ? reducedMotionDuration : popFadeMs }),
+    },
+  };
+}

@@ -24,6 +24,7 @@ const eth: HomeRow = {
   amount: '1.2500',
   fiat: null,
   fiatE18: null,
+  change: null,
   listed: true,
   hiddenReason: null,
   lookalikeOf: null,

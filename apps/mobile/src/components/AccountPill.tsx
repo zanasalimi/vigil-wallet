@@ -1,36 +1,75 @@
-import { StyleSheet, View } from 'react-native';
+import { forwardRef } from 'react';
+import { Pressable, StyleSheet, type HostInstance } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
-import { Monogram } from './Monogram';
+import { Icon } from './Icon';
+import { Identicon } from './Identicon';
+import { hitSlopFor, iconButtonSize, identiconSmall } from './metrics';
+import { settle, usePressPhysics } from './motion';
 
 export interface AccountPillProps {
   name: string;
+  address: string;
+  /** Opens the account menu; the chevron turns while it is open. */
+  onPress: () => void;
+  expanded?: boolean;
+  /** Spoken as the action, for example "Account menu". */
+  hint: string;
   testID?: string;
 }
 
-/** The account at the top of Home: a round monogram and the name. */
-export function AccountPill({ name, testID = 'account-pill' }: AccountPillProps) {
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const chevronSize = 16;
+
+/** The account at the top of Home: its identicon, its name and a chevron that opens the menu. */
+export const AccountPill = forwardRef<HostInstance, AccountPillProps>(function AccountPill(
+  { name, address, onPress, expanded = false, hint, testID = 'account-pill' },
+  ref,
+) {
+  const physics = usePressPhysics();
+  const turn = useSharedValue(expanded ? 1 : 0);
+  turn.value = settle(expanded ? 1 : 0, 'smooth');
+  const chevron = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${String(turn.value * 180)}deg` }],
+  }));
   return (
-    <View testID={testID} accessible accessibilityLabel={name} style={styles.pill}>
-      <Monogram name={name} size="sm" />
-      <AppText variant="callout" weight="600" numberOfLines={1} style={styles.name}>
-        {name}
-      </AppText>
-    </View>
+    <Animated.View ref={ref} collapsable={false} style={[styles.anchor, physics.style]}>
+      <AnimatedPressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={name}
+        accessibilityHint={hint}
+        accessibilityState={{ expanded }}
+        hitSlop={hitSlopFor(iconButtonSize)}
+        onPress={onPress}
+        onLayout={physics.onLayout}
+        onPressIn={physics.pressIn}
+        onPressOut={physics.pressOut}
+        style={styles.pill}
+      >
+        <Identicon address={address} size={identiconSmall} />
+        <AppText variant="callout" weight="600" numberOfLines={1} style={styles.name}>
+          {name}
+        </AppText>
+        <Animated.View style={chevron}>
+          <Icon name="chevD" size={chevronSize} color={theme.color.text.tertiary} />
+        </Animated.View>
+      </AnimatedPressable>
+    </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
+  anchor: { maxWidth: '62%' },
   pill: {
     alignItems: 'center',
-    alignSelf: 'flex-start',
     backgroundColor: theme.color.background['surface-2'],
     borderRadius: theme.radius.full,
     flexDirection: 'row',
     gap: theme.space['2'],
-    minHeight: theme.size['touch-min-ios'],
-    maxWidth: '70%',
+    height: iconButtonSize,
     paddingLeft: theme.space['1.5'],
     paddingRight: theme.space['3'],
   },

@@ -323,7 +323,7 @@ export function Row({
           {value === undefined ? null : (
             <View style={styles.value}>
               <AppText
-                variant={grouped ? 'callout' : 'body'}
+                variant={grouped ? 'callout' : 'row-title'}
                 weight={grouped ? '500' : '600'}
                 style={[
                   styles.money,

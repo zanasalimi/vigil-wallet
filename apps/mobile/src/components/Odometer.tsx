@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -27,6 +27,12 @@ export interface OdometerProps {
   text: string;
   variant: TextVariant;
   color?: TextColor;
+  /**
+   * Extra room after each character, in points, usually negative. Every character is its own text,
+   * and neither platform counts letter spacing after the last character of a run, so tracking
+   * has to live here.
+   */
+  tracking?: number;
   /** Lets a caller set the symbol or the cents smaller or quieter, as the balance does. */
   styleFor?: (char: string, index: number, text: string) => CellStyle;
   /** Flash green or red with an arrow when the value changes. Off for a price that only follows a scrub. */
@@ -37,6 +43,8 @@ export interface OdometerProps {
 export interface CellStyle {
   variant?: TextVariant;
   color?: TextColor;
+  /** Size, line height or tracking the variant does not give, as the balance's small symbol needs. */
+  style?: TextStyle;
 }
 
 const flashMs = 600;
@@ -50,12 +58,24 @@ interface DigitProps {
   order: number;
   variant: TextVariant;
   color: TextColor;
+  style: TextStyle | undefined;
   fresh: boolean;
+  tracking: number;
   flashColor: SharedValue<number>;
 }
 
-function Digit({ cell, direction, order, variant, color, fresh, flashColor }: DigitProps) {
-  const base = useTextStyle(variant, color);
+function Digit({
+  cell,
+  direction,
+  order,
+  variant,
+  color,
+  style,
+  fresh,
+  tracking,
+  flashColor,
+}: DigitProps) {
+  const base = [useTextStyle(variant, color), style];
   const position = useSharedValue(Number(cell.char));
   const unit = useSharedValue(0);
   const fade = useSharedValue(fresh ? 0 : 1);
@@ -98,7 +118,7 @@ function Digit({ cell, direction, order, variant, color, fresh, flashColor }: Di
   }
 
   return (
-    <View style={styles.cell}>
+    <View style={[styles.cell, { marginRight: tracking }]}>
       {/* Sizes the cell: a digit of the real text, invisible, so tabular widths come for free. */}
       <Animated.Text onLayout={measure} style={[base, styles.sizer]}>
         {cell.char}
@@ -116,8 +136,20 @@ function Digit({ cell, direction, order, variant, color, fresh, flashColor }: Di
   );
 }
 
-function Fixed({ char, variant, color }: { char: string; variant: TextVariant; color: TextColor }) {
-  const base = useTextStyle(variant, color);
+function Fixed({
+  char,
+  variant,
+  color,
+  style,
+  tracking,
+}: {
+  char: string;
+  variant: TextVariant;
+  color: TextColor;
+  style: TextStyle | undefined;
+  tracking: number;
+}) {
+  const base = [useTextStyle(variant, color), style, { marginRight: tracking }];
   return <Animated.Text style={base}>{char}</Animated.Text>;
 }
 
@@ -132,6 +164,7 @@ export function Odometer({
   variant,
   color = 'primary',
   styleFor,
+  tracking = 0,
   flash = true,
   testID = 'odometer',
 }: OdometerProps) {
@@ -189,11 +222,20 @@ export function Odometer({
             order={total - 1 - index}
             variant={cellVariant}
             color={cellColor}
+            style={custom?.style}
             fresh={first || cell.previous === null}
+            tracking={tracking}
             flashColor={flashColor}
           />
         ) : (
-          <Fixed key={total - index} char={cell.char} variant={cellVariant} color={cellColor} />
+          <Fixed
+            key={total - index}
+            char={cell.char}
+            variant={cellVariant}
+            color={cellColor}
+            style={custom?.style}
+            tracking={tracking}
+          />
         );
       })}
       {arrow === null ? null : (

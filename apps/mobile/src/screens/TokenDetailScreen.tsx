@@ -21,6 +21,7 @@ import { useLayout } from '../layout/useLayout';
 import { formatPercent, formatPrice } from '../money/amount';
 import { freshnessOf, priceFor, type HistoryRange, type PricePoint } from '../prices/prices';
 import { setTokenChoice, tokenKey } from '../store/persona';
+import { avatarLogos } from '../tokens/logos';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
@@ -189,7 +190,7 @@ function TokenDetail({ row, onBack, onSend, onReceive }: TokenDetailProps) {
     >
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.title}>
-          <TokenAvatar symbol={row.symbol} network={row.chainName} />
+          <TokenAvatar symbol={row.symbol} {...avatarLogos(row.chainId, row.token, row.symbol)} />
           <View style={styles.titleText}>
             <AppText variant="title-3">{row.displayName}</AppText>
             <AppText variant="callout" color="secondary">

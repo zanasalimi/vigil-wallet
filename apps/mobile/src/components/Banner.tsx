@@ -9,7 +9,7 @@ import { AppText } from './AppText';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import { IconButton } from './IconButton';
-import { bannerBodySize, bannerDisc } from './metrics';
+import { bannerDisc } from './metrics';
 import { usePressPhysics } from './motion';
 
 export const bannerVariants = [
@@ -115,7 +115,11 @@ export function Banner({
   const content = (
     <>
       <View style={[styles.icon, { backgroundColor: look.iconBackground }]}>
-        <Icon name={icon ?? look.icon} size={theme.size['icon-field']} color={look.iconForeground} />
+        <Icon
+          name={icon ?? look.icon}
+          size={theme.size['icon-field']}
+          color={look.iconForeground}
+        />
       </View>
       <View style={styles.text}>
         <AppText variant="callout" weight="600">
@@ -211,5 +215,4 @@ const styles = StyleSheet.create({
     gap: theme.space['3'],
   },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
-  body: { fontSize: bannerBodySize, lineHeight: bannerBodySize * 1.4 },
 });

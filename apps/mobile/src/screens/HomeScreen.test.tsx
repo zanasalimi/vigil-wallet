@@ -84,7 +84,7 @@ describe('HomeScreen banners', () => {
     await show(testServices(), { onBackUp });
     expect(await screen.findByText(homeCopy.banners.backup.title)).toBeOnTheScreen();
     expect(screen.getByText(homeCopy.banners.backup.message)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText(homeCopy.banners.backup.action));
+    await fireEvent.press(screen.getByText(homeCopy.banners.backup.title));
     expect(onBackUp).toHaveBeenCalledTimes(1);
   });
 
@@ -120,6 +120,8 @@ describe('HomeScreen banners', () => {
     const services = testServices();
     services.persona.set((data) => ({ ...data, backup: markPhraseChecked(data.backup, 1) }));
     await show(services);
+    // The note ranks last, so it sits behind the count whenever another notice is up.
+    await fireEvent.press(await screen.findByTestId('banner-more'));
     expect(await screen.findByText(homeCopy.banners.delayNote.title)).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Dismiss'));
     expect(screen.queryByText(homeCopy.banners.delayNote.title)).toBeNull();
@@ -196,6 +198,7 @@ describe('HomeScreen hero', () => {
       await screen.findByLabelText('Total balance $3,000.00, up 3.45% today'),
     ).toBeOnTheScreen();
     expect(screen.getByTestId('home-delta')).toBeOnTheScreen();
+    expect(screen.getByText('$100.00 (3.45%)')).toBeOnTheScreen();
     expect(screen.queryByText(/today/)).toBeNull();
   });
 
@@ -272,15 +275,8 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('tab', { name: homeCopy.tabs.activity })).toBeSelected();
   });
 
-  it('shows network chips with two networks and none with one', async () => {
+  it('has no network chips: the kit filters nothing on Home', async () => {
     await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }));
-    expect(screen.getByText(homeCopy.allNetworks)).toBeOnTheScreen();
-  });
-
-  it('shows no chips with a single network', async () => {
-    const services = testServices({ access: accessWith([funded(1n), funded(1n)]) });
-    services.settings.set((value) => ({ ...value, enabledChainIds: [11155111] }));
-    await show(services);
     expect(screen.queryByText(homeCopy.allNetworks)).toBeNull();
   });
 
@@ -316,7 +312,11 @@ describe('HomeScreen', () => {
       },
     }));
     await show(services);
-    expect(await screen.findByText('Offline. Updated 2 min ago')).toBeOnTheScreen();
+    // Other notices rank higher, so the offline one waits behind the count.
+    await fireEvent.press(await screen.findByTestId('banner-more'));
+    expect(
+      await screen.findByText("Balances are from 2 min ago. Sending waits until you're back."),
+    ).toBeOnTheScreen();
     expect(screen.getAllByLabelText('2 ETH').length).toBeGreaterThan(0);
     expect(screen.getByText(protectionCopy.pill.offline)).toBeOnTheScreen();
     expect(screen.queryByText(/Can't reach/)).toBeNull();
@@ -473,7 +473,7 @@ describe('HomeScreen alerts', () => {
     }));
     alertsController(services).match();
     await show(services, { onAlerts });
-    expect(screen.getByTestId('alerts-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('alerts-badge')).toBeOnTheScreen();
     expect(screen.getByLabelText(homeCopy.bell(1))).toBeOnTheScreen();
     expect(await screen.findByTestId('banner-danger')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('alerts'));

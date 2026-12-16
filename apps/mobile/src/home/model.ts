@@ -35,6 +35,8 @@ export interface HomeRow {
   /** Dollar value as text, or null when there is no usable price (always null on testnets). */
   fiat: string | null;
   fiatE18: bigint | null;
+  /** The token's price change over the last day, signed, or null without a price for yesterday. */
+  change: { text: string; direction: 'up' | 'down' | 'flat' } | null;
   listed: boolean;
   hiddenReason: HiddenReason | null;
   lookalikeOf: string | null;
@@ -62,6 +64,11 @@ export interface HomeModel {
   oldestAtMs: number | null;
   unreachableChains: string[];
   loaded: boolean;
+}
+
+/** The coin is named after its network, so five rows of "ETH" on five test networks stay apart. */
+function nativeTitle(chain: SupportedChain, symbol: string): string {
+  return chain.id === 1 ? 'Ethereum' : `${chain.name} ${symbol}`;
 }
 
 function signedFiat(e18: bigint): string {
@@ -112,6 +119,19 @@ export function buildHome(input: HomeInput): HomeModel {
     ): Omit<HomeRow, 'hiddenReason' | 'lookalikeOf' | 'listed' | 'displayName' | 'rawName'> => {
       const price = priceOf(token);
       const fiatE18 = price === undefined ? null : fiatValueE18(balance, decimals, price.usdE18);
+      const yesterday = price?.usd24hAgoE18;
+      const change =
+        price === undefined || yesterday === undefined || yesterday === null || yesterday <= 0n
+          ? null
+          : {
+              text: formatPercent(price.usdE18, yesterday),
+              direction:
+                price.usdE18 > yesterday
+                  ? ('up' as const)
+                  : price.usdE18 < yesterday
+                    ? ('down' as const)
+                    : ('flat' as const),
+            };
       return {
         key: `${String(chain.id)}:${token ?? 'native'}`,
         chainId: chain.id,
@@ -124,6 +144,7 @@ export function buildHome(input: HomeInput): HomeModel {
         amount: formatTokenList(balance, decimals),
         fiat: fiatE18 === null ? null : formatFiat(fiatE18),
         fiatE18,
+        change,
       };
     };
 
@@ -132,7 +153,7 @@ export function buildHome(input: HomeInput): HomeModel {
       listed: true,
       hiddenReason: null,
       lookalikeOf: null,
-      displayName: chain.viem.nativeCurrency.name,
+      displayName: nativeTitle(chain, native.symbol),
       rawName: chain.viem.nativeCurrency.name,
     });
 

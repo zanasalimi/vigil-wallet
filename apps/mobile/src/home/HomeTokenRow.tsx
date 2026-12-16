@@ -5,6 +5,7 @@ import { Row } from '../components/Row';
 import { TokenAvatar } from '../components/TokenAvatar';
 import { homeCopy } from '../copy/home';
 import { theme } from '../theme';
+import { avatarLogos } from '../tokens/logos';
 import type { HomeRow } from './model';
 import { rowEntering } from './stagger';
 
@@ -37,7 +38,17 @@ export const HomeTokenRow = memo(function HomeTokenRow({
         ? homeCopy.hiddenByYou
         : homeCopy.hiddenRowNotOnList
       : homeCopy.hiddenRowCopy(row.lookalikeOf)
-    : row.chainName;
+    : `${row.amount} ${row.symbol}`;
+  // Dollars lead and the day's change sits under them. Without a price the row says so; on a test
+  // network the money is not real, so it says that instead.
+  const trailing = dimmed
+    ? { value: row.amount }
+    : row.fiat !== null
+      ? {
+          value: row.fiat,
+          ...(row.change === null ? {} : { subValue: row.change.text }),
+        }
+      : { value: priceNote ? homeCopy.pricesUnavailableRow : homeCopy.testValue };
   return (
     <Animated.View
       testID={`${dimmed ? 'hidden' : 'token'}-${row.key}-wrap`}
@@ -49,13 +60,21 @@ export const HomeTokenRow = memo(function HomeTokenRow({
         variant="token"
         title={row.displayName}
         subtitle={subtitle}
-        leading={<TokenAvatar symbol={row.symbol} network={row.chainName} />}
-        value={row.amount}
-        {...(row.fiat !== null
-          ? { subValue: row.fiat }
-          : priceNote
-            ? { subValue: homeCopy.pricesUnavailableRow }
-            : {})}
+        spokenContext={row.chainName}
+        leading={
+          <TokenAvatar symbol={row.symbol} {...avatarLogos(row.chainId, row.token, row.symbol)} />
+        }
+        {...trailing}
+        {...(row.change === null || dimmed
+          ? {}
+          : {
+              subValueTone:
+                row.change.direction === 'up'
+                  ? 'positive'
+                  : row.change.direction === 'down'
+                    ? 'danger'
+                    : 'default',
+            })}
         onPress={() => {
           onOpen(row);
         }}

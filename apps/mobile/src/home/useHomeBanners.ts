@@ -27,6 +27,7 @@ export function useHomeBanners(
   account: WalletAccount,
   unreachable: readonly string[],
   offline: boolean,
+  offlineSince: string | null,
 ): HomeBanners {
   const wallet = useWallet();
   const settings = useSettings();
@@ -63,6 +64,7 @@ export function useHomeBanners(
       delayNote: Platform.OS === 'ios' && !delayDismissed,
       unreachable,
       offline,
+      offlineSince,
     });
   }, [
     alertsData,
@@ -78,6 +80,7 @@ export function useHomeBanners(
     delayDismissed,
     unreachable,
     offline,
+    offlineSince,
   ]);
 
   const dismiss: HomeBanners['dismiss'] = (kind) => {

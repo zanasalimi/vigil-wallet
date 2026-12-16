@@ -1,7 +1,9 @@
 import { memo, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { BannerStack, type StackedBanner } from '../components/BannerStack';
 import { NotificationPermissionSheet } from '../alerts/NotificationPermissionSheet';
+import { homeBannerGap } from '../components/metrics';
 import { homeCopy } from '../copy/home';
 import type { HomeBannerAction, HomeBannerSpec } from './banners';
 import { useHomeBanners, type HomeBanners as HomeBannerState } from './useHomeBanners';
@@ -11,6 +13,7 @@ export interface HomeBannersProps {
   account: WalletAccount;
   unreachable: readonly string[];
   offline: boolean;
+  offlineSince: string | null;
   /** True while a retry is running, so the action says so instead of looking idle. */
   retrying: boolean;
   onBackUp: () => void;
@@ -19,6 +22,17 @@ export interface HomeBannersProps {
   onProtection: () => void;
   onRetry: () => void;
 }
+
+// Actions that go somewhere else make the whole banner the button, with a chevron, as in the kit.
+// The ones that act in place keep their own button, and so does a banner that can also be closed,
+// because a link banner has no room for the close button.
+const opens: ReadonlySet<HomeBannerAction> = new Set([
+  'back-up',
+  'details',
+  'open-alerts',
+  'review-approvals',
+  'settings',
+]);
 
 function stacked(
   spec: HomeBannerSpec,
@@ -31,6 +45,10 @@ function stacked(
     id: spec.id,
     title: spec.title,
     message: spec.message,
+    ...(spec.icon === undefined ? {} : { icon: spec.icon }),
+    ...(spec.action === undefined || spec.dismiss !== undefined || !opens.has(spec.action.kind)
+      ? {}
+      : { link: true }),
     ...(spec.action === undefined
       ? {}
       : {
@@ -70,6 +88,7 @@ export const HomeBanners = memo(function HomeBanners({
   account,
   unreachable,
   offline,
+  offlineSince,
   retrying,
   onBackUp,
   onApprovals,
@@ -78,7 +97,7 @@ export const HomeBanners = memo(function HomeBanners({
   onRetry,
 }: HomeBannersProps) {
   const [asking, setAsking] = useState(false);
-  const state = useHomeBanners(account, unreachable, offline);
+  const state = useHomeBanners(account, unreachable, offline, offlineSince);
   const { permission, turnOn, openSettings } = state.permission;
   const { banners, dismiss } = state;
 
@@ -107,7 +126,11 @@ export const HomeBanners = memo(function HomeBanners({
 
   return (
     <>
-      <BannerStack banners={items} />
+      {items.length === 0 ? null : (
+        <View style={styles.stack}>
+          <BannerStack banners={items} />
+        </View>
+      )}
       <NotificationPermissionSheet
         visible={asking}
         permission={permission}
@@ -120,3 +143,5 @@ export const HomeBanners = memo(function HomeBanners({
     </>
   );
 });
+
+const styles = StyleSheet.create({ stack: { marginBottom: homeBannerGap } });

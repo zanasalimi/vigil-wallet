@@ -412,3 +412,49 @@ describe('Row kit parity', () => {
     expect(screen.getByTestId('row-switch-knob', { includeHiddenElements: true })).toBeTruthy();
   });
 });
+
+describe('Row sub-value tone and spoken context', () => {
+  it('tints the sub-value green or red and leaves the default alone', async () => {
+    const { rerender } = await render(
+      <Row
+        variant="token"
+        leading={leading}
+        title="Ether"
+        value="$1"
+        subValue="+2.10%"
+        subValueTone="positive"
+      />,
+    );
+    expect(screen.getByText('+2.10%')).toHaveStyle({ color: theme.color.status.safe });
+    await rerender(
+      <Row
+        variant="token"
+        leading={leading}
+        title="Ether"
+        value="$1"
+        subValue="-1.42%"
+        subValueTone="danger"
+      />,
+    );
+    expect(screen.getByText('-1.42%')).toHaveStyle({ color: theme.color.status.danger });
+    await rerender(
+      <Row variant="token" leading={leading} title="Ether" value="$1" subValue="0.00%" />,
+    );
+    expect(screen.getByText('0.00%')).not.toHaveStyle({ color: theme.color.status.safe });
+  });
+
+  it('reads the context after the title without drawing it', async () => {
+    await render(
+      <Row
+        variant="token"
+        leading={leading}
+        title="USD Coin"
+        spokenContext="Base"
+        subtitle="12 USDC"
+        testID="r"
+      />,
+    );
+    expect(screen.getByTestId('r')).toHaveProp('accessibilityLabel', 'USD Coin, Base, 12 USDC');
+    expect(screen.queryByText('Base')).toBeNull();
+  });
+});

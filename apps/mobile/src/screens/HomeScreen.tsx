@@ -2,10 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { useAlerts } from '../alerts/useAlerts';
-import { AccountPill } from '../components/AccountPill';
 import { ActionTile } from '../components/ActionTile';
-import { AppText } from '../components/AppText';
-import { Chip } from '../components/Chip';
 import { EmptyState } from '../components/EmptyState';
 import { haptic } from '../components/haptics';
 import { IconButton } from '../components/IconButton';
@@ -19,6 +16,7 @@ import { homeCopy } from '../copy/home';
 import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
 import type { HistoryEntry } from '../history/build';
+import { AccountMenu } from '../home/AccountMenu';
 import { HomeBanners } from '../home/HomeBanners';
 import { HomeHero } from '../home/HomeHero';
 import { HomeTokenRow } from '../home/HomeTokenRow';
@@ -31,11 +29,20 @@ import { useProtectionStatus } from '../protection/source';
 import type { ProtectionLevel } from '../protection/status';
 import { setTokenChoice } from '../store/persona';
 import { useTabBarClearance } from '../shell/TabBar';
+import {
+  homeHeaderHeight,
+  homeSectionGap,
+  homeTilesTop,
+  pipRight,
+  pipRing,
+  pipSize,
+  pipTop,
+} from '../components/metrics';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';
 import { useStore } from '../store/store';
-import { useEnabledChains, useSettings, useWallet } from '../wallet/context';
+import { useSettings, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { ActivityList } from './ActivityList';
 import { Screen } from './Screen';
@@ -77,7 +84,6 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const wallet = useWallet();
   const settings = useSettings();
-  const chains = useEnabledChains();
   const layout = useLayout();
   const clearance = useTabBarClearance();
   const settled = useAfterFirstFrame();
@@ -89,7 +95,6 @@ export function HomeScreen({
   useEffect(() => {
     if (showActivity) setTab('activity');
   }, [showActivity]);
-  const [networkFilter, setNetworkFilter] = useState<number | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [confirming, setConfirming] = useState<{ row: HomeRow; mode: 'show' | 'hide' } | null>(
     null,
@@ -148,8 +153,7 @@ export function HomeScreen({
     if (row.token !== null) setConfirming({ row, mode: 'hide' });
   }, []);
 
-  const rows =
-    networkFilter === null ? model.rows : model.rows.filter((row) => row.chainId === networkFilter);
+  const rows = model.rows;
   const empty = model.loaded && model.rows.every((row) => row.balance === 0n);
   const age = model.oldestAtMs === null ? null : formatUpdated(model.oldestAtMs, now);
   const openCount = alertState.openCount;
@@ -158,9 +162,10 @@ export function HomeScreen({
   const header = (
     <View style={styles.header}>
       <View style={styles.bar}>
-        <AccountPill name={account.name} />
+        <AccountMenu name={account.name} address={account.address} />
         <View style={styles.actions}>
           {compact ? pill : null}
+          <IconButton icon="scan" label={homeCopy.scan} onPress={onScan} testID="scan" />
           <View>
             <IconButton
               icon="bell"
@@ -169,21 +174,19 @@ export function HomeScreen({
               testID="alerts"
             />
             {openCount > 0 ? (
-              <View style={styles.badge} testID="alerts-badge" importantForAccessibility="no">
-                <AppText variant="caption" weight="600" color="inverse">
-                  {String(openCount)}
-                </AppText>
-              </View>
+              <View
+                style={styles.pip}
+                testID="alerts-badge"
+                pointerEvents="none"
+                importantForAccessibility="no"
+              />
             ) : null}
           </View>
-          <IconButton icon="scan" label={homeCopy.scan} onPress={onScan} testID="scan" />
         </View>
       </View>
 
       <HomeHero
         hero={model.loaded ? model.hero : null}
-        offline={offline}
-        age={age}
         phase={phase}
         onKeepWaiting={keepWaiting}
         onTryAgain={retry}
@@ -219,6 +222,7 @@ export function HomeScreen({
           account={account}
           unreachable={model.unreachableChains}
           offline={offline}
+          offlineSince={age}
           retrying={refreshing}
           onBackUp={onBackUp}
           onApprovals={onApprovals}
@@ -237,32 +241,6 @@ export function HomeScreen({
           { key: 'activity', label: homeCopy.tabs.activity, testID: 'home-tab-activity' },
         ]}
       />
-
-      {tab === 'tokens' && chains.length > 1 ? (
-        <View
-          style={styles.chips}
-          accessibilityRole="radiogroup"
-          accessibilityLabel={copy.common.network}
-        >
-          <Chip
-            label={homeCopy.allNetworks}
-            selected={networkFilter === null}
-            onPress={() => {
-              setNetworkFilter(null);
-            }}
-          />
-          {chains.map((chain) => (
-            <Chip
-              key={chain.id}
-              label={chain.name}
-              selected={networkFilter === chain.id}
-              onPress={() => {
-                setNetworkFilter(chain.id);
-              }}
-            />
-          ))}
-        </View>
-      ) : null}
     </View>
   );
 
@@ -429,21 +407,32 @@ function HomeActivity({
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.space['screen-gutter'] },
-  header: { gap: theme.space['4'], paddingBottom: theme.space['2'] },
-  bar: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  actions: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
-  badge: {
+  header: { paddingBottom: theme.space['1.5'] },
+  bar: {
     alignItems: 'center',
-    backgroundColor: theme.color.status.danger,
-    borderRadius: theme.radius.full,
-    justifyContent: 'center',
-    minWidth: theme.space['5'],
-    paddingHorizontal: theme.space['1'],
-    position: 'absolute',
-    right: 0,
-    top: 0,
+    flexDirection: 'row',
+    height: homeHeaderHeight,
+    justifyContent: 'space-between',
   },
-  tiles: { flexDirection: 'row', gap: theme.space['2.5'] },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
+  actions: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
+  // A dot, not a number: the bell's label carries the count. The ring in the button's own colour
+  // keeps it clear of the glyph.
+  pip: {
+    backgroundColor: theme.color.status.danger,
+    borderColor: theme.color.background['surface-2'],
+    borderRadius: theme.radius.full,
+    borderWidth: pipRing,
+    height: pipSize + 2 * pipRing,
+    position: 'absolute',
+    right: pipRight - pipRing,
+    top: pipTop - pipRing,
+    width: pipSize + 2 * pipRing,
+  },
+  tiles: {
+    flexDirection: 'row',
+    gap: theme.space['2.5'],
+    marginBottom: homeSectionGap,
+    marginTop: homeTilesTop,
+  },
   skeletons: { gap: theme.space['3'] },
 });

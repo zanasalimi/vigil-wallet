@@ -14,7 +14,7 @@ const make = (id: string, variant: StackedBanner['variant']): StackedBanner => (
 });
 
 describe('orderBanners', () => {
-  it('puts danger first and information last, and keeps arrival order within a rank', () => {
+  it('puts danger first, information before the delay note, and keeps arrival order within a rank', () => {
     const ordered = orderBanners([
       make('i', 'info'),
       make('b', 'backup'),
@@ -25,7 +25,7 @@ describe('orderBanners', () => {
       make('l', 'limited-protection'),
       make('n', 'delay-note'),
     ]);
-    expect(ordered.map((b) => b.id)).toEqual(['d', 'v', 'l', 'w1', 'w2', 'b', 'n', 'i']);
+    expect(ordered.map((b) => b.id)).toEqual(['d', 'v', 'l', 'w1', 'w2', 'b', 'i', 'n']);
   });
 });
 

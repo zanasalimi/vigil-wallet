@@ -113,7 +113,7 @@ export function ActionTile({
             </View>
           )}
         </View>
-        <AppText variant="subhead" color="secondary" style={styles.label}>
+        <AppText variant="footnote" color="secondary" style={styles.label}>
           {label}
         </AppText>
       </Pressable>

@@ -13,7 +13,7 @@ import { useReducedMotion } from './useReducedMotion';
 // What sits below a banner slides to its new place on the smooth spring when one appears or leaves.
 const smooth = spring('smooth');
 
-// Danger first, because it can mean funds are at risk; plain information is last.
+// Danger first, because it can mean funds are at risk; plain information comes before the iPhone delay note, which only explains timing.
 const priority: readonly BannerVariant[] = [
   'danger',
   'device',
@@ -21,8 +21,8 @@ const priority: readonly BannerVariant[] = [
   'warning',
   'permission',
   'backup',
-  'delay-note',
   'info',
+  'delay-note',
 ];
 
 export type StackedBanner = BannerProps & { id: string };
