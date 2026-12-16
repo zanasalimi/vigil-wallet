@@ -54,6 +54,20 @@ describe('Screen', () => {
     expect(screen.getByRole('header', { name: 'Activity' })).toBeOnTheScreen();
   });
 
+  it('sets the large title at the kit page title size', async () => {
+    await render(
+      <Screen title="Activity" heading="large">
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByRole('header', { name: 'Activity' })).toHaveStyle({
+      fontSize: theme.typography['page-title'].fontSize,
+      paddingTop: theme.space['1.5'],
+      paddingBottom: theme.space['3.5'],
+    });
+    expect(theme.typography['page-title'].fontSize).toBe(30);
+  });
+
   it('has no bar when there is no title and no back', async () => {
     await render(
       <Screen>

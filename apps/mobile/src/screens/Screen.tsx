@@ -109,7 +109,7 @@ export function Screen({
           )}
           {large ? (
             <Animated.View style={bigTitle}>
-              <AppText variant="title-1" accessibilityRole="header" style={styles.largeTitle}>
+              <AppText variant="page-title" accessibilityRole="header" style={styles.largeTitle}>
                 {title}
               </AppText>
             </Animated.View>
@@ -146,9 +146,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.space['screen-gutter'],
     paddingTop: theme.space['3'],
   },
+  // The kit sets the page title 6 under the bar and 14 above the content.
   largeTitle: {
-    paddingBottom: theme.space['3'],
+    paddingBottom: theme.space['3.5'],
     paddingHorizontal: theme.space['screen-gutter'],
-    paddingTop: theme.space['1'],
+    paddingTop: theme.space['1.5'],
   },
 });

@@ -329,6 +329,13 @@ export const tokens = {
       letterSpacing: -0.145,
       lineHeight: 21,
     },
+    'page-title': {
+      fontFamily: 'Geist',
+      fontSize: 30,
+      fontWeight: '600',
+      letterSpacing: -1.2,
+      lineHeight: 39,
+    },
     'row-title': {
       fontFamily: 'Geist',
       fontSize: 16.5,

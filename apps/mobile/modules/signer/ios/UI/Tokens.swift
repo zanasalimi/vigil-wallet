@@ -173,6 +173,7 @@ enum Typography {
   static let displayMd = TypeStyle(size: 40, weight: .semibold, lineHeight: 42, letterSpacing: -0.045, textStyle: .largeTitle)
   static let display = TypeStyle(size: 44, weight: .semibold, lineHeight: 48, letterSpacing: -0.03, textStyle: .largeTitle)
   static let title1 = TypeStyle(size: 28, weight: .semibold, lineHeight: 34, letterSpacing: -0.02, textStyle: .title1)
+  static let pageTitle = TypeStyle(size: 30, weight: .semibold, lineHeight: 39, letterSpacing: -0.04, textStyle: .title1)
   static let title2 = TypeStyle(size: 22, weight: .semibold, lineHeight: 28, letterSpacing: -0.015, textStyle: .title2)
   static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)

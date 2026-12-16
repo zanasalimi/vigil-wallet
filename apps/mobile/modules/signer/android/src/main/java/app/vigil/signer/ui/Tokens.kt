@@ -159,6 +159,7 @@ internal object Typography {
   val displayMd = TypeStyle(40f, 600, 42f, -0.045f)
   val display = TypeStyle(44f, 600, 48f, -0.03f)
   val title1 = TypeStyle(28f, 600, 34f, -0.02f)
+  val pageTitle = TypeStyle(30f, 600, 39f, -0.04f)
   val title2 = TypeStyle(22f, 600, 28f, -0.015f)
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
