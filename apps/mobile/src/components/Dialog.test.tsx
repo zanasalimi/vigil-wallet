@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
 import { setReduceMotion } from '../motion/reduceMotion';
-import { theme } from '../theme';
+import { shapes, surfaces, theme } from '../theme';
 import { Dialog, dialogVariants, type DialogVariant } from './Dialog';
 import { haptic } from './haptics';
 
@@ -46,14 +46,78 @@ function Subject({
 }
 
 describe('Dialog layout', () => {
-  it('is centred, rounded xl and no wider than 480', async () => {
+  it('is the kit card on iOS: 290 wide, 30 round, on the iOS dialog grey', async () => {
     await render(<Subject />);
     expect(screen.getByTestId('dialog')).toHaveStyle({
-      width: 480,
-      borderRadius: theme.radius.xl,
-      padding: theme.space['6'],
-      backgroundColor: theme.color.background.sheet,
+      width: 290,
+      borderRadius: shapes.dialog,
+      backgroundColor: surfaces.dialog,
+      paddingTop: 22,
+      paddingHorizontal: 20,
+      paddingBottom: 16,
     });
+  });
+
+  it('is the Material card on Android: 290 wide, 28 round, 24 padding', async () => {
+    Platform.OS = 'android';
+    await render(<Subject />);
+    expect(screen.getByTestId('dialog')).toHaveStyle({
+      width: 290,
+      borderRadius: theme.radius.xl,
+      backgroundColor: surfaces.dialogMaterial,
+      padding: theme.space['6'],
+    });
+  });
+
+  it('shows a 48 point icon disc above the title, red for a destructive ask', async () => {
+    await render(<Subject variant="destructive" />);
+    expect(screen.getByTestId('dialog-icon', { includeHiddenElements: true })).toHaveStyle({
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: theme.color.status['danger-bg'],
+    });
+  });
+
+  it('shows a grey disc for a plain confirmation and takes an amber one on request', async () => {
+    const { rerender } = await render(<Subject />);
+    expect(screen.getByTestId('dialog-icon', { includeHiddenElements: true })).toHaveStyle({
+      backgroundColor: theme.color.background['surface-3'],
+    });
+    await rerender(
+      <Dialog
+        visible
+        tone="warning"
+        icon="guardian"
+        title="Stop guarding?"
+        confirm={{ label: 'Stop', onPress: jest.fn() }}
+        cancel={{ label: 'Cancel', onPress: jest.fn() }}
+      />,
+    );
+    expect(screen.getByTestId('dialog-icon', { includeHiddenElements: true })).toHaveStyle({
+      backgroundColor: theme.color.status['warning-bg'],
+    });
+  });
+
+  it('sets the title at 18 and the body at 14', async () => {
+    await render(<Subject />);
+    expect(screen.getByText('Erase Vigil on this phone?')).toHaveStyle({
+      fontSize: theme.typography['title-3'].fontSize,
+    });
+    expect(screen.getByText('Your wallet stays safe with your recovery phrase.')).toHaveStyle({
+      fontSize: theme.typography.subhead.fontSize,
+    });
+  });
+
+  it('centres the text on iOS', async () => {
+    await render(<Subject />);
+    expect(screen.getByText('Erase Vigil on this phone?')).toHaveStyle({ textAlign: 'center' });
+  });
+
+  it('left-aligns the text on Android', async () => {
+    Platform.OS = 'android';
+    await render(<Subject />);
+    expect(screen.getByText('Erase Vigil on this phone?')).not.toHaveStyle({ textAlign: 'center' });
   });
 
   it('shows the title as a header, the body and two stacked actions with the primary first', async () => {
@@ -110,7 +174,16 @@ describe('Dialog choices', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
-  it('cancels from the ghost button, the scrim and Android back', async () => {
+  it('draws both iOS actions as 48 point buttons, the cancel one on the secondary surface', async () => {
+    await render(<Subject />);
+    expect(screen.getByTestId('dialog-confirm')).toHaveStyle({ minHeight: 48 });
+    expect(screen.getByTestId('dialog-cancel')).toHaveStyle({
+      minHeight: 48,
+      backgroundColor: theme.color.action.secondary,
+    });
+  });
+
+  it('cancels from the cancel button, the scrim and Android back', async () => {
     const cancel = jest.fn();
     await render(<Subject cancel={cancel} />);
     await fireEvent.press(screen.getByTestId('dialog-cancel'));
@@ -198,5 +271,91 @@ describe('Dialog disabled confirm', () => {
     await fireEvent.press(screen.getByTestId('dialog-confirm'));
     expect(confirm).not.toHaveBeenCalled();
     expect(screen.getByText('Connect to the internet to revoke.')).toBeOnTheScreen();
+  });
+});
+
+describe('Dialog on Android', () => {
+  beforeEach(() => {
+    Platform.OS = 'android';
+  });
+
+  it('ends in bare text buttons with the confirm on the right', async () => {
+    await render(<Subject />);
+    const confirm = screen.getByTestId('dialog-confirm');
+    expect(confirm).toHaveStyle({ height: 40, backgroundColor: 'transparent' });
+    expect(confirm.parent).toHaveStyle({ flexDirection: 'row-reverse' });
+    expect(screen.getByTestId('dialog-cancel')).toHaveStyle({ height: 40 });
+  });
+
+  it('writes a destructive confirm in red and a plain one in white', async () => {
+    const { rerender } = await render(<Subject variant="destructive" />);
+    expect(screen.getByText('Erase Vigil on this phone')).toHaveStyle({
+      color: theme.color.status.danger,
+    });
+    await rerender(<Subject />);
+    expect(screen.getByText('Erase Vigil on this phone')).toHaveStyle({
+      color: theme.color.text.primary,
+    });
+  });
+
+  it('confirms, extra-confirms and cancels by press', async () => {
+    const confirm = jest.fn();
+    const cancel = jest.fn();
+    const extra = jest.fn();
+    await render(
+      <Dialog
+        visible
+        title="Stop guarding?"
+        confirm={{ label: 'Stop guarding', onPress: confirm }}
+        cancel={{ label: 'Cancel', onPress: cancel }}
+        extra={{ label: 'Return fees', onPress: extra }}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    await fireEvent.press(screen.getByTestId('dialog-extra'));
+    await fireEvent.press(screen.getByTestId('dialog-cancel'));
+    expect([confirm, extra, cancel].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  it('shows a spinner and refuses a second press while the confirm runs', async () => {
+    const confirm = jest.fn();
+    await render(
+      <Dialog
+        visible
+        title="Stop guarding?"
+        confirm={{ label: 'Stop guarding', onPress: confirm }}
+        confirmState="loading"
+        cancel={{ label: 'Cancel', onPress: jest.fn() }}
+      />,
+    );
+    expect(screen.getByTestId('dialog-confirm')).toBeBusy();
+    expect(
+      screen.getByTestId('dialog-confirm-spinner', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('dims a disabled confirm and says why', async () => {
+    const confirm = jest.fn();
+    await render(
+      <Dialog
+        visible
+        title="Revoke all?"
+        confirm={{ label: 'Revoke all', onPress: confirm, disabled: true, reason: 'Go online.' }}
+        cancel={{ label: 'Cancel', onPress: jest.fn() }}
+      />,
+    );
+    expect(screen.getByTestId('dialog-confirm')).toHaveStyle({ opacity: theme.opacity.disabled });
+    expect(screen.getByText('Go online.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('keeps a hold confirm as a hold on Android too', async () => {
+    const confirm = jest.fn();
+    await render(<Subject variant="hold" confirm={confirm} />);
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

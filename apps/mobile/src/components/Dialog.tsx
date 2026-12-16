@@ -17,16 +17,30 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, spring, theme } from '../theme';
+import { reducedMotionDuration, scrimOpacity, shapes, spring, surfaces, theme } from '../theme';
 import { useFocusOnChange } from './a11y';
 import { AppText } from './AppText';
 import { Button } from './Button';
 import { haptic } from './haptics';
 import { HoldButton } from './HoldButton';
-import { maxContentWidth } from '../layout/metrics';
+import { Icon, type IconName } from './Icon';
+import {
+  dialogDisc,
+  dialogActionsGap,
+  dialogIconSize,
+  dialogPadding,
+  dialogTextButtonHeight,
+  dialogWidth,
+  hitSlopFor,
+} from './metrics';
+import { usePressPhysics } from './motion';
+import { Spinner } from './Spinner';
 
 export const dialogVariants = ['neutral', 'destructive', 'hold'] as const;
 export type DialogVariant = (typeof dialogVariants)[number];
+
+export const dialogTones = ['neutral', 'danger', 'warning'] as const;
+export type DialogTone = (typeof dialogTones)[number];
 
 export interface DialogAction {
   label: string;
@@ -41,6 +55,10 @@ export interface DialogProps {
   title: string;
   body?: string;
   variant?: DialogVariant;
+  /** The picture in the disc above the title. A destructive ask shows a warning by default. */
+  icon?: IconName;
+  /** The disc's colour. Defaults to red for a destructive ask and grey otherwise. */
+  tone?: DialogTone;
   /** Names its object, for example "Erase Vigil on this phone", never just "OK". */
   confirm: DialogAction;
   /** The safe choice. A tap on the scrim and Back both pick it. */
@@ -55,20 +73,34 @@ export interface DialogProps {
 }
 
 // Where the dialog starts, from the kit: iOS arrives from slightly larger, Android from slightly
-// smaller and a little below.
+// smaller. Both settle on a spring and leave on `snappy`.
 const iosFrom = 1.12;
 const androidFrom = 0.9;
-const androidRise = 12;
+
+const discColors: Readonly<Record<DialogTone, { background: string; foreground: string }>> = {
+  neutral: {
+    background: theme.color.background['surface-3'],
+    foreground: theme.color.text.primary,
+  },
+  danger: { background: theme.color.status['danger-bg'], foreground: theme.color.status.danger },
+  warning: {
+    background: theme.color.status['warning-bg'],
+    foreground: theme.color.status.warning,
+  },
+};
 
 /**
  * A decision that blocks the flow. Centred, never dismissed by anything but its own two buttons,
- * the scrim and Back, and those always mean the safe choice.
+ * the scrim and Back, and those always mean the safe choice. iOS stacks full buttons under
+ * centred text; Android left-aligns the text and ends with text buttons, as each platform does.
  */
 export function Dialog({
   visible,
   title,
   body,
   variant = 'neutral',
+  icon,
+  tone,
   confirm,
   cancel,
   extra,
@@ -108,16 +140,21 @@ export function Dialog({
     const scale = ios ? iosFrom - (iosFrom - 1) * p : androidFrom + (1 - androidFrom) * p;
     return {
       opacity: Math.min(1, Math.max(0, p * 1.5)),
-      transform: [{ scale }, { translateY: ios ? 0 : (1 - p) * androidRise }],
+      transform: [{ scale }],
     };
   });
   const scrimStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, Math.max(0, progress.value)) * theme.opacity.scrim,
+    opacity: Math.min(1, Math.max(0, progress.value)) * scrimOpacity,
   }));
 
   if (!mounted) return null;
 
-  const width = Math.min(maxContentWidth('sheet'), window.width - theme.space['screen-gutter'] * 2);
+  const width = Math.min(dialogWidth, window.width - theme.space['screen-gutter'] * 2);
+  const destructive = variant !== 'neutral';
+  const disc = discColors[tone ?? (destructive ? 'danger' : 'neutral')];
+  const glyph = icon ?? (destructive ? 'alert' : 'info');
+  const confirmBusy = confirmState === 'loading';
+  const confirmInert = confirm.disabled === true || confirmState !== 'default';
 
   return (
     <Modal
@@ -150,66 +187,215 @@ export function Dialog({
           onAccessibilityEscape={cancel.onPress}
           style={[
             styles.card,
+            ios ? styles.cardIos : styles.cardMaterial,
             {
               width,
-              backgroundColor: theme.color.background.sheet,
-              borderRadius: theme.radius.xl,
+              backgroundColor: ios ? surfaces.dialog : surfaces.dialogMaterial,
+              borderRadius: ios ? shapes.dialog : theme.radius.xl,
             },
             cardStyle,
           ]}
         >
-          <View ref={titleRef} accessible accessibilityRole="header" accessibilityLabel={title}>
-            <AppText variant="title-2" importantForAccessibility="no">
+          <View
+            testID={`${testID}-icon`}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+            style={[styles.disc, ios ? styles.discIos : null, { backgroundColor: disc.background }]}
+          >
+            <Icon name={glyph} size={dialogIconSize} color={disc.foreground} />
+          </View>
+          <View
+            ref={titleRef}
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel={title}
+            style={styles.titleBlock}
+          >
+            <AppText
+              variant="title-3"
+              importantForAccessibility="no"
+              style={ios ? styles.centered : null}
+            >
               {title}
             </AppText>
           </View>
           {body === undefined ? null : (
-            <AppText variant="body" color="secondary">
+            <AppText variant="subhead" color="secondary" style={ios ? styles.centered : null}>
               {body}
             </AppText>
           )}
-          <View style={styles.actions}>
-            {variant === 'hold' ? (
-              <HoldButton
-                testID={`${testID}-confirm`}
-                variant="destructive"
-                verb={verb}
-                label={confirm.label}
-                onConfirm={confirm.onPress}
-              />
-            ) : (
+          {ios || variant === 'hold' ? (
+            <View style={styles.actions}>
+              {variant === 'hold' ? (
+                <HoldButton
+                  testID={`${testID}-confirm`}
+                  variant="destructive"
+                  size="md"
+                  verb={verb}
+                  label={confirm.label}
+                  onConfirm={confirm.onPress}
+                />
+              ) : (
+                <Button
+                  testID={`${testID}-confirm`}
+                  label={confirm.label}
+                  size="md"
+                  variant={variant === 'destructive' ? 'destructive' : 'primary'}
+                  state={confirm.disabled === true ? 'disabled' : confirmState}
+                  {...(confirm.reason === undefined ? {} : { reason: confirm.reason })}
+                  onPress={confirm.onPress}
+                />
+              )}
+              {extra === undefined ? null : (
+                <Button
+                  testID={`${testID}-extra`}
+                  label={extra.label}
+                  size="md"
+                  variant="secondary"
+                  onPress={extra.onPress}
+                />
+              )}
               <Button
-                testID={`${testID}-confirm`}
-                label={confirm.label}
-                variant={variant === 'destructive' ? 'destructive' : 'primary'}
-                state={confirm.disabled === true ? 'disabled' : confirmState}
-                {...(confirm.reason === undefined ? {} : { reason: confirm.reason })}
-                onPress={confirm.onPress}
-              />
-            )}
-            {extra === undefined ? null : (
-              <Button
-                testID={`${testID}-extra`}
-                label={extra.label}
+                testID={`${testID}-cancel`}
+                label={cancel.label}
+                size="md"
                 variant="secondary"
-                onPress={extra.onPress}
+                onPress={cancel.onPress}
               />
-            )}
-            <Button
-              testID={`${testID}-cancel`}
-              label={cancel.label}
-              variant="ghost"
-              onPress={cancel.onPress}
-            />
-          </View>
+            </View>
+          ) : (
+            <View style={styles.materialActions}>
+              {confirm.disabled === true && confirm.reason !== undefined ? (
+                <AppText variant="footnote" color="secondary">
+                  {confirm.reason}
+                </AppText>
+              ) : null}
+              <View style={styles.textActions}>
+                <TextAction
+                  testID={`${testID}-confirm`}
+                  label={confirm.label}
+                  color={destructive ? theme.color.status.danger : theme.color.text.primary}
+                  inert={confirmInert}
+                  busy={confirmBusy}
+                  onPress={confirm.onPress}
+                />
+                {extra === undefined ? null : (
+                  <TextAction
+                    testID={`${testID}-extra`}
+                    label={extra.label}
+                    color={theme.color.text.secondary}
+                    onPress={extra.onPress}
+                  />
+                )}
+                <TextAction
+                  testID={`${testID}-cancel`}
+                  label={cancel.label}
+                  color={theme.color.text.secondary}
+                  onPress={cancel.onPress}
+                />
+              </View>
+            </View>
+          )}
         </Animated.View>
       </View>
     </Modal>
   );
 }
 
+interface TextActionProps {
+  label: string;
+  color: string;
+  onPress: () => void;
+  inert?: boolean;
+  busy?: boolean;
+  testID: string;
+}
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/** Android's dialog buttons: bare words, no plate, a pill only while pressed. */
+function TextAction({
+  label,
+  color,
+  onPress,
+  inert = false,
+  busy = false,
+  testID,
+}: TextActionProps) {
+  const [pressed, setPressed] = useState(false);
+  const physics = usePressPhysics();
+  return (
+    <AnimatedPressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: inert, busy }}
+      disabled={inert}
+      hitSlop={hitSlopFor(dialogTextButtonHeight)}
+      onPress={onPress}
+      onLayout={physics.onLayout}
+      onPressIn={() => {
+        setPressed(true);
+        physics.pressIn();
+      }}
+      onPressOut={() => {
+        setPressed(false);
+        physics.pressOut();
+      }}
+      style={[
+        styles.textAction,
+        {
+          backgroundColor: pressed ? theme.color.background['surface-3'] : 'transparent',
+          opacity: inert && !busy ? theme.opacity.disabled : 1,
+        },
+        physics.style,
+      ]}
+    >
+      {busy ? (
+        <Spinner testID={`${testID}-spinner`} color={color} size={theme.size['icon-sm']} />
+      ) : (
+        <AppText variant="subhead" weight="600" importantForAccessibility="no" style={{ color }}>
+          {label}
+        </AppText>
+      )}
+    </AnimatedPressable>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { alignItems: 'center', flex: 1, justifyContent: 'center' },
-  card: { gap: theme.space['3'], padding: theme.space['6'] },
-  actions: { gap: theme.space['2'], paddingTop: theme.space['3'] },
+  card: { gap: 0 },
+  cardIos: {
+    alignItems: 'stretch',
+    paddingBottom: dialogPadding.bottom,
+    paddingHorizontal: dialogPadding.side,
+    paddingTop: dialogPadding.top,
+  },
+  cardMaterial: { padding: theme.space['6'] },
+  disc: {
+    alignItems: 'center',
+    borderRadius: dialogDisc / 2,
+    height: dialogDisc,
+    justifyContent: 'center',
+    marginBottom: theme.space['3.5'],
+    width: dialogDisc,
+  },
+  discIos: { alignSelf: 'center', marginBottom: theme.space['3'] },
+  titleBlock: { alignSelf: 'stretch', marginBottom: theme.space['1.5'] },
+  centered: { textAlign: 'center' },
+  actions: { gap: theme.space['2'], paddingTop: dialogActionsGap },
+  materialActions: { gap: theme.space['2'], paddingTop: dialogActionsGap },
+  textActions: {
+    alignItems: 'center',
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    gap: theme.space['1'],
+  },
+  textAction: {
+    alignItems: 'center',
+    borderRadius: dialogTextButtonHeight / 2,
+    height: dialogTextButtonHeight,
+    justifyContent: 'center',
+    paddingHorizontal: theme.space['3.5'],
+  },
 });

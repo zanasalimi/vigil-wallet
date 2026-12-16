@@ -83,3 +83,11 @@ export const island = {
   closed: { width: 124, height: 36 },
   open: { width: 354, height: 64 },
 } as const;
+
+/** The glyph inside a dialog's icon disc. */
+export const dialogIconSize = 24;
+/** The Android dialog's text buttons are 40 high, a little under the platform's 48 touch target. */
+export const dialogTextButtonHeight = 40;
+/** The iOS dialog's inner padding, and the room between its text and its buttons. */
+export const dialogPadding = { top: 22, side: 20, bottom: 16 } as const;
+export const dialogActionsGap = 18;
