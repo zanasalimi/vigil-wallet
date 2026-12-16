@@ -48,7 +48,10 @@ export const copy = {
   },
   receive: {
     title: 'Receive',
-    onlySend: (network: string) => `Only send ${network} assets to this address.`,
+    networkMenuHeading: 'Same address on every network',
+    worksEverywhereTitle: 'Works on every network',
+    worksEverywhereBody: (network: string) =>
+      `Tell the sender to pick ${network}. Tokens sent on another network still arrive, just there.`,
     testModeTitle: 'Test mode',
     testModeBody: 'Test funds have no real value.',
     copied: 'Address copied',

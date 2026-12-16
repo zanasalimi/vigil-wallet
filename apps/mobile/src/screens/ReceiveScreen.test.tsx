@@ -43,7 +43,8 @@ describe('ReceiveScreen', () => {
     await show(testServices());
     expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for your address')).toBeOnTheScreen();
-    expect(screen.getByText('Only send Sepolia assets to this address.')).toBeOnTheScreen();
+    expect(screen.getByText('Works on every network')).toBeOnTheScreen();
+    expect(screen.getByText(/Tell the sender to pick Sepolia\./)).toBeOnTheScreen();
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
@@ -59,12 +60,26 @@ describe('ReceiveScreen', () => {
     expect(screen.getByText('Test funds have no real value.')).toBeOnTheScreen();
   });
 
-  it('shows network chips when there are two or more networks', async () => {
+  it('shows the network pill when there are two or more networks', async () => {
     await show(testServices());
     expect(screen.getByTestId('receive-network-picker')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Network, Sepolia')).toBeOnTheScreen();
   });
 
-  it('hides network chips with a single network', async () => {
+  it('picks another network from the menu and names it in the note', async () => {
+    const services = testServices();
+    await show(services);
+    await fireEvent.press(screen.getByTestId('receive-network-picker'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Same address on every network')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'Base Sepolia' }));
+    expect(services.settings.get().activeChainIds.testnet).toBe(84532);
+    expect(screen.getByText(/Tell the sender to pick Base Sepolia\./)).toBeOnTheScreen();
+  });
+
+  it('hides the network pill with a single network', async () => {
     const services = testServices();
     services.settings.set((value) => ({ ...value, enabledChainIds: [11155111] }));
     await show(services);

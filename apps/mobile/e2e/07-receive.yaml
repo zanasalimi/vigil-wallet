@@ -18,7 +18,7 @@ env:
 # The note on a test network and the network to use are plain text under the code.
 - assertVisible: .*Test mode.*
 - assertVisible: .*Test funds have no real value.*
-- assertVisible: Only send Sepolia assets to this address.
+- assertVisible: Works on every network
 
 # The address is shown whole, in groups, and checksummed; the label reads it out the same way.
 - assertVisible:

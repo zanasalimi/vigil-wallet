@@ -5,7 +5,7 @@ import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
-import { Chip } from '../components/Chip';
+import { NetworkPill } from '../components/NetworkPill';
 import { GuardianMark } from '../components/GuardianMark';
 import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
@@ -66,25 +66,21 @@ export function ReceiveScreen({
     <Screen title={copy.receive.title} onBack={onBack} leading="close">
       <ScrollView contentContainerStyle={styles.content}>
         {chains.length > 1 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chips}
-            accessibilityRole="radiogroup"
-            accessibilityLabel={copy.receive.network}
+          <NetworkPill
             testID="receive-network-picker"
-          >
-            {chains.map((entry) => (
-              <Chip
-                key={entry.id}
-                label={entry.name}
-                selected={entry.id === chain.id}
-                onPress={() => {
-                  wallet.settings.set((value) => setActiveChain(value, entry.id));
-                }}
-              />
-            ))}
-          </ScrollView>
+            label={copy.receive.network}
+            heading={copy.receive.networkMenuHeading}
+            closeLabel={componentCopy.close}
+            selectedId={chain.id}
+            networks={chains.map((entry) => ({
+              id: entry.id,
+              name: entry.name,
+              symbol: entry.viem.nativeCurrency.symbol,
+            }))}
+            onSelect={(id) => {
+              wallet.settings.set((value) => setActiveChain(value, id));
+            }}
+          />
         ) : null}
 
         {account === null ? (
@@ -115,9 +111,6 @@ export function ReceiveScreen({
             <View style={styles.identity}>
               <AppText variant="headline">{account.name}</AppText>
               <AddressText address={account.address} align="center" testID="receive-address" />
-              <AppText variant="callout" color="secondary" style={styles.center}>
-                {copy.receive.onlySend(chain.name)}
-              </AppText>
             </View>
 
             <View style={styles.actions}>
@@ -159,6 +152,14 @@ export function ReceiveScreen({
         )}
 
         <View style={styles.notes}>
+          {account === null ? null : (
+            <Banner
+              variant="info"
+              title={copy.receive.worksEverywhereTitle}
+              message={copy.receive.worksEverywhereBody(chain.name)}
+              testID="receive-works-everywhere"
+            />
+          )}
           {testnet ? (
             <Banner
               variant="warning"
