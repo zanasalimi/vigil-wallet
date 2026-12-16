@@ -26,6 +26,7 @@ import { Chip } from '../components/Chip';
 import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { GuardianMark } from '../components/GuardianMark';
+import { navBarHeight } from '../components/metrics';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
@@ -670,6 +671,7 @@ export function ApprovalsView({
 
       <Toast
         visible={state.notice?.kind === 'revoked'}
+        bottomOffset={bottomClearance > 0 ? navBarHeight : 0}
         message={state.notice?.kind === 'revoked' ? noticeText(state.notice) : ''}
         onDismiss={onDismissNotice}
       />

@@ -38,7 +38,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-import { FloatingTabs as TabsLayout } from '../src/shell/FloatingTabs';
+import { AppTabs as TabsLayout } from '../src/shell/AppTabs';
 
 describe('tab layout', () => {
   it('shows Home and Vault whatever the wallet holds', async () => {

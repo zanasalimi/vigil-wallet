@@ -30,7 +30,7 @@ import { ProtectionPill } from '../protection/ProtectionPill';
 import { useProtectionStatus } from '../protection/source';
 import type { ProtectionLevel } from '../protection/status';
 import { setTokenChoice } from '../store/persona';
-import { useTabBarClearance } from '../shell/FloatingTabBar';
+import { useTabBarClearance } from '../shell/TabBar';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';

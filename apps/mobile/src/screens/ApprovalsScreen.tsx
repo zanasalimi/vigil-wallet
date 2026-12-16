@@ -5,7 +5,7 @@ import { revokedItems } from '../approvals/revoked';
 import { useApprovals } from '../approvals/useApprovals';
 import { useRefreshOnFocus } from '../approvals/useRefreshOnFocus';
 import { useRevokeAll } from '../approvals/useRevokeAll';
-import { useTabBarClearance } from '../shell/FloatingTabBar';
+import { useTabBarClearance } from '../shell/TabBar';
 import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';

@@ -10,13 +10,14 @@ import { Monogram } from '../components/Monogram';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
+import { navBarHeight } from '../components/metrics';
 import { Toast } from '../components/Toast';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
 import { guardsAVault } from '../vaultbook/bookStore';
 import { useDeviceCheck } from '../shell/useDeviceCheck';
-import { useTabBarClearance } from '../shell/FloatingTabBar';
+import { useTabBarClearance } from '../shell/TabBar';
 import { theme } from '../theme';
 import { useConnectedApps } from '../walletconnect/useConnectedApps';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
@@ -320,6 +321,7 @@ export function SettingsScreen({
 
       <Toast
         visible={toast !== null}
+        bottomOffset={navBarHeight}
         message={toast ?? ''}
         onDismiss={() => {
           setToast(null);

@@ -1,16 +1,23 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
 import { haptic } from '../components/haptics';
+import { navBarHeight, navBarMinInset, navIndicator } from '../components/metrics';
 import { componentCopy } from '../copy/components';
+import { clearanceAboveTabBar } from '../layout/metrics';
 import { useLayout } from '../layout/useLayout';
-import { clearanceAboveTabBar, maxContentWidth } from '../layout/metrics';
 import { reduceMotion } from '../motion/reduceMotion';
 import { thumbSprings } from '../motion/physics';
-import { theme } from '../theme';
+import { reducedMotionDuration, surfaces, theme } from '../theme';
 
 export interface TabBarItem {
   key: string;
@@ -22,18 +29,27 @@ export interface TabBarItem {
   badge?: number;
 }
 
-export interface FloatingTabBarProps {
+export interface TabBarProps {
   items: readonly TabBarItem[];
   onSelect: (key: string) => void;
 }
 
-// The bar floats above the content with this much room under it, plus the system inset.
-const floatGap = theme.space['2'];
+/** The pill sits this far below the top of the bar, centred on the icon. */
+const pillTop = 12;
+/** The icon starts this far down, so it is centred in the pill. */
+const itemTop = 16;
+const labelGap = 6;
+/** The name slides up from this far below its place as it appears. */
+const labelRise = 4;
+/** The kit's ease-out for the name: fast start, soft landing. */
+const labelEase = Easing.bezier(0.22, 1, 0.36, 1);
+const labelFadeMs = 200;
+const labelMoveMs = 300;
 
-/** Room a scrolling screen must leave at its end so the last row clears the floating bar. */
+/** Room a scrolling screen must leave at its end so the last row clears the navigation bar. */
 export function useTabBarClearance(): number {
   const { bottom } = useSafeAreaInsets();
-  return clearanceAboveTabBar(theme.size['tab-bar'], Math.max(bottom, floatGap));
+  return clearanceAboveTabBar(navBarHeight, Math.max(bottom, navBarMinInset));
 }
 
 function spokenLabel(item: TabBarItem, position: number, total: number): string {
@@ -44,14 +60,49 @@ function spokenLabel(item: TabBarItem, position: number, total: number): string 
   return `${componentCopy.tabs.position(item.label, position, total, item.focused)}${badge}`;
 }
 
+/** Only the open tab shows its name: it fades in and settles up 4 as the pill arrives. */
+function TabLabel({ item }: { item: TabBarItem }) {
+  const fade = useSharedValue(item.focused ? 1 : 0);
+  const rise = useSharedValue(item.focused ? 1 : 0);
+  useEffect(() => {
+    const target = item.focused ? 1 : 0;
+    if (reduceMotion.value) {
+      fade.value = withTiming(target, { duration: reducedMotionDuration });
+      rise.value = target;
+      return;
+    }
+    fade.value = withTiming(target, { duration: labelFadeMs });
+    rise.value = withTiming(target, { duration: labelMoveMs, easing: labelEase });
+  }, [item.focused, fade, rise]);
+  const style = useAnimatedStyle(() => ({
+    opacity: fade.value,
+    transform: [{ translateY: labelRise * (rise.value - 1) }],
+  }));
+  return (
+    <Animated.View testID={`${item.testID ?? item.key}-label`} style={style}>
+      <AppText
+        variant="caption"
+        weight={item.focused ? '600' : '500'}
+        color={item.focused ? 'primary' : 'secondary'}
+        importantForAccessibility="no"
+      >
+        {item.label}
+      </AppText>
+    </Animated.View>
+  );
+}
+
 /**
- * A pill that floats above the content. The lit tab's thumb stretches: the edge it travels towards
- * is stiff and arrives first, the far edge catches up on a softer spring.
+ * Material's navigation bar: flat, full width, icons only until a tab is open. The pill behind the
+ * open tab stretches: the edge it travels towards is stiff and arrives first, the far edge
+ * catches up on a softer spring.
  */
-export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
-  const { insets, side, column } = useLayout();
+export function TabBar({ items, onSelect }: TabBarProps) {
+  const { bottom } = useSafeAreaInsets();
+  const { side } = useLayout();
+  const inset = Math.max(bottom, navBarMinInset);
   const [width, setWidth] = useState(0);
-  const pad = theme.space['1.5'];
+  const pad = theme.space['2'] + side;
   const inner = width - pad * 2;
   const segment = inner / Math.max(items.length, 1);
   const index = Math.max(
@@ -72,19 +123,21 @@ export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
   });
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.dock, { bottom: Math.max(insets.bottom, floatGap), left: side, right: side }]}
-    >
+    <View pointerEvents="box-none" style={styles.dock}>
       <View
         testID="tab-bar"
         accessibilityRole="tablist"
         onLayout={(event: LayoutChangeEvent) => {
           setWidth(event.nativeEvent.layout.width);
         }}
-        style={[styles.bar, { maxWidth: Math.min(column, maxContentWidth('screen')) }]}
+        style={[
+          styles.bar,
+          { height: navBarHeight + inset, paddingBottom: inset, paddingHorizontal: pad },
+        ]}
       >
-        <Animated.View testID="tab-thumb" style={[styles.thumb, thumb]} />
+        <Animated.View testID="tab-thumb" style={[styles.thumb, thumb]}>
+          <View testID="tab-pill" style={styles.pill} />
+        </Animated.View>
         {items.map((item, position) => (
           <Pressable
             key={item.key}
@@ -108,14 +161,7 @@ export function FloatingTabBar({ items, onSelect }: FloatingTabBarProps) {
                 </View>
               )}
             </View>
-            <AppText
-              variant="caption"
-              weight="600"
-              color={item.focused ? 'primary' : 'secondary'}
-              importantForAccessibility="no"
-            >
-              {item.label}
-            </AppText>
+            <TabLabel item={item} />
           </Pressable>
         ))}
       </View>
@@ -137,26 +183,27 @@ const styles = StyleSheet.create({
     top: -theme.space['1'],
   },
   badgeText: { color: theme.color.text.inverse },
-  dock: { alignItems: 'center', position: 'absolute' },
+  dock: { bottom: 0, left: 0, position: 'absolute', right: 0 },
   bar: {
-    alignSelf: 'stretch',
-    backgroundColor: theme.color.background['surface-2'],
-    borderRadius: theme.radius.full,
+    backgroundColor: surfaces.navigation,
     flexDirection: 'row',
-    minHeight: theme.size['tab-bar'],
-    padding: theme.space['1.5'],
   },
   thumb: {
-    backgroundColor: theme.color.background['surface-4'],
-    borderRadius: theme.radius.full,
-    bottom: theme.space['1.5'],
+    alignItems: 'center',
+    height: navIndicator.height,
     position: 'absolute',
-    top: theme.space['1.5'],
+    top: pillTop,
+  },
+  pill: {
+    backgroundColor: surfaces.indicator,
+    borderRadius: navIndicator.height / 2,
+    height: navIndicator.height,
+    width: navIndicator.width,
   },
   item: {
     alignItems: 'center',
     flex: 1,
-    gap: theme.space['0.5'],
-    justifyContent: 'center',
+    gap: labelGap,
+    paddingTop: itemTop,
   },
 });
