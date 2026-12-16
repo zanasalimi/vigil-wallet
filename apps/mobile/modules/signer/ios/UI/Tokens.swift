@@ -22,19 +22,28 @@ enum Palette {
   static let surface2 = Color(hex: 0x1B1B1B)
   static let surface3 = Color(hex: 0x262626)
   static let surface4 = Color(hex: 0x323232)
+  static let dialog = Color(hex: 0x1C1C1E)
+  static let dialogMaterial = Color(hex: 0x232323)
+  static let snackbar = Color(hex: 0x2B2B2B)
+  static let navigation = Color(hex: 0x141414)
+  static let island = Color(hex: 0x000000)
+  static let indicator = Color(hex: 0xFFFFFF29, alpha: true)
   static let textPrimary = Color(hex: 0xFFFFFF)
   static let textSecondary = Color(hex: 0xA1A1A8)
   static let textTertiary = Color(hex: 0x6E6E75)
   static let textDisabled = Color(hex: 0x4A4A50)
   static let textInverse = Color(hex: 0x000000)
+  static let textLink = Color(hex: 0x9EC1FF)
   static let hairline = Color(hex: 0xFFFFFF12, alpha: true)
   static let borderControl = Color(hex: 0x6E6E75)
   static let safe = Color(hex: 0x34D35A)
   static let safeBackground = Color(hex: 0x34D35A24, alpha: true)
   static let warning = Color(hex: 0xFFB020)
   static let warningBackground = Color(hex: 0xFFB02024, alpha: true)
+  static let warningText = Color(hex: 0xE8C277)
   static let danger = Color(hex: 0xFF4D4D)
   static let dangerBackground = Color(hex: 0xFF4D4D24, alpha: true)
+  static let dangerText = Color(hex: 0xF2A3A3)
   static let info = Color(hex: 0x4C8DFF)
   static let asleep = Color(hex: 0x8A8A90)
   static let actionPrimary = Color(hex: 0xFFFFFF)
@@ -50,12 +59,17 @@ enum Palette {
 enum Radius {
   static let xs: CGFloat = 10
   static let sm: CGFloat = 14
+  static let cell: CGFloat = 16
   static let md: CGFloat = 18
   static let lg: CGFloat = 22
   static let tile: CGFloat = 24
   static let hero: CGFloat = 26
   static let xl: CGFloat = 28
   static let plate: CGFloat = 36
+  static let row: CGFloat = 20
+  static let snackbar: CGFloat = 16
+  static let dialog: CGFloat = 30
+  static let skeleton: CGFloat = 8
   static let full: CGFloat = 9999
 }
 
@@ -102,6 +116,7 @@ enum Size {
   static let frameDotWidth: CGFloat = 22
   static let chartHeight: CGFloat = 200
   static let tabBar: CGFloat = 64
+  static let navBar: CGFloat = 72
   static let guardPill: CGFloat = 30
   static let guardianBadge: CGFloat = 26
   static let guardianSm: CGFloat = 56
@@ -112,13 +127,24 @@ enum Size {
   static let iconXl: CGFloat = 56
   static let iconPlate: CGFloat = 112
   static let disabledOpacity: Double = 0.35
-  static let scrim: Double = 0.6
+  static let scrim: Double = 0.5
   static let dimmedOpacity: Double = 0.6
 }
 
 enum Press {
   static let scaleMin: CGFloat = 0.94
   static let scaleMax: CGFloat = 0.985
+}
+
+/// The typeface of the type scale, by the PostScript names of the font files the app bundles.
+enum Fonts {
+  static let family = "Geist"
+  static let names: [UIFont.Weight: String] = [.regular: "Geist-Regular", .medium: "Geist-Medium", .semibold: "Geist-SemiBold"]
+
+  /// The bundled face for a weight, or the system face when the file is not in the app.
+  static func face(size: CGFloat, weight: UIFont.Weight) -> UIFont {
+    names[weight].flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size, weight: weight)
+  }
 }
 
 /// A text style from the type scale. `size` is the design size at the default text size; the
@@ -133,7 +159,7 @@ struct TypeStyle {
 
   private var metrics: UIFontMetrics { UIFontMetrics(forTextStyle: textStyle) }
 
-  var uiFont: UIFont { metrics.scaledFont(for: .systemFont(ofSize: size, weight: weight)) }
+  var uiFont: UIFont { metrics.scaledFont(for: Fonts.face(size: size, weight: weight)) }
   var font: Font { Font(uiFont as CTFont) }
   var scaledLineHeight: CGFloat { metrics.scaledValue(for: lineHeight) }
   var kern: CGFloat { letterSpacing * uiFont.pointSize }
@@ -148,8 +174,11 @@ enum Typography {
   static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
   static let body = TypeStyle(size: 16, weight: .medium, lineHeight: 22, letterSpacing: -0.01, textStyle: .body)
+  static let rowTitle = TypeStyle(size: 16.5, weight: .medium, lineHeight: 23, letterSpacing: -0.015, textStyle: .headline)
   static let callout = TypeStyle(size: 15, weight: .medium, lineHeight: 20, letterSpacing: -0.005, textStyle: .callout)
+  static let message = TypeStyle(size: 14.5, weight: .medium, lineHeight: 21, letterSpacing: 0, textStyle: .subheadline)
   static let subhead = TypeStyle(size: 14, weight: .medium, lineHeight: 20, letterSpacing: 0, textStyle: .subheadline)
+  static let detail = TypeStyle(size: 13.5, weight: .medium, lineHeight: 19, letterSpacing: 0, textStyle: .footnote)
   static let footnote = TypeStyle(size: 13, weight: .medium, lineHeight: 18, letterSpacing: 0, textStyle: .footnote)
   static let caption = TypeStyle(size: 12, weight: .medium, lineHeight: 16, letterSpacing: 0.01, textStyle: .caption1)
 }
@@ -159,6 +188,8 @@ enum Motion {
   static let crossfadeSeconds = 0.2
   static let reducedSeconds = 0.15
   static let holdSeconds = 1.2
+  static let toastCapsuleSeconds = 2.6
+  static let toastSnackbarSeconds = 3.4
   static let snappy = Animation.interpolatingSpring(mass: 1, stiffness: 520, damping: 36)
   static let smooth = Animation.interpolatingSpring(mass: 1, stiffness: 320, damping: 32)
   static let bouncy = Animation.interpolatingSpring(mass: 1, stiffness: 420, damping: 20)
@@ -168,6 +199,7 @@ enum Motion {
   static let stretchTrail = Animation.interpolatingSpring(mass: 1, stiffness: 260, damping: 24)
   static let heavy = Animation.interpolatingSpring(mass: 1.6, stiffness: 220, damping: 30)
   static let shakeField = Animation.interpolatingSpring(mass: 1, stiffness: 900, damping: 14)
+  static let shakePin = Animation.interpolatingSpring(mass: 1, stiffness: 1000, damping: 12)
   static let blink = Animation.interpolatingSpring(mass: 1, stiffness: 1100, damping: 42)
   static let shake = Animation.interpolatingSpring(mass: 1, stiffness: 700, damping: 7)
 }

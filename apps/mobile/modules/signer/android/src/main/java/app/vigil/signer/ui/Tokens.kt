@@ -12,19 +12,28 @@ internal object Palette {
   val surface2 = Color.parseColor("#1B1B1B")
   val surface3 = Color.parseColor("#262626")
   val surface4 = Color.parseColor("#323232")
+  val dialog = Color.parseColor("#1C1C1E")
+  val dialogMaterial = Color.parseColor("#232323")
+  val snackbar = Color.parseColor("#2B2B2B")
+  val navigation = Color.parseColor("#141414")
+  val island = Color.parseColor("#000000")
+  val indicator = Color.parseColor("#29FFFFFF")
   val textPrimary = Color.parseColor("#FFFFFF")
   val textSecondary = Color.parseColor("#A1A1A8")
   val textTertiary = Color.parseColor("#6E6E75")
   val textDisabled = Color.parseColor("#4A4A50")
   val textInverse = Color.parseColor("#000000")
+  val textLink = Color.parseColor("#9EC1FF")
   val hairline = Color.parseColor("#12FFFFFF")
   val borderControl = Color.parseColor("#6E6E75")
   val safe = Color.parseColor("#34D35A")
   val safeBackground = Color.parseColor("#2434D35A")
   val warning = Color.parseColor("#FFB020")
   val warningBackground = Color.parseColor("#24FFB020")
+  val warningText = Color.parseColor("#E8C277")
   val danger = Color.parseColor("#FF4D4D")
   val dangerBackground = Color.parseColor("#24FF4D4D")
+  val dangerText = Color.parseColor("#F2A3A3")
   val info = Color.parseColor("#4C8DFF")
   val asleep = Color.parseColor("#8A8A90")
   val actionPrimary = Color.parseColor("#FFFFFF")
@@ -40,12 +49,17 @@ internal object Palette {
 internal object Radius {
   const val XS = 10
   const val SM = 14
+  const val CELL = 16
   const val MD = 18
   const val LG = 22
   const val TILE = 24
   const val HERO = 26
   const val XL = 28
   const val PLATE = 36
+  const val ROW = 20
+  const val SNACKBAR = 16
+  const val DIALOG = 30
+  const val SKELETON = 8
   const val FULL = 9999
 }
 
@@ -92,6 +106,7 @@ internal object Sizes {
   const val FRAME_DOT_WIDTH = 22
   const val CHART_HEIGHT = 200
   const val TAB_BAR = 64
+  const val NAV_BAR = 72
   const val GUARD_PILL = 30
   const val GUARDIAN_BADGE = 26
   const val GUARDIAN_SM = 56
@@ -102,7 +117,7 @@ internal object Sizes {
   const val ICON_XL = 56
   const val ICON_PLATE = 112
   const val DISABLED_ALPHA = 0.35f
-  const val SCRIM_ALPHA = 0.6f
+  const val SCRIM_ALPHA = 0.5f
   const val DIMMED_ALPHA = 0.6f
 }
 
@@ -122,8 +137,18 @@ internal data class TypeStyle(
 
 /** One spring from the motion tokens, as the stiffness and damping ratio Android's SpringForce takes. */
 internal data class Spring(val stiffness: Float, val damping: Float, val mass: Float = 1f) {
+  /** SpringForce assumes a unit mass, so a heavier spring is the same one with its stiffness divided by the mass. */
+  val forceStiffness: Float
+    get() = stiffness / mass
+
   val dampingRatio: Float
     get() = damping / (2f * kotlin.math.sqrt(stiffness * mass))
+}
+
+/** The typeface of the type scale, as the font files the app bundles: one file per weight. */
+internal object Fonts {
+  const val FAMILY = "Geist"
+  val files = mapOf(400 to "fonts/Geist-Regular.ttf", 500 to "fonts/Geist-Medium.ttf", 600 to "fonts/Geist-SemiBold.ttf")
 }
 
 internal object Typography {
@@ -135,8 +160,11 @@ internal object Typography {
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
   val body = TypeStyle(16f, 500, 22f, -0.01f)
+  val rowTitle = TypeStyle(16.5f, 500, 23f, -0.015f)
   val callout = TypeStyle(15f, 500, 20f, -0.005f)
+  val message = TypeStyle(14.5f, 500, 21f, 0f)
   val subhead = TypeStyle(14f, 500, 20f, 0f)
+  val detail = TypeStyle(13.5f, 500, 19f, 0f)
   val footnote = TypeStyle(13f, 500, 18f, 0f)
   val caption = TypeStyle(12f, 500, 16f, 0.01f)
 }
@@ -145,6 +173,8 @@ internal object Durations {
   const val FADE_MILLIS = 160L
   const val CROSSFADE_MILLIS = 200L
   const val HOLD_TO_CONFIRM_MILLIS = 1200L
+  const val TOAST_CAPSULE_MILLIS = 2600L
+  const val TOAST_SNACKBAR_MILLIS = 3400L
   const val REDUCED_MILLIS = 150L
 }
 
@@ -158,6 +188,7 @@ internal object Springs {
   val stretchTrail = Spring(260f, 24f, 1f)
   val heavy = Spring(220f, 30f, 1.6f)
   val shakeField = Spring(900f, 14f, 1f)
+  val shakePin = Spring(1000f, 12f, 1f)
   val blink = Spring(1100f, 42f, 1f)
   val shake = Spring(700f, 7f, 1f)
   const val REDUCED_FADE_MILLIS = Durations.REDUCED_MILLIS

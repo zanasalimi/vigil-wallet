@@ -69,7 +69,9 @@ Haptics confirm, they never decorate. Each one maps to an outcome.
 | Success (sent, signed, backed up) | `notificationSuccess` | `CONFIRM` |
 | Warning shown | `notificationWarning` | `REJECT` |
 | Blocked or error | `notificationError` | `REJECT` |
-| Hold to confirm completes | `impactMedium` | `LONG_PRESS` |
+| Hold to confirm starts | `impactLight` | `CONFIRM` constant |
+| Each quarter of the hold | `impactSoft` | None (four ticks would buzz) |
+| Hold to confirm completes | `notificationSuccess` | `CONFIRM` |
 
 Haptics respect the system setting and are never repeated in a loop.
 

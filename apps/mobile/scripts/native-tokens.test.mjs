@@ -84,9 +84,9 @@ describe('lengths', () => {
 
   test('writes the opacity tokens', () => {
     assert.match(kotlin, /const val DISABLED_ALPHA = 0\.35f\n/);
-    assert.match(kotlin, /const val SCRIM_ALPHA = 0\.6f\n/);
+    assert.match(kotlin, /const val SCRIM_ALPHA = 0\.5f\n/);
     assert.match(swift, /static let disabledOpacity: Double = 0\.35\n/);
-    assert.match(swift, /static let scrim: Double = 0\.6\n/);
+    assert.match(swift, /static let scrim: Double = 0\.5\n/);
   });
 
   test('refuses a fractional length on Android', () => {
@@ -162,6 +162,33 @@ describe('motion', () => {
     assert.match(swift, /static let reducedSeconds = 0\.15\n/);
     assert.match(swift, /static let holdSeconds = 1\.2\n/);
     assert.match(swift, /static let scaleMin: CGFloat = 0\.94\n/);
+  });
+});
+
+describe('typeface', () => {
+  test('names the bundled font file of every weight on Android', () => {
+    assert.match(
+      kotlin,
+      /val files = mapOf\(400 to "fonts\/Geist-Regular\.ttf", 500 to "fonts\/Geist-Medium\.ttf", 600 to "fonts\/Geist-SemiBold\.ttf"\)/,
+    );
+  });
+
+  test('draws the type scale in the bundled face on iOS, with the system face as fallback', () => {
+    assert.match(swift, /\.semibold: "Geist-SemiBold"/);
+    assert.match(swift, /metrics\.scaledFont\(for: Fonts\.face\(size: size, weight: weight\)\)/);
+  });
+
+  test('refuses a weight with no bundled file', () => {
+    const tree = clone(repoTokens);
+    tree.font.weight.bold = { $value: 700 };
+    assert.throws(() => generateKotlin(tree), /no bundled Geist file for weight 700/);
+  });
+});
+
+describe('spring mass', () => {
+  test('divides the stiffness by the mass for SpringForce, which has no mass', () => {
+    assert.match(kotlin, /val forceStiffness: Float\n    get\(\) = stiffness \/ mass/);
+    assert.match(kotlin, /val heavy = Spring\(220f, 30f, 1\.6f\)/);
   });
 });
 

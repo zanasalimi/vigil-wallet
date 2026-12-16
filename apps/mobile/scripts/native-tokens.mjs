@@ -70,6 +70,10 @@ internal data class TypeStyle(
 
 /** One spring from the motion tokens, as the stiffness and damping ratio Android's SpringForce takes. */
 internal data class Spring(val stiffness: Float, val damping: Float, val mass: Float = 1f) {
+  /** SpringForce assumes a unit mass, so a heavier spring is the same one with its stiffness divided by the mass. */
+  val forceStiffness: Float
+    get() = stiffness / mass
+
   val dampingRatio: Float
     get() = damping / (2f * kotlin.math.sqrt(stiffness * mass))
 }`;
@@ -101,11 +105,17 @@ struct TypeStyle {
 
   private var metrics: UIFontMetrics { UIFontMetrics(forTextStyle: textStyle) }
 
-  var uiFont: UIFont { metrics.scaledFont(for: .systemFont(ofSize: size, weight: weight)) }
+  var uiFont: UIFont { metrics.scaledFont(for: Fonts.face(size: size, weight: weight)) }
   var font: Font { Font(uiFont as CTFont) }
   var scaledLineHeight: CGFloat { metrics.scaledValue(for: lineHeight) }
   var kern: CGFloat { letterSpacing * uiFont.pointSize }
 }`;
+
+// The file name suffix of each bundled weight, as the app's fonts plugin installs them. The same
+// table names the React Native families in src/theme/fonts.ts.
+const FONT_FILE_SUFFIXES = { 400: 'Regular', 500: 'Medium', 600: 'SemiBold' };
+// Where the fonts plugin puts the files inside the Android app's assets.
+const ANDROID_FONT_DIR = 'fonts';
 
 function fail(path, message) {
   throw new Error(`Native tokens ${path}: ${message}`);
@@ -307,6 +317,22 @@ function typographyEntries(theme) {
   );
 }
 
+function fontEntries(theme) {
+  const family = section(theme, 'font.family').sans;
+  if (typeof family !== 'string' || family.length === 0) fail('font.family.sans', 'is missing');
+  const weights = Object.values(section(theme, 'font.weight'))
+    .map(Number)
+    .sort((a, b) => a - b);
+  return {
+    family,
+    files: weights.map((weight) => {
+      const suffix = FONT_FILE_SUFFIXES[weight];
+      if (suffix === undefined) fail('font.weight', `no bundled ${family} file for weight ${weight}`);
+      return { weight, name: `${family}-${suffix}` };
+    }),
+  };
+}
+
 function textStyle(entry) {
   const known = TEXT_STYLES[entry.key];
   if (known !== undefined) return known;
@@ -346,6 +372,7 @@ export function kotlinSource(theme) {
   const sizes = sizeEntries(theme, 'android');
   const opacity = opacityEntries(theme);
   const types = typographyEntries(theme);
+  const fonts = fontEntries(theme);
   const durations = durationEntries(theme);
   const reduced = durations.find((entry) => entry.key === 'reduced');
   if (reduced === undefined) fail('motion.duration.reduced', 'is missing');
@@ -373,6 +400,15 @@ export function kotlinSource(theme) {
       pressEntries(theme).map((entry) => `const val ${entry.kotlin} = ${entry.value}f`),
     ),
     KOTLIN_TYPES,
+    `/** The typeface of the type scale, as the font files the app bundles: one file per weight. */\n${kotlinObject(
+      'Fonts',
+      [
+        `const val FAMILY = "${fonts.family}"`,
+        `val files = mapOf(${fonts.files
+          .map(({ weight, name }) => `${weight} to "${ANDROID_FONT_DIR}/${name}.ttf"`)
+          .join(', ')})`,
+      ],
+    )}`,
     kotlinObject(
       'Typography',
       types.map(
@@ -399,7 +435,7 @@ export function kotlinSource(theme) {
 }
 
 function swiftEnum(name, lines) {
-  return `enum ${name} {\n${lines.map((line) => `  ${line}`).join('\n')}\n}`;
+  return `enum ${name} {\n${lines.map((line) => (line === '' ? '' : `  ${line}`)).join('\n')}\n}`;
 }
 
 export function swiftSource(theme) {
@@ -407,6 +443,7 @@ export function swiftSource(theme) {
   const sizes = sizeEntries(theme, 'ios');
   const opacity = opacityEntries(theme);
   const types = typographyEntries(theme);
+  const fonts = fontEntries(theme);
   const durations = durationEntries(theme);
   const length = (entry) => `static let ${entry.swift}: CGFloat = ${entry.value}`;
 
@@ -424,6 +461,20 @@ export function swiftSource(theme) {
       ...opacity.map((entry) => `static let ${entry.swift}: Double = ${entry.value}`),
     ]),
     swiftEnum('Press', pressEntries(theme).map(length)),
+    `/// The typeface of the type scale, by the PostScript names of the font files the app bundles.\n${swiftEnum(
+      'Fonts',
+      [
+        `static let family = "${fonts.family}"`,
+        `static let names: [UIFont.Weight: String] = [${fonts.files
+          .map(({ weight, name }) => `.${UI_FONT_WEIGHTS[weight]}: "${name}"`)
+          .join(', ')}]`,
+        '',
+        '/// The bundled face for a weight, or the system face when the file is not in the app.',
+        'static func face(size: CGFloat, weight: UIFont.Weight) -> UIFont {',
+        '  names[weight].flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size, weight: weight)',
+        '}',
+      ],
+    )}`,
     SWIFT_TYPE_STYLE,
     swiftEnum(
       'Typography',
