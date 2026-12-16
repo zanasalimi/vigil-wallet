@@ -192,9 +192,9 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.full,
     flexDirection: 'row',
     gap: theme.space['2'],
-    minHeight: theme.size['touch-min-android'],
-    paddingHorizontal: theme.space['3'],
-    paddingVertical: theme.space['1'],
+    height: theme.size['touch-min-ios'],
+    paddingLeft: theme.space['1.5'],
+    paddingRight: theme.space['3'],
   },
   logo: {
     transform: [{ scale: 0.72 }],
