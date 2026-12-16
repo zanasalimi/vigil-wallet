@@ -41,9 +41,12 @@ android {
   buildTypes {
     debug {
       buildConfigField 'String', 'EXPECTED_SIGNING_CERT_SHA256', '""'
+      // Lets design review capture secret screens. Read only together with BuildConfig.DEBUG.
+      buildConfigField 'boolean', 'DEV_FIXTURES', (System.getenv('VIGIL_DEV_FIXTURES') == '1').toString()
     }
     release {
       buildConfigField 'String', 'EXPECTED_SIGNING_CERT_SHA256', "\"${releaseCertSha256}\""
+      buildConfigField 'boolean', 'DEV_FIXTURES', 'false'
     }
   }
   sourceSets {

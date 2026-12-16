@@ -26,7 +26,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import app.vigil.signer.BuildConfig
 import app.vigil.signer.logic.AssistiveTech
+import app.vigil.signer.logic.CapturePolicy
 import app.vigil.signer.logic.Overlay
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -183,6 +185,9 @@ internal fun View.shake() {
 private const val SHAKE_DISTANCE = 12
 private const val SHAKE_VELOCITY = 600
 
+/** True in every build a user can install; only a debug build made with the fixtures flag lets capture through. */
+internal fun capturePolicyBlocks(): Boolean = CapturePolicy.blocked(BuildConfig.DEBUG, BuildConfig.DEV_FIXTURES)
+
 /**
  * A full-screen window for anything that shows or takes a secret. Capture is blocked from the
  * first frame, system bars are drawn behind, and the back gesture, predictive or not, goes
@@ -192,7 +197,7 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
   ComponentDialog(host, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
   init {
     window?.let { window ->
-      window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+      if (capturePolicyBlocks()) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
       // Another app's overlay must not be able to sit over a button and collect the tap, so touches
       // are dropped while anything covers the window, and from Android 12 overlays are hidden.
       window.decorView.filterTouchesWhenObscured = true

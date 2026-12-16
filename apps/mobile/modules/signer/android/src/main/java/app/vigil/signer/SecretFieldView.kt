@@ -14,6 +14,7 @@ import app.vigil.signer.ui.Copy
 import app.vigil.signer.ui.FieldState
 import app.vigil.signer.ui.SecretField
 import app.vigil.signer.ui.SecretRules
+import app.vigil.signer.ui.capturePolicyBlocks
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -156,7 +157,7 @@ internal object ScreenSecurity {
 
   private fun apply(activity: Activity) {
     activity.runOnUiThread {
-      if (screen || fields > 0) {
+      if (capturePolicyBlocks() && (screen || fields > 0)) {
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
       } else {
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
