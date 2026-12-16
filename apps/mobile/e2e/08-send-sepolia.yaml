@@ -58,7 +58,7 @@ env:
     point: 99%,50%
 - eraseText: 100
 - inputText: ${FRIEND}
-- assertVisible: First time sending here
+- assertVisible: .*First time sending here.*
 - assertVisible:
     id: send-continue
     enabled: true

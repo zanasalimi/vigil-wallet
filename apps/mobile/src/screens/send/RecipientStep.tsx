@@ -7,7 +7,7 @@ import { Announce } from '../../components/Announce';
 import { liveRegion } from '../../components/a11y';
 import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
-import { Banner } from '../../components/Banner';
+import { ResultLine } from '../../components/ResultLine';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Enter } from '../../components/Enter';
@@ -76,7 +76,7 @@ function lineFor(state: Ready): Line | null {
       };
     case 'similar':
       return {
-        tone: 'warning',
+        tone: 'danger',
         title: sendCopy.status.lookalike(status.of.label),
         message: sendCopy.status.lookalikeBody(shortAddress(status.of.address)),
       };
@@ -261,14 +261,13 @@ export function RecipientStep({
       </View>
 
       {line === null ? null : (
-        <Enter>
-          <Banner
-            variant={line.tone}
-            title={line.title}
-            message={line.message}
-            testID="recipient-status"
-          />
-        </Enter>
+        <ResultLine
+          tone={line.tone}
+          title={line.title}
+          message={line.message}
+          icon={ready?.status.kind === 'new' ? 'user' : line.tone === 'info' ? 'info' : 'alert'}
+          testID="recipient-status"
+        />
       )}
 
       {unverified ? (

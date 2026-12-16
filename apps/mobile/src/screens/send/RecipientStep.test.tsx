@@ -198,9 +198,9 @@ describe('RecipientStep cautions', () => {
         state: ready({ status: { kind: 'blocked', reason: 'burn' }, canContinue: false }),
       }).view,
     );
-    expect(
-      screen.getByText("This address can't receive funds you can get back."),
-    ).toBeOnTheScreen();
+    expect(screen.getByTestId('recipient-status')).toHaveTextContent(
+      /This address can't receive funds you can get back\./,
+    );
     expect(screen.getByTestId('send-continue')).toBeDisabled();
   });
 
