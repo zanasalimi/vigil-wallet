@@ -1,8 +1,14 @@
 import { guardianDimensions } from '../components/guardian';
 import { theme } from '../theme';
 
-/** Distance from the bottom of the status area to the top of the lock face, ported from the kit. */
-export const lockFaceOffset = theme.space['10'] - theme.space['2'];
+/**
+ * Where the kit puts the top of the lock face and the bottom of the last row, measured from the
+ * screen edge and not from the safe area, so the page sits in the same place on every device.
+ */
+export const lockEdge = {
+  regular: { top: 92, bottom: 36 },
+  compact: { top: 60, bottom: 20 },
+} as const;
 
 /** Under this height the face shrinks to `md` and hides while the keyboard is open (R8). */
 export const lockCompactHeight = 640;
@@ -13,8 +19,20 @@ export function lockFaceSize(windowHeight: number): 'lg' | 'md' {
 }
 
 /** Top edge of the face on the lock screen, so the splash can land the mark on it. */
-export function lockFaceTop(insetTop: number): number {
-  return insetTop + lockFaceOffset;
+export function lockFaceTop(insetTop: number, size: 'lg' | 'md' = 'lg'): number {
+  const edge = lockEdge[size === 'md' ? 'compact' : 'regular'].top;
+  return Math.max(edge, insetTop + theme.space['2']);
+}
+
+/** Space left between the safe area and the face once the kit's edge distance is kept. */
+export function lockFaceOffset(insetTop: number, size: 'lg' | 'md' = 'lg'): number {
+  return lockFaceTop(insetTop, size) - insetTop;
+}
+
+/** Space left under the last row, as above. */
+export function lockBottomOffset(insetBottom: number, size: 'lg' | 'md' = 'lg'): number {
+  const edge = lockEdge[size === 'md' ? 'compact' : 'regular'].bottom;
+  return Math.max(theme.space['2'], edge - insetBottom);
 }
 
 /**
@@ -27,5 +45,5 @@ export function splashRise(
   size: 'lg' | 'md' = 'lg',
 ): number {
   const { height } = guardianDimensions(size);
-  return lockFaceTop(insetTop) + height / 2 - windowHeight / 2;
+  return lockFaceTop(insetTop, size) + height / 2 - windowHeight / 2;
 }

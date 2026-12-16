@@ -8,7 +8,7 @@ import {
   type HostInstance,
 } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
 import { focusNode, liveRegion } from '../components/a11y';
@@ -30,7 +30,7 @@ import { biometricKind as sensorKind } from './biometricKind';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
 import { ForgotSheet } from './ForgotSheet';
-import { lockFaceSize, lockFaceOffset, lockKeyboardScale } from './lockMetrics';
+import { lockBottomOffset, lockFaceOffset, lockFaceSize, lockKeyboardScale } from './lockMetrics';
 import { useKeyboardVisible } from './useKeyboardVisible';
 import { useLockout } from './useLockout';
 import { useSecureScreen } from './useSecureScreen';
@@ -61,6 +61,7 @@ export function LockScreen({
   useSecureScreen(vault);
   const { height, fontScale } = useWindowDimensions();
   const { column } = useLayout('sheet');
+  const insets = useSafeAreaInsets();
   const keyboard = useKeyboardVisible();
   const phase = useStore(shell.phase, (value) => value.kind);
   const polled = useLockout(vault);
@@ -169,7 +170,16 @@ export function LockScreen({
         keyboardShouldPersistTaps="handled"
         testID="lock-screen"
       >
-        <View style={[styles.column, { maxWidth: column, paddingTop: lockFaceOffset }]}>
+        <View
+          style={[
+            styles.column,
+            {
+              maxWidth: column,
+              paddingTop: lockFaceOffset(insets.top, lockFaceSize(height)),
+              paddingBottom: lockBottomOffset(insets.bottom, lockFaceSize(height)),
+            },
+          ]}
+        >
           {hideFace ? null : (
             <Reveal index={0} revealed={revealed} start={reveal.lockStart} step={reveal.lockStep}>
               <GuardianMark
@@ -187,7 +197,11 @@ export function LockScreen({
             step={reveal.lockStep}
             style={styles.titleBlock}
           >
-            <AppText variant="title-1" accessibilityRole="header" style={styles.center}>
+            <AppText
+              variant="title-1"
+              accessibilityRole="header"
+              style={[styles.center, styles.title]}
+            >
               {lockedOut ? lockCopy.lockedOutTitle : lockCopy.title}
             </AppText>
             {noticeText === null ? null : (
@@ -244,6 +258,8 @@ export function LockScreen({
               </AppText>
             ) : null}
             <AppText
+              variant="callout"
+              weight="400"
               color="secondary"
               style={[styles.center, styles.message, problem ? styles.problem : undefined]}
               {...liveRegion(wrong > 0 || lockedOut ? 'assertive' : 'polite')}
@@ -358,15 +374,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'center',
     flexGrow: 1,
-    paddingBottom: theme.space['6'],
     width: '100%',
   },
   titleBlock: {
     alignItems: 'center',
     gap: theme.space['1.5'],
-    marginTop: theme.space['5'],
+    marginTop: theme.space['5'] + theme.space['0.5'],
     width: '100%',
   },
+  // The kit leaves a full line under the title before the message.
+  title: { marginBottom: theme.space['6'] + theme.space['1'] },
   center: { textAlign: 'center' },
   message: { paddingHorizontal: theme.space['6'] },
   note: { paddingHorizontal: theme.space['6'] },
@@ -383,7 +400,11 @@ const styles = StyleSheet.create({
     padding: theme.space['4'],
   },
   changedText: { flex: 1, gap: theme.space['1.5'] },
-  fieldBlock: { gap: theme.space['3'], marginTop: theme.space['6'], width: '100%' },
+  fieldBlock: {
+    gap: theme.space['3'],
+    marginTop: theme.space['6'] + theme.space['0.5'],
+    width: '100%',
+  },
   field: { paddingHorizontal: theme.space['6'] },
   fieldOff: { opacity: theme.opacity.disabled },
   native: { height: theme.size['field-pill'], width: '100%' },
