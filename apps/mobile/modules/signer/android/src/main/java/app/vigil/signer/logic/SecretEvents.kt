@@ -12,11 +12,14 @@ enum class SecretPurpose(val wire: String) {
 
   /** Checks the open persona's password and changes nothing, for an action the app guards. */
   Confirm("confirm"),
+
+  /** The current password, then a new one twice: all three entries and the change in one field. */
+  Replace("replace"),
   ;
 
   /** The steps where a new password is chosen show the rule lines and the strength meter. */
   val choosesPassword: Boolean
-    get() = this == Set || this == Change || this == Second
+    get() = this == Set || this == Change || this == Second || this == Replace
 
   companion object {
     fun fromWire(wire: String): SecretPurpose? = entries.firstOrNull { it.wire == wire }
@@ -30,10 +33,24 @@ enum class SubmitLabel(val wire: String) {
   Next("next"),
   Done("done"),
   Erase("erase"),
+  Set("set"),
+  Change("change"),
+  Second("second"),
   ;
 
   companion object {
     fun fromWire(wire: String): SubmitLabel? = entries.firstOrNull { it.wire == wire }
+  }
+}
+
+/** Which words a new password's first entry carries as its placeholder, by key. */
+enum class Placeholder(val wire: String) {
+  New("new"),
+  Second("second"),
+  ;
+
+  companion object {
+    fun fromWire(wire: String): Placeholder? = entries.firstOrNull { it.wire == wire }
   }
 }
 

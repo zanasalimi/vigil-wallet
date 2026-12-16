@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.view.ViewGroup
 import android.view.WindowManager
+import app.vigil.signer.logic.Placeholder
 import app.vigil.signer.logic.SecretOutcome
 import app.vigil.signer.logic.SecretPurpose
 import app.vigil.signer.logic.SubmitLabel
@@ -28,6 +29,9 @@ import kotlinx.coroutines.launch
 internal interface SecretHost : SecretRules {
   suspend fun submitSecret(purpose: SecretPurpose, secret: ByteArray): SecretOutcome
 
+  /** Changes the open persona's password from [current] to [next]; both are wiped by the host. */
+  suspend fun replacePassword(current: ByteArray, next: ByteArray): SecretOutcome
+
   /** Runs [hide] when the app leaves the foreground, until the returned handle is called. */
   fun onHide(hide: () -> Unit): () -> Unit
 }
@@ -44,7 +48,7 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   private val onSubmitting by EventDispatcher()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var field: SecretField? = null
-  private var built: Triple<SecretPurpose, SubmitLabel, Boolean>? = null
+  private var built: List<Any>? = null
   private var secured: Activity? = null
   private var unhook: (() -> Unit)? = null
 
@@ -52,6 +56,8 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   internal var purpose: SecretPurpose? = null
   internal var submitLabel: SubmitLabel? = null
   internal var repeat: Boolean = false
+  internal var different: Boolean = false
+  internal var placeholder: Placeholder = Placeholder.New
 
   override val shouldUseAndroidLayout = true
 
@@ -65,21 +71,27 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     val purpose = purpose ?: return
     val label = submitLabel ?: return
     val rules = host ?: return
-    if (built == Triple(purpose, label, repeat)) return
-    built = Triple(purpose, label, repeat)
+    val replacing = purpose == SecretPurpose.Replace
+    val pair = repeat || replacing
+    val key = listOf(purpose, label, pair, different, placeholder)
+    if (built == key) return
+    built = key
     removeAllViews()
     val next = SecretField(
       context,
       purpose,
-      placeholderFor(purpose),
+      placeholderFor(),
       label,
       rules,
       onSubmit = { secret -> submit(purpose, secret) },
       onEmptyChanged = { empty -> stateEvent(purpose, empty)?.let { onState(it) } },
       // The lock screen puts the submit beside the field and words the outcome itself.
       inline = purpose == SecretPurpose.Unlock,
-      repeat = repeat,
+      repeat = pair,
+      different = different,
+      askCurrent = replacing,
       onSubmitPair = { first, second -> submitPair(purpose, first, second) },
+      onSubmitReplace = { current, next -> submitReplace(current, next) },
     )
     field = next
     unhook?.invoke()
@@ -121,16 +133,35 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     }
   }
 
-  private fun placeholderFor(purpose: SecretPurpose): String =
-    when (purpose) {
-      SecretPurpose.Set, SecretPurpose.Change, SecretPurpose.Second -> Copy.PASSWORD_NEW
-      SecretPurpose.ConfirmSet -> Copy.PASSWORD_REPEAT
-      else -> Copy.PASSWORD_LABEL
+  /** The current password and the new one in one go; the repeat was compared in the field. */
+  private fun submitReplace(current: ByteArray, next: ByteArray) {
+    val target = host ?: run {
+      current.fill(0)
+      next.fill(0)
+      finish(SecretOutcome.Failed)
+      return
+    }
+    onSubmitting(submittingEvent(true))
+    scope.launch {
+      finish(target.replacePassword(current, next))
+      onSubmitting(submittingEvent(false))
+    }
+  }
+
+  private fun placeholderFor(): String =
+    when (placeholder) {
+      Placeholder.Second -> Copy.DURESS_SECOND_LABEL
+      Placeholder.New ->
+        when (purpose) {
+          SecretPurpose.Set, SecretPurpose.Change, SecretPurpose.Second, SecretPurpose.Replace -> Copy.PASSWORD_NEW
+          SecretPurpose.ConfirmSet -> Copy.PASSWORD_REPEAT
+          else -> Copy.PASSWORD_LABEL
+        }
     }
 
   private fun finish(outcome: SecretOutcome) {
     // A failure on the pair is the screen's to word, so the person sees one message, not two.
-    if (outcome == SecretOutcome.Failed && repeat) {
+    if (outcome == SecretOutcome.Failed && (repeat || purpose == SecretPurpose.Replace)) {
       field?.renderQuiet()
     } else {
       field?.render(

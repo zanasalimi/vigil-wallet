@@ -720,6 +720,15 @@ public class SignerModule: Module {
         view.repeatsPassword = value
       }
 
+      Prop("different") { (view: SecretFieldView, value: Bool) in
+        view.differentRule = value
+      }
+
+      // Anything but a known key reads as the default words.
+      Prop("placeholder") { (view: SecretFieldView, value: String) in
+        view.placeholderKey = Placeholder(rawValue: value) ?? .new
+      }
+
       OnViewDidUpdateProps { (view: SecretFieldView) in
         view.host = try? self.controller()
         view.build()

@@ -549,6 +549,8 @@ class SignerController(
       SecretPurpose.Change -> if (session != null && mustSetPassword) stageNew(StageKind.Change, secret) else SecretOutcome.Failed
       SecretPurpose.Second -> if (session != null) stageNew(StageKind.Second, secret) else SecretOutcome.Failed
       SecretPurpose.ConfirmSet -> confirmStaged(secret)
+      // A replacement arrives through replacePassword, with both passwords at once.
+      SecretPurpose.Replace -> SecretOutcome.Failed
       SecretPurpose.Erase -> eraseWithPassword(secret)
       SecretPurpose.Confirm -> confirmWithPassword(secret)
       // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
@@ -574,6 +576,27 @@ class SignerController(
     stage.stage(kind, secret.copyOf())
     return SecretOutcome.Done
   }
+
+  /** Changes the open persona's password with the current one and the new one a field collected. */
+  override suspend fun replacePassword(current: ByteArray, next: ByteArray): SecretOutcome =
+    flow.withLock {
+      withWiped(current) { old ->
+        withWiped(next) { fresh ->
+          val open = session ?: return@withWiped SecretOutcome.Failed
+          try {
+            val outcome = withContext(Dispatchers.Default) { flows.changePassword(core, open, old, fresh, keys) }
+            if (outcome == SecretOutcome.Done) mustSetPassword = false
+            outcome
+          } catch (unavailable: SignerUnavailable) {
+            SecretOutcome.Failed
+          } catch (failure: KeyFailure) {
+            SecretOutcome.Failed
+          } catch (failure: GeneralSecurityException) {
+            SecretOutcome.Failed
+          }
+        }
+      }
+    }
 
   private suspend fun confirmStaged(repeat: ByteArray): SecretOutcome =
     when (val result = stage.confirm(repeat.copyOf())) {
@@ -1492,7 +1515,11 @@ class SignerController(
 
   private suspend fun setSecondPasswordLocked(): String {
     val open = session ?: return "failed"
-    val current = askCurrentPasswordKept(open.slot(), Copy.DURESS_SECOND_TITLE) ?: return "cancelled"
+    // A password a screen staged is dropped if the person backs out, so it never waits in memory.
+    val current = askCurrentPasswordKept(open.slot(), Copy.DURESS_SECOND_TITLE) ?: run {
+      stage.clear()
+      return "cancelled"
+    }
     return withWiped(current) { sealSecond(open, it) }
   }
 

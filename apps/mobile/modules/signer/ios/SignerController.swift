@@ -409,6 +409,8 @@ final class SignerController: SecretHost {
     case .change: return session != nil && mustSetPassword ? stageNew(.change, secret) : .failed
     case .second: return session != nil ? stageNew(.second, secret) : .failed
     case .confirmSet: return confirmStaged(secret)
+    // A replacement arrives through replacePassword, with both passwords at once.
+    case .replace: return .failed
     case .erase: return eraseWithPassword(secret)
     case .confirm: return confirmWithPassword(secret)
     // A signature is confirmed in the signing sheet, never from a screen JavaScript draws.
@@ -430,6 +432,14 @@ final class SignerController: SecretHost {
       stage.clear()
       return .unlocked(mustSetPassword: mustSet)
     }
+  }
+
+  /// Changes the open persona's password with the current one and the new one a field collected.
+  func replacePassword(current: Data, next: Data) async -> SecretOutcome {
+    guard let open = session, let core else { return .failed }
+    let outcome = flows.change(open, current: current, newPassword: next, settable: core.passwordSettable)
+    if outcome == .done { mustSetPassword = false }
+    return outcome
   }
 
   private func stageNew(_ kind: StageKind, _ secret: Data) -> SecretOutcome {
@@ -634,7 +644,11 @@ final class SignerController: SecretHost {
   func setSecondPassword() async throws -> String {
     let open = try requireSession()
     let core = try requireCore()
-    guard var current = await askCurrentPasswordKept(Copy.duressSecondTitle) else { return "cancelled" }
+    // A password a screen staged is dropped if the person backs out, so it never waits in memory.
+    guard var current = await askCurrentPasswordKept(Copy.duressSecondTitle) else {
+      stage.clear()
+      return "cancelled"
+    }
     defer { wipe(&current) }
     var notice: String?
     while true {

@@ -61,6 +61,20 @@ class SecretEventsTest {
   }
 
   @Test
+  fun `the replace purpose and the new labels are in the contract`() {
+    assertEquals(SecretPurpose.Replace, SecretPurpose.fromWire("replace"))
+    assertEquals(SubmitLabel.Set, SubmitLabel.fromWire("set"))
+    assertEquals(SubmitLabel.Change, SubmitLabel.fromWire("change"))
+    assertEquals(SubmitLabel.Second, SubmitLabel.fromWire("second"))
+  }
+
+  @Test
+  fun `replacing shows the rules and the meter, like any other new password`() {
+    assertTrue(SecretPurpose.Replace.choosesPassword)
+    assertNull(stateEvent(SecretPurpose.Replace, empty = false))
+  }
+
+  @Test
   fun `emptiness is reported only for the steps that enable a Next button`() {
     assertEquals(mapOf("empty" to true), stateEvent(SecretPurpose.Set, empty = true))
     assertEquals(mapOf("empty" to false), stateEvent(SecretPurpose.ConfirmSet, empty = false))
@@ -79,9 +93,15 @@ class SecretEventsTest {
   }
 
   @Test
+  fun `a placeholder reads from its key, and anything else is not one`() {
+    Placeholder.entries.forEach { assertEquals(it, Placeholder.fromWire(it.wire)) }
+    assertNull(Placeholder.fromWire("Second password"))
+  }
+
+  @Test
   fun `rules and the meter show only where a new password is chosen`() {
     assertEquals(
-      setOf(SecretPurpose.Set, SecretPurpose.Change, SecretPurpose.Second),
+      setOf(SecretPurpose.Set, SecretPurpose.Change, SecretPurpose.Second, SecretPurpose.Replace),
       SecretPurpose.entries.filter { it.choosesPassword }.toSet(),
     )
   }

@@ -27,6 +27,7 @@ import app.vigil.signer.core.wire
 import app.vigil.signer.core.SignInputParser
 import app.vigil.signer.flow.SafDocuments
 import app.vigil.signer.logic.Encoding
+import app.vigil.signer.logic.Placeholder
 import app.vigil.signer.logic.SecretPurpose
 import app.vigil.signer.logic.SubmitLabel
 import expo.modules.kotlin.functions.Coroutine
@@ -459,6 +460,15 @@ class SignerModule : Module() {
 
       Prop("repeat") { view: SecretFieldView, value: Boolean ->
         view.repeat = value
+      }
+
+      Prop("different") { view: SecretFieldView, value: Boolean ->
+        view.different = value
+      }
+
+      // Anything but a known key reads as the default words.
+      Prop("placeholder") { view: SecretFieldView, value: String ->
+        view.placeholder = Placeholder.fromWire(value) ?: Placeholder.New
       }
 
       OnViewDidUpdateProps { view: SecretFieldView ->

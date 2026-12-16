@@ -9,13 +9,19 @@ export type SecretPurpose =
   | 'confirm_set'
   | 'change'
   | 'second'
+  /** Asks for the current password, then a new one twice, and changes it when all three are right. */
+  | 'replace'
   | 'sign_fallback'
   | 'erase'
   /** Checks the open persona's password and answers `done`, for a sensitive action the app guards. */
   | 'confirm';
 
 /** The submit button's text by key; the words are compiled into the native side. */
-export type SecretSubmitLabel = 'unlock' | 'continue' | 'next' | 'done' | 'erase';
+export type SecretSubmitLabel =
+  'unlock' | 'continue' | 'next' | 'done' | 'erase' | 'set' | 'change' | 'second';
+
+/** Which words the new password's first entry carries as its placeholder. */
+export type SecretPlaceholder = 'new' | 'second';
 
 export type SecretOutcome =
   | { outcome: 'unlocked'; mustSetPassword: boolean }
@@ -38,6 +44,10 @@ export interface VigilSecretFieldProps {
    * and sends both to the signer. The two are compared natively, so only an outcome comes back.
    */
   repeat?: boolean;
+  /** Adds the rule that the password must differ from the main one. The core enforces it on submit. */
+  different?: boolean;
+  /** The first entry's placeholder; defaults to the new-password words. */
+  placeholder?: SecretPlaceholder;
   onState?: (state: SecretFieldState) => void;
   onResult?: (result: SecretOutcome) => void;
   /** True from the moment a submit starts until its outcome arrives, for a spinner. No text, no length. */
@@ -95,6 +105,8 @@ interface NativeProps {
   purpose: SecretPurpose;
   submitLabel: SecretSubmitLabel;
   repeat: boolean;
+  different: boolean;
+  placeholder: SecretPlaceholder;
   onState: (event: NativeSyntheticEvent<unknown>) => void;
   onResult: (event: NativeSyntheticEvent<unknown>) => void;
   onSubmitting: (event: NativeSyntheticEvent<unknown>) => void;
@@ -122,6 +134,8 @@ export function VigilSecretField({
   purpose,
   submitLabel,
   repeat = false,
+  different = false,
+  placeholder = 'new',
   onState,
   onResult,
   onSubmitting,
@@ -134,6 +148,8 @@ export function VigilSecretField({
       purpose={purpose}
       submitLabel={submitLabel}
       repeat={repeat}
+      different={different}
+      placeholder={placeholder}
       style={style}
       onState={(event) => onState?.(parseSecretState(event.nativeEvent))}
       onResult={(event) => onResult?.(parseSecretOutcome(event.nativeEvent))}

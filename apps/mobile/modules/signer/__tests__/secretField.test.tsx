@@ -95,6 +95,24 @@ describe('VigilSecretField', () => {
     expect(screen.toJSON()).toBeNull();
   });
 
+  it('takes the replace purpose with the change label, for the current password and a new pair', async () => {
+    const screen = await render(<VigilSecretField purpose="replace" submitLabel="change" />);
+    expect(screen.toJSON()).toBeNull();
+  });
+
+  it('takes the different rule and the second-password placeholder', async () => {
+    const screen = await render(
+      <VigilSecretField
+        purpose="second"
+        submitLabel="second"
+        repeat
+        different
+        placeholder="second"
+      />,
+    );
+    expect(screen.toJSON()).toBeNull();
+  });
+
   it('renders nothing in a build without the native signer', async () => {
     const onResult = jest.fn();
     const screen = await render(

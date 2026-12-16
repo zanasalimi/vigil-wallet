@@ -31,8 +31,12 @@ enum Copy {
   static let passwordSubmitNext = "Next"
   static let passwordSubmitDone = "Done"
   static let passwordSubmitErase = "Erase Vigil"
+  static let passwordSubmitSet = "Set it"
+  static let passwordSubmitChange = "Change password"
+  static let passwordSubmitSecond = "Set second password"
   static let passwordVerifying = "Checking"
   static let passwordWrong = "That password isn't right."
+  static let passwordNotCurrent = "That's not your current password"
   static func passwordTriesLeft(_ count: Int) -> String {
     "\(count) tries left before a short wait."
   }
@@ -47,6 +51,7 @@ enum Copy {
   static let passwordFailed = "Couldn't check that. Try again."
   static let passwordRuleLength = "At least 10 characters"
   static let passwordRuleCommon = "Not a common password"
+  static let passwordRuleDifferent = "Different from your main password"
   static let passwordRuleMet = "Done"
   static let passwordRuleUnmet = "Not yet"
   static let passwordStrengthIdle = "How strong it is"
@@ -87,6 +92,7 @@ enum Copy {
   static let duressMigrateSecond = "If you use a second password, set it again now"
   static let duressMigrateSecondBody = "Setting it clears the other wallet's local data on this phone (its contacts, connections and pairings). Its funds stay on the network, and you can restore that wallet from its recovery phrase or backup file."
   static let duressMigrateSet = "Set second password"
+  static let duressMigratePickBody = "Pick one you'll remember. It has to be different from the password you just chose."
   static let duressMigrateSkip = "I don't use one"
   static let duressMigrateFailed = "Couldn't save your password. Your old PIN still works. Try again."
   static let duressMigrateSecondFailed = "Couldn't set the second password. Try again, or choose I don't use one."

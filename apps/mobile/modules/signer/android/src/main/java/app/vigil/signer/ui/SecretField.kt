@@ -87,6 +87,11 @@ internal interface SecretRules {
  * With [repeat] a second pill asks for the password again, and [onSubmitPair] gets both. The
  * entries are compared here, so a typo never reaches the core, and the submit stays off until the
  * rules are met. An error shows once, under the pair, after a submit, and goes when typing resumes.
+ *
+ * With [askCurrent] a pill for the current password sits above the pair, with its own error line
+ * under it, and [onSubmitReplace] gets the current password and the new one. With [different] the
+ * rule list adds that the password must differ from the main one; the field cannot tick it, since
+ * it never holds the main password, so the core refuses a clash when the password is sealed.
  */
 internal class SecretField(
   context: Context,
@@ -99,17 +104,26 @@ internal class SecretField(
   private val onEmptyChanged: (Boolean) -> Unit = { },
   private val inline: Boolean = false,
   private val repeat: Boolean = false,
+  private val different: Boolean = false,
+  private val askCurrent: Boolean = false,
   private val onSubmitPair: (ByteArray, ByteArray) -> Unit = { first, second ->
     first.fill(0)
     second.fill(0)
   },
+  private val onSubmitReplace: (ByteArray, ByteArray) -> Unit = { current, next ->
+    current.fill(0)
+    next.fill(0)
+  },
 ) : LinearLayout(context) {
   private val keyboardWarning = keyboardWarning()
+  private val current = if (askCurrent) Entry(Copy.PASSWORD_CURRENT, last = false) else null
   private val first = Entry(label, last = !repeat)
   private val second = if (repeat) Entry(Copy.PASSWORD_TYPE_AGAIN, last = true) else null
-  private val entries = listOfNotNull(first, second)
+  private val entries = listOfNotNull(current, first, second)
+  private val currentStatus = context.text(BLANK, Typography.footnote.size, Palette.danger)
   private val lengthRule = RuleRow(context, Copy.PASSWORD_RULE_LENGTH)
   private val commonRule = RuleRow(context, Copy.PASSWORD_RULE_COMMON)
+  private val differentRule = RuleRow(context, Copy.PASSWORD_RULE_DIFFERENT, checkable = false)
   private val meter = StrengthMeter(context)
   private val status = context.text("", Typography.footnote.size, Palette.textSecondary)
   private val submitText = submitLabel?.text().orEmpty()
@@ -120,6 +134,7 @@ internal class SecretField(
   private var state: FieldState = FieldState.Idle
   private var empty = true
   private var ready = !repeat
+  private var acceptable = false
   private var spokenStrength: PasswordStrength? = null
 
   private val hideAgain = Runnable { hideText() }
@@ -143,12 +158,16 @@ internal class SecretField(
     // The pill shakes sideways and must not be cut off at the edge of this view.
     clipChildren = false
     addView(keyboardWarning.spaced(bottom = Space.S3))
+    current?.let {
+      addView(it.pill)
+      addView(currentStatus.spaced(top = Space.S1_5, bottom = Space.S1_5, start = Space.S1))
+    }
     addView(fieldRow())
     if (purpose.choosesPassword) {
       addView(meter.spaced(top = Space.S3))
-      addView(
-        context.column(lengthRule.spaced(bottom = RULE_GAP), commonRule).spaced(top = Space.S3, bottom = if (repeat) Space.S4 else 0, start = Space.S1, end = Space.S1),
-      )
+      val rows = listOfNotNull(lengthRule, commonRule, differentRule.takeIf { different })
+      val column = context.column(*rows.mapIndexed { index, row -> if (index < rows.lastIndex) row.spaced(bottom = RULE_GAP) else row }.toTypedArray())
+      addView(column.spaced(top = Space.S3, bottom = if (repeat) Space.S4 else 0, start = Space.S1, end = Space.S1))
     }
     second?.let { addView(it.pill) }
     addView(status.spaced(top = Space.S2, start = Space.S1))
@@ -160,8 +179,9 @@ internal class SecretField(
 
   /** Puts the cursor in the field and opens the keyboard. */
   fun focus() {
-    first.field.requestFocus()
-    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(first.field, InputMethodManager.SHOW_IMPLICIT)
+    val target = (current ?: first).field
+    target.requestFocus()
+    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
   }
 
   fun setLabel(text: String) {
@@ -186,13 +206,18 @@ internal class SecretField(
     // On the lock screen the whole block is dimmed by the screen while locked out.
     entries.forEach { it.pill.alpha = if (next is FieldState.LockedOut && !inline) Sizes.DISABLED_ALPHA else 1f }
     entries.forEach { it.errored = false }
+    currentStatus.text = BLANK
     status.setTextColor(Palette.textSecondary)
     when (next) {
       FieldState.Idle -> status.text = ""
       FieldState.Busy -> postDelayed(busyLabel, BUSY_LABEL_DELAY_MILLIS)
       is FieldState.Wrong -> {
-        val line = listOfNotNull(Copy.PASSWORD_WRONG, next.triesLeft?.let(Copy::passwordTriesLeft)).joinToString(" ")
-        showError(first, line)
+        if (current != null) {
+          showCurrentError(current)
+        } else {
+          val line = listOfNotNull(Copy.PASSWORD_WRONG, next.triesLeft?.let(Copy::passwordTriesLeft)).joinToString(" ")
+          showError(first, line)
+        }
         clear()
       }
       is FieldState.LockedOut -> {
@@ -215,7 +240,18 @@ internal class SecretField(
   /** The step failed for a reason the screen words itself, so the field shows no message of its own. */
   fun renderQuiet() {
     render(FieldState.Idle)
-    first.field.requestFocus()
+    (current ?: first).field.requestFocus()
+  }
+
+  // The kit words a wrong current password under its own pill and rattles that pill alone.
+  private fun showCurrentError(entry: Entry) {
+    currentStatus.text = Copy.PASSWORD_NOT_CURRENT
+    entry.errored = true
+    entry.draw()
+    entry.pill.shake(Springs.shakePin, kick = PIN_SHAKE_KICK)
+    reject()
+    announceForAccessibility(Copy.PASSWORD_NOT_CURRENT)
+    entry.field.requestFocus()
   }
 
   private fun showError(entry: Entry, line: String) {
@@ -319,6 +355,7 @@ internal class SecretField(
             if (count > 0 && entries.any { it.errored }) {
               entries.forEach { it.errored = false; it.draw() }
               status.text = ""
+              currentStatus.text = BLANK
               status.setTextColor(Palette.textSecondary)
             }
           }
@@ -434,6 +471,10 @@ internal class SecretField(
     if (!first.field.isEnabled || !ready) return
     val firstText = first.field.text ?: return
     if (firstText.isEmpty()) return
+    if (current != null && second != null) {
+      submitReplace(current.field.text ?: return, firstText, second.field.text ?: return)
+      return
+    }
     if (second != null) {
       submitPair(firstText, second.field.text ?: return)
       return
@@ -463,6 +504,25 @@ internal class SecretField(
     clear()
     render(FieldState.Busy)
     onSubmitPair(a, b)
+  }
+
+  private fun submitReplace(currentText: Editable, firstText: Editable, secondText: Editable) {
+    if (currentText.isEmpty()) return
+    if (!sameText(firstText, secondText)) {
+      render(FieldState.Message(Copy.PASSWORD_PAIR_MISMATCH))
+      return
+    }
+    val old = readOut(currentText)
+    val next = readOut(firstText)
+    if (old == null || next == null) {
+      old?.fill(0)
+      next?.fill(0)
+      render(FieldState.Message(Copy.PASSWORD_FAILED))
+      return
+    }
+    clear()
+    render(FieldState.Busy)
+    onSubmitReplace(old, next)
   }
 
   // Both entries are the person's own typing, so this is not a secret comparison against a stored value.
@@ -526,7 +586,14 @@ internal class SecretField(
       spokenStrength = strength
       meter.announceForAccessibility(Copy.passwordStrengthSpoken(strength.word()))
     }
-    if (repeat) setReady(check.acceptable && second?.field?.text?.isNotEmpty() == true)
+    acceptable = check.acceptable
+    if (repeat) updateReady()
+  }
+
+  private fun updateReady() {
+    val pairTyped = second?.field?.text?.isNotEmpty() == true
+    val currentTyped = current?.field?.text?.isNotEmpty() ?: true
+    setReady(acceptable && pairTyped && currentTyped)
   }
 
   private fun refusePaste() {
@@ -585,6 +652,9 @@ internal class SecretField(
     // dp per second: the kit kicks a rejected password harder than other fields.
     const val PIN_SHAKE_KICK = 1100
     const val RULE_GAP = 7
+
+    // Keeps the current password's error line in the layout while it is empty, as the kit does.
+    const val BLANK = "\u00A0"
   }
 }
 
@@ -595,6 +665,9 @@ internal fun SubmitLabel.text(): String =
     SubmitLabel.Next -> Copy.PASSWORD_SUBMIT_NEXT
     SubmitLabel.Done -> Copy.PASSWORD_SUBMIT_DONE
     SubmitLabel.Erase -> Copy.PASSWORD_SUBMIT_ERASE
+    SubmitLabel.Set -> Copy.PASSWORD_SUBMIT_SET
+    SubmitLabel.Change -> Copy.PASSWORD_SUBMIT_CHANGE
+    SubmitLabel.Second -> Copy.PASSWORD_SUBMIT_SECOND
   }
 
 internal fun PasswordStrength.word(): String =
@@ -740,9 +813,10 @@ private class Segment(context: Context) : View(context) {
 }
 
 /** A rule line: a ring that fills green with a tick when the rule is met, and a sentence that brightens. */
-private class RuleRow(context: Context, private val rule: String) : LinearLayout(context) {
+private class RuleRow(context: Context, private val rule: String, checkable: Boolean = true) : LinearLayout(context) {
   private val mark = RuleMark(context)
-  private val line = context.text(rule, Typography.subhead.size, Palette.textSecondary)
+  // The kit draws a rule in the regular weight on a line 18 high, which is what the spacing below counts from.
+  private val line = context.text(rule, Typography.subhead.size, Palette.textSecondary, weight = WEIGHT_REGULAR).apply { includeFontPadding = false }
 
   var met = false
     set(value) {
@@ -756,14 +830,17 @@ private class RuleRow(context: Context, private val rule: String) : LinearLayout
   init {
     orientation = HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
+    minimumHeight = context.dp(LINE_HEIGHT)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     addView(mark, LayoutParams(context.dp(MARK_SIZE), context.dp(MARK_SIZE)))
     addView(line.spaced(start = Space.S2_5))
-    contentDescription = "${Copy.PASSWORD_RULE_UNMET}, $rule"
+    // A rule the field cannot check is read as a plain line, so it never says "not yet" for good.
+    contentDescription = if (checkable) "${Copy.PASSWORD_RULE_UNMET}, $rule" else rule
   }
 
   private companion object {
     const val MARK_SIZE = 16
+    const val LINE_HEIGHT = 18
   }
 }
 

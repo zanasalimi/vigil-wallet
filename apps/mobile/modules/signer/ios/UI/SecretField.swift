@@ -36,6 +36,12 @@ final class SecretFieldModel: ObservableObject {
   @Published var isFocused = false
   /// The repeat of a password typed on the same page, held only between the submit and its answer.
   private var pendingRepeat: String?
+  /// The current password of a replacement, held the same way.
+  private var pendingCurrent: String?
+  /// The pill that shows a wrong current password, on a page that asks for one.
+  weak var wrongTarget: SecretFieldModel?
+  /// Whether the current password's pill is empty, for the page that asks for one.
+  @Published var currentIsEmpty = true
   /// Called after every edit, so a page with two entries can clear what it said about the pair.
   var onTextChanged: () -> Void = {}
 
@@ -153,6 +159,41 @@ final class SecretFieldModel: ObservableObject {
     return pendingRepeat
   }
 
+  /// A replacement: the current password and the new pair. The pair is compared here; the current
+  /// password travels with the new one and nothing else is kept.
+  func submitReplace(current: SecretFieldModel, repeat again: SecretFieldModel) {
+    let old = current.readInput()
+    let text = readInput()
+    let repeated = again.readInput()
+    guard acceptsInput, !old.isEmpty, !text.isEmpty, !repeated.isEmpty else { return }
+    guard text == repeated else {
+      state = .message(Copy.passwordPairMismatch)
+      Announce.say(Copy.passwordPairMismatch)
+      again.rattle()
+      again.focusInput()
+      return
+    }
+    pendingCurrent = old
+    current.clearInput()
+    current.setEmpty(true)
+    again.clearInput()
+    again.setEmpty(true)
+    submit(text)
+  }
+
+  /// The current password, once, for the owner that sends it with the new one.
+  func takeCurrent() -> String? {
+    defer { pendingCurrent = nil }
+    return pendingCurrent
+  }
+
+  /// A wrong password on a page with a current-password pill is worded under that pill.
+  var currentErrored: Bool {
+    if wrongTarget == nil { return false }
+    if case .wrong = state { return true }
+    return false
+  }
+
   func rattle() {
     Haptics.error()
     shakes += 1
@@ -194,6 +235,12 @@ final class SecretFieldModel: ObservableObject {
     showsBusyLabel = false
     state = next
     switch next {
+    case .wrong where wrongTarget != nil:
+      // The kit rattles the current password's pill alone and words the miss under it.
+      Haptics.error()
+      wrongTarget?.shakes += 1
+      Announce.say(Copy.passwordNotCurrent)
+      wrongTarget?.focusInput()
     case .wrong, .message:
       Haptics.error()
       shakes += 1
@@ -263,6 +310,7 @@ final class SecretFieldModel: ObservableObject {
     switch state {
     case .idle: return nil
     case .busy: return showsBusyLabel ? Copy.passwordVerifying : nil
+    case .wrong where wrongTarget != nil: return nil
     case let .wrong(triesLeft): return triesLeft.map { "\(Copy.passwordWrong) \(Copy.passwordTriesLeft($0))" } ?? Copy.passwordWrong
     case let .lockedOut(remaining): return Copy.passwordLockedBody(AttemptSchedule.countdown(remaining))
     case let .message(text): return text
@@ -384,10 +432,12 @@ struct SecretFieldContent: View {
   var autoFocus = true
   var inline = false
   var repeatModel: SecretFieldModel?
+  var currentModel: SecretFieldModel?
+  var different = false
 
   var body: some View {
     if let repeatModel {
-      PairContent(model: model, again: repeatModel, autoFocus: autoFocus)
+      PairContent(model: model, again: repeatModel, current: currentModel, different: different, autoFocus: autoFocus)
     } else {
       VStack(alignment: .leading, spacing: Space.s3) {
         HStack(spacing: Space.s2_5) {
@@ -397,7 +447,7 @@ struct SecretFieldContent: View {
 
         if model.purpose.choosesPassword {
           StrengthMeter(strength: model.check?.strength)
-          RuleLines(check: model.check).padding(.horizontal, Space.s1)
+          RuleLines(check: model.check, different: different).padding(.horizontal, Space.s1)
         }
 
         if !inline { StatusLine(model: model) }
@@ -436,19 +486,35 @@ struct SecretFieldContent: View {
 private struct PairContent: View {
   @ObservedObject var model: SecretFieldModel
   @ObservedObject var again: SecretFieldModel
+  let current: SecretFieldModel?
+  let different: Bool
   let autoFocus: Bool
 
-  private var ready: Bool { model.check?.acceptable == true && !again.isEmpty && model.acceptsInput }
+  private var ready: Bool {
+    model.check?.acceptable == true && !again.isEmpty && model.acceptsInput
+      && (current == nil || !model.currentIsEmpty)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s3) {
-      SecretPill(model: model, autoFocus: autoFocus, errored: model.showsError && !model.isPairMismatch, inline: false)
+      if let current {
+        SecretPill(model: current, autoFocus: autoFocus, errored: model.currentErrored, inline: false)
+        // The line keeps its room while empty, as the kit does, so nothing jumps when it fills.
+        Text(model.currentErrored ? Copy.passwordNotCurrent : " ").font(.footnote.weight(.medium))
+          .foregroundColor(Palette.danger).padding(.leading, Space.s1)
+          .frame(minHeight: Space.s5, alignment: .topLeading)
+      }
+      SecretPill(
+        model: model, autoFocus: autoFocus && current == nil,
+        errored: model.showsError && !model.isPairMismatch && !model.currentErrored, inline: false)
       StrengthMeter(strength: model.check?.strength)
-      RuleLines(check: model.check).padding(.horizontal, Space.s1).padding(.bottom, Space.s4)
+      RuleLines(check: model.check, different: different).padding(.horizontal, Space.s1).padding(.bottom, Space.s4)
       SecretPill(model: again, autoFocus: false, errored: model.isPairMismatch, inline: false)
       StatusLine(model: model)
       if let title = model.submitTitle {
-        Button(title) { model.submitPair(repeat: again) }
+        Button(title) {
+          if let current { model.submitReplace(current: current, repeat: again) } else { model.submitPair(repeat: again) }
+        }
         .buttonStyle(FilledButtonStyle(kind: .primary))
         .disabled(!ready)
         .opacity(ready ? 1 : Size.disabledOpacity)
@@ -517,14 +583,18 @@ private struct StatusLine: View {
   }
 }
 
-/// The two rule lines.
+/// The rule lines. The extra one, that the password differs from the main one, is a plain line: the
+/// field never holds the main password, so it cannot tick it, and the core refuses a clash when the
+/// password is sealed.
 private struct RuleLines: View {
   let check: PasswordCheck?
+  var different = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s1_5) {
       RuleLine(text: Copy.passwordRuleLength, met: check?.longEnough == true)
       RuleLine(text: Copy.passwordRuleCommon, met: check?.notCommon == true)
+      if different { RuleLine(text: Copy.passwordRuleDifferent, met: false, checkable: false) }
     }
   }
 }
@@ -533,6 +603,7 @@ private struct RuleLines: View {
 private struct RuleLine: View {
   let text: String
   let met: Bool
+  var checkable = true
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -548,7 +619,7 @@ private struct RuleLine: View {
       Text(text).font(.subheadline).foregroundColor(met ? Palette.textPrimary : Palette.textSecondary)
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(text), \(met ? Copy.passwordRuleMet : Copy.passwordRuleUnmet)")
+    .accessibilityLabel(checkable ? "\(text), \(met ? Copy.passwordRuleMet : Copy.passwordRuleUnmet)" : text)
   }
 }
 
@@ -615,6 +686,9 @@ extension SubmitLabel {
     case .next: return Copy.passwordSubmitNext
     case .done: return Copy.passwordSubmitDone
     case .erase: return Copy.passwordSubmitErase
+    case .set: return Copy.passwordSubmitSet
+    case .change: return Copy.passwordSubmitChange
+    case .second: return Copy.passwordSubmitSecond
     }
   }
 }

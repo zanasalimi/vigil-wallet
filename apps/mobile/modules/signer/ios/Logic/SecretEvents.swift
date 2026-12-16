@@ -11,14 +11,21 @@ enum SecretPurpose: String, CaseIterable {
   case erase
   /// Checks the open persona's password and changes nothing, for an action the app guards.
   case confirm
+  /// The current password, then a new one twice: all three entries and the change in one field.
+  case replace
 
   /// The steps where a new password is chosen show the rule lines and the strength meter.
-  var choosesPassword: Bool { self == .set || self == .change || self == .second }
+  var choosesPassword: Bool { self == .set || self == .change || self == .second || self == .replace }
 }
 
 /// The submit button's text, named by key; the words themselves come from native copy.
 enum SubmitLabel: String, CaseIterable {
-  case unlock, `continue`, next, done, erase
+  case unlock, `continue`, next, done, erase, set, change, second
+}
+
+/// Which words a new password's first entry carries as its placeholder, by key.
+enum Placeholder: String, CaseIterable {
+  case new, second
 }
 
 /// How a submit ended. Only the outcome crosses to JavaScript, never a character or a length.

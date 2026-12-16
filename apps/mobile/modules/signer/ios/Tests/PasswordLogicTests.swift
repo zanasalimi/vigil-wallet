@@ -578,6 +578,19 @@ final class SecretEventsTests: XCTestCase {
   }
 
   func testRulesAndTheMeterShowOnlyWhereANewPasswordIsChosen() {
-    XCTAssertEqual(Set(SecretPurpose.allCases.filter(\.choosesPassword)), [.set, .change, .second])
+    XCTAssertEqual(Set(SecretPurpose.allCases.filter(\.choosesPassword)), [.set, .change, .second, .replace])
+  }
+
+  func testTheReplacePurposeAndTheNewLabelsHaveWireNames() {
+    XCTAssertEqual(SecretPurpose(rawValue: "replace"), .replace)
+    XCTAssertEqual(SubmitLabel(rawValue: "set"), .set)
+    XCTAssertEqual(SubmitLabel(rawValue: "change"), .change)
+    XCTAssertEqual(SubmitLabel(rawValue: "second"), .second)
+    XCTAssertNil(stateEvent(.replace, empty: false))
+  }
+
+  func testAPlaceholderReadsFromItsKeyAndNothingElse() {
+    for key in Placeholder.allCases { XCTAssertEqual(Placeholder(rawValue: key.rawValue), key) }
+    XCTAssertNil(Placeholder(rawValue: "Second password"))
   }
 }
