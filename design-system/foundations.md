@@ -60,6 +60,8 @@ Medium 500, Semibold 600.
 | `headline` | 17 / 22 | 600 | Primary buttons, emphasised rows |
 | `body` | 16 / 22 | 500 | Default text |
 | `callout` | 15 / 20 | 500 | Row subtitles, banners |
+| `lead` | 16 / 23 | 400 | The sentence under a page heading |
+| `sub` | 15 / 22 | 400 | The sentence under the bar title of a form page |
 | `subhead` | 14 / 20 | 500 | Secondary labels, small buttons |
 | `footnote` | 13 / 18 | 500 | Metadata, timestamps |
 | `caption` | 12 / 16 | 500 | Badges, chart axes |

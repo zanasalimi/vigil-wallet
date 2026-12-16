@@ -313,6 +313,13 @@ export const tokens = {
       letterSpacing: -0.255,
       lineHeight: 22,
     },
+    lead: {
+      fontFamily: 'Geist',
+      fontSize: 16,
+      fontWeight: '400',
+      letterSpacing: -0.16,
+      lineHeight: 23,
+    },
     message: {
       fontFamily: 'Geist',
       fontSize: 14.5,
@@ -326,6 +333,13 @@ export const tokens = {
       fontWeight: '500',
       letterSpacing: -0.247,
       lineHeight: 23,
+    },
+    sub: {
+      fontFamily: 'Geist',
+      fontSize: 15,
+      fontWeight: '400',
+      letterSpacing: -0.15,
+      lineHeight: 22,
     },
     subhead: {
       fontFamily: 'Geist',

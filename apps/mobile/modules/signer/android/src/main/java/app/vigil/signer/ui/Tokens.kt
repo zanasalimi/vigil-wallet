@@ -163,6 +163,8 @@ internal object Typography {
   val body = TypeStyle(16f, 500, 22f, -0.01f)
   val rowTitle = TypeStyle(16.5f, 500, 23f, -0.015f)
   val callout = TypeStyle(15f, 500, 20f, -0.005f)
+  val lead = TypeStyle(16f, 400, 23f, -0.01f)
+  val sub = TypeStyle(15f, 400, 22f, -0.01f)
   val message = TypeStyle(14.5f, 500, 21f, 0f)
   val subhead = TypeStyle(14f, 500, 20f, 0f)
   val detail = TypeStyle(13.5f, 500, 19f, 0f)
