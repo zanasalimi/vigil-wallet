@@ -16,13 +16,7 @@ import { componentCopy } from '../copy/components';
 import { activityCopy } from '../copy/activity';
 import type { Activity } from '../history/useActivity';
 import type { HistoryEntry } from '../history/build';
-import {
-  entrySubtitle,
-  entryTitle,
-  flattenActivity,
-  pendingSeconds,
-  type ActivityItem,
-} from '../history/rows';
+import { entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
 import { formatTokenList, minus } from '../money/amount';
 import { theme } from '../theme';
 import { isApproval } from '../history/build';
@@ -37,6 +31,8 @@ export interface ActivityListProps {
   onCancel?: (entry: HistoryEntry) => void;
   /** Cached rows stay readable offline; the actions that need the network rest. */
   offline?: boolean;
+  /** The dollar value shown under a row's amount, when there is a price to trust. */
+  fiatOf?: (entry: HistoryEntry) => string | null;
 }
 
 const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
@@ -72,6 +68,9 @@ export interface ActivityRowProps {
   pendingSeconds: number;
   replaceable: boolean;
   offline: boolean;
+  /** Set by a list without day headings, so each row names its own day. */
+  dayNowMs?: number;
+  fiat?: string | null;
   onOpen: (entry: HistoryEntry) => void;
   onSpeedUp?: (entry: HistoryEntry) => void;
   onCancel?: (entry: HistoryEntry) => void;
@@ -82,6 +81,8 @@ export const ActivityRow = memo(function ActivityRow({
   pendingSeconds: seconds,
   replaceable,
   offline,
+  dayNowMs,
+  fiat = null,
   onOpen,
   onSpeedUp,
   onCancel,
@@ -94,11 +95,14 @@ export const ActivityRow = memo(function ActivityRow({
       <Row
         variant="transaction"
         title={entryTitle(entry)}
-        subtitle={entrySubtitle(entry, seconds)}
+        subtitle={entrySubtitle(entry, seconds, dayNowMs)}
         leading={<TxIcon direction={entry.direction} status={txStatus[entry.status]} />}
         {...(isApproval(entry)
           ? {}
-          : { value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}` })}
+          : {
+              value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
+              ...(fiat === null ? {} : { subValue: fiat }),
+            })}
         {...(entry.status === 'confirmed'
           ? { spokenContext: statusText.confirmed }
           : { badge: { label: statusText[entry.status], variant: statusBadge[entry.status] } })}
@@ -219,7 +223,10 @@ export function ActivityPartial({ networks }: { networks: readonly string[] }) {
   );
 }
 
-/** The newest-first list for Home and Token detail. The Activity screen virtualises the same rows. */
+/**
+ * The newest-first list on Home. It has no day headings, as in the kit, so each row names its day.
+ * The Activity screen groups the same rows by day and virtualises them.
+ */
 export function ActivityList({
   activity,
   nowMs,
@@ -228,30 +235,28 @@ export function ActivityList({
   onSpeedUp,
   onCancel,
   offline = false,
+  fiatOf,
 }: ActivityListProps) {
   if (activity.status === 'loading') return <ActivityLoading onRetry={onRetry} />;
   if (activity.status === 'error' && !offline) return <ActivityError onRetry={onRetry} />;
   if (activity.entries.length === 0) return <ActivityEmpty />;
-  const items: ActivityItem[] = flattenActivity(activity.entries, nowMs, activity.isReplaceable);
   return (
     <View>
       <ActivityPartial networks={activity.failedChains} />
-      {items.map((item) =>
-        item.kind === 'header' ? (
-          <ActivityHeader key={item.key} label={item.label} />
-        ) : (
-          <ActivityRow
-            key={item.key}
-            entry={item.entry}
-            pendingSeconds={pendingSeconds(item.entry, nowMs)}
-            replaceable={item.replaceable}
-            offline={offline}
-            onOpen={onOpen}
-            {...(onSpeedUp === undefined ? {} : { onSpeedUp })}
-            {...(onCancel === undefined ? {} : { onCancel })}
-          />
-        ),
-      )}
+      {activity.entries.map((entry) => (
+        <ActivityRow
+          key={entry.id}
+          entry={entry}
+          pendingSeconds={pendingSeconds(entry, nowMs)}
+          replaceable={entry.status === 'pending' && activity.isReplaceable(entry.hash)}
+          offline={offline}
+          dayNowMs={nowMs}
+          fiat={fiatOf?.(entry) ?? null}
+          onOpen={onOpen}
+          {...(onSpeedUp === undefined ? {} : { onSpeedUp })}
+          {...(onCancel === undefined ? {} : { onCancel })}
+        />
+      ))}
       {activity.canLoadOlder ? (
         <View style={styles.older}>
           <Button

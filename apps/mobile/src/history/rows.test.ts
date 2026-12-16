@@ -1,7 +1,9 @@
+import type { PriceSnapshot } from '../prices/prices';
 import type { SentRecord } from '../store/persona';
 import type { HistoryEntry } from './build';
 import {
   counterpartyLabel,
+  entryFiat,
   entrySubtitle,
   entryTitle,
   flattenActivity,
@@ -82,5 +84,37 @@ describe('row text', () => {
     expect(pendingSeconds(pending, now)).toBe(42);
     expect(entrySubtitle(pending, 42)).toBe('Pending · 42 s');
     expect(pendingSeconds(entry(), now)).toBe(0);
+  });
+});
+
+describe('the day on a row without a heading', () => {
+  it('names the day instead of the clock when the list has no day headings', () => {
+    expect(entrySubtitle(entry(), 0, now)).toMatch(/^To 0x71C7…\u2060976F · Today$/);
+    const old = entry({ atMs: now - 24 * 3_600_000 });
+    expect(entrySubtitle(old, 0, now)).toMatch(/· Yesterday$/);
+  });
+});
+
+describe('entryFiat', () => {
+  const prices: PriceSnapshot = {
+    asOfMs: now,
+    entries: [{ chainId: 11155111, token: null, usdE18: 3_686n * 10n ** 18n, usd24hAgoE18: null }],
+  };
+
+  it('values a priced transfer in dollars', () => {
+    expect(entryFiat(entry({ amount: 5n * 10n ** 16n }), prices, 'mainnet', now)).toBe('$184.30');
+  });
+
+  it('shows nothing on testnets, without a price, or for an approval', () => {
+    expect(entryFiat(entry(), prices, 'testnet', now)).toBeNull();
+    expect(entryFiat(entry(), null, 'mainnet', now)).toBeNull();
+    expect(entryFiat(entry({ chainId: 1 }), prices, 'mainnet', now)).toBeNull();
+    const revoke = entry({ local: { kind: 'revoke' } as SentRecord });
+    expect(entryFiat(revoke, prices, 'mainnet', now)).toBeNull();
+  });
+
+  it('shows nothing once the prices are too old to trust', () => {
+    const stale = { ...prices, asOfMs: now - 25 * 3_600_000 };
+    expect(entryFiat(entry(), stale, 'mainnet', now)).toBeNull();
   });
 });

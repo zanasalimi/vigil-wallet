@@ -54,10 +54,10 @@ const pending = (nowMs: number): SentRecord => ({
   l1FeeBuffer: 0n,
 });
 
-async function showActivity() {
+async function showActivity(status: SentRecord['status'] = 'pending') {
   const signer = fakeSigner({ kind: 'signed', rawTransaction: '0x02' }, [testAccount]);
   const wallet = testServices({ access: accessWith([node('a'), node('b')]), signer });
-  wallet.persona.set((data) => recordSend(data, pending(wallet.nowMs())));
+  wallet.persona.set((data) => recordSend(data, { ...pending(wallet.nowMs()), status }));
   const noop = () => undefined;
   await render(
     <WalletProvider services={wallet}>
@@ -88,6 +88,12 @@ describe('Home Activity', () => {
     await showActivity();
     expect(screen.getByTestId(`activity-${hash}:local`)).toBeOnTheScreen();
     expect(screen.getByText('Pending')).toBeOnTheScreen();
+  });
+
+  it('has no day headings, so a settled row names its own day', async () => {
+    await showActivity('confirmed');
+    expect(screen.queryByText('Today')).toBeNull();
+    expect(screen.getByText(/^To 0x2222.*· Today$/)).toBeOnTheScreen();
   });
 
   it('offers Speed up and Cancel on a pending send and rests them offline', async () => {

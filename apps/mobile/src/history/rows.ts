@@ -1,5 +1,8 @@
 import { activityCopy } from '../copy/activity';
-import { formatClock, groupByDay } from '../time/time';
+import type { NetworkMode } from '../chains/chains';
+import { fiatValueE18, formatFiat } from '../money/amount';
+import { freshnessOf, priceFor, type PriceSnapshot } from '../prices/prices';
+import { dayLabel, formatClock, groupByDay } from '../time/time';
 import { isApproval, type HistoryEntry } from './build';
 
 export type ActivityItem =
@@ -35,8 +38,11 @@ export function entryTitle(entry: HistoryEntry): string {
   return entry.direction === 'sent' ? activityCopy.sent : activityCopy.received;
 }
 
-/** The second line of a row. A failed or dropped transfer says plainly what that means for the money. */
-export function entrySubtitle(entry: HistoryEntry, pendingSeconds: number): string {
+/**
+ * The second line of a row. A failed or dropped transfer says plainly what that means for the money.
+ * A list without day headings passes `nowMs` so each row names its own day instead of the clock.
+ */
+export function entrySubtitle(entry: HistoryEntry, pendingSeconds: number, nowMs?: number): string {
   if (entry.status === 'failed') return activityCopy.failedLine;
   if (entry.status === 'not-sent') return activityCopy.notSentLine;
   if (entry.status === 'pending') return activityCopy.pendingFor(pendingSeconds);
@@ -46,9 +52,24 @@ export function entrySubtitle(entry: HistoryEntry, pendingSeconds: number): stri
     : entry.direction === 'sent'
       ? activityCopy.to(who)
       : activityCopy.from(who);
-  return `${line} \u00b7 ${formatClock(entry.atMs)}`;
+  return `${line} \u00b7 ${nowMs === undefined ? formatClock(entry.atMs) : dayLabel(entry.atMs, nowMs)}`;
 }
 
 export function pendingSeconds(entry: HistoryEntry, nowMs: number): number {
   return entry.status === 'pending' ? Math.max(0, Math.floor((nowMs - entry.atMs) / 1000)) : 0;
+}
+
+/** What the transfer is worth at today's price, or null when there is no price to trust (always on testnets). */
+export function entryFiat(
+  entry: HistoryEntry,
+  prices: PriceSnapshot | null,
+  mode: NetworkMode,
+  nowMs: number,
+): string | null {
+  if (mode !== 'mainnet' || prices === null || isApproval(entry)) return null;
+  if (freshnessOf(prices.asOfMs, nowMs) === 'unavailable') return null;
+  const price = priceFor(prices, entry.chainId, entry.token);
+  return price === undefined
+    ? null
+    : formatFiat(fiatValueE18(entry.amount, entry.decimals, price.usdE18));
 }

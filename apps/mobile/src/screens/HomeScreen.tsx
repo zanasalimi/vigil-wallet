@@ -16,6 +16,7 @@ import { copy } from '../copy/copy';
 import { homeCopy } from '../copy/home';
 import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
+import { useEntryFiat } from '../history/useEntryFiat';
 import type { HistoryEntry } from '../history/build';
 import { AccountMenu } from '../home/AccountMenu';
 import { HomeBanners } from '../home/HomeBanners';
@@ -391,6 +392,7 @@ function HomeActivity({
 }) {
   const wallet = useWallet();
   const activity = useActivity(account.address);
+  const fiatOf = useEntryFiat();
   const offline = useStore(wallet.connectivity, (value) => value.offline);
   const [replacing, setReplacing] = useState<{
     entry: HistoryEntry;
@@ -412,6 +414,7 @@ function HomeActivity({
           setReplacing({ entry, kind: 'cancel' });
         }}
         offline={offline}
+        fiatOf={fiatOf}
       />
       <SpeedUpSheet
         entry={replacing?.entry ?? null}

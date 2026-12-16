@@ -14,6 +14,7 @@ import { filterEntries, isApproval, type HistoryEntry, type HistoryFilter } from
 import { entryTitle, flattenActivity, pendingSeconds, type ActivityItem } from '../history/rows';
 import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
+import { useEntryFiat } from '../history/useEntryFiat';
 import { formatTokenDetail } from '../money/amount';
 import type { ReplaceKind } from '../send/replace';
 import { useStore } from '../store/store';
@@ -87,6 +88,7 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
     [activity.entries, activity.hidden, activity.isReplaceable, filter, now, showHidden],
   );
 
+  const fiatOf = useEntryFiat();
   const open = useCallback((entry: HistoryEntry) => {
     setSelected(entry);
   }, []);
@@ -110,12 +112,13 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
           pendingSeconds={pendingSeconds(item.entry, now)}
           replaceable={item.replaceable}
           offline={offline}
+          fiat={fiatOf(item.entry)}
           onOpen={open}
           onSpeedUp={speedUp}
           onCancel={cancel}
         />
       ),
-    [cancel, now, offline, open, speedUp],
+    [cancel, fiatOf, now, offline, open, speedUp],
   );
 
   // A list that failed to load is still the list on the phone when the cause is no connection.
