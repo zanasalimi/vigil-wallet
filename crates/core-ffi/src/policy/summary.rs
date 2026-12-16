@@ -5,7 +5,7 @@ use vigil_core::decode::Item;
 use vigil_core::policy as core;
 
 use super::ReasonCode;
-use super::request::{Intent, Requester, Signer};
+use super::request::{Intent, Requester};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Severity {
@@ -246,15 +246,23 @@ impl From<core::SummaryKind> for SummaryKind {
     }
 }
 
+/// The sheet's "From" row: the wallet's name from the list and the address of the key that
+/// signs. The name is empty where no list was consulted (the advisory preview, guardian keys).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FromRow {
+    pub name: String,
+    /// EIP-55.
+    pub address: String,
+}
+
 /// Extensible. Display-ready description of exactly what is signed, built by the core from
 /// the request bytes, the verdicts that count and the context.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Summary {
     pub kind: SummaryKind,
     pub requester: Requester,
-    pub signer: Signer,
-    /// EIP-55 address of the signer.
-    pub from: String,
+    /// The wallet that signs, by the address of its key.
+    pub from: FromRow,
     pub chain_id: u64,
     pub chain_name: String,
     pub transaction: Option<TransactionSummary>,
@@ -492,8 +500,10 @@ impl From<core::Summary> for Summary {
         Self {
             kind: summary.kind.into(),
             requester: summary.requester.into(),
-            signer: summary.signer.into(),
-            from: summary.from.to_string(),
+            from: FromRow {
+                name: String::new(),
+                address: summary.from.to_string(),
+            },
             chain_id: summary.chain_id,
             chain_name: summary.chain_name,
             transaction: summary.transaction.map(Into::into),

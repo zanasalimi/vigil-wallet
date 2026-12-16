@@ -1,0 +1,333 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "tests assert by panicking"
+)]
+
+//! The wallet list as native code drives it: every call takes the stored list and returns the
+//! next one to store.
+
+mod wallets_support;
+
+use std::sync::Arc;
+
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+use vigil_core_ffi::{
+    FeeInput, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams, PairError,
+    PairParams, Pairing, Reconciled, Seed, Session, SlotId, VaultKey, WalletError, WalletKind,
+    book_empty, max_wallets, pad_wallet_address, provision, unlock, wallet_list_view,
+};
+use wallets_support::{MAIN, wallets};
+
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
+const FLOOR: KdfParams = KdfParams {
+    memory_kib: 65_536,
+    iterations: 3,
+    parallelism: 1,
+};
+const KEY: [u8; 32] = [0x11; 32];
+const WATCHED: &str = "0x0000000000000000000000000000000000000B0b";
+
+struct Android;
+
+impl HardwareBinding for Android {
+    fn kind(&self) -> HardwareKind {
+        HardwareKind::Hmac
+    }
+
+    fn derive(&self, slot: SlotId, input: Vec<u8>) -> Result<Vec<u8>, HardwareError> {
+        let letter = match slot {
+            SlotId::A => b'A',
+            SlotId::B => b'B',
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(&[letter; 32]).unwrap();
+        mac.update(&input);
+        Ok(mac.finalize().into_bytes().to_vec())
+    }
+}
+
+fn hardware() -> Arc<dyn HardwareBinding> {
+    Arc::new(Android)
+}
+
+fn phone() -> Arc<Session> {
+    let provisioned = provision(
+        Seed::from_entropy(vec![0x7f; 16]).unwrap(),
+        PASSWORD.to_vec(),
+        FLOOR,
+        None,
+        None,
+        hardware(),
+    )
+    .unwrap();
+    unlock(
+        PASSWORD.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware(),
+    )
+    .unwrap()
+}
+
+fn kinds(list: &[u8]) -> Vec<WalletKind> {
+    wallet_list_view(list.to_vec())
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|entry| entry.kind)
+        .collect()
+}
+
+#[test]
+fn a_new_persona_lists_main_and_signs_only_with_keys_it_holds() {
+    let session = phone();
+    let created = session.wallet_list_create(book_empty(), None).unwrap();
+    assert_eq!(created.unlisted, 0);
+    let view = wallet_list_view(created.list.clone()).unwrap();
+    assert_eq!(view.entries.len(), 1);
+    assert_eq!(view.entries[0].name, "Main");
+    assert!(view.entries[0].can_sign);
+
+    let watched = session
+        .wallet_add_watch(created.list, WATCHED.into(), "Bob".into())
+        .unwrap();
+    assert_eq!(watched.entry.kind, WalletKind::Watch);
+    assert!(!watched.entry.can_sign);
+    assert_eq!(session.wallet_addresses(watched.list).unwrap()[1], WATCHED);
+}
+
+#[test]
+fn a_watch_address_that_is_not_an_address_is_refused() {
+    let session = phone();
+    for bad in [
+        "not an address",
+        "0x0000000000000000000000000000000000000000",
+    ] {
+        assert_eq!(
+            session
+                .wallet_add_watch(wallets(&session), bad.into(), "Bob".into())
+                .err(),
+            Some(WalletError::Internal),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn the_list_stops_at_eight_and_derived_accounts_are_never_reused() {
+    let session = phone();
+    assert_eq!(max_wallets(), 8);
+    let mut list = wallets(&session);
+    let first = session
+        .wallet_add_derived(list.clone(), "Spending".into())
+        .unwrap();
+    let removed = session
+        .wallet_remove(first.list, book_empty(), first.entry.id, None, hardware())
+        .unwrap();
+    assert_eq!(removed.slot_blob, None);
+    let again = session
+        .wallet_add_derived(removed.reconciled.list, "Spending".into())
+        .unwrap();
+    let (WalletKind::Derived { index: before }, WalletKind::Derived { index: after }) =
+        (first.entry.kind, again.entry.kind)
+    else {
+        panic!("derived entries")
+    };
+    assert!(after > before, "account {before} came back");
+
+    list = again.list;
+    for n in 0..6 {
+        list = session
+            .wallet_add_derived(list, format!("Extra {n}"))
+            .unwrap()
+            .list;
+    }
+    assert_eq!(kinds(&list).len(), 8);
+    assert!(wallet_list_view(list.clone()).unwrap().full);
+    assert_eq!(
+        session.wallet_add_derived(list, "Ninth".into()).err(),
+        Some(WalletError::Full)
+    );
+}
+
+#[test]
+fn an_imported_key_is_removed_only_with_the_password() {
+    let session = phone();
+    let list = wallets(&session);
+    let preview = session
+        .wallet_import_preview(list.clone(), KEY.to_vec())
+        .unwrap();
+    let imported = session
+        .wallet_import(list, KEY.to_vec(), "Old key".into())
+        .unwrap();
+    assert_eq!(imported.entry.address, preview);
+    assert_eq!(imported.entry.kind, WalletKind::Imported { slot: 0 });
+    assert_eq!(
+        session
+            .wallet_import_preview(imported.list.clone(), KEY.to_vec())
+            .err(),
+        Some(WalletError::KeyHeld)
+    );
+    assert_eq!(
+        session
+            .wallet_import_preview(imported.list.clone(), vec![0; 32])
+            .err(),
+        Some(WalletError::InvalidKey)
+    );
+
+    let id = imported.entry.id;
+    for password in [None, Some(b"000000".to_vec())] {
+        assert_eq!(
+            session
+                .wallet_remove(
+                    imported.list.clone(),
+                    book_empty(),
+                    id,
+                    password,
+                    hardware()
+                )
+                .err(),
+            Some(WalletError::WrongPin)
+        );
+    }
+    let removed = session
+        .wallet_remove(
+            imported.list,
+            book_empty(),
+            id,
+            Some(PASSWORD.to_vec()),
+            hardware(),
+        )
+        .unwrap();
+    assert!(removed.slot_blob.is_some());
+    assert_eq!(removed.reconciled.unlisted, 0);
+    assert_eq!(
+        kinds(&removed.reconciled.list),
+        vec![WalletKind::Derived { index: 0 }]
+    );
+}
+
+#[test]
+fn a_key_held_without_an_entry_is_listed_again_on_reconcile() {
+    let session = phone();
+    let list = wallets(&session);
+    // The key was sealed but the list write that should have gone with it was lost.
+    session
+        .wallet_import(list.clone(), KEY.to_vec(), "Old key".into())
+        .unwrap();
+    let reconciled = session.wallet_list_reconcile(list, book_empty()).unwrap();
+    assert!(matches!(
+        reconciled.changes.as_slice(),
+        [Reconciled::ImportListed { slot: 0, .. }]
+    ));
+    assert_eq!(kinds(&reconciled.list).len(), 2);
+}
+
+#[test]
+fn a_vault_owner_account_is_listed_once() {
+    let session = phone();
+    let added = session.wallet_list_add_owner(wallets(&session), 5).unwrap();
+    assert_eq!(added.added.len(), 1);
+    assert_eq!(added.added[0].kind, WalletKind::Derived { index: 5 });
+    let same = session
+        .wallet_list_add_owner(added.list.clone(), 5)
+        .unwrap();
+    assert!(same.added.is_empty());
+    assert_eq!(same.list, added.list);
+    assert!(wallet_list_view(same.list).unwrap().next_index >= 6);
+    assert_eq!(
+        session.wallet_list_add_owner(wallets(&session), 64).err(),
+        Some(WalletError::Internal)
+    );
+}
+
+#[test]
+fn discovery_takes_exactly_one_answer_per_address() {
+    let session = phone();
+    let list = wallets(&session);
+    let addresses = session.wallet_discovery_addresses(list.clone()).unwrap();
+    assert_eq!(addresses.len(), 16);
+    for activity in [vec![false; 15], vec![false; 17]] {
+        assert_eq!(
+            session
+                .wallet_discover(list.clone(), book_empty(), activity)
+                .err(),
+            Some(WalletError::Internal)
+        );
+    }
+    let mut activity = vec![false; 16];
+    activity[3] = true;
+    let found = session
+        .wallet_discover(list, book_empty(), activity)
+        .unwrap();
+    assert_eq!(found.added.len(), 1);
+    assert_eq!(found.added[0].address, addresses[3]);
+}
+
+#[test]
+fn a_locked_session_changes_nothing() {
+    let session = phone();
+    let list = wallets(&session);
+    session.lock();
+    assert_eq!(
+        session
+            .wallet_add_derived(list.clone(), "Spending".into())
+            .err(),
+        Some(WalletError::Locked)
+    );
+    assert_eq!(
+        session.wallet_list_reconcile(list, book_empty()).err(),
+        Some(WalletError::Locked)
+    );
+}
+
+#[test]
+fn only_a_derived_wallet_that_signs_can_own_a_vault_or_take_a_sweep() {
+    let session = phone();
+    let watched = session
+        .wallet_add_watch(wallets(&session), WATCHED.into(), "Bob".into())
+        .unwrap();
+    let params = PairParams {
+        chain_id: 11_155_111,
+        cooldown_secs: 86_400,
+        expiration_secs: 604_800,
+    };
+    assert_eq!(
+        Pairing::begin_main(
+            session.clone(),
+            watched.list.clone(),
+            watched.entry.id,
+            "Phone".into(),
+            "Ana".into(),
+            params,
+        )
+        .err(),
+        Some(PairError::NotAvailable)
+    );
+
+    let sweep = |to_wallet| {
+        session
+            .guardian_sweep(
+                book_empty(),
+                VaultKey {
+                    chain_id: 11_155_111,
+                    safe: pad_wallet_address(0),
+                },
+                watched.list.clone(),
+                to_wallet,
+                "1000".into(),
+                FeeInput {
+                    nonce: 0,
+                    max_fee_per_gas: "1".into(),
+                    max_priority_fee_per_gas: "1".into(),
+                    gas_limit: 100_000,
+                },
+            )
+            .err()
+    };
+    assert_eq!(sweep(watched.entry.id), Some(GuardianError::BadInput));
+    // Main passes the check and fails later only because this phone guards no vault.
+    assert_ne!(sweep(MAIN), Some(GuardianError::BadInput));
+}

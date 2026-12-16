@@ -11,6 +11,7 @@ mod guardian;
 mod hardware;
 mod pairing;
 mod session;
+mod wallets;
 
 use std::sync::Arc;
 
@@ -40,8 +41,12 @@ pub use pairing::{
     pair_verify_release_request,
 };
 pub use session::{
-    BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
-    WordAnswer,
+    BackupWritten, Confirmation, GatedSignError, SealedPersona, Session, WordAnswer,
+};
+pub use wallets::{
+    Reconciled, WalletChange, WalletChangeSet, WalletEntry, WalletError, WalletImported,
+    WalletKind, WalletListView, WalletReconciled, WalletRemoved, max_wallets, pad_wallet_address,
+    wallet_list_mark_backed_up, wallet_list_rename, wallet_list_view, wallet_name_check,
 };
 
 use crate::guard::guarded;

@@ -8,18 +8,21 @@
 //! The native signer surface as Kotlin and Swift will call it, with a Rust stand-in for the
 //! hardware.
 
+mod wallets_support;
+
 use std::sync::Arc;
+use wallets_support::{account, wallets};
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use vigil_core::signing::{ConfirmGate, SignFailure};
 use vigil_core_ffi::{
     BackupError, Clock, Confirmation, GatedSignError, GuardianKey, HardwareBinding, HardwareError,
-    HardwareKind, KdfParams, KeyError, Seed, SignRequest, Signer, SlotId, UnlockError, WordAnswer,
+    HardwareKind, KdfParams, KeyError, Seed, SlotId, UnlockError, WalletError, WordAnswer,
     WordCount, attempt_begin, attempt_biometric_result, attempt_failures,
     attempt_password_unlocked, attempt_state_new, attempt_wait_secs, bip39_words, book_empty,
     normalise_password, open_backup, passphrase_strength, password_required, password_rules,
-    provision, restore, unlock, unlock_with_keys,
+    provision, restore, unlock, unlock_with_keys, wallet_list_view,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -158,12 +161,11 @@ fn provision_unlock_and_lock() {
     )
     .unwrap();
     assert_eq!(session.slot().unwrap(), SlotId::A);
-    let address = session.address(0).unwrap();
+    let address = account(&session, 0).unwrap();
     assert!(address.starts_with("0x") && address.len() == 42);
 
     session.lock();
-    assert_eq!(session.address(0).err(), Some(KeyError::Locked));
-    assert_eq!(session.imported_keys().err(), Some(KeyError::Locked));
+    assert_eq!(account(&session, 0).err(), Some(WalletError::Locked));
     assert_eq!(session.store_seal(vec![0xa0]).err(), Some(KeyError::Locked));
     session.lock();
 
@@ -188,7 +190,7 @@ fn provision_unlock_and_lock() {
     .unwrap();
     let by_key =
         unlock_with_keys(key_a, vec![9; 32], provisioned.slot_a, provisioned.slot_b).unwrap();
-    assert_eq!(by_key.address(0).unwrap(), address);
+    assert_eq!(account(&by_key, 0).unwrap(), address);
 }
 
 #[test]
@@ -237,7 +239,7 @@ fn a_panic_in_native_code_fails_closed_instead_of_unwinding() {
         Some(KeyError::Internal)
     );
     // The session survives the failed call.
-    assert!(session.address(0).is_ok());
+    assert!(account(&session, 0).is_ok());
 }
 
 #[test]
@@ -250,19 +252,35 @@ fn imports_and_the_decoy_work_through_the_object() {
         hardware(),
     )
     .unwrap();
-    let imported = session.import_key(vec![0x11; 32]).unwrap();
-    assert_eq!(imported.key.slot, 0);
-    assert_eq!(session.imported_keys().unwrap(), vec![imported.key.clone()]);
-    assert_eq!(
-        session.import_key(vec![0x11; 32]).err(),
-        Some(KeyError::DuplicateKey)
-    );
-    session
-        .remove_imported_key(0, PASSWORD.to_vec(), hardware())
+    let list = wallets(&session);
+    let imported = session
+        .wallet_import(list.clone(), vec![0x11; 32], "Spare".into())
         .unwrap();
-
-    let other = Seed::from_entropy(vec![1; 32]).unwrap();
-    assert_eq!(session.import_key_from_seed(other).unwrap().key.slot, 0);
+    assert!(imported.entry.can_sign);
+    assert!(!imported.slot_blob.is_empty());
+    assert_eq!(
+        session
+            .wallet_import(imported.list.clone(), vec![0x11; 32], "Again".into())
+            .err(),
+        Some(WalletError::KeyHeld)
+    );
+    let removed = session
+        .wallet_remove(
+            imported.list,
+            book_empty(),
+            imported.entry.id,
+            Some(PASSWORD.to_vec()),
+            hardware(),
+        )
+        .unwrap();
+    assert!(removed.slot_blob.is_some());
+    assert_eq!(
+        wallet_list_view(removed.reconciled.list)
+            .unwrap()
+            .entries
+            .len(),
+        1
+    );
 
     let second = b"quiet harbour lantern 7";
     let sealed = session
@@ -320,12 +338,7 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
         hardware(),
     )
     .unwrap();
-    let request = SignRequest::PersonalMessage {
-        signer: Signer::Derived { index: 0 },
-        chain_id: 1,
-        message: b"hello".to_vec(),
-    };
-    let signer: alloy_primitives::Address = session.address(0).unwrap().parse().unwrap();
+    let signer: alloy_primitives::Address = account(&session, 0).unwrap().parse().unwrap();
     let same_request = vigil_core::policy::SignRequest::PersonalMessage {
         signer: vigil_core::policy::Signer::Derived { index: 0 },
         chain_id: 1,
@@ -337,16 +350,16 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
     };
 
     let signature = session
-        .sign_confirmed(&request, &Gate, &confirmed, password(), hardware())
+        .sign_confirmed(&same_request, &Gate, &confirmed, password(), hardware())
         .unwrap();
     assert_eq!(signature.len(), 65);
     assert_eq!(
-        session.sign_confirmed(&request, &Gate, &[0; 32], password(), hardware()),
+        session.sign_confirmed(&same_request, &Gate, &[0; 32], password(), hardware()),
         Err(GatedSignError::Failed(SignFailure::ConfirmationInvalid))
     );
     assert_eq!(
         session.sign_confirmed(
-            &request,
+            &same_request,
             &Gate,
             &confirmed,
             Confirmation::Password {
@@ -358,7 +371,7 @@ fn the_signing_seam_signs_the_confirmed_sheet_and_nothing_else() {
     );
     session.lock();
     assert_eq!(
-        session.sign_confirmed(&request, &Gate, &confirmed, password(), hardware()),
+        session.sign_confirmed(&same_request, &Gate, &confirmed, password(), hardware()),
         Err(GatedSignError::Locked)
     );
 }
@@ -379,7 +392,11 @@ fn backups_round_trip_through_the_object_surface() {
     .unwrap();
     assert_eq!(
         session
-            .backup_update(vec![0; 65_663], provisioned.store_a.clone(), wallets())
+            .backup_update(
+                vec![0; 65_663],
+                provisioned.store_a.clone(),
+                backup_wallets()
+            )
             .err(),
         Some(KeyError::NotAvailable)
     );
@@ -389,7 +406,7 @@ fn backups_round_trip_through_the_object_surface() {
             BACKUP_FLOOR,
             None,
             provisioned.store_a.clone(),
-            wallets(),
+            backup_wallets(),
             hardware(),
         )
         .unwrap();
@@ -400,7 +417,7 @@ fn backups_round_trip_through_the_object_surface() {
     );
 
     let opened = open_backup(written.file, passphrase).unwrap();
-    assert_eq!(opened.wallet_list(), Some(wallets()));
+    assert_eq!(opened.wallet_list(), Some(backup_wallets()));
     let restored = restore(opened, PASSWORD.to_vec(), FLOOR, None, None, hardware()).unwrap();
     let again = unlock(
         PASSWORD.to_vec(),
@@ -409,7 +426,7 @@ fn backups_round_trip_through_the_object_surface() {
         hardware(),
     )
     .unwrap();
-    assert_eq!(again.address(0).unwrap(), session.address(0).unwrap());
+    assert_eq!(account(&again, 0).unwrap(), account(&session, 0).unwrap());
 }
 
 #[test]
@@ -529,7 +546,7 @@ fn the_failure_count_is_read_by_the_core_and_damaged_state_reads_as_the_most() {
 }
 
 /// A valid wallet list: Main at account 0.
-fn wallets() -> Vec<u8> {
+fn backup_wallets() -> Vec<u8> {
     let mut out = vec![0u8; 1040];
     out[..5].copy_from_slice(b"VGWL\x01");
     out[6] = 1;

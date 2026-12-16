@@ -7,7 +7,10 @@
 
 //! Two phones pairing through the native surface, with their frames sent as text.
 
+mod wallets_support;
+
 use std::sync::Arc;
+use wallets_support::{MAIN, account, wallets};
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -136,7 +139,8 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
     let (main_phone, guardian_phone) = (phone(1), phone(2));
     let main = Pairing::begin_main(
         main_phone.clone(),
-        0,
+        wallets(&main_phone),
+        MAIN,
         "Main phone".into(),
         "Ana".into(),
         PARAMS,
@@ -161,7 +165,7 @@ fn two_phones_pair_through_text_frames_and_agree_on_the_code() {
 
     let main_record = confirmed(&main, &main_phone);
     let guardian_record = confirmed(&guardian, &guardian_phone);
-    assert_eq!(main_record.own, main_phone.address(0).unwrap());
+    assert_eq!(main_record.own, account(&main_phone, 0).unwrap());
     assert_eq!(
         main_record.peer,
         guardian_phone
@@ -184,15 +188,34 @@ fn every_persona_can_take_either_part() {
     // A second persona that refused to pair would tell an observer which password was typed.
     for session in [phone(1), second_persona()] {
         assert!(begin_guardian(&session).is_ok());
-        assert!(Pairing::begin_main(session, 1, "Phone".into(), "Ana".into(), PARAMS).is_ok());
+        assert!(
+            Pairing::begin_main(
+                session.clone(),
+                wallets(&session),
+                MAIN,
+                "Phone".into(),
+                "Ana".into(),
+                PARAMS
+            )
+            .is_ok()
+        );
     }
 }
 
 #[test]
 fn an_owner_name_that_is_not_plain_text_is_refused_before_anything_is_shown() {
     let wallet = phone(1);
+    let list = wallets(&wallet);
     assert_eq!(
-        Pairing::begin_main(wallet, 0, "Phone".into(), "Ana\u{202e}".into(), PARAMS).err(),
+        Pairing::begin_main(
+            wallet,
+            list,
+            MAIN,
+            "Phone".into(),
+            "Ana\u{202e}".into(),
+            PARAMS
+        )
+        .err(),
         Some(PairError::BadName)
     );
 }
@@ -200,9 +223,10 @@ fn an_owner_name_that_is_not_plain_text_is_refused_before_anything_is_shown() {
 #[test]
 fn a_locked_session_cannot_pair() {
     let wallet = phone(1);
+    let list = wallets(&wallet);
     wallet.lock();
     assert_eq!(
-        Pairing::begin_main(wallet, 0, "Phone".into(), "Ana".into(), PARAMS).err(),
+        Pairing::begin_main(wallet, list, MAIN, "Phone".into(), "Ana".into(), PARAMS).err(),
         Some(PairError::Locked)
     );
 }
@@ -211,7 +235,15 @@ fn a_locked_session_cannot_pair() {
 fn bad_input_is_refused_with_a_typed_error() {
     let wallet = phone(1);
     assert_eq!(
-        Pairing::begin_main(wallet.clone(), 0, String::new(), "Ana".into(), PARAMS).err(),
+        Pairing::begin_main(
+            wallet.clone(),
+            wallets(&wallet),
+            MAIN,
+            String::new(),
+            "Ana".into(),
+            PARAMS
+        )
+        .err(),
         Some(PairError::BadLabel)
     );
     let one_day = PairParams {
@@ -219,11 +251,27 @@ fn bad_input_is_refused_with_a_typed_error() {
         ..PARAMS
     };
     assert_eq!(
-        Pairing::begin_main(wallet.clone(), 0, "Phone".into(), "Ana".into(), one_day).err(),
+        Pairing::begin_main(
+            wallet.clone(),
+            wallets(&wallet),
+            MAIN,
+            "Phone".into(),
+            "Ana".into(),
+            one_day
+        )
+        .err(),
         Some(PairError::BadParams)
     );
     assert_eq!(
-        Pairing::begin_main(wallet, 1 << 31, "Phone".into(), "Ana".into(), PARAMS).err(),
+        Pairing::begin_main(
+            wallet.clone(),
+            wallets(&wallet),
+            99,
+            "Phone".into(),
+            "Ana".into(),
+            PARAMS
+        )
+        .err(),
         Some(PairError::NotAvailable)
     );
 }
@@ -231,8 +279,15 @@ fn bad_input_is_refused_with_a_typed_error() {
 #[test]
 fn frames_out_of_order_end_the_session() {
     let (main_phone, guardian_phone) = (phone(1), phone(2));
-    let main =
-        Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
+    let main = Pairing::begin_main(
+        main_phone.clone(),
+        wallets(&main_phone),
+        MAIN,
+        "Main".into(),
+        "Ana".into(),
+        PARAMS,
+    )
+    .unwrap();
     let guardian = begin_guardian(&guardian_phone).unwrap();
     assert_eq!(
         guardian.frame(guardian_phone).err(),
@@ -249,8 +304,15 @@ fn frames_out_of_order_end_the_session() {
 #[test]
 fn saying_the_codes_differ_gives_no_record() {
     let (main_phone, guardian_phone) = (phone(1), phone(2));
-    let main =
-        Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
+    let main = Pairing::begin_main(
+        main_phone.clone(),
+        wallets(&main_phone),
+        MAIN,
+        "Main".into(),
+        "Ana".into(),
+        PARAMS,
+    )
+    .unwrap();
     let guardian = begin_guardian(&guardian_phone).unwrap();
     guardian
         .accept(main.frame(main_phone.clone()).unwrap())
@@ -266,7 +328,8 @@ fn the_guardian_part_pairs_with_a_guardian_key_and_never_a_wallet_account() {
     let (main_phone, guardian_phone) = (phone(1), phone(2));
     let main = Pairing::begin_main(
         main_phone.clone(),
-        0,
+        wallets(&main_phone),
+        MAIN,
         "Main phone".into(),
         "Ana".into(),
         PARAMS,
@@ -289,7 +352,7 @@ fn the_guardian_part_pairs_with_a_guardian_key_and_never_a_wallet_account() {
             .unwrap()
     );
     for index in 0..4 {
-        assert_ne!(record.own, guardian_phone.address(index).unwrap());
+        assert_ne!(record.own, account(&guardian_phone, index).unwrap());
     }
 }
 
@@ -299,8 +362,15 @@ fn exchanged(
     guardian_phone: &Arc<Session>,
     guardian: &Pairing,
 ) -> Arc<Pairing> {
-    let main =
-        Pairing::begin_main(main_phone.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
+    let main = Pairing::begin_main(
+        main_phone.clone(),
+        wallets(main_phone),
+        MAIN,
+        "Main".into(),
+        "Ana".into(),
+        PARAMS,
+    )
+    .unwrap();
     guardian
         .accept(across(main.frame(main_phone.clone()).unwrap()))
         .unwrap();
@@ -397,14 +467,14 @@ fn account_zero_is_reserved_only_for_the_legacy_guardian_it_is() {
     let tree = session
         .guardian_address(GuardianKey::Tree { index: 0 })
         .unwrap();
-    for other in [session.address(1).unwrap(), tree, "0x1".to_owned()] {
+    for other in [account(&session, 1).unwrap(), tree, "0x1".to_owned()] {
         assert_eq!(
             session.reserve_account_zero(other).err(),
             Some(KeyError::NotAvailable)
         );
     }
     assert!(!session.reserves_account_zero().unwrap());
-    let account_zero = session.address(0).unwrap();
+    let account_zero = account(&session, 0).unwrap();
     let resealed = session.reserve_account_zero(account_zero.clone()).unwrap();
     assert!(resealed.is_some_and(|slot| !slot.is_empty()));
     assert!(session.reserves_account_zero().unwrap());

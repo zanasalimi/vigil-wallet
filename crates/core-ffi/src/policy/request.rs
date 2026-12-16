@@ -12,62 +12,45 @@ use super::summary::Asset;
 use super::{ReasonCode, SignError};
 use crate::vault::AdminTicket;
 
-/// Which key signs. A verdict counts only if it names this signer's address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum Signer {
-    /// `m/44'/60'/0'/0/index`, index below 2^31.
-    Derived { index: u32 },
-    /// 0 to 7, as listed by the wallet's imported keys.
-    Imported { slot: u8 },
-}
-
-impl From<Signer> for core::Signer {
-    fn from(signer: Signer) -> Self {
-        match signer {
-            Signer::Derived { index } => Self::Derived { index },
-            Signer::Imported { slot } => Self::Imported { slot },
-        }
-    }
-}
-
-impl From<core::Signer> for Signer {
-    fn from(signer: core::Signer) -> Self {
-        match signer {
-            core::Signer::Derived { index } => Self::Derived { index },
-            core::Signer::Imported { slot } => Self::Imported { slot },
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum SignRequest {
     /// Unsigned EIP-2718 or EIP-155 legacy encoding.
     Transaction {
-        signer: Signer,
+        /// The id of a signing wallet of the stored list; resolved by native, never trusted
+        /// from here.
+        wallet: u32,
         chain_id: u64,
         tx: Vec<u8>,
     },
     PersonalMessage {
-        signer: Signer,
+        /// The id of a signing wallet of the stored list; resolved by native, never trusted
+        /// from here.
+        wallet: u32,
         chain_id: u64,
         message: Vec<u8>,
     },
     /// EIP-712 JSON.
     TypedData {
-        signer: Signer,
+        /// The id of a signing wallet of the stored list; resolved by native, never trusted
+        /// from here.
+        wallet: u32,
         chain_id: u64,
         json: Vec<u8>,
     },
     /// An owner signature on a Safe transaction. `ticket` is set only for an admin change the
     /// core built itself; without it, admin calls to the Safe are refused.
     SafeTx {
-        signer: Signer,
+        /// The id of a signing wallet of the stored list; resolved by native, never trusted
+        /// from here.
+        wallet: u32,
         tx: crate::vault::SafeTx,
         ticket: Option<Arc<AdminTicket>>,
     },
     /// The one transaction that creates a vault. The core builds it from the parameters.
     VaultCreate {
-        signer: Signer,
+        /// The id of a signing wallet of the stored list; resolved by native, never trusted
+        /// from here.
+        wallet: u32,
         params: crate::vault::VaultParams,
         nonce: u64,
         /// Wei, decimal.
@@ -77,51 +60,51 @@ pub enum SignRequest {
     },
 }
 
-impl TryFrom<&SignRequest> for core::SignRequest {
-    type Error = SignError;
+impl SignRequest {
+    pub fn wallet(&self) -> u32 {
+        match self {
+            Self::Transaction { wallet, .. }
+            | Self::PersonalMessage { wallet, .. }
+            | Self::TypedData { wallet, .. }
+            | Self::SafeTx { wallet, .. }
+            | Self::VaultCreate { wallet, .. } => *wallet,
+        }
+    }
 
-    fn try_from(request: &SignRequest) -> Result<Self, SignError> {
-        Ok(match request {
-            SignRequest::Transaction {
+    /// The request in the core's types, signed by `signer`, which the caller resolved from
+    /// the wallet list.
+    pub(crate) fn to_core(&self, signer: core::Signer) -> Result<core::SignRequest, SignError> {
+        Ok(match self {
+            Self::Transaction { chain_id, tx, .. } => core::SignRequest::Transaction {
                 signer,
-                chain_id,
-                tx,
-            } => Self::Transaction {
-                signer: (*signer).into(),
                 chain_id: *chain_id,
                 tx: tx.clone(),
             },
-            SignRequest::PersonalMessage {
+            Self::PersonalMessage {
+                chain_id, message, ..
+            } => core::SignRequest::PersonalMessage {
                 signer,
-                chain_id,
-                message,
-            } => Self::PersonalMessage {
-                signer: (*signer).into(),
                 chain_id: *chain_id,
                 message: message.clone(),
             },
-            SignRequest::TypedData {
+            Self::TypedData { chain_id, json, .. } => core::SignRequest::TypedData {
                 signer,
-                chain_id,
-                json,
-            } => Self::TypedData {
-                signer: (*signer).into(),
                 chain_id: *chain_id,
                 json: json.clone(),
             },
-            SignRequest::SafeTx { signer, tx, ticket } => Self::SafeTx {
-                signer: (*signer).into(),
+            Self::SafeTx { tx, ticket, .. } => core::SignRequest::SafeTx {
+                signer,
                 tx: tx.try_into()?,
                 ticket: ticket.as_ref().map(|ticket| ticket.inner.clone()),
             },
-            SignRequest::VaultCreate {
-                signer,
+            Self::VaultCreate {
                 params,
                 nonce,
                 max_fee_per_gas,
                 max_priority_fee_per_gas,
-            } => Self::VaultCreate {
-                signer: (*signer).into(),
+                ..
+            } => core::SignRequest::VaultCreate {
+                signer,
                 params: params.try_into()?,
                 nonce: *nonce,
                 max_fee_per_gas: parse_amount(max_fee_per_gas)?,

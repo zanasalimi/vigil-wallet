@@ -181,16 +181,24 @@ impl Session {
         })
     }
 
-    /// The guardian address's whole `balance` less the most the fee can cost, to wallet account
-    /// `to_account`. Works for a vault this persona no longer guards.
+    /// The guardian address's whole `balance` less the most the fee can cost, to the derived
+    /// wallet `to_wallet` of the stored list `wallets`; any other entry is `BadInput`. Works
+    /// for a vault this persona no longer guards.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the sweep plus the list that names its target"
+    )]
     pub fn guardian_sweep(
         &self,
         book: Vec<u8>,
         vault: VaultKey,
-        to_account: u32,
+        wallets: Vec<u8>,
+        to_wallet: u32,
         balance: String,
         fee_input: FeeInput,
     ) -> Result<Arc<GuardianRequest>, GuardianError> {
+        let to_account =
+            super::wallets::derived_index(&wallets, to_wallet).ok_or(GuardianError::BadInput)?;
         let vault = vault_key(&vault)?;
         let balance = amount(&balance)?;
         let fee_input = fee(&fee_input)?;

@@ -7,8 +7,11 @@
 //! The alert surface as the app calls it: a signed page in, records out, matching against a
 //! persona's view, and the push handler's decision from install state alone.
 
+mod wallets_support;
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use wallets_support::account;
 
 use ed25519_dalek::SigningKey;
 use hmac::{Hmac, KeyInit, Mac};
@@ -434,7 +437,7 @@ fn a_session_updates_its_share_of_the_filter_and_names_its_decoy() {
 
     let decoy = session.decoy_address(0).unwrap();
     assert_eq!(decoy.len(), 42);
-    assert_ne!(decoy, session.address(0).unwrap());
+    assert_ne!(decoy, account(&session, 0).unwrap());
     assert_eq!(
         session.decoy_address(1 << 31),
         Err(KeyError::IndexOutOfRange)

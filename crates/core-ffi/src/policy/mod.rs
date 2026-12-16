@@ -27,14 +27,14 @@ pub use chips::{
 pub use reason::ReasonCode;
 pub use request::{
     AssetInfo, ChainHead, Intent, Permit2Read, Pretext, Requester, SignContext, SignRequest,
-    Signer, VaultRef, VaultRole, Verdict,
+    VaultRef, VaultRole, Verdict,
 };
 pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{
-    Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary, Grant,
-    IntentResult, OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity, Simulation,
-    SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
-    TypedDataKind, TypedDataSummary, TypedField,
+    Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary,
+    FromRow, Grant, IntentResult, OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity,
+    Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer,
+    TransactionSummary, TypedDataKind, TypedDataSummary, TypedField,
 };
 
 use crate::TRUST_ANCHOR;
@@ -84,9 +84,10 @@ impl Inputs {
         request: &SignRequest,
         verdicts: &[Verdict],
         context: &SignContext,
+        signer: core::Signer,
     ) -> Result<Self, SignError> {
         Ok(Self {
-            request: request.try_into()?,
+            request: request.to_core(signer)?,
             verdicts: verdicts.iter().map(Into::into).collect(),
             context: context.try_into()?,
         })
@@ -128,7 +129,8 @@ impl Inputs {
 }
 
 /// Advisory preview for in-app screens. Runs the same decoder and policy as the native
-/// signer's `prepare`; `from` stands in for the address the unlocked wallet would derive.
+/// signer's `prepare`; `from` stands in for the address the unlocked wallet would derive, and
+/// the sheet names no wallet, since the app holds no list to resolve `request.wallet` in.
 ///
 /// Returns `Ok` with a blocked outcome whenever a summary can be built, refusals included, so
 /// the sheet can show what was refused and why. `Err(Refused)` only when the bytes cannot be
@@ -142,7 +144,9 @@ pub fn summarize(
 ) -> Result<Prepared, SignError> {
     guarded(|| {
         let from = parse_address(&from)?;
-        Inputs::parse(&request, &verdicts, &context)?.prepare(from)
+        // Never signed: the signer only fills the sheet the preview builds.
+        let preview = core::Signer::Derived { index: 0 };
+        Inputs::parse(&request, &verdicts, &context, preview)?.prepare(from)
     })
 }
 

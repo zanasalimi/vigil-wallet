@@ -395,20 +395,24 @@ impl Pairing {
 
 #[uniffi::export]
 impl Pairing {
-    /// The main phone's side. `account` is the derived account that will own the vault,
-    /// `owner_name` what the guardian will call this owner, and `params` what both phones will
-    /// build the vault with.
+    /// The main phone's side. `wallet` is the id, in the stored list `wallets`, of the
+    /// derived wallet that will own the vault; any other entry is `NotAvailable`, because only
+    /// a derived account can be found again from the recovery phrase. `owner_name` is what the
+    /// guardian will call this owner, and `params` what both phones will build the vault with.
     #[uniffi::constructor]
     pub fn begin_main(
         session: Arc<Session>,
-        account: u32,
+        wallets: Vec<u8>,
+        wallet: u32,
         label: String,
         owner_name: String,
         params: PairParams,
     ) -> Result<Arc<Self>, PairError> {
         guarded(|| {
             let now = now()?;
-            let key = PairSignerKey::Account { index: account };
+            let index =
+                super::wallets::derived_index(&wallets, wallet).ok_or(PairError::NotAvailable)?;
+            let key = PairSignerKey::Account { index };
             let pairing = session.with_pair_signer(key, |signer| {
                 core::Pairing::begin_main(signer, &label, &owner_name, params.into(), now)
                     .map_err(PairError::from)

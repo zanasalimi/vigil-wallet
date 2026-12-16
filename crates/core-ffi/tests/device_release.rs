@@ -9,7 +9,10 @@
 //! phone signs and sends, the guardian verifies, shows what the core summarises from the same
 //! bytes, signs and answers, and the main phone assembles what the Safe would accept.
 
+mod wallets_support;
+
 use std::sync::Arc;
+use wallets_support::{MAIN, wallets};
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -17,7 +20,7 @@ use vigil_core_ffi::{
     Confirmation, Frame, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams,
     KeyError, PairError, PairKey, PairParams, PairedRecord, Pairing, PolicyOutcome, ReasonCode,
     ReleaseTicket, Requester, SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext,
-    SignError, SignRequest, Signer, SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef,
+    SignError, SignRequest, SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef,
     VaultRole, book_empty, book_forget, book_paired, book_provisional, frame_decode, frame_encode,
     pair_release_reply, pair_sign_release_request, pair_verify_release_reply,
     pair_verify_release_request, provision, safe_exec_call, safe_tx_hash, unlock, vault_plan,
@@ -34,7 +37,6 @@ const PARAMS: PairParams = PairParams {
     cooldown_secs: 172_800,
     expiration_secs: 604_800,
 };
-const SIGNER: Signer = Signer::Derived { index: 0 };
 
 struct Android;
 
@@ -97,8 +99,15 @@ struct Pair {
 
 fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
     let (main, guardian) = (phone(main_entropy), phone(guardian_entropy));
-    let pairing =
-        Pairing::begin_main(main.clone(), 0, "Main".into(), "Ana".into(), PARAMS).unwrap();
+    let pairing = Pairing::begin_main(
+        main.clone(),
+        wallets(&main),
+        MAIN,
+        "Main".into(),
+        "Ana".into(),
+        PARAMS,
+    )
+    .unwrap();
     let other = Pairing::begin_guardian(
         guardian.clone(),
         "Guardian".into(),
@@ -218,12 +227,12 @@ fn withdrawal(config: &VaultConfig) -> SafeTx {
 /// What the sheet does: prepare the request, then sign with the digest the core handed back.
 fn signed_by(session: &Session, tx: &SafeTx, config: &VaultConfig) -> (Vec<u8>, Summary) {
     let request = SignRequest::SafeTx {
-        signer: SIGNER,
+        wallet: MAIN,
         tx: tx.clone(),
         ticket: None,
     };
     let prepared = session
-        .prepare(request.clone(), vec![], context(config))
+        .prepare(request.clone(), vec![], context(config), wallets(session))
         .unwrap();
     assert!(!matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
     let signature = session
@@ -231,6 +240,7 @@ fn signed_by(session: &Session, tx: &SafeTx, config: &VaultConfig) -> (Vec<u8>, 
             request,
             vec![],
             context(config),
+            wallets(session),
             prepared.confirm_digest,
             Confirmation::Password {
                 password: PASSWORD.to_vec(),
@@ -434,7 +444,7 @@ fn malformed_input_is_refused_with_a_typed_error() {
 fn the_generic_path_never_signs_a_safe_transaction_for_the_guardian() {
     let pair = paired(1, 2);
     let request = SignRequest::SafeTx {
-        signer: SIGNER,
+        wallet: MAIN,
         tx: withdrawal(&pair.config),
         ticket: None,
     };
@@ -442,13 +452,19 @@ fn the_generic_path_never_signs_a_safe_transaction_for_the_guardian() {
     // refuses to sign for it outside the guardian entry.
     let digest = pair
         .guardian
-        .prepare(request.clone(), vec![], context(&pair.config))
+        .prepare(
+            request.clone(),
+            vec![],
+            context(&pair.config),
+            wallets(&pair.guardian),
+        )
         .map_or_else(|_| vec![0; 32], |prepared| prepared.confirm_digest);
     assert_eq!(
         pair.guardian.sign(
             request,
             vec![],
             context(&pair.config),
+            wallets(&pair.guardian),
             digest,
             Confirmation::Password {
                 password: PASSWORD.to_vec(),

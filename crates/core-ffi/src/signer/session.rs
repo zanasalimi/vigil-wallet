@@ -50,36 +50,6 @@ impl From<core::SealedPersona> for SealedPersona {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ImportedKey {
-    pub slot: u8,
-    pub address: String,
-}
-
-impl From<core::ImportedKey> for ImportedKey {
-    fn from(key: core::ImportedKey) -> Self {
-        Self {
-            slot: key.slot,
-            address: key.address,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct KeyImported {
-    pub key: ImportedKey,
-    pub slot_blob: Vec<u8>,
-}
-
-impl From<core::KeyImported> for KeyImported {
-    fn from(imported: core::KeyImported) -> Self {
-        Self {
-            key: imported.key.into(),
-            slot_blob: imported.slot_blob,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BackupWritten {
     pub file: Vec<u8>,
     pub slot_blob: Vec<u8>,
@@ -155,6 +125,20 @@ impl Session {
         .unwrap_or(Err(internal))
     }
 
+    /// Like [`Self::with_open`], for calls that change the open session.
+    pub(super) fn with_open_mut<T, E>(
+        &self,
+        locked: E,
+        internal: E,
+        call: impl FnOnce(&mut core::Session) -> Result<T, E>,
+    ) -> Result<T, E> {
+        catch_unwind(AssertUnwindSafe(|| {
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.as_mut().map_or(Err(locked), call)
+        }))
+        .unwrap_or(Err(internal))
+    }
+
     /// Runs `call` on the open session, failing closed on a panic or a locked session.
     pub(super) fn with<T>(
         &self,
@@ -172,23 +156,18 @@ impl Session {
     /// [`core::Session::sign`]. The exported `sign` wraps this with the policy layer's gate.
     pub fn sign_confirmed<G: ConfirmGate>(
         &self,
-        request: &SignRequest,
+        request: &vigil_core::policy::SignRequest,
         gate: &G,
         confirmed: &[u8],
         confirmation: Confirmation,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, GatedSignError<G::Denied>> {
         let confirmation = core::Confirmation::from(confirmation);
-        // `sign` has parsed the request already; a caller that skipped it and passes a
-        // malformed one gets `Internal` rather than a signature.
-        let Ok(request) = vigil_core::policy::SignRequest::try_from(request) else {
-            return Err(GatedSignError::Internal);
-        };
         catch_unwind(AssertUnwindSafe(|| {
             let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
             let session = guard.as_ref().ok_or(GatedSignError::Locked)?;
             session
-                .sign(&request, gate, confirmed, &confirmation, &Native(hardware))
+                .sign(request, gate, confirmed, &confirmation, &Native(hardware))
                 .map_err(GatedSignError::Failed)
         }))
         .unwrap_or(Err(GatedSignError::Internal))
@@ -263,16 +242,31 @@ impl Session {
     /// signer's address and the context. Returns `Ok` with a blocked outcome whenever a
     /// summary can be built, refusals included; `Err(Refused)` only when the bytes cannot be
     /// decoded at all or an input is malformed.
+    ///
+    /// The signer is wallet `request.wallet` of `wallets`, the list native read from its own
+    /// sealed section: an unknown id is refused with `wallet_not_listed`, a watch entry with
+    /// `watch_only`. The sheet's `from` names that wallet and the address of its key.
     pub fn prepare(
         &self,
         request: SignRequest,
         verdicts: Vec<Verdict>,
         context: SignContext,
+        wallets: Vec<u8>,
     ) -> Result<Prepared, SignError> {
         crate::guard::guarded(|| {
-            let inputs = Inputs::parse(&request, &verdicts, &context)?;
-            let from = self.signer_address(inputs.request.signer())?;
-            inputs.prepare(from)
+            let (signer, entry) = super::wallets::resolve(&wallets, request.wallet())?;
+            let inputs = Inputs::parse(&request, &verdicts, &context, signer)?;
+            let from = self.signer_address(signer)?;
+            // The list keeps each entry's address beside its key; one that differs is a list
+            // this persona did not write.
+            if from != entry.address {
+                return Err(SignError::Refused {
+                    reasons: vec![policy::ReasonCode::WalletNotListed],
+                });
+            }
+            let mut prepared = inputs.prepare(from)?;
+            prepared.summary.from.name = entry.name.as_str().to_owned();
+            Ok(prepared)
         })
     }
 
@@ -280,17 +274,23 @@ impl Session {
     /// `confirmed`, then verifies the confirmation and signs. A blocked or refused outcome
     /// never signs, whatever was confirmed. Returns the signed transaction or the 65-byte
     /// `personal_sign` signature.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "mirrors `prepare` plus the confirmation"
+    )]
     pub fn sign(
         &self,
         request: SignRequest,
         verdicts: Vec<Verdict>,
         context: SignContext,
+        wallets: Vec<u8>,
         confirmed: Vec<u8>,
         confirmation: Confirmation,
         hardware: Arc<dyn HardwareBinding>,
     ) -> Result<Vec<u8>, SignError> {
         crate::guard::guarded(|| {
-            let inputs = Inputs::parse(&request, &verdicts, &context)?;
+            let (signer, _) = super::wallets::resolve(&wallets, request.wallet())?;
+            let inputs = Inputs::parse(&request, &verdicts, &context, signer)?;
             inputs.with_environment(|verdicts, anchor, now| {
                 let gate = PolicyGate {
                     verdicts,
@@ -299,7 +299,7 @@ impl Session {
                     now,
                     confirmed: &confirmed,
                 };
-                self.sign_confirmed(&request, &gate, &confirmed, confirmation, hardware)
+                self.sign_confirmed(&inputs.request, &gate, &confirmed, confirmation, hardware)
                     .map_err(sign_error)
             })
         })
@@ -378,11 +378,6 @@ impl Session {
                 .guardian_address(key.into())
                 .map(|address| address.to_checksum(None))
         })
-    }
-
-    /// EIP-55 address at `m/44'/60'/0'/0/index`; index below 2^31.
-    pub fn address(&self, index: u32) -> Result<String, KeyError> {
-        self.with(|session| session.address(index))
     }
 
     /// Persona store: decrypts to the CBOR document.
@@ -502,43 +497,6 @@ impl Session {
                 .reveal_seed(&password, &Native(hardware))
                 .map(|indices| indices.to_vec())
         })
-    }
-
-    pub fn imported_keys(&self) -> Result<Vec<ImportedKey>, KeyError> {
-        self.with(|session| {
-            Ok(session
-                .imported_keys()?
-                .into_iter()
-                .map(ImportedKey::from)
-                .collect())
-        })
-    }
-
-    /// A 32-byte secp256k1 scalar; at most 8 per slot.
-    pub fn import_key(&self, private_key: Vec<u8>) -> Result<KeyImported, KeyError> {
-        let private_key = Zeroizing::new(private_key);
-        self.with(|session| session.import_key(&private_key).map(KeyImported::from))
-    }
-
-    /// Imports only the key at `m/44'/60'/0'/0/0` of another recovery phrase.
-    pub fn import_key_from_seed(&self, seed: Arc<Seed>) -> Result<KeyImported, KeyError> {
-        self.with(|session| {
-            session
-                .import_key_from_seed(&seed.entropy)
-                .map(KeyImported::from)
-        })
-    }
-
-    /// Counted password check first, because the key may exist nowhere else. Returns the slot
-    /// blob.
-    pub fn remove_imported_key(
-        &self,
-        slot: u8,
-        password: Vec<u8>,
-        hardware: Arc<dyn HardwareBinding>,
-    ) -> Result<Vec<u8>, KeyError> {
-        let password = Zeroizing::new(password);
-        self.with(|session| session.remove_imported_key(slot, &password, &Native(hardware)))
     }
 
     /// Seals this slot's backup section from the slot and its sealed persona store. `file`
