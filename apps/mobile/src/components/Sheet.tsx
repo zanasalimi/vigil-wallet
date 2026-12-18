@@ -56,6 +56,11 @@ export interface SheetProps {
   step?: number;
   /** A sheet that waits for a decision ignores a tap on the scrim. */
   mustDecide?: boolean;
+  /**
+   * Draws no header row: the content leads with its own picture and title, as the kit's notice
+   * sheets do. The title is still announced when the sheet opens; closing is the content's job.
+   */
+  bare?: boolean;
   testID?: string;
 }
 
@@ -75,6 +80,7 @@ export function Sheet({
   detent = 'content',
   step = 0,
   mustDecide = false,
+  bare = false,
   testID = 'sheet',
 }: SheetProps) {
   const insets = useSafeAreaInsets();
@@ -251,31 +257,33 @@ export function Sheet({
                   }}
                 />
               </View>
-              <View style={styles.header}>
-                <View style={styles.headerSide} />
-                <View
-                  ref={titleRef}
-                  accessible
-                  accessibilityRole="header"
-                  accessibilityLabel={title}
-                  style={styles.titleBlock}
-                >
-                  <AppText variant="title-3" importantForAccessibility="no" style={styles.title}>
-                    {title}
-                  </AppText>
+              {bare ? null : (
+                <View style={styles.header}>
+                  <View style={styles.headerSide} />
+                  <View
+                    ref={titleRef}
+                    accessible
+                    accessibilityRole="header"
+                    accessibilityLabel={title}
+                    style={styles.titleBlock}
+                  >
+                    <AppText variant="title-3" importantForAccessibility="no" style={styles.title}>
+                      {title}
+                    </AppText>
+                  </View>
+                  <View style={styles.headerSide}>
+                    {mustDecide ? null : (
+                      <IconButton
+                        testID="sheet-close"
+                        icon="close"
+                        label={componentCopy.close}
+                        size="sm"
+                        onPress={onDismiss}
+                      />
+                    )}
+                  </View>
                 </View>
-                <View style={styles.headerSide}>
-                  {mustDecide ? null : (
-                    <IconButton
-                      testID="sheet-close"
-                      icon="close"
-                      label={componentCopy.close}
-                      size="sm"
-                      onPress={onDismiss}
-                    />
-                  )}
-                </View>
-              </View>
+              )}
               <Animated.View key={step} {...(step === 0 ? {} : { entering })} style={styles.body}>
                 <Animated.ScrollView
                   testID="sheet-scroll"

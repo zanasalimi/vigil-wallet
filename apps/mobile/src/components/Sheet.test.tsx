@@ -73,6 +73,17 @@ describe('Sheet content', () => {
     expect(screen.getByRole('header', { name: 'Speed up' })).toBeOnTheScreen();
   });
 
+  it('draws no header row when the content leads with its own title', async () => {
+    await render(
+      <Sheet visible bare title="Network not supported" onDismiss={noop}>
+        <Text>Its own heading</Text>
+      </Sheet>,
+    );
+    expect(screen.getByText('Its own heading')).toBeOnTheScreen();
+    expect(screen.queryByRole('header')).toBeNull();
+    expect(screen.queryByTestId('sheet-close')).toBeNull();
+  });
+
   it('shows the content of the current step', async () => {
     const { rerender } = await render(
       <Sheet visible title="Send" onDismiss={noop} step={0}>

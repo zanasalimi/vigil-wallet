@@ -212,6 +212,7 @@ export const tokens = {
     'guardian-hero': 240,
     'guardian-lg': 168,
     'guardian-md': 96,
+    'guardian-sheet': 120,
     'guardian-sm': 56,
     'guardian-xl': 200,
     'icon-bio': 28,
@@ -343,6 +344,13 @@ export const tokens = {
       fontWeight: '500',
       letterSpacing: -0.247,
       lineHeight: 23,
+    },
+    'sheet-title': {
+      fontFamily: 'Geist',
+      fontSize: 19,
+      fontWeight: '600',
+      letterSpacing: -0.475,
+      lineHeight: 24,
     },
     sub: {
       fontFamily: 'Geist',

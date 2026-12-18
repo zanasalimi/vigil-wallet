@@ -239,7 +239,7 @@ describe('refused methods', () => {
     const h = new Harness();
     await h.send({ method, params: [account, '{}'] });
     expect(h.last()).toEqual({ error: { code: 4200, message: 'Method not supported' } });
-    expect(h.refusals).toEqual([{ code, method, domain: 'app.example.org' }]);
+    expect(h.refusals).toEqual([{ code, method, domain: 'app.example.org', account }]);
     expect(h.txCalls).toHaveLength(0);
     expect(h.messageCalls).toHaveLength(0);
   });
@@ -282,7 +282,7 @@ describe('eth_sendTransaction', () => {
     await h.send({ method: 'eth_sendTransaction', params: [tx] });
     expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
     expect(h.refusals).toEqual([
-      { code: reason, method: 'eth_sendTransaction', domain: 'app.example.org' },
+      { code: reason, method: 'eth_sendTransaction', domain: 'app.example.org', account },
     ]);
   });
 
@@ -360,6 +360,7 @@ describe('eth_sendTransaction', () => {
           code: 'chain_mismatch',
           method: 'eth_sendTransaction',
           domain: 'app.example.org',
+          account,
           chainId: 11155111,
         },
       ]);
@@ -447,7 +448,7 @@ describe('chain switching', () => {
       expect(h.switched).toEqual([]);
       expect(h.last()).toEqual({ error: { code: 5100, message: 'Chain not approved' } });
       expect(h.refusals).toEqual([
-        { code: 'chain_not_in_session', method, domain: 'app.example.org', chainId: 1 },
+        { code: 'chain_not_in_session', method, domain: 'app.example.org', account, chainId: 1 },
       ]);
     },
   );
@@ -486,6 +487,7 @@ describe('chain switching', () => {
       code: 'chain_unsupported',
       method: 'wallet_switchEthereumChain',
       domain: 'app.example.org',
+      account,
       chainId: 56,
     });
     expect(h.switched).toHaveLength(0);
@@ -516,7 +518,14 @@ describe('wallet_watchAsset', () => {
     const h = new Harness();
     await h.send({ method: 'wallet_watchAsset', params: params() });
     expect(h.watchPrompts).toEqual([
-      { kind: 'listed', domain: 'app.example.org', symbol: 'USDC', address: token, decimals: 6 },
+      {
+        kind: 'listed',
+        domain: 'app.example.org',
+        chainId: 11155111,
+        symbol: 'USDC',
+        address: token,
+        decimals: 6,
+      },
     ]);
     expect(h.added).toEqual([{ chainId: 11155111, address: token, hidden: false }]);
     expect(h.last()).toEqual({ result: true });
@@ -528,6 +537,7 @@ describe('wallet_watchAsset', () => {
     expect(h.watchPrompts[0]).toEqual({
       kind: 'symbol_mismatch',
       domain: 'app.example.org',
+      chainId: 11155111,
       symbol: 'USDC',
       claimedSymbol: 'USDT',
       address: token,
@@ -807,6 +817,7 @@ describe('input validation boundaries', () => {
       code: 'account_not_connected',
       method: 'eth_sendTransaction',
       domain: 'app.example.org',
+      account,
     });
   });
 

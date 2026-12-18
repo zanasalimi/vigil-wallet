@@ -90,6 +90,7 @@ describe('dapp prompt host', () => {
     const choice = bus.ui.confirmWatchAsset({
       kind: 'listed',
       domain: 'app.example.org',
+      chainId: 1,
       symbol: 'USDC',
       address: '0x1',
       decimals: 6,

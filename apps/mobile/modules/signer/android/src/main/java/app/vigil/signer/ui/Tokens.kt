@@ -114,6 +114,7 @@ internal object Sizes {
   const val GUARDIAN_BADGE = 26
   const val GUARDIAN_SM = 56
   const val GUARDIAN_MD = 96
+  const val GUARDIAN_SHEET = 120
   const val GUARDIAN_LG = 168
   const val GUARDIAN_XL = 200
   const val GUARDIAN_HERO = 240
@@ -162,6 +163,7 @@ internal object Typography {
   val title1 = TypeStyle(28f, 600, 34f, -0.02f)
   val pageTitle = TypeStyle(30f, 600, 39f, -0.04f)
   val title2 = TypeStyle(22f, 600, 28f, -0.015f)
+  val sheetTitle = TypeStyle(19f, 600, 24f, -0.025f)
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
   val body = TypeStyle(16f, 400, 22f, -0.01f)

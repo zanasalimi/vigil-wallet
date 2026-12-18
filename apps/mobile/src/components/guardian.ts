@@ -3,13 +3,14 @@ import { theme } from '../theme';
 export const guardianMoods = ['idle', 'happy', 'scan', 'warn', 'alarm', 'sleep', 'ok'] as const;
 export type GuardianMood = (typeof guardianMoods)[number];
 
-export const guardianSizes = ['badge', 'sm', 'md', 'lg', 'xl', 'hero'] as const;
+export const guardianSizes = ['badge', 'sm', 'md', 'sheet', 'lg', 'xl', 'hero'] as const;
 export type GuardianSize = (typeof guardianSizes)[number];
 
 const widths: Readonly<Record<GuardianSize, number>> = {
   badge: theme.size['guardian-badge'],
   sm: theme.size['guardian-sm'],
   md: theme.size['guardian-md'],
+  sheet: theme.size['guardian-sheet'],
   lg: theme.size['guardian-lg'],
   xl: theme.size['guardian-xl'],
   hero: theme.size['guardian-hero'],

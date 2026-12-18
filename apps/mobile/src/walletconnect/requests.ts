@@ -64,6 +64,10 @@ export interface RefusalInfo {
   method: string;
   domain: string;
   chainId?: number;
+  /** The account the request named, so the sheet can say whose signature was asked for. */
+  account?: string;
+  /** What a blind signature would have signed, as the app sent it; shown shortened and never trusted. */
+  signed?: string;
 }
 
 export type ToastCode =
@@ -76,17 +80,32 @@ export type ToastCode =
   | 'request_rate_limited';
 
 export type WatchAssetPrompt =
-  | { kind: 'listed'; domain: string; symbol: string; address: string; decimals: number }
+  | {
+      kind: 'listed';
+      domain: string;
+      chainId: number;
+      symbol: string;
+      address: string;
+      decimals: number;
+    }
   | {
       kind: 'symbol_mismatch';
       domain: string;
+      chainId: number;
       /** The name on the token list, which is what the token will be called. */
       symbol: string;
       claimedSymbol: string;
       address: string;
       decimals: number;
     }
-  | { kind: 'unlisted'; domain: string; symbol: string; address: string; decimals: number };
+  | {
+      kind: 'unlisted';
+      domain: string;
+      chainId: number;
+      symbol: string;
+      address: string;
+      decimals: number;
+    };
 
 export interface RequestPresenter {
   /** Informational sheet with no confirm control. Resolves when the user dismisses it. */
@@ -144,6 +163,9 @@ const rejected = failure(rpcCodes.userRejected, 'User rejected the request');
 /** What a dapp is told when a lock ended its request: the same neutral answer as a refusal. */
 export const lockDecline: RpcResponse = rejected;
 const invalidParams = failure(rpcCodes.invalidParams, 'Invalid params');
+/** Longer data is not echoed back to the screen, only refused. */
+const maxSignedPayload = 4096;
+
 const unsupported = failure(rpcCodes.unsupportedMethod, 'Method not supported');
 const chainMismatch = failure(
   rpcCodes.invalidParams,
@@ -169,6 +191,15 @@ function transactionChainMatches(encoded: unknown, requestChain: number): boolea
   if (typeof encoded !== 'string') return false;
   if (/^[1-9][0-9]{0,15}$/.test(encoded)) return Number(encoded) === requestChain;
   return parseHexChainId(encoded) === requestChain;
+}
+
+/** The data of an `eth_sign` call, when it is plain hex, for the refusal sheet to show shortened. */
+function signedPayload(request: SessionRequest): { signed?: string } {
+  if (request.method !== 'eth_sign' || !Array.isArray(request.params)) return {};
+  const data: unknown = request.params[1];
+  return typeof data === 'string' && data.length <= maxSignedPayload && /^0x[0-9a-f]+$/iu.test(data)
+    ? { signed: data }
+    : {};
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -357,6 +388,8 @@ export class RequestCoordinator {
           code: route.code,
           method: request.method,
           domain: session.domain,
+          account: session.account,
+          ...signedPayload(request),
         }),
       );
       return;
@@ -563,6 +596,7 @@ export class RequestCoordinator {
       code: info.code,
       method: request.method,
       domain: session.domain,
+      account: session.account,
       ...(info.chainId === undefined ? {} : { chainId: info.chainId }),
     });
   }
@@ -617,6 +651,7 @@ export class RequestCoordinator {
       code: outcome.reason,
       method: request.method,
       domain: session.domain,
+      account: session.account,
     });
   }
 
@@ -808,7 +843,7 @@ export class RequestCoordinator {
     if (onChain === null) return this.reply(request, invalidParams);
     const listed = await this.deps.tokens.listedToken(chainId, token);
 
-    const base = { domain: session.domain, address: token, decimals: onChain.decimals };
+    const base = { domain: session.domain, chainId, address: token, decimals: onChain.decimals };
     let prompt: WatchAssetPrompt;
     if (listed === null) {
       prompt = { kind: 'unlisted', ...base, symbol: onChain.symbol };

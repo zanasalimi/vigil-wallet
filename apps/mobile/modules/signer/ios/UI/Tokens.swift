@@ -124,6 +124,7 @@ enum Size {
   static let guardianBadge: CGFloat = 26
   static let guardianSm: CGFloat = 56
   static let guardianMd: CGFloat = 96
+  static let guardianSheet: CGFloat = 120
   static let guardianLg: CGFloat = 168
   static let guardianXl: CGFloat = 200
   static let guardianHero: CGFloat = 240
@@ -176,6 +177,7 @@ enum Typography {
   static let title1 = TypeStyle(size: 28, weight: .semibold, lineHeight: 34, letterSpacing: -0.02, textStyle: .title1)
   static let pageTitle = TypeStyle(size: 30, weight: .semibold, lineHeight: 39, letterSpacing: -0.04, textStyle: .title1)
   static let title2 = TypeStyle(size: 22, weight: .semibold, lineHeight: 28, letterSpacing: -0.015, textStyle: .title2)
+  static let sheetTitle = TypeStyle(size: 19, weight: .semibold, lineHeight: 24, letterSpacing: -0.025, textStyle: .title3)
   static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
   static let body = TypeStyle(size: 16, weight: .regular, lineHeight: 22, letterSpacing: -0.01, textStyle: .body)

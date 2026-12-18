@@ -12,7 +12,7 @@ jest.mock('../../components/useReducedMotion', () => ({
 }));
 
 const address = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
-const base = { domain: 'app.example.org', address, decimals: 6 };
+const base = { domain: 'app.example.org', chainId: 1, address, decimals: 6 };
 
 function setup(prompt: WatchAssetPrompt) {
   const onAdd = jest.fn();
@@ -25,14 +25,17 @@ function setup(prompt: WatchAssetPrompt) {
 }
 
 describe('WatchAssetSheet', () => {
-  it('offers a listed token by its symbol and contract', async () => {
+  it('offers a listed token with its token, network and contract', async () => {
     const { view, onAdd, onCancel } = setup({ kind: 'listed', ...base, symbol: 'USDC' });
     await render(view);
-    expect(screen.getByText('Add USDC to your list?')).toBeOnTheScreen();
-    expect(screen.getByText('Contract 0xA0b8…eB48')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Add USDC?' })).toBeOnTheScreen();
+    expect(screen.getByText('app.example.org wants to add USDC to your list.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Token, USDC')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Network, Ethereum')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Contract, 0xA0b8…eB48')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
     expect(onAdd).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -52,14 +55,29 @@ describe('WatchAssetSheet', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeOnTheScreen();
   });
 
-  it('keeps an unlisted token in Hidden and says so on the button', async () => {
+  it('keeps an unlisted token in Hidden, in the title, the sentence and the button', async () => {
     const { view } = setup({ kind: 'unlisted', ...base, symbol: 'XYZ' });
     await render(view);
+    expect(screen.getByRole('header', { name: 'Add XYZ as hidden?' })).toBeOnTheScreen();
     expect(
-      screen.getByText("This token isn't on a known list. Vigil will keep it in Hidden."),
+      screen.getByText(
+        "app.example.org wants to add XYZ to your list. It isn't on a token list Vigil trusts, so it stays under Hidden until you choose to show it.",
+      ),
     ).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Add to Hidden' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Add as hidden' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+  });
+
+  it('draws a letter, never a logo, for a token no list knows', async () => {
+    const { view } = setup({ kind: 'unlisted', ...base, symbol: 'XYZ' });
+    await render(view);
+    expect(screen.queryByTestId('token-avatar-logo', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('names the network the token is on', async () => {
+    const { view } = setup({ kind: 'listed', ...base, chainId: 8453, symbol: 'USDC' });
+    await render(view);
+    expect(screen.getByLabelText('Network, Base')).toBeOnTheScreen();
   });
 
   it('sanitises the dapp-supplied symbol and labels where the request came from', async () => {

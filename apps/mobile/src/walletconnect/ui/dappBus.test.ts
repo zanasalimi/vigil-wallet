@@ -27,6 +27,7 @@ describe('dapp prompt bus', () => {
     const second = bus.ui.confirmWatchAsset({
       kind: 'listed',
       domain: 'app.example.org',
+      chainId: 1,
       symbol: 'USDC',
       address: '0x1',
       decimals: 6,
@@ -81,6 +82,7 @@ describe('dapp prompt bus', () => {
     const watch = bus.ui.confirmWatchAsset({
       kind: 'unlisted',
       domain: 'a.example',
+      chainId: 1,
       symbol: 'X',
       address: '0x1',
       decimals: 1,
