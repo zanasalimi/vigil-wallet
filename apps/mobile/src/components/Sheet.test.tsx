@@ -370,6 +370,19 @@ describe('Sheet kit and spec parity', () => {
     expect(screen.getByTestId('sheet-modal')).toHaveProp('onRequestClose', onDismiss);
   });
 
+  it('hands the system Back to onBack when a step has one, and keeps dismissing otherwise', async () => {
+    const onDismiss = jest.fn();
+    const onBack = jest.fn();
+    await render(
+      <Sheet visible title="Add" onDismiss={onDismiss} onBack={onBack}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it('announces itself to screen readers when it opens', async () => {
     const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
     await render(<Basic />);

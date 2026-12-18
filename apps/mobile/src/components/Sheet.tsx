@@ -48,6 +48,8 @@ export interface SheetProps {
   visible: boolean;
   title: string;
   onDismiss: () => void;
+  /** What the system Back gesture does. Without it, Back dismisses; a multi-step sheet steps back first. */
+  onBack?: () => void;
   children: ReactNode;
   /** Pinned to the bottom, above the safe area. */
   actions?: ReactNode;
@@ -75,6 +77,7 @@ export function Sheet({
   visible,
   title: titleProp,
   onDismiss,
+  onBack,
   children: childrenProp,
   actions: actionsProp,
   detent = 'content',
@@ -197,7 +200,7 @@ export function Sheet({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onDismiss}
+      onRequestClose={onBack ?? onDismiss}
     >
       <GestureHandlerRootView style={styles.fill}>
         {/* Padding on both platforms. With `height` the view shrinks, measures no overlap with

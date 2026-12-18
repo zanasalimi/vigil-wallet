@@ -46,6 +46,7 @@ export interface TextFieldProps extends Pick<
   | 'returnKeyType'
   | 'onSubmitEditing'
   | 'multiline'
+  | 'selectTextOnFocus'
 > {
   /** Names the field for a screen reader. It is also what the empty field shows, unless `placeholder` says otherwise. */
   label: string;
