@@ -1,8 +1,10 @@
 package app.vigil.signer
 
 import android.app.Activity
+import android.util.Log
 import android.content.Context
 import android.content.pm.PackageManager
+import app.vigil.signer.BuildConfig
 import app.vigil.signer.core.BackupFailure
 import app.vigil.signer.core.BookFailure
 import app.vigil.signer.core.BookFlow
@@ -70,6 +72,7 @@ import app.vigil.signer.hardware.Prompts
 import app.vigil.signer.hardware.SealedAttemptStore
 import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
+import app.vigil.signer.logic.SignFailureText
 import app.vigil.signer.logic.AttemptGate
 import app.vigil.signer.logic.AttemptSchedule
 import app.vigil.signer.logic.BiometricSensor
@@ -1294,12 +1297,12 @@ class SignerController(
             } catch (failure: SignFailure) {
               when (failure.code) {
                 SignFailureCode.ConfirmationInvalid -> {
-                  onMain { sheet.signingFailed() }
+                  onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
                   continue
                 }
                 SignFailureCode.Refused, SignFailureCode.Blocked -> return GuardianOutcome.Blocked(failure.reasons)
                 else -> {
-                  onMain { sheet.signingFailed() }
+                  onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
                   continue
                 }
               }
@@ -1751,14 +1754,14 @@ class SignerController(
                 SignFailureCode.ConfirmationInvalid -> {
                   // A wrong password and a changed sheet look alike to the caller; only a changed sheet needs a new check.
                   if (confirmation is Confirmation.Password && sameSheet(open, input, prepared.confirmDigest)) {
-                    onMain { sheet.signingFailed() }
+                    onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
                     continue
                   }
                   return SignOutcome.Stale
                 }
                 SignFailureCode.Refused, SignFailureCode.Blocked -> return SignOutcome.Blocked(failure.reasons)
                 else -> {
-                  onMain { sheet.signingFailed() }
+                  onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
                   continue
                 }
               }
@@ -1810,6 +1813,12 @@ class SignerController(
       val reason = if (refused.code == PairFailureCode.AttemptsExhausted) REPLACEMENT_ATTEMPTS else NOT_PAIRED
       SignOutcome.Blocked(listOf(reason))
     }
+  }
+
+  /** The words for a failed signature; in debug builds the code alone goes to the log, never any data. */
+  private fun signFailureMessage(code: SignFailureCode, confirmation: Confirmation): String {
+    if (BuildConfig.DEBUG) Log.w(LOG_TAG, "signing failed: ${code.name}")
+    return SignFailureText.message(SignFailureText.problem(code, confirmation is Confirmation.Password))
   }
 
   private suspend fun sameSheet(open: CoreSession, input: SignInput, confirmDigest: ByteArray): Boolean =
@@ -2104,6 +2113,7 @@ class SignerController(
 
 
   private companion object {
+    const val LOG_TAG = "VigilSigner"
     const val HANDLE_BYTES = 16
     const val NOT_PAIRED = "safe_not_paired"
     const val REPLACEMENT_ATTEMPTS = "replacement_attempts"
