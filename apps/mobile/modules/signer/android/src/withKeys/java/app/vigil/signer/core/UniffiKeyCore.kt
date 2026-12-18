@@ -28,7 +28,6 @@ import uniffi.vigil_core_ffi.bookJoined
 import uniffi.vigil_core_ffi.bookPlanned
 import uniffi.vigil_core_ffi.bookProvisional
 import uniffi.vigil_core_ffi.bookRecord
-import uniffi.vigil_core_ffi.bookRecovered
 import uniffi.vigil_core_ffi.bookRenamed
 import uniffi.vigil_core_ffi.bookReplaceGuardian
 import uniffi.vigil_core_ffi.bookReplaced
@@ -346,7 +345,7 @@ class UniffiKeyCore : KeyCore {
         // Every guardian key this persona could hold, always all of them, so the time taken says nothing about which one matched.
         val candidates = (0 until GUARDIAN_KEYS).map { index -> GuardianKey.Tree(index.toUByte()) } + GuardianKey.Legacy
         val listed = guardKey { candidates.map { GuardianCandidate(it, session.guardianAddress(it)) } }
-        val found = bookRecovered(
+        val found = session.recoverVault(
           book,
           listed,
           FfiRecoveredVault(vault.role.toFfi(), vault.account, vault.config.toFfi(vault.chainId), vault.foundAt),
