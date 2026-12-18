@@ -180,7 +180,9 @@ describe('Menu surface', () => {
   it('stays solid when the person asked for less transparency', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled').mockResolvedValue(true);
     await render(<Menu {...setup()} />);
-    await act(async () => {});
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.queryByTestId('menu-blur')).toBeNull();
   });
 });

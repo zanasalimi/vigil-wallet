@@ -1,5 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
+import { getAddress } from 'viem';
 
 import { AccountGate } from '../../src/screens/AccountGate';
 import { HomeScreen } from '../../src/screens/HomeScreen';
@@ -7,11 +8,13 @@ import { withParams } from '../../src/nav/routes';
 import { useNav } from '../../src/nav/useNav';
 import { useStore } from '../../src/store/store';
 import { useWallet } from '../../src/wallet/context';
+import { useHomeWallets } from '../../src/wallet/useHomeWallets';
 
 export default function HomeRoute() {
   const nav = useNav();
   const [sent, setSent] = useState(false);
   const wallet = useWallet();
+  const wallets = useHomeWallets();
   const reviewPending = useStore(wallet.persona, (data) => data.recoveryPending);
   // The review is offered once after a restore and never gates the wallet.
   useEffect(() => {
@@ -28,9 +31,22 @@ export default function HomeRoute() {
   );
   return (
     <AccountGate>
-      {(account) => (
+      {(signing) => (
         <HomeScreen
-          account={account}
+          // Home shows the wallet that was picked, which can be a watch wallet; the gate's account is the fallback.
+          account={
+            wallets.selection === null
+              ? signing
+              : {
+                  walletId: wallets.selection.lastWallet.id,
+                  address: getAddress(wallets.selection.lastWallet.address),
+                  name: wallets.selection.lastWallet.name,
+                }
+          }
+          wallets={wallets}
+          onOpenVaultEntry={() => {
+            nav.goTo('/vault');
+          }}
           showActivity={sent}
           onSend={() => {
             nav.openFlow('send', '/send');

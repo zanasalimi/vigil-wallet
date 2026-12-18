@@ -1,0 +1,109 @@
+import { useRef, useState } from 'react';
+import { Platform, type HostInstance } from 'react-native';
+
+import { AccountPill } from '../components/AccountPill';
+import { haptic } from '../components/haptics';
+import { Menu, type MenuAnchor } from '../components/Menu';
+import { walletCopy } from '../copy/wallets';
+import type { Wallet } from '../../modules/signer';
+import { menuRowsOf, selectionOfRow, type AmountView } from '../wallet/menuRows';
+import type { HomeSelection } from '../wallet/selection';
+import type { VaultEntry } from '../wallet/vaultEntries';
+
+export interface WalletMenuProps {
+  /** What the pill shows. A null address is a vault. */
+  current: { name: string; address: string | null };
+  wallets: readonly Wallet[];
+  vaults: readonly VaultEntry[];
+  selection: HomeSelection;
+  amountOf: (entry: Wallet | VaultEntry) => AmountView;
+  offline: boolean;
+  /** True once this persona has seen the one-line explainer. */
+  explained: boolean;
+  onExplained: () => void;
+  onPick: (selection: HomeSelection) => void;
+  onOpenVault: (entry: VaultEntry) => void;
+  onAdd: () => void;
+}
+
+/** The wallet pill at the top of Home and the menu it opens. */
+export function WalletMenu({
+  current,
+  wallets,
+  vaults,
+  selection,
+  amountOf,
+  offline,
+  explained,
+  onExplained,
+  onPick,
+  onOpenVault,
+  onAdd,
+}: WalletMenuProps) {
+  const pill = useRef<HostInstance>(null);
+  const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+  // Marking it said must not take it away from the menu that is showing it.
+  const [explaining, setExplaining] = useState(false);
+
+  const open = () => {
+    pill.current?.measureInWindow((x, y, _width, height) => {
+      // Android has no light impact tick for this; it stays silent there.
+      if (Platform.OS === 'ios') haptic('primary-press');
+      setAnchor({ x, y, height });
+      if (!explained) {
+        setExplaining(true);
+        onExplained();
+      }
+    });
+  };
+  const close = () => {
+    setAnchor(null);
+    setExplaining(false);
+  };
+
+  const rows = menuRowsOf({ wallets, vaults, selection, amountOf, offline });
+
+  const pick = (id: string) => {
+    const next = selectionOfRow(id);
+    if (next === null) return;
+    if (next.kind === 'wallet') {
+      onPick(next);
+      return;
+    }
+    const entry = vaults.find(
+      (candidate) =>
+        candidate.vault.chainId === next.vault.chainId &&
+        candidate.vault.safe.toLowerCase() === next.vault.safe.toLowerCase(),
+    );
+    if (entry !== undefined) onOpenVault(entry);
+  };
+
+  return (
+    <>
+      <AccountPill
+        ref={pill}
+        name={current.name}
+        address={current.address}
+        expanded={anchor !== null}
+        hint={walletCopy.menu.label}
+        onPress={() => {
+          if (anchor === null) open();
+          else close();
+        }}
+      />
+      <Menu
+        testID="wallet-menu"
+        visible={anchor !== null}
+        anchor={anchor}
+        label={walletCopy.menu.label}
+        closeLabel={walletCopy.menu.close}
+        rows={rows}
+        action={{ label: walletCopy.menu.addOrImport, hint: walletCopy.menu.addOrImportHint }}
+        {...(explaining ? { explainer: walletCopy.menu.explainer } : {})}
+        onPick={pick}
+        onAction={onAdd}
+        onClose={close}
+      />
+    </>
+  );
+}

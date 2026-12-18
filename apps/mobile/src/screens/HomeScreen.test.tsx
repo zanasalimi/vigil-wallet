@@ -17,6 +17,11 @@ import { theme } from '../theme';
 import { checkingStatus } from '../protection/status';
 import { createProtectionSource, setProtectionSource } from '../protection/source';
 import { WalletProvider } from '../wallet/context';
+import type { HomeWallets } from '../wallet/useHomeWallets';
+import type { Wallet } from '../../modules/signer';
+import { walletCopy } from '../copy/wallets';
+import { stubMeasureInWindow } from '../../test/fakes/measure';
+import { walletIdOf } from '../../test/fakes/wallets';
 import type { WalletServices } from '../wallet/services';
 import { HomeScreen } from './HomeScreen';
 
@@ -250,7 +255,7 @@ describe('HomeScreen slow loading', () => {
 describe('HomeScreen', () => {
   it('shows the account pill and the actions that exist', async () => {
     await show(testServices({ access: accessWith([funded(1n), funded(1n)]) }));
-    expect(screen.getByLabelText('Account 1')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Account 1, switch wallet')).toBeOnTheScreen();
     expect(screen.getByLabelText('Send')).toBeOnTheScreen();
     expect(screen.getByLabelText('Receive')).toBeOnTheScreen();
     expect(screen.queryByLabelText('Swap')).toBeNull();
@@ -561,5 +566,108 @@ describe('HomeScreen approvals warning', () => {
     await show(testServices());
     await screen.findByTestId('protection-pill');
     expect(screen.queryByText(/approvals? needs? a look/)).toBeNull();
+  });
+});
+
+describe('HomeScreen wallet pill', () => {
+  const listed = (name: string, serial: number, overrides: Partial<Wallet> = {}): Wallet => ({
+    id: walletIdOf(serial),
+    kind: 'derived',
+    name,
+    address: `0x${String(serial).repeat(40)}`,
+    canSign: true,
+    ownsVault: false,
+    accountIndex: serial - 1,
+    ...overrides,
+  });
+  const view = (overrides: Partial<HomeWallets> = {}): HomeWallets => {
+    const main = listed('Main', 1);
+    const wallets = [main, listed('Savings', 2)];
+    return {
+      state: {
+        status: 'ready',
+        wallets,
+        limit: 8,
+        keysExhausted: false,
+        discoveryPending: false,
+        backupStale: false,
+        unlisted: 0,
+      },
+      refresh: jest.fn(),
+      vaults: [],
+      selection: {
+        selection: { kind: 'wallet', id: walletIdOf(1) },
+        lastWallet: main,
+        lastSigning: main,
+        select: jest.fn(),
+      },
+      chooseWhenListed: jest.fn(),
+      ...overrides,
+    };
+  };
+
+  beforeEach(() => {
+    stubMeasureInWindow();
+  });
+
+  const open = async () => {
+    await fireEvent.press(screen.getByRole('button', { name: 'Main, switch wallet' }));
+  };
+
+  it('lists the wallets in the menu and switches on a pick', async () => {
+    const wallets = view();
+    await show(testServices(), { account: { ...testAccount, name: 'Main' }, wallets });
+    await open();
+    await fireEvent.press(await screen.findByRole('menuitem', { name: /^Savings/ }));
+    expect(wallets.selection?.select).toHaveBeenCalledWith({
+      kind: 'wallet',
+      id: walletIdOf(2),
+    });
+  });
+
+  it('opens the add sheet from Add or import', async () => {
+    await show(testServices(), { account: { ...testAccount, name: 'Main' }, wallets: view() });
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add or import' }));
+    expect(await screen.findByText('Watch an address')).toBeOnTheScreen();
+  });
+
+  it('shows the unreadable-list banner with Try again and the first wallet only', async () => {
+    const first = listed('Main', 1);
+    const wallets = view({ state: { status: 'unreadable', first } });
+    await show(testServices(), { account: { ...testAccount, name: 'Main' }, wallets });
+    expect(screen.getByText(walletCopy.notices.unreadable.title)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(walletCopy.notices.unreadable.retry));
+    expect(wallets.refresh).toHaveBeenCalledTimes(1);
+    await open();
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(1);
+  });
+
+  it('says the explainer once in the menu', async () => {
+    const services = testServices();
+    await show(services, { account: { ...testAccount, name: 'Main' }, wallets: view() });
+    await open();
+    expect(await screen.findByText(walletCopy.menu.explainer)).toBeOnTheScreen();
+    expect(services.persona.get().walletMenuExplained).toBe(true);
+  });
+
+  it('shows a selected vault in the pill and opens the vault tab from its row', async () => {
+    const onOpenVaultEntry = jest.fn();
+    const vault = {
+      kind: 'vault' as const,
+      vault: { chainId: 84532, safe: '0x1111111111111111111111111111111111111111' as const },
+      name: 'My vault',
+      delay: '24h' as const,
+      state: 'ready' as const,
+      owner: walletIdOf(1),
+    };
+    await show(testServices(), {
+      account: { ...testAccount, name: 'Main' },
+      wallets: view({ vaults: [vault] }),
+      onOpenVaultEntry,
+    });
+    await open();
+    await fireEvent.press(await screen.findByRole('menuitem', { name: /^My vault, vault/ }));
+    expect(onOpenVaultEntry).toHaveBeenCalledWith(vault);
   });
 });

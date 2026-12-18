@@ -3,11 +3,13 @@ import { FlatList, Platform, StyleSheet, View } from 'react-native';
 
 import { useAlerts } from '../alerts/useAlerts';
 import { ActionTile } from '../components/ActionTile';
+import { Banner } from '../components/Banner';
 import { haptic } from '../components/haptics';
 import { IconButton } from '../components/IconButton';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Row } from '../components/Row';
 import { Skeleton } from '../components/Skeleton';
+import { Toast } from '../components/Toast';
 import { UnderlineTabs } from '../components/UnderlineTabs';
 import { useSlowOp } from '../components/useSlowOp';
 import { slowOpTimeouts } from '../components/slowOp';
@@ -15,10 +17,11 @@ import { GuardPill } from '../components/GuardPill';
 import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
 import { homeCopy } from '../copy/home';
+import { walletCopy } from '../copy/wallets';
 import { useActivity } from '../history/useActivity';
 import { useEntryFiat } from '../history/useEntryFiat';
 import type { HistoryEntry } from '../history/build';
-import { AccountMenu } from '../home/AccountMenu';
+import { WalletMenu } from '../home/WalletMenu';
 import { HomeBanners } from '../home/HomeBanners';
 import { HomeHero } from '../home/HomeHero';
 import { HomeTokenRow } from '../home/HomeTokenRow';
@@ -29,7 +32,7 @@ import { useLayout } from '../layout/useLayout';
 import { ProtectionPill } from '../protection/ProtectionPill';
 import { useProtectionStatus } from '../protection/source';
 import type { ProtectionLevel } from '../protection/status';
-import { setTokenChoice } from '../store/persona';
+import { markWalletMenuExplained, setTokenChoice } from '../store/persona';
 import { useTabBarClearance } from '../shell/TabBar';
 import {
   homeHeaderHeight,
@@ -45,6 +48,11 @@ import { formatUpdated } from '../time/time';
 import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';
 import { useStore } from '../store/store';
 import { useSettings, useWallet } from '../wallet/context';
+import { AddWalletSheet } from '../wallet/add/AddWalletSheet';
+import type { HomeWallets } from '../wallet/useHomeWallets';
+import { useWalletAmounts } from '../wallet/useWalletAmounts';
+import type { VaultEntry } from '../wallet/vaultEntries';
+import type { Wallet } from '../../modules/signer';
 import type { WalletAccount } from '../wallet/services';
 import { ActivityList } from './ActivityList';
 import { Screen } from './Screen';
@@ -64,6 +72,10 @@ export interface HomeScreenProps {
   onProtection: () => void;
   /** True when Home was reached by a finished send, so the new pending row is in view. */
   showActivity?: boolean;
+  /** The signer's wallet list and the selection. Without it the pill shows only `account`. */
+  wallets?: HomeWallets;
+  /** A vault row of the wallet menu was picked. */
+  onOpenVaultEntry?: (entry: VaultEntry) => void;
 }
 
 type Tab = 'tokens' | 'activity';
@@ -83,6 +95,8 @@ export function HomeScreen({
   onBackUp,
   onProtection,
   showActivity = false,
+  wallets: view,
+  onOpenVaultEntry = onVault,
 }: HomeScreenProps) {
   const wallet = useWallet();
   const settings = useSettings();
@@ -156,6 +170,38 @@ export function HomeScreen({
     if (row.token !== null) setConfirming({ row, mode: 'hide' });
   }, []);
 
+  const amountOf = useWalletAmounts();
+  const explained = useStore(wallet.persona, (data) => data.walletMenuExplained);
+  const [adding, setAdding] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  // Without the signer's list the pill shows the one wallet Home was opened for.
+  const listed = view?.state.status === 'ready' ? view.state.wallets : null;
+  const stand: Wallet = {
+    id: account.walletId,
+    kind: 'derived',
+    name: account.name,
+    address: account.address,
+    canSign: true,
+    ownsVault: false,
+    accountIndex: null,
+  };
+  const menuWallets: readonly Wallet[] =
+    listed ?? (view?.state.status === 'unreadable' ? [view.state.first] : [stand]);
+  const picked = view?.selection?.selection;
+  const menuSelection = picked ?? { kind: 'wallet' as const, id: account.walletId };
+  const chosenVault =
+    picked?.kind === 'vault'
+      ? view?.vaults.find(
+          (entry) =>
+            entry.vault.chainId === picked.vault.chainId &&
+            entry.vault.safe.toLowerCase() === picked.vault.safe.toLowerCase(),
+        )
+      : undefined;
+  const current =
+    chosenVault === undefined
+      ? { name: account.name, address: account.address }
+      : { name: chosenVault.name, address: null };
+
   const rows = model.rows;
   const age = model.oldestAtMs === null ? null : formatUpdated(model.oldestAtMs, now);
   const openCount = alertState.openCount;
@@ -214,7 +260,25 @@ export function HomeScreen({
   const header = (
     <View style={styles.header}>
       <View style={styles.bar}>
-        <AccountMenu name={account.name} address={account.address} />
+        <WalletMenu
+          current={current}
+          wallets={menuWallets}
+          vaults={view?.vaults ?? []}
+          selection={menuSelection}
+          amountOf={amountOf}
+          offline={offline}
+          explained={explained}
+          onExplained={() => {
+            wallet.persona.set(markWalletMenuExplained);
+          }}
+          onPick={(next) => {
+            view?.selection?.select(next);
+          }}
+          onOpenVault={onOpenVaultEntry}
+          onAdd={() => {
+            if (view?.state.status === 'ready') setAdding(true);
+          }}
+        />
         <View style={styles.actions}>
           {compact ? pill : null}
           <IconButton icon="scan" label={homeCopy.scan} onPress={onScan} testID="scan" />
@@ -236,6 +300,19 @@ export function HomeScreen({
           </View>
         </View>
       </View>
+
+      {view?.state.status === 'unreadable' ? (
+        <View style={styles.notice}>
+          <Banner
+            variant="warning"
+            title={walletCopy.notices.unreadable.title}
+            message={walletCopy.notices.unreadable.body}
+            actionLabel={walletCopy.notices.unreadable.retry}
+            onAction={view.refresh}
+            testID="wallets-unreadable"
+          />
+        </View>
+      ) : null}
 
       <HomeHero
         hero={model.loaded ? model.hero : null}
@@ -360,6 +437,33 @@ export function HomeScreen({
         />
       </PullToRefresh>
 
+      {listed !== null && view?.state.status === 'ready' ? (
+        <AddWalletSheet
+          visible={adding}
+          wallets={listed}
+          limit={view.state.limit}
+          keysExhausted={view.state.keysExhausted}
+          onClose={() => {
+            setAdding(false);
+          }}
+          onAdded={(added, message) => {
+            setAdding(false);
+            setToast(message);
+            view.chooseWhenListed(added.id);
+          }}
+        />
+      ) : null}
+
+      <Toast
+        visible={toast !== null}
+        kind="success"
+        message={toast ?? ''}
+        bottomOffset={clearance}
+        onDismiss={() => {
+          setToast(null);
+        }}
+      />
+
       <TokenVisibilitySheet
         visible={confirming !== null}
         mode={confirming?.mode ?? 'show'}
@@ -415,6 +519,7 @@ function HomeActivity({
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.space['screen-gutter'] },
   header: { paddingBottom: theme.space['1.5'] },
+  notice: { marginBottom: theme.space['3'] },
   bar: {
     alignItems: 'center',
     flexDirection: 'row',

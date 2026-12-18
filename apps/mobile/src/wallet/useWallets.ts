@@ -28,7 +28,7 @@ export interface WalletsSource {
   subscribe(listener: (event: WalletsChanged) => void): () => void;
 }
 
-const signerSource: WalletsSource = { read: readWallets, subscribe: onWalletsChanged };
+export const signerSource: WalletsSource = { read: readWallets, subscribe: onWalletsChanged };
 
 function stateOf(result: WalletsResult): WalletsState {
   if (result.status === 'ok') {
