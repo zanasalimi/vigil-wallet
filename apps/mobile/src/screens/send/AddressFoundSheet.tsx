@@ -65,7 +65,7 @@ export function AddressFoundSheet({
         accessible
         accessibilityLabel={`${name ?? scanCopy.found.newAddress}, ${subtitle}`}
       >
-        <Identicon address={address} size={theme.size['avatar-token']} />
+        <Identicon address={address} size={identiconSizes.found} />
         <View style={styles.text}>
           <AppText variant="headline" numberOfLines={1}>
             {name ?? scanCopy.found.newAddress}

@@ -434,8 +434,8 @@ describe('TokenDetailScreen when it cannot send', () => {
       </WalletProvider>,
     );
     await settle();
-    await fireEvent.press(screen.getByRole('button', { name: words.approvals }));
-    await fireEvent.press(screen.getByRole('button', { name: words.history }));
+    await fireEvent.press(screen.getByRole('button', { name: kit.approvals }));
+    await fireEvent.press(screen.getByRole('button', { name: kit.history }));
     expect(onApprovals).not.toHaveBeenCalled();
     expect(onHistory).toHaveBeenCalledTimes(1);
   });
@@ -457,7 +457,7 @@ describe('TokenDetailScreen when it cannot send', () => {
       </WalletProvider>,
     );
     await settle();
-    await fireEvent.press(screen.getByRole('button', { name: words.approvals }));
+    await fireEvent.press(screen.getByRole('button', { name: kit.approvals }));
     expect(onApprovals).toHaveBeenCalledTimes(1);
   });
 

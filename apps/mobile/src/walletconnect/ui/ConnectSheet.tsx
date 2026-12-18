@@ -259,10 +259,7 @@ export function ConnectSheet({
                     }
                     {...(onChangeAccount === undefined ? {} : { onPress: onChangeAccount })}
                     lead={
-                      <Identicon
-                        address={account}
-                        size={theme.size['avatar-token'] - theme.space['2']}
-                      />
+                      <Identicon address={account} size={identiconSizes.menu} />
                     }
                   />
                   {assessment.approvedChains.map((chain, index) => (

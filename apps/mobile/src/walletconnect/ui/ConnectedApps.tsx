@@ -19,7 +19,7 @@ import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { chainName } from '../chains';
 import { appsCopy, connectCopy } from '../copy';
-import { agoWords } from '../format';
+import { agoWords, shortAddress } from '../format';
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
 import { RequestWaitingSheet } from './RequestWaitingSheet';
