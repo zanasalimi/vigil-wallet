@@ -2,13 +2,14 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { PhotoRead } from '../../camera/readPhoto';
 import type { CameraAccess } from '../../camera/useCameraAccess';
 import { Announce } from '../../components/Announce';
 import { MorphText } from '../../components/MorphText';
 import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
-import { IconButton } from '../../components/IconButton';
+import { GlassButton, GlassIconButton } from '../../components/Glass';
 import { IconPlate } from '../../components/IconPlate';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Spinner } from '../../components/Spinner';
@@ -25,7 +26,13 @@ import { sameAddress } from '../../address/address';
 import { useSettings, useWallet } from '../../wallet/context';
 import { AddressFoundSheet } from './AddressFoundSheet';
 import { PasteCodeScreen, type PasteState } from './PasteCodeScreen';
-import { ScanBrackets, type ScanBracketState } from './ScanBrackets';
+import {
+  ScanBrackets,
+  bracketTarget,
+  type BracketTarget,
+  type CodeBounds,
+  type ScanBracketState,
+} from './ScanBrackets';
 
 export interface ScanProgress {
   done: number;
@@ -48,7 +55,13 @@ export interface ScannerScreenProps {
   onName: (name: string) => void;
   onBack: () => void;
   /** The live preview; the route supplies the camera so this screen stays testable. */
-  renderCamera: (onCode: (data: string) => void, torch: boolean, onReady: () => void) => ReactNode;
+  /** Reads the code in a photo the user picks; the route supplies the picker and the decoder. */
+  onPickPhoto: () => Promise<PhotoRead>;
+  renderCamera: (
+    onCode: (data: string, bounds?: CodeBounds) => void,
+    torch: boolean,
+    onReady: () => void,
+  ) => ReactNode;
 }
 
 const unusableMs = 3200;
@@ -70,6 +83,7 @@ export function ScannerScreen({
   onPaired,
   onName,
   onBack,
+  onPickPhoto,
   renderCamera,
 }: ScannerScreenProps) {
   const wallet = useWallet();
@@ -82,6 +96,9 @@ export function ScannerScreen({
   const [cameraReady, setCameraReady] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
   const [copied, setCopied] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [target, setTarget] = useState<BracketTarget | null>(null);
+  const frame = useRef<CodeBounds | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState('');
   const [pasteProblem, setPasteProblem] = useState<string | null>(null);
@@ -108,7 +125,7 @@ export function ScannerScreen({
     setError(message);
   }
 
-  function onCode(data: string) {
+  function onCode(data: string, bounds?: CodeBounds) {
     if (handled.current) return;
     const outcome = interpretScan(data, mode);
     if (outcome.kind === 'error') {
@@ -118,6 +135,9 @@ export function ScannerScreen({
     if (outcome.kind === 'walletconnect') {
       pair(outcome.uri, setError);
       return;
+    }
+    if (bounds !== undefined && frame.current !== null) {
+      setTarget(bracketTarget(bounds, frame.current));
     }
     accept(outcome);
   }
@@ -179,6 +199,19 @@ export function ScannerScreen({
     });
   }
 
+  function pickPhoto() {
+    if (reading || handled.current) return;
+    setReading(true);
+    const finish = (read: PhotoRead) => {
+      setReading(false);
+      if (read.kind === 'code') onCode(read.data);
+      else if (read.kind === 'none') setError(scanCopy.noCodeInPhoto);
+    };
+    onPickPhoto().then(finish, () => {
+      finish({ kind: 'none' });
+    });
+  }
+
   function openPaste() {
     setPasteProblem(null);
     setPasting(true);
@@ -207,6 +240,7 @@ export function ScannerScreen({
       }}
       onDismiss={() => {
         setFound(null);
+        setTarget(null);
         setCopied(false);
         handled.current = false;
         lastRejected.current = null;
@@ -216,13 +250,14 @@ export function ScannerScreen({
 
   const bar = (
     <View style={[styles.bar, { paddingTop: insets.top + theme.space['2'] }]}>
-      <IconButton icon="close" label={scanCopy.close} onPress={onBack} testID="scan-close" />
+      <GlassIconButton icon="close" label={scanCopy.close} onPress={onBack} testID="scan-close" />
       <AppText variant="sheet-title" accessibilityRole="header" style={styles.title}>
         {scanCopy.title}
       </AppText>
       {permission === 'granted' && torchAvailable ? (
-        <IconButton
+        <GlassIconButton
           icon="flashlight"
+          selected={torch}
           label={torch ? scanCopy.torchOff : scanCopy.torchOn}
           onPress={() => {
             setTorch((value) => !value);
@@ -315,8 +350,9 @@ export function ScannerScreen({
     );
   }
 
-  const line =
-    found !== null
+  const line = reading
+    ? scanCopy.readingPhoto
+    : found !== null
       ? scanCopy.foundHint
       : unusable
         ? scanCopy.unrecognised
@@ -338,8 +374,15 @@ export function ScannerScreen({
       )}
       {bar}
       <View style={styles.middle} pointerEvents="box-none">
-        <View accessible accessibilityLabel={scanCopy.frame} testID="scan-frame-label">
-          <ScanBrackets state={bracket} />
+        <View
+          accessible
+          accessibilityLabel={scanCopy.frame}
+          testID="scan-frame-label"
+          onLayout={(event) => {
+            frame.current = event.nativeEvent.layout;
+          }}
+        >
+          <ScanBrackets state={bracket} target={target} />
         </View>
       </View>
       <View style={[styles.foot, { paddingBottom: insets.bottom + theme.space['4'] }]}>
@@ -351,19 +394,17 @@ export function ScannerScreen({
         </AppText>
         <Announce message={line} />
         <View style={styles.footActions}>
-          <Button
-            variant="secondary"
-            size="md"
+          <GlassButton
+            icon="clipboard"
             label={scanCopy.paste}
             onPress={openPaste}
             testID="scan-paste"
-            icon={
-              <Icon
-                name="clipboard"
-                size={theme.size['icon-sm']}
-                color={theme.color.text.primary}
-              />
-            }
+          />
+          <GlassButton
+            icon="image"
+            label={scanCopy.photos}
+            onPress={pickPhoto}
+            testID="scan-photos"
           />
         </View>
       </View>
@@ -414,7 +455,12 @@ const styles = StyleSheet.create({
     gap: theme.space['1'],
     paddingHorizontal: theme.space['screen-gutter'],
   },
-  footActions: { alignSelf: 'stretch', marginTop: theme.space['3'] },
+  footActions: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: theme.space['2'],
+    marginTop: theme.space['3'],
+  },
   center: { textAlign: 'center' },
   page: {
     flex: 1,

@@ -18,6 +18,7 @@ internal object Palette {
   val navigation = Color.parseColor("#141414")
   val island = Color.parseColor("#000000")
   val indicator = Color.parseColor("#29FFFFFF")
+  val glass = Color.parseColor("#8C2C2C2E")
   val textPrimary = Color.parseColor("#FFFFFF")
   val textSecondary = Color.parseColor("#A1A1A8")
   val textTertiary = Color.parseColor("#6E6E75")

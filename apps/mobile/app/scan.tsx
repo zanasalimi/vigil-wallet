@@ -1,9 +1,11 @@
-import { CameraView } from 'expo-camera';
+import { CameraView, scanFromURLAsync } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { useNav } from '../src/nav/useNav';
 import { withParams } from '../src/nav/routes';
+import { readPhotoCode } from '../src/camera/readPhoto';
 import { useCameraAccess } from '../src/camera/useCameraAccess';
 import { ScannerScreen } from '../src/screens/send/ScannerScreen';
 import { useWallet } from '../src/wallet/context';
@@ -35,6 +37,19 @@ export default function ScanRoute() {
       onBack={() => {
         nav.back();
       }}
+      onPickPhoto={() =>
+        readPhotoCode({
+          pick: async () => {
+            // The system picker hands over only the photo chosen, so Vigil needs no library access.
+            const picked = await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              allowsMultipleSelection: false,
+            });
+            return picked.canceled ? null : (picked.assets[0]?.uri ?? null);
+          },
+          scan: async (uri) => (await scanFromURLAsync(uri, ['qr'])).map((code) => code.data),
+        })
+      }
       onResult={(outcome) => {
         if (outcome.chainId !== undefined) {
           const chainId = outcome.chainId;
@@ -60,7 +75,12 @@ export default function ScanRoute() {
           onCameraReady={onReady}
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
           onBarcodeScanned={(event) => {
-            onCode(event.data);
+            onCode(event.data, {
+              x: event.bounds.origin.x,
+              y: event.bounds.origin.y,
+              width: event.bounds.size.width,
+              height: event.bounds.size.height,
+            });
           }}
         />
       )}

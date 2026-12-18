@@ -15,7 +15,11 @@
     "android": {
       "package": "app.vigil.wallet",
       "predictiveBackGestureEnabled": true,
-      "allowBackup": false
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "plugins": [
       ["expo-router", { "root": "app" }],
@@ -28,6 +32,14 @@
             "./assets/fonts/Geist-Medium.ttf",
             "./assets/fonts/Geist-SemiBold.ttf"
           ]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Vigil reads only the photo you choose, to find a QR code in it.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ],
       [

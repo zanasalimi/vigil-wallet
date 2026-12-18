@@ -28,6 +28,7 @@ enum Palette {
   static let navigation = Color(hex: 0x141414)
   static let island = Color(hex: 0x000000)
   static let indicator = Color(hex: 0xFFFFFF29, alpha: true)
+  static let glass = Color(hex: 0x2C2C2E8C, alpha: true)
   static let textPrimary = Color(hex: 0xFFFFFF)
   static let textSecondary = Color(hex: 0xA1A1A8)
   static let textTertiary = Color(hex: 0x6E6E75)

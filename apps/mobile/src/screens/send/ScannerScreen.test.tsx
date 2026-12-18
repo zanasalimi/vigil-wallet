@@ -6,6 +6,7 @@ import { testServices } from '../../../test/fakes/services';
 import { theme } from '../../theme';
 import { WalletProvider } from '../../wallet/context';
 import { createWalletConnectGateway, type WalletConnectGateway } from '../../walletconnect/gateway';
+import type { PhotoRead } from '../../camera/readPhoto';
 import type { CameraAccess } from '../../camera/useCameraAccess';
 import type { Contact } from '../../store/persona';
 import { ScannerScreen } from './ScannerScreen';
@@ -63,6 +64,7 @@ async function show(
     onResult: jest.fn(),
     onPaired: jest.fn(),
     onName: jest.fn(),
+    onPickPhoto: jest.fn().mockResolvedValue({ kind: 'cancelled' }),
     onBack: jest.fn(),
     renderCamera: (onCode: (data: string) => void, torch: boolean, onReady: () => void) => (
       <FakeCamera onCode={onCode} torch={torch} onReady={onReady} scanned={scanned} />
@@ -266,6 +268,49 @@ describe('ScannerScreen', () => {
       expect(corner).toHaveStyle({ borderColor: theme.color.status.warning });
     }
     expect(props.onResult).not.toHaveBeenCalled();
+  });
+
+  describe('from photos', () => {
+    it('reads the code in a chosen photo through the same check as the camera', async () => {
+      await show('granted', to, undefined, {
+        onPickPhoto: () => Promise.resolve({ kind: 'code', data: to }),
+      });
+      await fireEvent.press(screen.getByText('From photos'));
+      expect(await screen.findByText('Address found')).toBeOnTheScreen();
+    });
+
+    it('refuses a photo code Vigil cannot use, as the camera does', async () => {
+      await show('granted', to, undefined, {
+        onPickPhoto: () => Promise.resolve({ kind: 'code', data: 'https://example.com' }),
+      });
+      await fireEvent.press(screen.getByText('From photos'));
+      expect(await screen.findByText("That code isn't one Vigil can use")).toBeOnTheScreen();
+      expect(screen.queryByText('Address found')).toBeNull();
+    });
+
+    it('says so when the photo has no code, and stays on the camera', async () => {
+      await show('granted', to, undefined, {
+        onPickPhoto: () => Promise.resolve({ kind: 'none' }),
+      });
+      await fireEvent.press(screen.getByText('From photos'));
+      expect(await screen.findByText('No QR code found in that photo')).toBeOnTheScreen();
+    });
+
+    it('says it is reading while the photo is open, and does nothing when none is chosen', async () => {
+      let finish: (read: PhotoRead) => void = () => undefined;
+      await show('granted', to, undefined, {
+        onPickPhoto: () =>
+          new Promise<PhotoRead>((resolve) => {
+            finish = resolve;
+          }),
+      });
+      await fireEvent.press(screen.getByText('From photos'));
+      expect(screen.getByText('Reading the photo…')).toBeOnTheScreen();
+      await act(() => {
+        finish({ kind: 'cancelled' });
+      });
+      expect(screen.getByText('Point at a QR code')).toBeOnTheScreen();
+    });
   });
 
   describe('paste page', () => {

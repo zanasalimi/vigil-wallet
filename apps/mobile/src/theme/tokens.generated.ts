@@ -159,6 +159,7 @@ export const tokens = {
       canvas: '#000000',
       dialog: '#1C1C1E',
       'dialog-material': '#232323',
+      glass: '#2C2C2E8C',
       indicator: '#FFFFFF29',
       island: '#000000',
       navigation: '#141414',
