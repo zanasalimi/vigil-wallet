@@ -33,6 +33,25 @@ export type SigningOutcome =
   /** The core or the policy refused before the user was asked, for a reason the sheet showed. */
   | { status: 'refused'; reason?: RefusedReason };
 
+/**
+ * What happened to an ERC-20 approval a dapp asked for, for the Activity list. A grant is noted
+ * once the network has accepted it; a block is noted when the core refused it, so no gas was spent.
+ */
+export interface ApprovalNote {
+  outcome: 'granted' | 'blocked';
+  chainId: number;
+  token: string;
+  spender: string;
+  amount: bigint;
+  /** The token's symbol when the app lists it, else null. */
+  symbol: string | null;
+  decimals: number | null;
+  /** False when the amount is the broad grant the core warns about. */
+  limited: boolean;
+  /** The transaction hash of a grant; null for a block. */
+  hash: string | null;
+}
+
 export interface SendTransactionInput {
   requester: DappRequester;
   /** The session account the request must be signed by. */
@@ -50,6 +69,8 @@ export interface SendTransactionInput {
    * caller may give up on a request that is stuck reading the network.
    */
   onSheet?: () => void;
+  /** Told once about an approval that was granted or blocked. */
+  onApproval?: (note: ApprovalNote) => void;
 }
 
 export interface SignPersonalMessageInput {

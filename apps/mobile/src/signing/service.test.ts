@@ -376,6 +376,58 @@ describe('signing service, exact amount', () => {
 
   // A token the app has no list entry for still has decimals on chain; without them the card
   // told the user it could not limit the amount at all.
+  it('notes a granted approval with the amount that was signed, not the one asked for', async () => {
+    const { native } = signing();
+    const onApproval = jest.fn();
+    await createSigningService({
+      signing: native,
+      access,
+      knownAssets: () => known,
+      prompts: prompts({
+        limitApproval: () => Promise.resolve({ kind: 'exact', amount: 5_000_000n }),
+      }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: (_chain, _token, amount) => amount > 10_000_000n,
+    }).sendTransaction({ ...input({ to: token, data: unlimited }), onApproval });
+    expect(onApproval).toHaveBeenCalledTimes(1);
+    expect(onApproval).toHaveBeenCalledWith({
+      outcome: 'granted',
+      chainId: 11155111,
+      token,
+      spender: recipient,
+      amount: 5_000_000n,
+      symbol: 'USDC',
+      decimals: 6,
+      limited: true,
+      hash: '0xhash',
+    });
+  });
+
+  it('notes a blocked approval with no hash, and says nothing for a rejection', async () => {
+    const { native: blockedNative } = signing({
+      requestSignature: () => Promise.resolve({ kind: 'blocked', reasons: ['spender_flagged'] }),
+    });
+    const onApproval = jest.fn();
+    await createSigningService({
+      signing: blockedNative,
+      access,
+      knownAssets: () => known,
+    }).sendTransaction({ ...input({ to: token, data: unlimited }), onApproval });
+    expect(onApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'blocked', hash: null }),
+    );
+    const { native: rejectedNative } = signing({
+      requestSignature: () => Promise.resolve({ kind: 'cancelled' }),
+    });
+    const quiet = jest.fn();
+    await createSigningService({
+      signing: rejectedNative,
+      access,
+      knownAssets: () => known,
+    }).sendTransaction({ ...input({ to: token, data: unlimited }), onApproval: quiet });
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
   it('reads the decimals from the chain for a token that is not in the known set', async () => {
     const { native } = signing();
     const reader = fakeReader('r', {

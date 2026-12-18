@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
-import { recordSend, type SentRecord } from '../store/persona';
+import { recordApproval, recordSend, type ApprovalEvent, type SentRecord } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { HistoryScreen } from './HistoryScreen';
@@ -108,7 +108,69 @@ async function settle(ms = 30) {
   });
 }
 
+const approvalEvent = (nowMs: number, overrides: Partial<ApprovalEvent> = {}): ApprovalEvent => ({
+  id: `0x${'c'.repeat(64)}`,
+  outcome: 'granted',
+  chainId: 11155111,
+  from: testAccount.address,
+  token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+  symbol: 'USDC',
+  decimals: 6,
+  spender: other,
+  amount: 250_000_000n,
+  limited: true,
+  atMs: nowMs,
+  hash: `0x${'c'.repeat(64)}`,
+  status: 'confirmed',
+  feePaid: null,
+  ...overrides,
+});
+
 describe('HistoryScreen', () => {
+  describe('approvals an app asked for', () => {
+    it('draws a granted approval with its limit and a blocked one with no gas spent', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordApproval(
+          recordApproval(data, approvalEvent(wallet.nowMs() - 5_000)),
+          approvalEvent(wallet.nowMs(), {
+            id: 'blocked:1',
+            outcome: 'blocked',
+            hash: null,
+            status: 'not-sent',
+            amount: 0n,
+          }),
+        ),
+      );
+      await show(wallet);
+      expect(screen.getByText('Approved 0x2222…\u20602222')).toBeOnTheScreen();
+      expect(screen.getByText('250 USDC')).toBeOnTheScreen();
+      expect(screen.getByText('limited')).toBeOnTheScreen();
+      expect(screen.getByText('Approval blocked')).toBeOnTheScreen();
+      expect(screen.getByText('no gas spent')).toBeOnTheScreen();
+    });
+
+    it('settles a pending grant from its receipt', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordApproval(data, approvalEvent(wallet.nowMs(), { status: 'pending' })),
+      );
+      wallet.access = accessWith([
+        fakeReader('a', {
+          ...node('a'),
+          receipt: () => Promise.resolve({ status: 'success', feePaid: 3n, blockNumber: 9n }),
+        }),
+        node('b'),
+      ]);
+      await show(wallet);
+      await settle(60);
+      expect(wallet.persona.get().approvalLog[0]).toMatchObject({
+        status: 'confirmed',
+        feePaid: 3n,
+      });
+    });
+  });
+
   it('reads the list again on a pull', async () => {
     const { wallet } = build(false);
     await show(wallet);

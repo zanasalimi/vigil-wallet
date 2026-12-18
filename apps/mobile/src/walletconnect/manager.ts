@@ -1,5 +1,5 @@
 import { SessionGoneError } from './errors';
-import type { SigningService } from '../signing/types';
+import type { ApprovalNote, SigningService } from '../signing/types';
 import type { NetworkContext } from './chains';
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
 import type { PhishingList } from './phishing';
@@ -113,6 +113,7 @@ export interface ManagerDeps {
   knownDomains: readonly string[];
   signingAccounts(): readonly string[];
   signing: SigningService;
+  onApproval?: (account: string, note: ApprovalNote) => void;
   tokens: TokenGateway;
   ui: ManagerUi;
   pairingTimeoutMs: number;
@@ -125,9 +126,9 @@ export interface SessionSummary {
   chains: readonly number[];
   connectedAt: number;
   lastUsedAt: number;
-}
   /** The dapp's own name for itself, cleaned for display. Not verified. */
   claimedName?: string;
+}
 
 interface SessionRecord {
   domain: string;
@@ -139,7 +140,6 @@ interface SessionRecord {
   lastUsedAt: number;
 }
 
-// Not a client key: the app's own record of when sessions began and were last used.
 const claimedNameLimit = 60;
 
 /** The name a dapp gives itself, or nothing when it is empty or only repeats the verified domain. */
@@ -152,6 +152,7 @@ function claimedNameOf(
   return name === '' || name.toLowerCase() === domain?.toLowerCase() ? {} : { claimedName: name };
 }
 
+// Not a client key: the app's own record of when sessions began and were last used.
 const recordsKey = 'vigil@1:sessions';
 
 /** How long the declines sent on lock get to leave before the client is destroyed regardless. */
@@ -206,6 +207,7 @@ export class WalletConnectManager {
       endSession: (topic) => this.disconnect(topic),
       respond: (topic, id, response) => this.answer(kit, topic, id, response),
       signing: this.deps.signing,
+      ...(this.deps.onApproval === undefined ? {} : { onApproval: this.deps.onApproval }),
       presenter: this.deps.ui,
       tokens: this.deps.tokens,
     });
@@ -437,9 +439,9 @@ export class WalletConnectManager {
         chains: session.chains,
         connectedAt: record?.connectedAt ?? 0,
         lastUsedAt: record?.lastUsedAt ?? record?.connectedAt ?? 0,
+        ...claimedNameOf(session.peerName, record?.domain),
       };
     });
-        ...claimedNameOf(session.peerName, record?.domain),
   }
 
   /** Requests still reading the network, which the connected apps list shows as waiting. */

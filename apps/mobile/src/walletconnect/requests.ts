@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isAddressEqual, stringToHex } from 'viem';
 
-import type { SigningOutcome, SigningService } from '../signing/types';
+import type { ApprovalNote, SigningOutcome, SigningService } from '../signing/types';
 import {
   chainName,
   chainStatus,
@@ -143,6 +143,8 @@ export interface CoordinatorDeps {
   endSession(topic: string): Promise<void>;
   respond(topic: string, id: number, response: RpcResponse): Promise<void>;
   signing: SigningService;
+  /** Where an approval a dapp asked for is noted for the Activity list; the account signed it. */
+  onApproval?: (account: string, note: ApprovalNote) => void;
   presenter: RequestPresenter;
   tokens: TokenGateway;
 }
@@ -202,6 +204,11 @@ function signedPayload(request: SessionRequest): { signed?: string } {
     : {};
 }
 
+function chainOf(request: SessionRequest): { chainId?: number } {
+  const chainId = parseEip155Chain(request.chainId);
+  return chainId === null ? {} : { chainId };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -218,6 +225,8 @@ export interface WaitingRead {
   topic: string;
   id: number;
   domain: string;
+  /** The network the request is on, so the wait can name who is slow. */
+  chainId?: number;
   startedAtMs: number;
 }
 
@@ -492,6 +501,7 @@ export class RequestCoordinator {
         topic: request.topic,
         id: request.id,
         domain,
+        ...chainOf(request),
         startedAtMs: (this.deps.nowMs ?? Date.now)(),
       },
       end,
@@ -702,6 +712,13 @@ export class RequestCoordinator {
       transaction,
       signal,
       onSheet: this.handOvers.get(signal) ?? noop,
+      ...(this.deps.onApproval === undefined
+        ? {}
+        : {
+            onApproval: (note: ApprovalNote) => {
+              this.deps.onApproval?.(session.account, note);
+            },
+          }),
     });
     return this.answer(request, session, outcome, signal);
   }

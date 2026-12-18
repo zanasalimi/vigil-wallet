@@ -45,6 +45,13 @@ export const activityCopy = {
   },
   feePaid: (fee: string) => `Network fee paid: ${fee}`,
   search: { label: 'Search activity', placeholder: 'Name, token or address' },
+  approval: {
+    approved: (who: string) => `Approved ${who}`,
+    blocked: 'Approval blocked',
+    limited: 'limited',
+    unlimited: 'unlimited',
+    noGas: 'no gas spent',
+  },
   back: 'Back',
   morph: {
     speedUpVerb: 'speed up',

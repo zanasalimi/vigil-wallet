@@ -8,6 +8,7 @@ import {
   markFileExported,
   markPhraseChecked,
   markPhraseImported,
+  recordApproval,
   recordSend,
   rememberResolution,
   rpcUrlsByChain,
@@ -16,7 +17,10 @@ import {
   setPendingVault,
   clearPendingVault,
   updateVault,
+  setApprovalStatus,
   setSentStatus,
+  maxApprovalEvents,
+  type ApprovalEvent,
   removeDiscovered,
   type PersonaData,
   setTokenChoice,
@@ -222,5 +226,32 @@ describe('own node address', () => {
       'https://b.example',
     );
     expect(rpcUrlsByChain(setRpcUrl(set, 1, null))).toEqual({ 84532: 'https://b.example' });
+  });
+});
+
+describe('approval log', () => {
+  const event = {
+    id: 'a',
+    outcome: 'granted',
+    status: 'pending',
+    feePaid: null,
+  } as ApprovalEvent;
+
+  it('keeps the newest first and no more than the cap', () => {
+    let data = emptyPersona;
+    for (let at = 0; at < maxApprovalEvents + 5; at += 1) {
+      data = recordApproval(data, { ...event, id: String(at) });
+    }
+    expect(data.approvalLog).toHaveLength(maxApprovalEvents);
+    expect(data.approvalLog[0]?.id).toBe(String(maxApprovalEvents + 4));
+  });
+
+  it('settles one event by id and keeps the fee it learned', () => {
+    const data = setApprovalStatus(recordApproval(emptyPersona, event), 'a', 'confirmed', 7n);
+    expect(data.approvalLog[0]).toMatchObject({ status: 'confirmed', feePaid: 7n });
+  });
+
+  it('starts empty for a persona stored before the log existed', () => {
+    expect(emptyPersona.approvalLog).toEqual([]);
   });
 });

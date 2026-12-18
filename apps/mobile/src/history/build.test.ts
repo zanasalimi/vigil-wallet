@@ -1,5 +1,5 @@
 import type { TransferLog } from '../rpc/reader';
-import type { SentRecord } from '../store/persona';
+import type { ApprovalEvent, SentRecord } from '../store/persona';
 import {
   buildHistory,
   filterEntries,
@@ -190,5 +190,57 @@ describe('searchEntries', () => {
 
   it('finds nothing for words that match no row', () => {
     expect(searchEntries(result.visible, 'nobody')).toEqual([]);
+  });
+});
+
+describe('approvals an app asked for', () => {
+  const event: ApprovalEvent = {
+    id: txHash(20),
+    outcome: 'granted',
+    chainId: 11155111,
+    from: me,
+    token: usdc,
+    symbol: 'USDC',
+    decimals: 6,
+    spender: stranger,
+    amount: 250_000_000n,
+    limited: true,
+    atMs: 5_000,
+    hash: txHash(20),
+    status: 'confirmed',
+    feePaid: null,
+  };
+
+  it('lists a grant and a block under Approvals, newest first', () => {
+    const blocked = {
+      ...event,
+      id: 'blocked:1',
+      outcome: 'blocked' as const,
+      hash: null,
+      atMs: 9_000,
+    };
+    const result = buildHistory({
+      ...base,
+      sent: [local()],
+      approvals: [event, blocked],
+      logs: [],
+    });
+    const approvals = filterEntries(result.visible, 'approvals');
+    expect(approvals.map((entry) => entry.event?.outcome)).toEqual(['blocked', 'granted']);
+    expect(filterEntries(result.visible, 'sent').every((entry) => entry.event === undefined)).toBe(
+      true,
+    );
+  });
+
+  it('keeps other networks and accounts out', () => {
+    const result = buildHistory({
+      ...base,
+      approvals: [
+        { ...event, chainId: 1 },
+        { ...event, from: stranger },
+      ],
+      logs: [],
+    });
+    expect(result.visible).toEqual([]);
   });
 });

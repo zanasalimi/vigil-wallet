@@ -1,3 +1,5 @@
+import { approvalEventOf } from '../history/approvalEvent';
+import { recordApproval } from '../store/persona';
 import { ProjectIdMissingError } from './errors';
 import type { SigningService } from '../signing/types';
 import type { ShellSession, WalletConnectHooks } from '../shell/controller';
@@ -56,6 +58,11 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
         knownDomains: deps.knownDomains,
         signingAccounts: () => accounts,
         signing: deps.signing,
+        onApproval: (account, note) => {
+          session.persona.set((data) =>
+            recordApproval(data, approvalEventOf(account, note, deps.scheduler.nowMs())),
+          );
+        },
         tokens: deps.tokens(session),
         ui: deps.ui,
         pairingTimeoutMs: deps.pairingTimeoutMs,

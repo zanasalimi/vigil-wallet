@@ -18,6 +18,7 @@ import type { HistoryEntry } from '../history/build';
 import { entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
 import { chainById, nativeInfo } from '../chains/chains';
 import { formatTokenDetail, formatTokenList, minus } from '../money/amount';
+import type { ApprovalEvent } from '../store/persona';
 import { theme } from '../theme';
 import type { WalletAccount } from '../wallet/services';
 import { PendingCard } from './PendingCard';
@@ -85,6 +86,26 @@ export function feeText(entry: HistoryEntry): string {
   return `${formatTokenDetail(entry.feePaid ?? 0n, 18)} ${symbol}`;
 }
 
+/** The two right-hand lines of an approval an app asked for, as the design words them. */
+function approvalValue(
+  entry: HistoryEntry,
+  event: ApprovalEvent,
+): { value: string; subValue: string } {
+  if (event.outcome === 'blocked') {
+    return {
+      value: `0 ${nativeInfo(chainById(entry.chainId)).symbol}`,
+      subValue: activityCopy.approval.noGas,
+    };
+  }
+  const symbol = event.symbol ?? '';
+  return {
+    value: event.limited
+      ? `${formatTokenList(event.amount, event.decimals ?? 0)} ${symbol}`.trim()
+      : symbol,
+    subValue: event.limited ? activityCopy.approval.limited : activityCopy.approval.unlimited,
+  };
+}
+
 export const ActivityRow = memo(function ActivityRow({
   entry,
   pendingSeconds: seconds,
@@ -99,6 +120,7 @@ export const ActivityRow = memo(function ActivityRow({
   const sign = entry.direction === 'sent' ? minus : '+';
   const actions = replaceable && account !== undefined && onReplaced !== undefined;
   const approval = isApproval(entry);
+  const blocked = entry.event?.outcome === 'blocked';
   if (actions) {
     return (
       <PendingCard
@@ -119,21 +141,27 @@ export const ActivityRow = memo(function ActivityRow({
         subtitle={entrySubtitle(entry, seconds, nowMs)}
         leading={
           <TxIcon
-            direction={approval ? 'revoke' : entry.direction}
-            status={txStatus[entry.status]}
+            direction={
+              entry.event !== undefined ? 'approval' : approval ? 'revoke' : entry.direction
+            }
+            status={blocked ? 'failed' : txStatus[entry.status]}
           />
         }
-        {...(approval
-          ? {
-              value: entry.symbol,
-              ...(entry.feePaid === null ? {} : { subValue: activityCopy.feeLine(feeText(entry)) }),
-            }
-          : {
-              value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
-              ...(fiat === null ? {} : { subValue: fiat }),
-            })}
-        {...(entry.status === 'confirmed'
-          ? { spokenContext: statusText.confirmed }
+        {...(entry.event !== undefined
+          ? approvalValue(entry, entry.event)
+          : approval
+            ? {
+                value: entry.symbol,
+                ...(entry.feePaid === null
+                  ? {}
+                  : { subValue: activityCopy.feeLine(feeText(entry)) }),
+              }
+            : {
+                value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
+                ...(fiat === null ? {} : { subValue: fiat }),
+              })}
+        {...(entry.status === 'confirmed' || blocked
+          ? { spokenContext: blocked ? activityCopy.approval.blocked : statusText.confirmed }
           : { badge: { label: statusText[entry.status], variant: statusBadge[entry.status] } })}
         valueTone={
           entry.status === 'failed'

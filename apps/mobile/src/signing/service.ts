@@ -279,6 +279,8 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
 
       let unsigned = prepared.prepared.request.unsignedTransaction;
       const approve = approveOf(call);
+      // What is actually signed: the exact amount replaces the one the dapp asked for.
+      let grantedAmount = approve?.amount ?? 0n;
       const { isBroadGrant, limitApproval } = deps;
       if (
         approve !== null &&
@@ -310,9 +312,32 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
             const limited = limitApproval(unsigned, choice.amount, decimals);
             if (limited === null) return refusedFor('limit_failed');
             unsigned = limited;
+            grantedAmount = choice.amount;
           }
         }
       }
+
+      const note = async (
+        outcomeKind: 'granted' | 'blocked',
+        hash: string | null,
+      ): Promise<void> => {
+        if (approve === null || input.onApproval === undefined) return;
+        const listed = assetsOn(chain.id).find((asset) =>
+          isAddressEqual(asset.token, approve.token),
+        );
+        const places = listed?.decimals ?? (await readTokenDecimals(access, chain, approve.token));
+        input.onApproval({
+          outcome: outcomeKind,
+          chainId: chain.id,
+          token: approve.token,
+          spender: approve.spender,
+          amount: grantedAmount,
+          symbol: listed?.symbol ?? null,
+          decimals: places,
+          limited: deps.isBroadGrant?.(chain.id, approve.token, grantedAmount, places) === false,
+          hash,
+        });
+      };
 
       const cautions = new Set<ClientCaution>(prepared.prepared.request.cautions);
       let verdicts: readonly SigningVerdict[] = [];
@@ -378,6 +403,10 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       }
       if (outcome.kind === 'cancelled') return rejected;
       if (outcome.kind === 'unavailable') return refusedFor('signing_unavailable');
+      if (outcome.kind === 'blocked') {
+        await note('blocked', null);
+        return refused;
+      }
       if (outcome.kind !== 'signed') return refused;
       // The sheet cannot be closed from here, so a signature made after the site was flagged is
       // dropped and never broadcast.
@@ -390,7 +419,9 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       }
       if (withdrawn(input.signal)) return refused;
       const sent = await broadcastTransaction(access, chain, outcome.rawTransaction);
-      return sent.ok ? { status: 'signed', result: sent.hash } : refusedFor('send_failed');
+      if (!sent.ok) return refusedFor('send_failed');
+      await note('granted', sent.hash);
+      return { status: 'signed', result: sent.hash };
     },
 
     async signPersonalMessage(input: SignPersonalMessageInput): Promise<SigningOutcome> {

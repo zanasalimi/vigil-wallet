@@ -41,6 +41,32 @@ export interface SentRecord {
   l1FeeBuffer: bigint;
 }
 
+/**
+ * An approval an app asked for: granted once the network accepted it, or blocked before any
+ * signature, so no gas was spent. The Activity list shows both; a revoke is a `SentRecord`.
+ */
+export interface ApprovalEvent {
+  id: string;
+  outcome: 'granted' | 'blocked';
+  chainId: number;
+  from: Address;
+  token: Address;
+  symbol: string | null;
+  decimals: number | null;
+  spender: Address;
+  amount: bigint;
+  /** False for the broad grant the core warns about. */
+  limited: boolean;
+  atMs: number;
+  /** Null for a block. */
+  hash: Hex | null;
+  /** Pending until a receipt says otherwise; a block is always confirmed in the sense of settled. */
+  status: SentStatus;
+  feePaid: bigint | null;
+}
+
+export const maxApprovalEvents = 100;
+
 export interface DiscoveredToken {
   chainId: number;
   address: Address;
@@ -95,6 +121,8 @@ export function markFileExported(status: BackupStatus, atMs: number): BackupStat
 export interface PersonaData {
   contacts: readonly Contact[];
   sent: readonly SentRecord[];
+  /** Approvals dapps asked for, newest first, for the Activity list. */
+  approvalLog: readonly ApprovalEvent[];
   /** The address each ENS name pointed to the last time a send to it succeeded. */
   ensLast: Readonly<Record<string, Address>>;
   tokenChoices: Readonly<Record<string, TokenChoice>>;
@@ -153,6 +181,7 @@ export const maxPushHistory = 50;
 export const emptyPersona: PersonaData = {
   contacts: [],
   sent: [],
+  approvalLog: [],
   ensLast: {},
   tokenChoices: {},
   discovered: [],
@@ -204,6 +233,24 @@ export function balanceKey(chainId: number, account: string): string {
 
 export function recordSend(data: PersonaData, entry: SentRecord): PersonaData {
   return { ...data, sent: [entry, ...data.sent] };
+}
+
+export function recordApproval(data: PersonaData, event: ApprovalEvent): PersonaData {
+  return { ...data, approvalLog: [event, ...data.approvalLog].slice(0, maxApprovalEvents) };
+}
+
+export function setApprovalStatus(
+  data: PersonaData,
+  id: string,
+  status: SentStatus,
+  feePaid: bigint | null,
+): PersonaData {
+  return {
+    ...data,
+    approvalLog: data.approvalLog.map((event) =>
+      event.id === id ? { ...event, status, feePaid: feePaid ?? event.feePaid } : event,
+    ),
+  };
 }
 
 export function setSentStatus(

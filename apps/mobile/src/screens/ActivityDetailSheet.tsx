@@ -48,15 +48,22 @@ export function ActivityDetailSheet({ entry, fiat, nowMs, onDismiss }: ActivityD
     setCopied(false);
   }, [entry]);
 
-  const link = entry === null ? null : explorerTxUrl(entry.chainId, entry.hash);
+  const hasHash = entry !== null && entry.event?.hash !== null;
+  const link = entry === null || !hasHash ? null : explorerTxUrl(entry.chainId, entry.hash);
   return (
     <Sheet visible={entry !== null} title={activityCopy.detailsHeading} onDismiss={onDismiss}>
       {entry === null ? null : (
         <View style={styles.body}>
           <View style={styles.head}>
             <TxIcon
-              direction={isApproval(entry) ? 'revoke' : entry.direction}
-              status={txStatus[entry.status]}
+              direction={
+                entry.event !== undefined
+                  ? 'approval'
+                  : isApproval(entry)
+                    ? 'revoke'
+                    : entry.direction
+              }
+              status={entry.event?.outcome === 'blocked' ? 'failed' : txStatus[entry.status]}
               size="lg"
               testID="detail-icon"
             />
@@ -102,21 +109,23 @@ export function ActivityDetailSheet({ entry, fiat, nowMs, onDismiss }: ActivityD
             )}
           </View>
           <View style={styles.buttons}>
-            <Button
-              variant="secondary"
-              size="md"
-              width="fill"
-              icon={
-                <Icon name="copy" size={theme.size['icon-sm']} color={theme.color.text.primary} />
-              }
-              label={copied ? activityCopy.detail.hashCopied : activityCopy.detail.copyHash}
-              onPress={() => {
-                void wallet.platform.copyText(entry.hash).then(() => {
-                  setCopied(true);
-                });
-              }}
-              testID="detail-copy-hash"
-            />
+            {hasHash ? (
+              <Button
+                variant="secondary"
+                size="md"
+                width="fill"
+                icon={
+                  <Icon name="copy" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+                }
+                label={copied ? activityCopy.detail.hashCopied : activityCopy.detail.copyHash}
+                onPress={() => {
+                  void wallet.platform.copyText(entry.hash).then(() => {
+                    setCopied(true);
+                  });
+                }}
+                testID="detail-copy-hash"
+              />
+            ) : null}
             {link === null ? null : (
               <Button
                 variant="secondary"

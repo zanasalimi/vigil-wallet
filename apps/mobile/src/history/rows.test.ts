@@ -1,5 +1,5 @@
 import type { PriceSnapshot } from '../prices/prices';
-import type { SentRecord } from '../store/persona';
+import type { ApprovalEvent, SentRecord } from '../store/persona';
 import type { HistoryEntry } from './build';
 import {
   counterpartyLabel,
@@ -72,6 +72,23 @@ describe('row text', () => {
       counterpartyName: 'FastBridge',
     });
     expect(entryTitle(revoke)).toBe('Revoked FastBridge');
+  });
+
+  it('names an approval an app asked for, and says a blocked one cost nothing', () => {
+    const event = {
+      id: 'e',
+      outcome: 'granted',
+      chainId: 1,
+      limited: true,
+      status: 'confirmed',
+    } as ApprovalEvent;
+    expect(entryTitle(entry({ event, counterpartyName: 'Aave' }))).toBe('Approved Aave');
+    const blocked = entry({
+      event: { ...event, outcome: 'blocked', status: 'not-sent' },
+      status: 'not-sent',
+    });
+    expect(entryTitle(blocked)).toBe('Approval blocked');
+    expect(entrySubtitle(blocked, 0, now)).toBe('Today, 09:12');
   });
 
   it('puts the day and the clock on a settled row, as the design does', () => {

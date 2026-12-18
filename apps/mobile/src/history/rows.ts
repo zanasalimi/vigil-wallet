@@ -35,6 +35,11 @@ export function counterpartyLabel(entry: HistoryEntry): string {
 
 export function entryTitle(entry: HistoryEntry): string {
   const who = counterpartyLabel(entry);
+  if (entry.event !== undefined) {
+    return entry.event.outcome === 'blocked'
+      ? activityCopy.approval.blocked
+      : activityCopy.approval.approved(who);
+  }
   if (isApproval(entry)) return activityCopy.revoked(who);
   return entry.direction === 'sent' ? activityCopy.to(who) : activityCopy.from(who);
 }
@@ -44,6 +49,9 @@ export function entryTitle(entry: HistoryEntry): string {
  * The day sits in the line because a row on Home has no day heading above it.
  */
 export function entrySubtitle(entry: HistoryEntry, pendingSeconds: number, nowMs: number): string {
+  if (entry.event?.outcome === 'blocked') {
+    return `${dayLabel(entry.atMs, nowMs)}, ${formatClock(entry.atMs)}`;
+  }
   if (entry.status === 'failed') return activityCopy.failedLine;
   if (entry.status === 'not-sent') return activityCopy.notSentLine;
   if (entry.status === 'pending') return activityCopy.pendingFor(pendingSeconds);

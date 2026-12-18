@@ -2,7 +2,7 @@ import type { Address, Hex } from 'viem';
 
 import { findLookalike, sameAddress, type KnownAddress } from '../address/address';
 import type { TransferLog } from '../rpc/reader';
-import type { SentRecord, SentStatus } from '../store/persona';
+import type { ApprovalEvent, SentRecord, SentStatus } from '../store/persona';
 
 export type HiddenReason = 'forged-zero' | 'spam-token' | 'lookalike-sender' | 'zero-value';
 export type HistoryFilter = 'all' | 'sent' | 'received' | 'approvals';
@@ -37,6 +37,8 @@ export interface HistoryEntry {
   blockNumber: bigint | null;
   feePaid: bigint | null;
   local: SentRecord | null;
+  /** Set for an approval an app asked for, granted or blocked. */
+  event?: ApprovalEvent;
   hidden: HiddenReason | null;
 }
 
@@ -44,6 +46,8 @@ export interface HistoryInput {
   account: Address;
   chainId: number;
   sent: readonly SentRecord[];
+  /** Approvals apps asked for; older callers leave it out. */
+  approvals?: readonly ApprovalEvent[];
   logs: readonly LogObservation[];
   known: readonly KnownAddress[];
   tokenInfo: (chainId: number, token: Address) => TokenFacts;
@@ -72,6 +76,28 @@ function fromRecord(record: SentRecord): HistoryEntry {
     blockNumber: null,
     feePaid: record.feePaid,
     local: record,
+    hidden: null,
+  };
+}
+
+function fromApproval(event: ApprovalEvent): HistoryEntry {
+  return {
+    id: `${event.id}:approval`,
+    chainId: event.chainId,
+    hash: event.hash ?? `0x${'0'.repeat(64)}`,
+    direction: 'sent',
+    status: event.status,
+    token: event.token,
+    symbol: event.symbol ?? '',
+    decimals: event.decimals ?? 0,
+    amount: event.amount,
+    counterparty: event.spender,
+    counterpartyName: null,
+    atMs: event.atMs,
+    blockNumber: null,
+    feePaid: event.feePaid,
+    local: null,
+    event,
     hidden: null,
   };
 }
@@ -106,6 +132,11 @@ export function buildHistory(input: HistoryInput): HistoryResult {
   const entries: HistoryEntry[] = input.sent
     .filter((record) => record.chainId === input.chainId && sameAddress(record.from, input.account))
     .map(fromRecord);
+  for (const event of input.approvals ?? []) {
+    if (event.chainId === input.chainId && sameAddress(event.from, input.account)) {
+      entries.push(fromApproval(event));
+    }
+  }
 
   for (const observation of input.logs) {
     const { log } = observation;
@@ -143,7 +174,7 @@ export function buildHistory(input: HistoryInput): HistoryResult {
 
 /** A revoke moves no money, so it lives under Approvals rather than Sent. */
 export function isApproval(entry: HistoryEntry): boolean {
-  return entry.local?.kind === 'revoke';
+  return entry.local?.kind === 'revoke' || entry.event !== undefined;
 }
 
 /** Rows whose name, token symbol or address start with what was typed; local history only. */
