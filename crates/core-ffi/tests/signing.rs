@@ -1172,3 +1172,29 @@ fn only_a_listed_wallet_that_holds_a_key_can_sign() {
         refused(ReasonCode::WalletNotListed)
     );
 }
+
+#[test]
+fn the_fallback_list_signs_with_its_one_wallet_and_nothing_else() {
+    trust_server();
+    let w = wallet();
+    let fallback = w.session.wallet_list_fallback().unwrap();
+    let prepared = w
+        .session
+        .prepare(send(5), vec![], context(), fallback.clone())
+        .unwrap();
+    assert_eq!(
+        prepared.summary.from.address,
+        address_of(&w.session).to_checksum(None)
+    );
+    let other = SignRequest::Transaction {
+        wallet: MAIN + 1,
+        chain_id: SEPOLIA,
+        tx: tx_of(&send(5)).to_vec(),
+    };
+    assert_eq!(
+        w.session.prepare(other, vec![], context(), fallback).err(),
+        Some(SignError::Refused {
+            reasons: vec![ReasonCode::WalletNotListed]
+        })
+    );
+}

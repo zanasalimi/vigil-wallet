@@ -399,6 +399,12 @@ impl Session {
         self.wallets(|session| Ok(session.wallet_list_reconcile(&list, &book)?.into()))
     }
 
+    /// The list to sign with while the stored one is unreadable: one derived wallet at the
+    /// first account. Native keeps it in memory and never stores it over the unreadable one.
+    pub fn wallet_list_fallback(&self) -> Result<Vec<u8>, WalletError> {
+        self.wallets(|session| Ok(session.wallet_list_fallback()?.encode()))
+    }
+
     /// EIP-55 addresses of accounts 0 to 63, the ones that can own a vault. Only for moving
     /// older pairing records that name an owner by address.
     pub fn owner_account_addresses(&self) -> Result<Vec<String>, WalletError> {

@@ -180,6 +180,15 @@ impl Session {
         self.wallet_list_reconcile(&list, book)
     }
 
+    /// The list to sign with while the stored one cannot be read: "Main" at the first account
+    /// alone, with no imports and no discovery, so nothing the unreadable list might have
+    /// held can sign until it is restored.
+    pub fn wallet_list_fallback(&self) -> Result<WalletList, WalletError> {
+        let first = self.first_wallet_index();
+        let address = derived_address(&self.entropy()?.wallet(), first)?;
+        Ok(WalletList::first(first, address, self.reserves_account_zero()).discovered())
+    }
+
     /// Run at every unlock. Drops account 0 once it is reserved for guarding, then lists the
     /// owner accounts of `book` and the import slots that hold a key but have no entry, in
     /// that order, as long as there is room. Deletes nothing else, never changes a kind and

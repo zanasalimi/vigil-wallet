@@ -461,3 +461,24 @@ fn a_recovered_vault_is_pinned_only_to_the_account_that_derives_its_owner() {
         Some(BookError::Internal)
     );
 }
+
+#[test]
+fn the_fallback_list_holds_only_the_first_account_and_needs_an_open_session() {
+    let session = phone();
+    let fallback = session.wallet_list_fallback().unwrap();
+    let view = wallet_list_view(fallback.clone()).unwrap();
+    assert_eq!(view.entries.len(), 1);
+    assert_eq!(view.entries[0].kind, WalletKind::Derived { index: 0 });
+    assert!(view.entries[0].can_sign);
+    assert!(!view.discovery_pending);
+    // An imported key stays out of it: the fallback never reconciles.
+    session
+        .wallet_import(fallback.clone(), [0x11; 32].to_vec(), "Old key".into())
+        .unwrap();
+    assert_eq!(session.wallet_list_fallback().unwrap(), fallback);
+    session.lock();
+    assert_eq!(
+        session.wallet_list_fallback().err(),
+        Some(WalletError::Locked)
+    );
+}
