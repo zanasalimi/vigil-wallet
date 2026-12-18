@@ -145,9 +145,9 @@ export const alertsCopy = {
     notNow: 'Not now',
     blocked: 'Notifications are blocked for Vigil. Turn them on in Settings.',
     openSettings: 'Open settings',
-    settingsRow: 'Alert notifications',
-    on: 'On',
-    off: 'Off',
+    hackRow: 'Hack alerts',
+    hackSubtitle: 'The moment an approval is at risk',
+    activityRow: 'Activity alerts',
   },
   watcher: {
     lateTitle: 'Alerts may be late',

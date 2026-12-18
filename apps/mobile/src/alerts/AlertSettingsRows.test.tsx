@@ -43,30 +43,38 @@ async function show(permission: NotificationPermission | null) {
 }
 
 describe('AlertSettingsRows', () => {
-  it('says notifications are on and does nothing when pressed', async () => {
+  it('shows both alert switches on once the system allows notifications', async () => {
     const { calls } = await show('granted');
-    expect(await screen.findByText(alertsCopy.permission.on)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-alert-notifications'));
+    expect(await screen.findByTestId('settings-hack-alerts')).toBeChecked();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
+    expect(screen.getByText(alertsCopy.permission.hackSubtitle)).toBeOnTheScreen();
     expect(calls).toEqual([]);
   });
 
-  it('asks the system while it still will', async () => {
+  it('turning a switch on asks the system while it still will', async () => {
     const { calls } = await show('ask');
-    expect(await screen.findByText(alertsCopy.permission.off)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-alert-notifications'));
+    expect(await screen.findByTestId('settings-hack-alerts')).not.toBeChecked();
+    await fireEvent(screen.getByTestId('settings-activity-alerts'), 'checkedChange', true);
     expect(calls).toEqual(['request']);
+  });
+
+  it('turning a switch off opens system settings, since the app cannot revoke', async () => {
+    const { calls } = await show('granted');
+    await fireEvent(await screen.findByTestId('settings-hack-alerts'), 'checkedChange', false);
+    expect(calls).toEqual(['settings']);
   });
 
   it('sends the user to system settings once the system will not ask again', async () => {
     const { calls } = await show('settings');
     expect(await screen.findByText(alertsCopy.permission.blocked)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-alert-notifications'));
+    await fireEvent(screen.getByTestId('settings-hack-alerts'), 'checkedChange', true);
     expect(calls).toEqual(['settings']);
   });
 
-  it('shows no notification row on a build without notification support', async () => {
+  it('shows no alert switch on a build without notification support', async () => {
     await show(null);
-    expect(screen.queryByTestId('settings-alert-notifications')).toBeNull();
+    expect(screen.queryByTestId('settings-hack-alerts')).toBeNull();
+    expect(screen.queryByTestId('settings-activity-alerts')).toBeNull();
   });
 
   it('reads "Not yet" before the first report from the watcher', async () => {
