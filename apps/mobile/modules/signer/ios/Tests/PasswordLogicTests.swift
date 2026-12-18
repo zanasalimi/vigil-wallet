@@ -412,6 +412,13 @@ final class PasswordRulesTests: XCTestCase {
 
 final class SecretStageTests: XCTestCase {
   private let stage = SecretStage()
+
+  func testASecretStagedAsConfirmedIsHandedOverOnceAndOnlyToItsOwnKind() {
+    stage.stageConfirmed(.backup, Data("correct horse".utf8))
+    XCTAssertNil(stage.take(.new))
+    XCTAssertEqual(stage.take(.backup), Data("correct horse".utf8))
+    XCTAssertNil(stage.take(.backup))
+  }
   private func bytes(_ text: String) -> Data { Data(text.utf8) }
 
   func testNothingConfirmedMeansNothingToTake() {
@@ -557,6 +564,15 @@ final class SecretEventsTests: XCTestCase {
     }
   }
 
+  func testTheBackupFilePasswordReportsEmptinessAndOnlyAScore() {
+    XCTAssertEqual(SecretPurpose(rawValue: "backup_file"), .backupFile)
+    XCTAssertFalse(SecretPurpose.backupFile.choosesPassword)
+    XCTAssertEqual(stateEvent(.backupFile, empty: true)?["empty"] as? Bool, true)
+    XCTAssertEqual(scoreEvent(0)["empty"] as? Bool, true)
+    XCTAssertEqual(scoreEvent(3)["score"] as? Int, 3)
+    XCTAssertEqual(scoreEvent(3)["empty"] as? Bool, false)
+  }
+
   func testPurposesAndLabelsReadFromTheirWireNamesAndNothingElse() {
     for purpose in SecretPurpose.allCases { XCTAssertEqual(SecretPurpose(rawValue: purpose.rawValue), purpose) }
     XCTAssertEqual(SecretPurpose(rawValue: "confirm_set"), .confirmSet)
@@ -592,5 +608,28 @@ final class SecretEventsTests: XCTestCase {
   func testAPlaceholderReadsFromItsKeyAndNothingElse() {
     for key in Placeholder.allCases { XCTAssertEqual(Placeholder(rawValue: key.rawValue), key) }
     XCTAssertNil(Placeholder(rawValue: "Second password"))
+  }
+}
+
+final class BackupMeterTests: XCTestCase {
+  func testNothingTypedScoresNothing() { XCTAssertEqual(BackupMeter.score(""), 0) }
+
+  func testUnderTenCharactersNeverScoresPastTheFirstBar() {
+    XCTAssertEqual(BackupMeter.score("abc"), 1)
+    XCTAssertEqual(BackupMeter.score("Ab1!Ab1!"), 1)
+  }
+
+  func testTenLowercaseLettersAreOnlyEasyToGuess() { XCTAssertEqual(BackupMeter.score("abcdefghij"), 2) }
+
+  func testMixingLettersWithACapitalOrADigitAddsABar() {
+    XCTAssertEqual(BackupMeter.score("abcdefghiJ"), 3)
+    XCTAssertEqual(BackupMeter.score("abcdefghi1"), 3)
+  }
+
+  func testASymbolOrEighteenCharactersAddsTheLastBar() {
+    XCTAssertEqual(BackupMeter.score("abcdefghiJ!"), 4)
+    XCTAssertEqual(BackupMeter.score("abcdefghijklmnopq"), 2)
+    XCTAssertEqual(BackupMeter.score("abcdefghijklmnopqr"), 3)
+    XCTAssertEqual(BackupMeter.score("abcdefghijklmnopqR"), 4)
   }
 }

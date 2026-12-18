@@ -725,6 +725,10 @@ public class SignerModule: Module {
       }
 
       // Anything but a known key reads as the default words.
+      Prop("submitSignal") { (view: SecretFieldView, value: Int) in
+        view.submitSignal = value
+      }
+
       Prop("placeholder") { (view: SecretFieldView, value: String) in
         view.placeholderKey = Placeholder(rawValue: value) ?? .new
       }

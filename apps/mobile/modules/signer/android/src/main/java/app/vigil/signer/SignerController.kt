@@ -551,6 +551,7 @@ class SignerController(
       // Only the step that replaces an old PIN may set a password without the current one.
       SecretPurpose.Change -> if (session != null && mustSetPassword) stageNew(StageKind.Change, secret) else SecretOutcome.Failed
       SecretPurpose.Second -> if (session != null) stageNew(StageKind.Second, secret) else SecretOutcome.Failed
+      SecretPurpose.BackupFile -> if (session != null) stageBackup(secret) else SecretOutcome.Failed
       SecretPurpose.ConfirmSet -> confirmStaged(secret)
       // A replacement arrives through replacePassword, with both passwords at once.
       SecretPurpose.Replace -> SecretOutcome.Failed
@@ -577,6 +578,16 @@ class SignerController(
   private suspend fun stageNew(kind: StageKind, secret: ByteArray): SecretOutcome {
     if (!withContext(Dispatchers.Default) { settable(secret) }) return SecretOutcome.Weak
     stage.stage(kind, secret.copyOf())
+    return SecretOutcome.Done
+  }
+
+  /**
+   * Keeps a backup password typed on the save page for the save that follows. Characters outside
+   * 7-bit ASCII arrive as nothing and, like a password the core would refuse, read as weak.
+   */
+  private suspend fun stageBackup(secret: ByteArray): SecretOutcome {
+    if (secret.isEmpty() || !withContext(Dispatchers.Default) { core.passphraseAcceptable(secret) }) return SecretOutcome.Weak
+    stage.stageConfirmed(StageKind.Backup, secret.copyOf())
     return SecretOutcome.Done
   }
 
@@ -651,6 +662,11 @@ class SignerController(
 
   /** How long ago a marked prompt opened, or null when none is live. */
   fun ownPromptAgeMs(): Long? = marker.ageMillis()
+
+  /** A page that staged a backup password is gone before the save used it. */
+  override fun discardStaged() {
+    if (stage.kind == StageKind.Backup) stage.clear()
+  }
 
   /** Runs [hide] when the app leaves the foreground, until the returned handle is called. */
   override fun onHide(hide: () -> Unit): () -> Unit {
@@ -1596,7 +1612,8 @@ class SignerController(
     var notice: String? = null
     try {
       while (true) {
-        val chosen = askNewPassphrase(notice) ?: return BackupSealOutcome.Cancelled
+        // The save page stages the password; a window asks only when nothing was staged or a retry is needed.
+        val chosen = stage.take(StageKind.Backup) ?: askNewPassphrase(notice) ?: return BackupSealOutcome.Cancelled
         passphrase = chosen
         val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
         try {

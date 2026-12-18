@@ -3,7 +3,7 @@ package app.vigil.signer.logic
 import java.security.MessageDigest
 
 /** What a staged password is for. A confirmed one is only ever handed to that purpose. */
-enum class StageKind { New, Change, Second }
+enum class StageKind { New, Change, Second, Backup }
 
 sealed interface ConfirmResult {
   data class Matched(val kind: StageKind) : ConfirmResult
@@ -30,6 +30,13 @@ class SecretStage {
     clear()
     held = secret
     this.kind = kind
+  }
+
+  /** Takes ownership of [secret], which needs no repeat: the page asked for it once and drew it. */
+  @Synchronized
+  fun stageConfirmed(kind: StageKind, secret: ByteArray) {
+    stage(kind, secret)
+    confirmed = true
   }
 
   /** Compares in constant time and wipes [repeat]. A mismatch keeps the first entry. */

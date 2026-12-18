@@ -85,6 +85,15 @@ class SecretEventsTest {
   }
 
   @Test
+  fun `the backup file password reports emptiness and only a score`() {
+    assertEquals(SecretPurpose.BackupFile, SecretPurpose.fromWire("backup_file"))
+    assertEquals(false, SecretPurpose.BackupFile.choosesPassword)
+    assertEquals(mapOf("empty" to true), stateEvent(SecretPurpose.BackupFile, empty = true))
+    assertEquals(mapOf("empty" to true, "score" to 0), scoreEvent(0))
+    assertEquals(mapOf("empty" to false, "score" to 3), scoreEvent(3))
+  }
+
+  @Test
   fun `purposes and labels read from their wire names and nothing else`() {
     SecretPurpose.entries.forEach { assertEquals(it, SecretPurpose.fromWire(it.wire)) }
     SubmitLabel.entries.forEach { assertEquals(it, SubmitLabel.fromWire(it.wire)) }

@@ -408,6 +408,7 @@ final class SignerController: SecretHost {
     // Only the step that replaces an old PIN may set a password without the current one.
     case .change: return session != nil && mustSetPassword ? stageNew(.change, secret) : .failed
     case .second: return session != nil ? stageNew(.second, secret) : .failed
+    case .backupFile: return session != nil ? stageBackup(secret) : .failed
     case .confirmSet: return confirmStaged(secret)
     // A replacement arrives through replacePassword, with both passwords at once.
     case .replace: return .failed
@@ -446,6 +447,19 @@ final class SignerController: SecretHost {
     guard settable(secret) else { return .weak }
     stage.stage(kind, secret)
     return .done
+  }
+
+  /// Keeps a backup password typed on the save page for the save that follows. Characters outside
+  /// 7-bit ASCII arrive as nothing and, like a password the core would refuse, read as weak.
+  private func stageBackup(_ secret: Data) -> SecretOutcome {
+    guard !secret.isEmpty, core?.passphraseAcceptable(secret) == true else { return .weak }
+    stage.stageConfirmed(.backup, secret)
+    return .done
+  }
+
+  /// A page that staged a backup password is gone before the save used it.
+  func discardStaged() {
+    if stage.kind == .backup { stage.clear() }
   }
 
   private func confirmStaged(_ repeated: Data) -> SecretOutcome {
@@ -732,7 +746,10 @@ final class SignerController: SecretHost {
     let open = try requireSession()
     var notice: String?
     while true {
-      guard var passphrase = await askNewPassphrase(core, notice: notice) else {
+      // The save page stages the password; a window asks only when nothing was staged or a retry is needed.
+      var chosen = stage.take(.backup)
+      if chosen == nil { chosen = await askNewPassphrase(core, notice: notice) }
+      guard var passphrase = chosen else {
         return ["status": "cancelled"]
       }
       defer { wipe(&passphrase) }

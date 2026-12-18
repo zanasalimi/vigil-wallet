@@ -472,6 +472,10 @@ class SignerModule : Module() {
         view.placeholder = Placeholder.fromWire(value) ?: Placeholder.New
       }
 
+      Prop("submitSignal") { view: SecretFieldView, value: Int ->
+        view.submitSignal = value
+      }
+
       OnViewDidUpdateProps { view: SecretFieldView ->
         view.host = controller
         view.build()

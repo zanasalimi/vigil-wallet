@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a staged password is for. A confirmed one is only ever handed to that purpose.
-enum StageKind: Equatable { case new, change, second }
+enum StageKind: Equatable { case new, change, second, backup }
 
 enum ConfirmResult: Equatable {
   case matched(StageKind)
@@ -22,6 +22,12 @@ final class SecretStage {
     clear()
     held = secret
     self.kind = kind
+  }
+
+  /// Takes ownership of `secret`, which needs no repeat: the page asked for it once and drew it.
+  func stageConfirmed(_ kind: StageKind, _ secret: Data) {
+    stage(kind, secret)
+    confirmed = true
   }
 
   /// Compares in constant time and wipes `repeat`. A mismatch keeps the first entry.

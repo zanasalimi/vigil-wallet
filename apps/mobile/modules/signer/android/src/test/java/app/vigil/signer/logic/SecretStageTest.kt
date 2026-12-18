@@ -26,6 +26,14 @@ class SecretStageTest {
   }
 
   @Test
+  fun `a secret staged as confirmed is handed over once and only to its own kind`() {
+    stage.stageConfirmed(StageKind.Backup, bytes("correct horse"))
+    assertNull(stage.take(StageKind.New))
+    assertArrayEquals(bytes("correct horse"), stage.take(StageKind.Backup))
+    assertNull(stage.take(StageKind.Backup))
+  }
+
+  @Test
   fun `a confirmed secret is not handed to another purpose`() {
     stage.stage(StageKind.Second, bytes("correct horse"))
     stage.confirm(bytes("correct horse"))

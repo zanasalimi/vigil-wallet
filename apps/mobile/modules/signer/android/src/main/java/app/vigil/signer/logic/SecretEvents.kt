@@ -15,6 +15,12 @@ enum class SecretPurpose(val wire: String) {
 
   /** The current password, then a new one twice: all three entries and the change in one field. */
   Replace("replace"),
+
+  /**
+   * The password of a backup file, typed on the page that saves it. It is staged here and used by
+   * the save that follows; the page draws the meter from the score the field reports.
+   */
+  BackupFile("backup_file"),
   ;
 
   /** The steps where a new password is chosen show the rule lines and the strength meter. */
@@ -94,8 +100,11 @@ fun submittingEvent(submitting: Boolean): Map<String, Any> = mapOf("submitting" 
 
 /** Whether the field is empty, and only for the steps whose Next button needs it. */
 fun stateEvent(purpose: SecretPurpose, empty: Boolean): Map<String, Any>? =
-  if (purpose == SecretPurpose.Set || purpose == SecretPurpose.ConfirmSet || purpose == SecretPurpose.Second) {
+  if (purpose == SecretPurpose.Set || purpose == SecretPurpose.ConfirmSet || purpose == SecretPurpose.Second || purpose == SecretPurpose.BackupFile) {
     mapOf("empty" to empty)
   } else {
     null
   }
+
+/** The backup password's strength, 0 to 4: all the page learns about what was typed. */
+fun scoreEvent(score: Int): Map<String, Any> = mapOf("empty" to (score == 0), "score" to score)

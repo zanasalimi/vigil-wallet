@@ -34,6 +34,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import app.vigil.signer.logic.AttemptSchedule
+import app.vigil.signer.logic.BackupMeter
 import app.vigil.signer.logic.InputMethod
 import app.vigil.signer.logic.KeyboardCheck
 import app.vigil.signer.logic.PasswordCheck
@@ -102,6 +103,8 @@ internal class SecretField(
   private val encoding: SecretEncoding = SecretEncoding.Password,
   private val onSubmit: (ByteArray) -> Unit,
   private val onEmptyChanged: (Boolean) -> Unit = { },
+  /** The backup password's strength, 0 to 4, each time the entry changes. */
+  private val onScore: ((Int) -> Unit)? = null,
   private val inline: Boolean = false,
   private val repeat: Boolean = false,
   private val different: Boolean = false,
@@ -374,6 +377,7 @@ internal class SecretField(
             }
             // The lock screen's eyes follow the length, natively; the characters stay in this field.
             if (this@Entry === first && purpose == SecretPurpose.Unlock && !clearing) unlockGaze.typed(s?.length ?: 0)
+            if (this@Entry === first && onScore != null) reportScore(s)
             if (purpose.choosesPassword) {
               removeCallbacks(checkRules)
               postDelayed(checkRules, RULES_DELAY_MILLIS)
@@ -471,6 +475,20 @@ internal class SecretField(
     val canSubmit = value && state != FieldState.Busy && state !is FieldState.LockedOut
     submit?.isEnabled = canSubmit
     submit?.alpha = if (canSubmit) 1f else Sizes.DISABLED_ALPHA
+  }
+
+  /** The page's own button was pressed: submit what is typed, as the field's own button would. */
+  fun submit() = submitNow()
+
+  private fun reportScore(editable: Editable?) {
+    val length = editable?.length ?: 0
+    val chars = CharArray(length)
+    if (editable != null) TextUtils.getChars(editable, 0, length, chars, 0)
+    try {
+      onScore?.invoke(BackupMeter.score(chars, length))
+    } finally {
+      chars.fill('\u0000')
+    }
   }
 
   private fun submitNow() {

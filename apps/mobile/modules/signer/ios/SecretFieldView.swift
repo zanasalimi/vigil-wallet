@@ -12,6 +12,8 @@ protocol SecretHost: SecretRules {
   /// Changes the open persona's password from `current` to `next`. The field wipes both afterwards.
   func replacePassword(current: Data, next: Data) async -> SecretOutcome
   func attemptGate() -> AttemptGate
+  /// Drops a password the page staged but the save never took.
+  func discardStaged()
 }
 
 /// `VigilSecretField`: the password field embedded in a React Native screen. JavaScript chooses
@@ -29,11 +31,18 @@ final class SecretFieldView: ExpoView {
   var repeatsPassword = false
   var differentRule = false
   var placeholderKey: Placeholder = .new
+  /// The page's own button asks for the submit by raising this; the field has no button then.
+  var submitSignal = 0 {
+    didSet {
+      guard submitSignal != oldValue, submitSignal > 0 else { return }
+      MainActor.assumeIsolated { model?.submitFromButton() }
+    }
+  }
 
   private let container = SecureContainerView()
   private var hosting: UIHostingController<SecretFieldContent>?
   private var model: SecretFieldModel?
-  private var built: (SecretPurpose, SubmitLabel, Bool, Bool, Placeholder)?
+  private var built: (SecretPurpose, SubmitLabel?, Bool, Bool, Placeholder)?
   private var observer: NSObjectProtocol?
 
   required init(appContext: AppContext? = nil) {
@@ -56,7 +65,10 @@ final class SecretFieldView: ExpoView {
   /// Builds the field once both props and the host are known, and again only if a prop changes.
   @MainActor
   func build() {
-    guard let purpose, let submitLabel, let host else { return }
+    guard let purpose, let host else { return }
+    let backup = purpose == .backupFile
+    // Only the backup page has no button of its own: the page's button raises `submitSignal`.
+    guard backup || submitLabel != nil else { return }
     let replacing = purpose == .replace
     let repeats = repeatsPassword || replacing
     let different = differentRule
@@ -66,7 +78,8 @@ final class SecretFieldView: ExpoView {
     hosting?.view.removeFromSuperview()
 
     let model = SecretFieldModel(
-      purpose: purpose, label: placeholder(for: purpose, key: placeholderKey), submitTitle: submitLabel.text, rules: host,
+      purpose: purpose, label: placeholder(for: purpose, key: placeholderKey), submitTitle: backup ? nil : submitLabel?.text,
+      encoding: backup ? .ascii : .password, rules: host,
       gate: { [weak host] in
         // Choosing a new password guesses nothing, and before a wallet exists there is no record
         // to wait on, so only the steps that check an existing password wait out a lock-out.
@@ -97,13 +110,15 @@ final class SecretFieldView: ExpoView {
       self?.onResult(outcome.event)
       self?.onSubmitting(submittingEvent(false))
       // A failure on the pair is the screen's to word, so the person sees one message, not two.
+      if backup && outcome == .weak { return .message(Copy.backupWeak) }
       return repeats && outcome == .failed ? .idle : fieldState(for: outcome)
     }
     // The lock screen's eyes follow the length, natively; the characters stay in the field.
     if purpose == .unlock { model.onLengthChanged = { unlockGaze.typed($0) } }
     model.onEmptyChanged = { [weak self] empty in
-      if let event = stateEvent(purpose, empty: empty) { self?.onState(event) }
+      if !backup, let event = stateEvent(purpose, empty: empty) { self?.onState(event) }
     }
+    if backup { model.onScore = { [weak self] score in self?.onState(scoreEvent(score)) } }
     var again: SecretFieldModel?
     var currentModel: SecretFieldModel?
     if replacing {
@@ -128,12 +143,13 @@ final class SecretFieldView: ExpoView {
     container.contentView.addSubview(controller.view)
     hosting = controller
     self.model = model
-    if let event = stateEvent(purpose, empty: true) { onState(event) }
+    if backup { onState(scoreEvent(0)) } else if let event = stateEvent(purpose, empty: true) { onState(event) }
   }
 
   private func placeholder(for purpose: SecretPurpose, key: Placeholder) -> String {
     if key == .second { return Copy.duressSecondLabel }
     switch purpose {
+    case .backupFile: return Copy.passwordLabel
     case .set, .change, .second, .replace: return Copy.passwordNew
     case .confirmSet: return Copy.passwordRepeat
     default: return Copy.passwordLabel
@@ -145,6 +161,7 @@ final class SecretFieldView: ExpoView {
     if window == nil {
       model?.clearInput()
       model?.hide()
+      if purpose == .backupFile { host?.discardStaged() }
     }
   }
 }

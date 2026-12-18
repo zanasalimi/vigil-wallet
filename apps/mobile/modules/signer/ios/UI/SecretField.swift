@@ -57,6 +57,8 @@ final class SecretFieldModel: ObservableObject {
   /// Receives the bytes of each submit and says what to show next. The model wipes them after.
   var onSubmit: (Data) async -> FieldState
   var onEmptyChanged: (Bool) -> Void = { _ in }
+  /// The backup password's strength, 0 to 4, after every edit. Only a page that draws a meter sets it.
+  var onScore: ((Int) -> Void)?
   /// Set by the input view: reads the UIKit field's text, empties it, or focuses it.
   var readInput: () -> String = { "" }
   var clearInput: () -> Void = {}
@@ -103,6 +105,7 @@ final class SecretFieldModel: ObservableObject {
     clearMessage()
     onTextChanged()
     onLengthChanged(text.count)
+    onScore?(BackupMeter.score(text))
     guard purpose.choosesPassword else { return }
     ruleTask?.cancel()
     ruleTask = Task { [weak self] in
@@ -223,7 +226,9 @@ final class SecretFieldModel: ObservableObject {
     }
     Task { [weak self] in
       guard let self else { return }
-      guard var bytes = self.encoding == .password ? self.rules?.normalise(text) : Data(text.utf8) else {
+      // Characters outside 7-bit ASCII give an empty result, which the backup rules refuse.
+      let typed = text.allSatisfy(\.isASCII) ? Data(text.utf8) : Data()
+      guard var bytes = self.encoding == .password ? self.rules?.normalise(text) : typed else {
         self.apply(.message(Copy.passwordFailed))
         return
       }

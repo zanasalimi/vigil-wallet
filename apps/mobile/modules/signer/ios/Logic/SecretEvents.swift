@@ -13,6 +13,9 @@ enum SecretPurpose: String, CaseIterable {
   case confirm
   /// The current password, then a new one twice: all three entries and the change in one field.
   case replace
+  /// The password of a backup file, typed on the page that saves it. It is staged here and used by
+  /// the save that follows; the page draws the meter from the score the field reports.
+  case backupFile = "backup_file"
 
   /// The steps where a new password is chosen show the rule lines and the strength meter.
   var choosesPassword: Bool { self == .set || self == .change || self == .second || self == .replace }
@@ -56,5 +59,8 @@ func submittingEvent(_ submitting: Bool) -> [String: Any] { ["submitting": submi
 
 /// Whether the field is empty, and only for the steps whose Next button needs it.
 func stateEvent(_ purpose: SecretPurpose, empty: Bool) -> [String: Any]? {
-  [.set, .confirmSet, .second].contains(purpose) ? ["empty": empty] : nil
+  [.set, .confirmSet, .second, .backupFile].contains(purpose) ? ["empty": empty] : nil
 }
+
+/// The backup password's strength, 0 to 4: all the page learns about what was typed.
+func scoreEvent(_ score: Int) -> [String: Any] { ["empty": score == 0, "score": score] }
