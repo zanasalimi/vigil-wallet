@@ -8,7 +8,7 @@ enum GuardianOutcome { case confirm, decline }
 struct ConfirmGuardianView: View {
   /// The same window asks three questions about an address: a guardian, the main phone, or a vault to forget or remove.
   enum Words {
-    case guardian, owner, forget, remove
+    case guardian, owner, forget, remove, importKey
 
     var title: String {
       switch self {
@@ -16,6 +16,7 @@ struct ConfirmGuardianView: View {
       case .owner: return Copy.ownerTitle
       case .forget: return Copy.forgetTitle
       case .remove: return Copy.removeTitle
+      case .importKey: return Copy.importConfirmTitle
       }
     }
     var body: String {
@@ -24,6 +25,7 @@ struct ConfirmGuardianView: View {
       case .owner: return Copy.ownerBody
       case .forget: return Copy.forgetBody
       case .remove: return Copy.removeBody
+      case .importKey: return Copy.importConfirmBody
       }
     }
     var confirm: String {
@@ -32,9 +34,16 @@ struct ConfirmGuardianView: View {
       case .owner: return Copy.ownerConfirm
       case .forget: return Copy.forgetConfirm
       case .remove: return Copy.removeConfirm
+      case .importKey: return Copy.importConfirm
       }
     }
-    var decline: String { self == .forget || self == .remove ? Copy.forgetDecline : Copy.guardianDecline }
+    var decline: String {
+      switch self {
+      case .forget, .remove: return Copy.forgetDecline
+      case .importKey: return Copy.importDecline
+      case .guardian, .owner: return Copy.guardianDecline
+      }
+    }
     /// Forgetting and removing end something, so the confirm button is red.
     var destructive: Bool { self == .forget || self == .remove }
   }

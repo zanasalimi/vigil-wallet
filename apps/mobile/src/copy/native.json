@@ -378,6 +378,31 @@
     "kotlin": "OWNER_CONFIRM",
     "swift": "ownerConfirm"
   },
+  "import_key.presence_title": {
+    "text": "Enter your password to add a key",
+    "kotlin": "PASSWORD_IMPORT_KEY_TITLE",
+    "swift": "passwordImportKeyTitle"
+  },
+  "import_key.confirm_title": {
+    "text": "Import this wallet?",
+    "kotlin": "IMPORT_CONFIRM_TITLE",
+    "swift": "importConfirmTitle"
+  },
+  "import_key.confirm_body": {
+    "text": "This is the address the key opens. Check it is the one you expect. Vigil keeps the key on this phone only.",
+    "kotlin": "IMPORT_CONFIRM_BODY",
+    "swift": "importConfirmBody"
+  },
+  "import_key.confirm": {
+    "text": "Import",
+    "kotlin": "IMPORT_CONFIRM",
+    "swift": "importConfirm"
+  },
+  "import_key.confirm_decline": {
+    "text": "Cancel",
+    "kotlin": "IMPORT_DECLINE",
+    "swift": "importDecline"
+  },
   "vault.forget_title": {
     "text": "Forget this vault?",
     "kotlin": "FORGET_TITLE",

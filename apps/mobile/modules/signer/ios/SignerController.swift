@@ -1022,13 +1022,14 @@ final class SignerController: SecretHost, PhraseHost {
     } else {
       try storage.update([.store(of: slot): store])
     }
+    // The restored names stay in memory until the sealed write has happened, so a failed write is tried again.
+    if slot == .a, case .list = BookSection.wallets(next ?? document) { restoredWalletList = nil }
   }
 
   /// `document` with a fresh wallet list when it has a readable book and no list yet; nil when nothing is to be added.
   private func withNewWalletList(_ open: CoreSession, _ document: Data) throws -> Data? {
     guard BookSection.wallets(document) == .absent, case let .book(book) = BookSection.read(document) else { return nil }
     let restored = open.slot() == .a ? restoredWalletList : nil
-    restoredWalletList = nil
     guard let created = try? open.walletListCreate(book: book, restored: restored) else { return nil }
     return try BookSection.write(document, book: book, inserts: BookSection.inserts(document), wallets: created.list)
   }
@@ -1525,19 +1526,21 @@ final class SignerController: SecretHost, PhraseHost {
     } catch {
       return ("failed", nil, nil)
     }
+    // Adding a key is a sensitive act, so the password is asked before the key window opens.
+    guard await askCurrentPassword(Copy.passwordImportKeyTitle) else { return ("cancelled", nil, nil) }
     var outcome: (status: String, handle: String?, address: String?) = ("cancelled", nil, nil)
     let spec = SecretWindowSpec(
       title: Copy.importKeyTitle, body: Copy.importKeyBody, label: Copy.importKeyLabel, purpose: .importKey,
       encoding: .ascii)
     _ = await askSecret(spec, counted: false) { [self] typed in
-      outcome = importPreview(typed)
+      outcome = await importPreview(typed)
       return .accepted
     }
     UIPasteboard.general.items = []
     return outcome
   }
 
-  private func importPreview(_ typed: Data) -> (status: String, handle: String?, address: String?) {
+  private func importPreview(_ typed: Data) async -> (status: String, handle: String?, address: String?) {
     guard var key = ImportKeyText.parse(typed) else { return ("invalid", nil, nil) }
     let address: String
     do {
@@ -1555,6 +1558,11 @@ final class SignerController: SecretHost, PhraseHost {
     } catch {
       wipe(&key)
       return ("failed", nil, nil)
+    }
+    // The address is shown in a window the app cannot answer, so what is imported is what the user saw.
+    guard await askAbout(address, .importKey) else {
+      wipe(&key)
+      return ("cancelled", nil, nil)
     }
     var random = [UInt8](repeating: 0, count: 16)
     guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else {

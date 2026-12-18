@@ -187,6 +187,13 @@ enum Copy {
   static let ownerTitle = "Is this your main phone?"
   static let ownerBody = "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does."
   static let ownerConfirm = "It's my main phone"
+
+  static let passwordImportKeyTitle = "Enter your password to add a key"
+  static let importConfirmTitle = "Import this wallet?"
+  static let importConfirmBody = "This is the address the key opens. Check it is the one you expect. Vigil keeps the key on this phone only."
+  static let importConfirm = "Import"
+  static let importDecline = "Cancel"
+
   static let forgetTitle = "Forget this vault?"
   static let forgetBody = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
   static let forgetConfirm = "Forget"

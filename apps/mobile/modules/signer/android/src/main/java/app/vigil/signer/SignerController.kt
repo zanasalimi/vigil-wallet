@@ -1099,6 +1099,8 @@ class SignerController(
       } else {
         vault.writePersona(open.slot(), migrated, store)
       }
+      // The restored names stay in memory until the sealed write has happened, so a failed write is tried again.
+      if (open.slot() == SlotLetter.A && BookSection.wallets(next ?: document) is BookSection.StoredWallets.List) restoredWalletList = null
       next?.wipe()
     } finally {
       document.wipe()
@@ -1110,7 +1112,6 @@ class SignerController(
     if (BookSection.wallets(document) != BookSection.StoredWallets.Absent) return null
     val book = (BookSection.read(document) as? BookSection.Stored.Book)?.book ?: return null
     val restored = if (open.slot() == SlotLetter.A) restoredWalletList else null
-    restoredWalletList = null
     val created = try {
       open.walletListCreate(book, restored)
     } catch (failure: WalletFailure) {
@@ -1638,6 +1639,9 @@ class SignerController(
       } catch (failure: WalletFailure) {
         return@withLock ImportBegin.Refused(if (failure.code == WalletFailureCode.Locked) "locked" else "failed")
       }
+      // Adding a key is a sensitive act, so the password is asked before the key window opens.
+      val slot = session?.slot() ?: return@withLock ImportBegin.Refused("locked")
+      if (!askCurrentPassword(slot, Copy.PASSWORD_IMPORT_KEY_TITLE)) return@withLock ImportBegin.Refused("cancelled")
       var result: ImportBegin = ImportBegin.Refused("cancelled")
       try {
         askPassword(SecretWindowSpec(Copy.IMPORT_KEY_TITLE, Copy.IMPORT_KEY_BODY, Copy.IMPORT_KEY_LABEL, SecretPurpose.ImportKey, SubmitLabel.Continue, SecretEncoding.Ascii)) { typed ->
@@ -1666,6 +1670,11 @@ class SignerController(
           else -> "failed"
         },
       )
+    }
+    // The address is shown in a window the app cannot answer, so what is imported is what the user saw.
+    if (!askAboutAddress(address, GuardianWords.Import)) {
+      key.wipe()
+      return ImportBegin.Refused("cancelled")
     }
     val handle = Encoding.toHex(ByteArray(HANDLE_BYTES).also(random::nextBytes))
     importHold = ImportHold(handle, key, address)

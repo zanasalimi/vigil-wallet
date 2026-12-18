@@ -162,6 +162,13 @@ internal object Copy {
   const val OWNER_TITLE = "Is this your main phone?"
   const val OWNER_BODY = "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does."
   const val OWNER_CONFIRM = "It's my main phone"
+
+  const val PASSWORD_IMPORT_KEY_TITLE = "Enter your password to add a key"
+  const val IMPORT_CONFIRM_TITLE = "Import this wallet?"
+  const val IMPORT_CONFIRM_BODY = "This is the address the key opens. Check it is the one you expect. Vigil keeps the key on this phone only."
+  const val IMPORT_CONFIRM = "Import"
+  const val IMPORT_DECLINE = "Cancel"
+
   const val FORGET_TITLE = "Forget this vault?"
   const val FORGET_BODY = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."
   const val FORGET_CONFIRM = "Forget"
