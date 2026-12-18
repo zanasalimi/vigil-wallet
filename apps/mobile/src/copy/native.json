@@ -94,8 +94,8 @@
   "password.guarded_body": "Changing a vault needs your password, not only a tap.",
   "password.forget_title": "Enter your password to forget this vault",
   "password.remove_wallet_title": "Enter your password to remove this wallet",
-  "import_key.title": "Add a private key",
-  "import_key.body": "Paste or type the key. Vigil keeps it on this phone and clears the clipboard.",
+  "import_key.title": "Enter the private key",
+  "import_key.body": "64 characters, 0 to 9 and a to f, with or without 0x.",
   "import_key.label": "Private key",
   "password.guardian_words_title": "Enter your password to see your guardian words",
   "duress.second_title": "Second password",
@@ -384,12 +384,12 @@
     "swift": "passwordImportKeyTitle"
   },
   "import_key.confirm_title": {
-    "text": "Import this wallet?",
+    "text": "This is the wallet it would add",
     "kotlin": "IMPORT_CONFIRM_TITLE",
     "swift": "importConfirmTitle"
   },
   "import_key.confirm_body": {
-    "text": "This is the address the key opens. Check it is the one you expect. Vigil keeps the key on this phone only.",
+    "text": "Check it is the one you expect. Vigil keeps the key on this phone only.",
     "kotlin": "IMPORT_CONFIRM_BODY",
     "swift": "importConfirmBody"
   },
@@ -1079,7 +1079,7 @@
     "kotlin": "OVERLAY_BODY",
     "swift": "overlayBody"
   },
-  "refusal.eth_sign_unsupported": "Vigil never signs eth_sign. This kind of signature can approve anything without showing what.",
+  "refusal.eth_sign_unsupported": "Vigil never signs eth_sign. This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.",
   "refusal.binary_message": "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
   "refusal.hash_shaped_message": "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
   "refusal.empty_message": "This message is empty, so there is nothing to sign.",
@@ -1089,7 +1089,7 @@
   "refusal.domain_incomplete": "Missing details. The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
   "refusal.domain_unexpected_field": "This signature carries a field Vigil doesn't expect in its header. Vigil won't sign what it can't fully explain.",
   "refusal.chain_id_mismatch": "Wrong network. This transaction is for a different chain than the request said.",
-  "refusal.unknown_chain": "Vigil doesn't support this network.",
+  "refusal.unknown_chain": "Vigil doesn't know this network, so it can't check the request.",
   "refusal.pre_eip155": "Old transaction format. It can be replayed on other networks.",
   "refusal.eip7702_not_allowed": "Account delegation isn't allowed. This would hand control of your account to another contract.",
   "refusal.unsupported_transaction_type": "Vigil can't read this kind of transaction.",

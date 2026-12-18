@@ -79,8 +79,8 @@ enum Copy {
   static let passwordForgetTitle = "Enter your password to forget this vault"
   static let passwordRemoveWalletTitle = "Enter your password to remove this wallet"
 
-  static let importKeyTitle = "Add a private key"
-  static let importKeyBody = "Paste or type the key. Vigil keeps it on this phone and clears the clipboard."
+  static let importKeyTitle = "Enter the private key"
+  static let importKeyBody = "64 characters, 0 to 9 and a to f, with or without 0x."
   static let importKeyLabel = "Private key"
 
   static let passwordGuardianWordsTitle = "Enter your password to see your guardian words"
@@ -189,8 +189,8 @@ enum Copy {
   static let ownerConfirm = "It's my main phone"
 
   static let passwordImportKeyTitle = "Enter your password to add a key"
-  static let importConfirmTitle = "Import this wallet?"
-  static let importConfirmBody = "This is the address the key opens. Check it is the one you expect. Vigil keeps the key on this phone only."
+  static let importConfirmTitle = "This is the wallet it would add"
+  static let importConfirmBody = "Check it is the one you expect. Vigil keeps the key on this phone only."
   static let importConfirm = "Import"
   static let importDecline = "Cancel"
 
@@ -371,7 +371,7 @@ enum Copy {
   static let overlayBody = "Close it, or turn off screen overlays for it in Settings, then try again."
 
   static let reasonCopy: [String: String] = [
-    "eth_sign_unsupported": "Vigil never signs eth_sign. This kind of signature can approve anything without showing what.",
+    "eth_sign_unsupported": "Vigil never signs eth_sign. This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.",
     "binary_message": "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
     "hash_shaped_message": "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
     "empty_message": "This message is empty, so there is nothing to sign.",
@@ -381,7 +381,7 @@ enum Copy {
     "domain_incomplete": "Missing details. The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
     "domain_unexpected_field": "This signature carries a field Vigil doesn't expect in its header. Vigil won't sign what it can't fully explain.",
     "chain_id_mismatch": "Wrong network. This transaction is for a different chain than the request said.",
-    "unknown_chain": "Vigil doesn't support this network.",
+    "unknown_chain": "Vigil doesn't know this network, so it can't check the request.",
     "pre_eip155": "Old transaction format. It can be replayed on other networks.",
     "eip7702_not_allowed": "Account delegation isn't allowed. This would hand control of your account to another contract.",
     "unsupported_transaction_type": "Vigil can't read this kind of transaction.",

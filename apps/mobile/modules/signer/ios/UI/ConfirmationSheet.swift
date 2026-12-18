@@ -689,7 +689,7 @@ struct ConfirmationSheetView: View {
       case .intent:
         holdControl(enabled: false)
       case .blocked:
-        Banner(kind: .danger, title: Copy.signingBlocked, message: blockedReason)
+        Banner(kind: .danger, title: Copy.signingBlocked, message: Copy.blockedBody)
       case .revertGate:
         Button(Copy.signAnyway) { model.signAnyway() }
           .buttonStyle(PillButtonStyle(kind: .dangerSoft))
@@ -708,11 +708,6 @@ struct ConfirmationSheetView: View {
           .frame(maxWidth: .infinity)
       }
     }
-  }
-
-  /// The first red reason says why in the user's terms; the generic line covers the rest.
-  private var blockedReason: String {
-    SheetFacts.warnings(model.sheet).first { $0.severity == .red }?.text ?? Copy.blockedBody
   }
 
   /// White for a clear request; red and "Hold to sign anyway" when the checks could not be sure.

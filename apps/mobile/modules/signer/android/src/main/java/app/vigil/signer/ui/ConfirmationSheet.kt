@@ -756,13 +756,6 @@ internal class ConfirmationSheet(
     ) { if (controller.holdCompleted()) events.trySend(SheetEvent.RequestPresence) }.testId("sign-hold")
   }
 
-  /** The first red reason says why in the user's terms; the generic line covers the rest. */
-  private fun blockedReason(): String =
-    SheetFacts.warnings(model, blocked = true, overlay = false, deviceWarning = false)
-      .firstOrNull { it.severity == LineSeverity.Red }
-      ?.let(::reasonText)
-      ?: Copy.BLOCKED_BODY
-
   /** Same view, new label: replacing it would drop the user's screen-reader focus. */
   private fun showTwoStepLabel(armed: Boolean, announce: Boolean) {
     val changed = armed != armedShown

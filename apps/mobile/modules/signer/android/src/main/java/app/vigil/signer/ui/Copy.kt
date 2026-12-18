@@ -70,8 +70,8 @@ internal object Copy {
   const val PASSWORD_FORGET_TITLE = "Enter your password to forget this vault"
   const val PASSWORD_REMOVE_WALLET_TITLE = "Enter your password to remove this wallet"
 
-  const val IMPORT_KEY_TITLE = "Add a private key"
-  const val IMPORT_KEY_BODY = "Paste or type the key. Vigil keeps it on this phone and clears the clipboard."
+  const val IMPORT_KEY_TITLE = "Enter the private key"
+  const val IMPORT_KEY_BODY = "64 characters, 0 to 9 and a to f, with or without 0x."
   const val IMPORT_KEY_LABEL = "Private key"
 
   const val PASSWORD_GUARDIAN_WORDS_TITLE = "Enter your password to see your guardian words"
@@ -164,8 +164,8 @@ internal object Copy {
   const val OWNER_CONFIRM = "It's my main phone"
 
   const val PASSWORD_IMPORT_KEY_TITLE = "Enter your password to add a key"
-  const val IMPORT_CONFIRM_TITLE = "Import this wallet?"
-  const val IMPORT_CONFIRM_BODY = "This is the address the key opens. Check it is the one you expect. Vigil keeps the key on this phone only."
+  const val IMPORT_CONFIRM_TITLE = "This is the wallet it would add"
+  const val IMPORT_CONFIRM_BODY = "Check it is the one you expect. Vigil keeps the key on this phone only."
   const val IMPORT_CONFIRM = "Import"
   const val IMPORT_DECLINE = "Cancel"
 
@@ -312,7 +312,7 @@ internal object Copy {
   const val OVERLAY_BODY = "Close it, or turn off screen overlays for it in Settings, then try again."
 
   val reasons: Map<String, String> = mapOf(
-    "eth_sign_unsupported" to "Vigil never signs eth_sign. This kind of signature can approve anything without showing what.",
+    "eth_sign_unsupported" to "Vigil never signs eth_sign. This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.",
     "binary_message" to "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
     "hash_shaped_message" to "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
     "empty_message" to "This message is empty, so there is nothing to sign.",
@@ -322,7 +322,7 @@ internal object Copy {
     "domain_incomplete" to "Missing details. The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
     "domain_unexpected_field" to "This signature carries a field Vigil doesn't expect in its header. Vigil won't sign what it can't fully explain.",
     "chain_id_mismatch" to "Wrong network. This transaction is for a different chain than the request said.",
-    "unknown_chain" to "Vigil doesn't support this network.",
+    "unknown_chain" to "Vigil doesn't know this network, so it can't check the request.",
     "pre_eip155" to "Old transaction format. It can be replayed on other networks.",
     "eip7702_not_allowed" to "Account delegation isn't allowed. This would hand control of your account to another contract.",
     "unsupported_transaction_type" to "Vigil can't read this kind of transaction.",
