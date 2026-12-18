@@ -12,8 +12,6 @@ import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Enter } from '../../components/Enter';
 import { Icon } from '../../components/Icon';
-import { identiconSmall } from '../../components/metrics';
-import { Identicon } from '../../components/Identicon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Row } from '../../components/Row';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -276,7 +274,6 @@ export function RecipientStep({
         {known !== null && ready !== null ? (
           <View style={styles.result} testID="recipient-status" {...liveRegion('polite')}>
             <Announce message={sendCopy.status.known(known.name, known.times)} />
-            <Identicon address={ready.address} size={identiconSmall} />
             <AppText variant="callout" style={styles.grow}>
               {sendCopy.status.known(known.name, known.times)}
             </AppText>
@@ -367,7 +364,6 @@ export function RecipientStep({
                     variant="contact"
                     title={person.name ?? shortAddress(person.address)}
                     subtitle={`${shortAddress(person.address)} \u00b7 ${person.when}`}
-                    leading={<Identicon address={person.address} />}
                     onPress={() => {
                       setWantsOn(true);
                       onChangeText(person.address);
@@ -394,7 +390,6 @@ export function RecipientStep({
                       shortAddress(contact.address),
                       contact.sends ?? 0,
                     )}
-                    leading={<Identicon address={contact.address} />}
                     onPress={() => {
                       setWantsOn(true);
                       onChangeText(contact.address);

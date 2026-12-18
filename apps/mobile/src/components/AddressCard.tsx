@@ -4,8 +4,6 @@ import { shortAddress } from '../approvals/rows';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
-import { Identicon } from './Identicon';
-import { identiconSmall } from './metrics';
 
 // The kit's card row is 60 points tall inside 6 points of padding.
 const rowHeight = 60 + 6 * 2;
@@ -21,7 +19,7 @@ export interface AddressCardProps {
 }
 
 /**
- * One address on a card: a dot identicon, the address shortened and a small copy button. The
+ * One address on a card: the address shortened and a small copy button. The
  * card is read as one line with the whole address, so a screen reader never says half of it.
  */
 export function AddressCard({
@@ -34,7 +32,6 @@ export function AddressCard({
   return (
     <View testID={testID} style={styles.card}>
       <View accessible accessibilityLabel={`Address ${address}. ${note}`} style={styles.identity}>
-        <Identicon address={address} size={identiconSmall} />
         <View style={styles.text}>
           <AppText variant="row-title" weight="600" numberOfLines={1} style={styles.figures}>
             {shortAddress(address)}

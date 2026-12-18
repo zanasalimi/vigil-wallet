@@ -159,14 +159,12 @@ describe('RecipientStep cautions', () => {
     expect(screen.getByTestId('send-continue')).toBeEnabled();
   });
 
-  it('shows a known recipient with the number of times and an identicon', async () => {
+  it('shows a known recipient with the number of times and no identicon', async () => {
     await render(
       setup({ text: ana, state: ready({ status: { kind: 'known', name: 'Ana', times: 4 } }) }).view,
     );
     expect(screen.getByText('Ana · sent 4 times')).toBeOnTheScreen();
-    expect(
-      screen.getAllByTestId('identicon', { includeHiddenElements: true }).length,
-    ).toBeGreaterThan(0);
+    expect(screen.queryByTestId('identicon', { includeHiddenElements: true })).toBeNull();
   });
 
   it('asks for a tick before a lookalike can be used and marks the differing characters', async () => {

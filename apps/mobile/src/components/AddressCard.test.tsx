@@ -6,7 +6,7 @@ import { AddressCard } from './AddressCard';
 const address = '0x2b7E4c91aD03F5e8b6C1d9A47e0F3B8c5D2a61E9';
 
 describe('AddressCard', () => {
-  it('shows the short address, the note under it and an identicon', async () => {
+  it('shows the short address, the note under it and no identicon', async () => {
     await render(
       <AddressCard
         address={address}
@@ -17,7 +17,7 @@ describe('AddressCard', () => {
     );
     expect(screen.getByText('0x2b7E…61E9')).toBeOnTheScreen();
     expect(screen.getByText('Same address on every network')).toBeOnTheScreen();
-    expect(screen.getByTestId('identicon', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByTestId('identicon', { includeHiddenElements: true })).toBeNull();
   });
 
   it('is read as one line with the whole address, not the shortened one', async () => {
