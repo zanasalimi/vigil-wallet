@@ -269,7 +269,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       const now = deps.nowMs();
       if (alert.level === 'red' && alert.role === 'spender') {
         const chain = deps.chains().find((item) => item.id === alert.chainId);
-        const account = firstAccount(deps.persona.get(), alert.chainId);
+        const account = accountOf(deps.persona.get(), alert);
         if (chain !== undefined && account !== null) {
           const factory =
             deps.exposure ??
@@ -322,9 +322,13 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   };
 }
 
-function firstAccount(persona: PersonaData, chainId: number): Address | null {
+/** The account of the wallet an alert is about, read from that wallet's own approvals; null when it is not known. */
+function accountOf(persona: PersonaData, alert: Alert): Address | null {
+  if (alert.walletId === undefined) return null;
   for (const snapshot of Object.values(persona.approvals)) {
-    if (snapshot.chainId === chainId) return snapshot.account;
+    if (snapshot.chainId === alert.chainId && snapshot.walletId === alert.walletId) {
+      return snapshot.account;
+    }
   }
   return null;
 }

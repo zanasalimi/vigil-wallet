@@ -1,5 +1,7 @@
 import type { Address } from 'viem';
 
+import type { WalletId } from '../../modules/signer';
+
 export const approvalStandards = [
   'erc20',
   'erc721',
@@ -55,6 +57,8 @@ export const maxStoredRecords = 512;
 export interface ApprovalsSnapshot {
   chainId: number;
   account: Address;
+  /** The wallet the scan was for. Absent in snapshots stored before wallets were told apart. */
+  walletId?: WalletId;
   records: ApprovalRecord[];
   risk: SpenderRisk[];
   /** The last block the scan covered; the next request starts after it. */

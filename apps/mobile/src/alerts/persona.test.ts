@@ -1,3 +1,7 @@
+import type { WalletId } from '../../modules/signer';
+import { walletIdOf } from '../../test/fakes/wallets';
+import type { Address } from 'viem';
+
 import type { Flag } from '../api/flags';
 import { fakeMatcher } from '../../test/fakes/matcher';
 import { emptyPersona, type PersonaData } from '../store/persona';
@@ -83,6 +87,53 @@ describe('watchViewOf', () => {
 
   it('is empty for a persona with nothing', () => {
     expect(watchViewOf(emptyPersona, [])).toEqual({ spenders: [], tokens: [], vaults: [] });
+  });
+});
+
+describe('matchPersona with several wallets', () => {
+  const other = '0x00000000000000000000000000000000000000a2' as const;
+  const walletA = walletIdOf(1);
+  const walletB = walletIdOf(2);
+  const snapshotOf = (account: Address, walletId: WalletId) => ({
+    ...(persona.approvals['1:me'] ?? (null as never)),
+    account,
+    walletId,
+  });
+  const both: PersonaData = {
+    ...persona,
+    approvals: { '1:a': snapshotOf(me, walletA), '1:b': snapshotOf(other, walletB) },
+  };
+  const cache = mergeFlags(emptyInstallFlags, [flag(1)], '1');
+  const run = (data: PersonaData) =>
+    matchPersona({
+      cache,
+      alerts: emptyAlerts,
+      persona: data,
+      vaults: [],
+      match: fakeMatcher,
+      nowMs: 5,
+    });
+
+  it('makes one alert per wallet that approved the flagged spender, each carrying its wallet', () => {
+    const items = run(both).data.items;
+    expect(items.map((alert) => alert.walletId).sort((x, y) => Number(x) - Number(y))).toEqual([
+      walletA,
+      walletB,
+    ]);
+    expect(new Set(items.map((alert) => alert.key)).size).toBe(2);
+  });
+
+  it('makes an alert only for the wallet that approved it', () => {
+    const only: PersonaData = { ...persona, approvals: { '1:b': snapshotOf(other, walletB) } };
+    expect(run(only).data.items.map((alert) => alert.walletId)).toEqual([walletB]);
+  });
+
+  it('leaves the wallet out when the approval was stored before wallets were told apart', () => {
+    const legacy: PersonaData = {
+      ...persona,
+      approvals: { '1:me': persona.approvals['1:me'] ?? (null as never) },
+    };
+    expect(run(legacy).data.items[0]?.walletId).toBeUndefined();
   });
 });
 

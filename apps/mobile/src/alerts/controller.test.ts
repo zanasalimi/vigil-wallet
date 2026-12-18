@@ -3,6 +3,7 @@ import { encodeAbiParameters, type Hex } from 'viem';
 import type { Flag, FlagsResult } from '../api/flags';
 import { createStore } from '../store/store';
 import { emptyPersona, type PersonaData } from '../store/persona';
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeMatcher } from '../../test/fakes/matcher';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
@@ -47,6 +48,7 @@ const withApproval: PersonaData = {
     '11155111:x': {
       chainId: 11155111,
       account: me,
+      walletId: walletIdOf(1),
       records: [
         {
           token,
@@ -279,6 +281,65 @@ describe('handling alerts', () => {
     });
     expect(await controller.acknowledge(key, false)).toBe('resolved');
     expect(persona.get().alerts.items[0]?.state).toBe('resolved');
+  });
+
+  it('reads the exposure of the wallet the alert belongs to, not of another one', async () => {
+    const other = '0x00000000000000000000000000000000000000a2' as const;
+    const first = withApproval.approvals['11155111:x'];
+    if (first === undefined) throw new Error('fixture');
+    const asked: string[] = [];
+    const persona: PersonaData = {
+      ...withApproval,
+      approvals: {
+        ...withApproval.approvals,
+        '11155111:y': { ...first, account: other, walletId: walletIdOf(2) },
+      },
+    };
+    const parts = setup({
+      persona,
+      feed: [ok([flag(1)], '1')],
+    });
+    parts.deps.exposure = (_chain, account) => {
+      asked.push(account);
+      return {
+        confirm: () => Promise.resolve([{ kind: 'gone' }]),
+        balanceOf: () => Promise.resolve(0n),
+      };
+    };
+    const rebuilt = createAlertsController(parts.deps);
+    await rebuilt.refresh('start');
+    const second = parts.persona.get().alerts.items.find((item) => item.walletId === walletIdOf(2));
+    expect(parts.persona.get().alerts.items).toHaveLength(2);
+    await rebuilt.acknowledge(second?.key ?? '', false);
+    expect(asked).toEqual([other]);
+  });
+
+  it('only acknowledges an alert that names no wallet, since there is nothing to read', async () => {
+    const first = withApproval.approvals['11155111:x'];
+    if (first === undefined) throw new Error('fixture');
+    const legacy = {
+      chainId: first.chainId,
+      account: first.account,
+      records: first.records,
+      risk: first.risk,
+      toBlock: first.toBlock,
+      headBlock: first.headBlock,
+      atMs: first.atMs,
+    };
+    const asked: string[] = [];
+    const parts = setup({
+      persona: { ...withApproval, approvals: { '11155111:x': legacy } },
+      feed: [ok([flag(1)], '1')],
+    });
+    parts.deps.exposure = (_chain, account) => {
+      asked.push(account);
+      return { confirm: () => Promise.resolve([]), balanceOf: () => Promise.resolve(0n) };
+    };
+    const rebuilt = createAlertsController(parts.deps);
+    await rebuilt.refresh('start');
+    const key = parts.persona.get().alerts.items[0]?.key ?? '';
+    expect(await rebuilt.acknowledge(key, false)).toBe('acknowledged');
+    expect(asked).toEqual([]);
   });
 
   it('asks first when a red alert still has a live exposure', async () => {

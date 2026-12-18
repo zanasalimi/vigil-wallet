@@ -1,5 +1,7 @@
 import type { Address } from 'viem';
 
+import type { WalletId } from '../../modules/signer';
+
 import type { Flag, FlagFacts } from '../api/flags';
 
 export const alertKinds = [
@@ -30,6 +32,8 @@ export interface Alert {
   chainId: number;
   address: Address;
   role: AlertRole;
+  /** The wallet whose approval this alert is about. Absent for vault alerts and for older records. */
+  walletId?: WalletId;
   /** Tells two alerts of one kind on one address apart; empty for most. */
   nonce: string;
   /** Only for `unlimited_approval`: the token the app was given unlimited access to. */
@@ -128,6 +132,7 @@ export interface AlertDraft {
   chainId: number;
   address: Address;
   role: AlertRole;
+  walletId?: WalletId;
   nonce: string;
   token?: Address;
   flagId: string;

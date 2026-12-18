@@ -239,6 +239,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     const snapshot: ApprovalsSnapshot = {
       chainId,
       account: deps.account,
+      walletId: deps.walletId,
       records: kept,
       risk: entry.risk.filter((item) => kept.some((record) => record.spender === item.spender)),
       toBlock: entry.toBlock,
