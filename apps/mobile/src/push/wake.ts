@@ -1,5 +1,5 @@
 import type { Flag } from '../api/flags';
-import type { SyncOutcome } from '../alerts/cache';
+import { notifyClassOf, type NotifyPreferences, type SyncOutcome } from '../alerts/cache';
 
 const retryAfterMs = 30_000;
 
@@ -8,6 +8,8 @@ export interface WakeDeps {
   sync(): Promise<SyncOutcome>;
   /** The flags the last sync added, read from the shared cache. */
   fresh(): readonly Flag[];
+  /** Which kinds of alert may raise a notification, as the person set them. */
+  preferences(): NotifyPreferences;
   /**
    * Whether anything the last sync fetched concerns this install: the union filter, or any vault
    * flag. Runs in the core on the verified pages, so it needs no persona to be open.
@@ -30,7 +32,9 @@ export async function handleWake(deps: WakeDeps): Promise<void> {
     outcome = await deps.sync();
   }
   if (outcome.kind === 'failed') return;
-  const fresh = deps.fresh();
+  const preferences = deps.preferences();
+  // The sync above has already kept every flag; a switched-off kind only stays quiet.
+  const fresh = deps.fresh().filter((flag) => preferences[notifyClassOf(flag.kind)]);
   if (fresh.length === 0) return;
   if (await deps.matches()) await deps.notify();
 }

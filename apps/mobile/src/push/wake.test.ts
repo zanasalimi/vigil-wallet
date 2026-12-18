@@ -1,5 +1,5 @@
 import type { Flag } from '../api/flags';
-import type { SyncOutcome } from '../alerts/cache';
+import type { NotifyPreferences, SyncOutcome } from '../alerts/cache';
 import { handleWake, type WakeDeps } from './wake';
 
 const flag: Flag = {
@@ -16,13 +16,16 @@ const flag: Flag = {
 function setup(
   outcomes: SyncOutcome[],
   matches: () => Promise<boolean> = () => Promise.resolve(true),
+  preferences: NotifyPreferences = { hack: true, activity: true },
+  kinds: Flag['kind'][] = ['hacked_list'],
 ) {
   const queue = [...outcomes];
   const sleeps: number[] = [];
   const notified: unknown[][] = [];
   const deps: WakeDeps = {
     sync: () => Promise.resolve(queue.shift() ?? { kind: 'failed', reason: 'unavailable' }),
-    fresh: () => [flag],
+    fresh: () => kinds.map((kind, at) => ({ ...flag, id: String(at + 1), kind })),
+    preferences: () => preferences,
     matches,
     notify: (...args: unknown[]) => {
       notified.push(args);
@@ -43,6 +46,19 @@ describe('handleWake', () => {
     const { deps, notified } = setup([good]);
     await handleWake(deps);
     expect(notified).toEqual([[]]);
+  });
+
+  it('stays quiet for a switched-off kind and still speaks for the other', async () => {
+    const off = { hack: false, activity: true };
+    const hacked = setup([good], undefined, off, ['hacked_list']);
+    await handleWake(hacked.deps);
+    expect(hacked.notified).toEqual([]);
+    const vault = setup([good], undefined, off, ['vault_tx_queued']);
+    await handleWake(vault.deps);
+    expect(vault.notified).toEqual([[]]);
+    const mixed = setup([good], undefined, off, ['hacked_list', 'vault_tx_queued']);
+    await handleWake(mixed.deps);
+    expect(mixed.notified).toEqual([[]]);
   });
 
   it('posts nothing when the feed has nothing for this install', async () => {

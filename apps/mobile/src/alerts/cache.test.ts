@@ -8,6 +8,7 @@ import {
   maxCachedFlags,
   maxCachedVaultFlags,
   mergeFlags,
+  notifyClassOf,
   syncFlags,
   type InstallFlags,
   type InstallStorage,
@@ -91,6 +92,23 @@ describe('storage form', () => {
       watcherHead: [{ chainId: 1, blockNumber: 99n }],
     };
     expect(decodeInstallFlags(encodeInstallFlags(withHeads))).toEqual(withHeads);
+  });
+
+  it('round trips the notification choices and defaults a file that has none to on', () => {
+    const off: InstallFlags = { ...emptyInstallFlags, notify: { hack: false, activity: true } };
+    expect(decodeInstallFlags(encodeInstallFlags(off)).notify).toEqual({
+      hack: false,
+      activity: true,
+    });
+    const old = '{"v":1,"cursor":null,"dropped":"0","heads":[],"flags":[]}';
+    expect(decodeInstallFlags(old).notify).toEqual({ hack: true, activity: true });
+  });
+
+  it('sorts a kind into hack or activity, and keeps the choices through a merge', () => {
+    expect(notifyClassOf('proxy_upgrade')).toBe('hack');
+    expect(notifyClassOf('vault_tx_queued')).toBe('activity');
+    const off: InstallFlags = { ...emptyInstallFlags, notify: { hack: false, activity: false } };
+    expect(mergeFlags(off, [flag(1)], '1').notify).toEqual({ hack: false, activity: false });
   });
 
   it.each([['not json'], ['{"v":2}'], ['{"v":1,"flags":"x"}'], ['']])(

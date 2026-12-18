@@ -24,6 +24,24 @@ export interface InstallFlags {
   /** The highest flag id the cache has had to let go of or never saw. */
   droppedThrough: bigint;
   watcherHead: readonly WatcherHead[];
+  /** Which kinds of alert may raise an operating-system notification. The flags are kept either way. */
+  notify: NotifyPreferences;
+}
+
+export interface NotifyPreferences {
+  /** Contract hacks, upgrades and ownership changes: an approval is at risk. */
+  hack: boolean;
+  /** Everything about the person's own vaults. */
+  activity: boolean;
+}
+
+export type NotifyClass = keyof NotifyPreferences;
+
+/** On by default: a lost or unreadable setting must never mean silence. */
+export const defaultNotify: NotifyPreferences = { hack: true, activity: true };
+
+export function notifyClassOf(kind: FlagKind): NotifyClass {
+  return vaultKinds.has(kind) ? 'activity' : 'hack';
 }
 
 export const emptyInstallFlags: InstallFlags = {
@@ -31,6 +49,7 @@ export const emptyInstallFlags: InstallFlags = {
   flags: [],
   droppedThrough: 0n,
   watcherHead: [],
+  notify: defaultNotify,
 };
 
 /** Where the install keeps its cache between launches. Public data, readable after first unlock. */
@@ -113,7 +132,7 @@ export function mergeFlags(
   );
   const droppedThrough = highest > state.droppedThrough ? highest : state.droppedThrough;
   const flags = [...others.slice(cut), ...vault.kept].sort(byId);
-  return { cursor, flags, droppedThrough, watcherHead };
+  return { cursor, flags, droppedThrough, watcherHead, notify: state.notify };
 }
 
 interface StoredFlag {
@@ -133,6 +152,7 @@ interface StoredCache {
   dropped: string;
   heads: { chain: number; block: string }[];
   flags: StoredFlag[];
+  notify?: { hack?: unknown; activity?: unknown };
 }
 
 export function encodeInstallFlags(state: InstallFlags): string {
@@ -144,6 +164,7 @@ export function encodeInstallFlags(state: InstallFlags): string {
       chain: head.chainId,
       block: head.blockNumber.toString(),
     })),
+    notify: state.notify,
     flags: state.flags.map((item) => ({
       id: item.id,
       chain: item.chainId,
@@ -206,6 +227,10 @@ export function decodeInstallFlags(text: string): InstallFlags {
       flags,
       droppedThrough: BigInt(parsed.dropped),
       watcherHead: heads,
+      notify: {
+        hack: parsed.notify?.hack !== false,
+        activity: parsed.notify?.activity !== false,
+      },
     };
   } catch {
     return emptyInstallFlags;

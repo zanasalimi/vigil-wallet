@@ -25,6 +25,7 @@ function deps(overrides: Partial<WakeDeps> = {}) {
         facts: {},
       },
     ],
+    preferences: () => ({ hack: true, activity: true }),
     matches: () => Promise.resolve(true),
     notify: (...args: unknown[]) => {
       notified.push(args);

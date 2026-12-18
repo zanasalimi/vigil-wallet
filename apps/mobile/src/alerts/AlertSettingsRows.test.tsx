@@ -58,10 +58,21 @@ describe('AlertSettingsRows', () => {
     expect(calls).toEqual(['request']);
   });
 
-  it('turning a switch off opens system settings, since the app cannot revoke', async () => {
-    const { calls } = await show('granted');
+  it('turning a switch off is its own choice: nothing is asked and the other stays on', async () => {
+    const { calls, services } = await show('granted');
     await fireEvent(await screen.findByTestId('settings-hack-alerts'), 'checkedChange', false);
-    expect(calls).toEqual(['settings']);
+    expect(calls).toEqual([]);
+    expect(services.alerts.install.get().notify).toEqual({ hack: false, activity: true });
+    expect(screen.getByTestId('settings-hack-alerts')).not.toBeChecked();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
+  });
+
+  it('turning one back on needs no second permission prompt', async () => {
+    const { calls, services } = await show('granted');
+    await fireEvent(await screen.findByTestId('settings-hack-alerts'), 'checkedChange', false);
+    await fireEvent(screen.getByTestId('settings-hack-alerts'), 'checkedChange', true);
+    expect(calls).toEqual([]);
+    expect(services.alerts.install.get().notify.hack).toBe(true);
   });
 
   it('sends the user to system settings once the system will not ask again', async () => {
