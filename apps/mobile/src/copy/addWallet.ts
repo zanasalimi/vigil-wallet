@@ -86,3 +86,37 @@ export const addWalletCopy = {
     defaultName: (n: number) => `Imported ${String(n)}`,
   },
 } as const;
+
+export const renameCopy = {
+  title: 'Rename wallet',
+  save: 'Save',
+  cancel: 'Cancel',
+  unchanged: 'Change the name to save.',
+  saving: 'Saving...',
+  saved: 'Name saved',
+  failed: "Couldn't save the name. Nothing was changed. Try again.",
+} as const;
+
+export const removeCopy = {
+  title: (name: string) => `Remove "${name}"?`,
+  watchTitle: (name: string) => `Stop watching "${name}"?`,
+  derived: "Only your recovery phrase can bring it back. Vigil can't.",
+  imported: "Only its private key can bring it back. Vigil can't.",
+  watch: 'It only stops showing in Vigil. You can add the address again any time.',
+  holdsDerived: (balance: string) => `It holds ${balance}. That money stays there.`,
+  holdsImported: (balance: string) =>
+    `It holds ${balance}. Without its private key, that money can't be reached again.`,
+  remove: 'Remove',
+  removeAndKey: (name: string) => `Remove "${name}" and its key`,
+  stopWatching: 'Stop watching',
+  cancel: 'Cancel',
+  removing: 'Removing...',
+  failed: "Couldn't remove the wallet. Nothing was changed. Try again.",
+  removed: 'Wallet removed',
+  blocked: {
+    ownsVault: (name: string, vault: string) =>
+      `${name} owns ${vault}. It can't be removed while that vault exists.`,
+    lastDerived: 'Keep at least one wallet from your recovery phrase.',
+    pending: 'A transfer from this wallet is still pending. Try again after it confirms.',
+  },
+} as const;

@@ -48,6 +48,8 @@ function ops(overrides: Partial<WalletOps> = {}): WalletOps {
       Promise.resolve({ status: 'added', wallet: added }),
     ),
     importDiscard: jest.fn(() => Promise.resolve()),
+    rename: jest.fn(() => Promise.resolve({ status: 'renamed' } as const)),
+    remove: jest.fn(() => Promise.resolve('removed' as const)),
     ...overrides,
   };
 }

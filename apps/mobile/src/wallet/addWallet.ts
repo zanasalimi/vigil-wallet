@@ -5,11 +5,15 @@ import {
   importKeyBegin,
   importKeyCommit,
   importKeyDiscard,
+  removeWallet,
+  renameWallet,
   type AddWalletResult,
   type CheckWalletNameResult,
   type ImportKeyBeginResult,
   type ImportKeyCommitResult,
   type NameFailure,
+  type RemoveWalletResult,
+  type RenameWalletResult,
   type WalletFailure,
   type WalletKind,
   type WalletId,
@@ -27,6 +31,8 @@ export interface WalletOps {
     name: string,
   ) => Promise<ImportKeyCommitResult>;
   importDiscard: (handle: Parameters<typeof importKeyDiscard>[0]) => Promise<void>;
+  rename: (id: WalletId, name: string) => Promise<RenameWalletResult>;
+  remove: (id: WalletId, pending: boolean) => Promise<RemoveWalletResult>;
 }
 
 export const signerWalletOps: WalletOps = {
@@ -36,6 +42,8 @@ export const signerWalletOps: WalletOps = {
   importBegin: importKeyBegin,
   importCommit: importKeyCommit,
   importDiscard: importKeyDiscard,
+  rename: renameWallet,
+  remove: removeWallet,
 };
 
 type NamePrefix = 'Wallet' | 'Watched' | 'Imported';
