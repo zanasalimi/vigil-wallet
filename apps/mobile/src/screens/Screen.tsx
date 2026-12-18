@@ -33,6 +33,8 @@ export interface ScreenProps {
   /** A screen that opens over the others leaves with Close, as the design shows; the rest go Back. */
   leading?: 'back' | 'close';
   trailing?: ReactNode;
+  /** Fills the left of the bar when there is no back button, for example a status badge. */
+  start?: ReactNode;
   /** Sits in the middle of the bar on a large-title screen, as the kit's status pill does. */
   barCentre?: ReactNode;
   /** Insets the content by the screen gutter, for a screen whose own scroll view does not. */
@@ -53,6 +55,7 @@ export function Screen({
   onBack,
   leading = 'back',
   trailing,
+  start,
   barCentre,
   padded = false,
   heading = 'bar',
@@ -83,7 +86,9 @@ export function Screen({
           {title === undefined && onBack === undefined ? null : (
             <View style={styles.header}>
               <View style={styles.side}>
-                {onBack === undefined ? null : (
+                {onBack === undefined ? (
+                  start
+                ) : (
                   <IconButton
                     icon={leading}
                     label={leading === 'close' ? componentCopy.close : componentCopy.back}

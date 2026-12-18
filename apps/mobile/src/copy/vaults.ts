@@ -3,11 +3,11 @@
 export const vaultTabCopy = {
   title: 'Vault',
   testMode: 'Test mode',
+  newVault: 'New vault',
   segments: {
     label: 'Vaults',
     owned: 'My vaults',
     guarded: 'Guarding',
-    guardedCount: (count: number) => `Guarding · ${String(count)}`,
   },
   slow: {
     explain: 'Getting your vaults...',

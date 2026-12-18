@@ -27,6 +27,23 @@ describe('SegmentedControl', () => {
     expect(screen.getByRole('tab', { name: 'Tokens' })).not.toBeSelected();
   });
 
+  it('shows a count chip and says it in the label, and nothing for zero', async () => {
+    await render(
+      <SegmentedControl
+        options={[
+          { key: 'tokens', label: 'Tokens', count: 0 },
+          { key: 'activity', label: 'Activity', count: 3 },
+        ]}
+        value="tokens"
+        onChange={jest.fn()}
+        label="Home sections"
+      />,
+    );
+    expect(screen.getByRole('tab', { name: 'Activity, 3' })).toBeOnTheScreen();
+    expect(screen.getByTestId('activity-count')).toHaveTextContent('3');
+    expect(screen.queryByTestId('tokens-count')).toBeNull();
+  });
+
   it('colours the selected label for contrast on the indicator', async () => {
     await render(
       <SegmentedControl options={options} value="tokens" onChange={jest.fn()} label="x" />,

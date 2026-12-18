@@ -57,7 +57,15 @@ describe('VaultTabView', () => {
   it('puts the waiting count on the Guarding segment', async () => {
     const queue = [{ nonce: 1n, value: 1n, to: '0xa', readyAt: now + 10 }];
     await setup({ guarded: [guarded('Ana', 'g1', { status: 'waiting', queue })] });
-    expect(screen.getByText('Guarding · 1')).toBeOnTheScreen();
+    expect(screen.getByTestId('guarded-count')).toHaveTextContent('1');
+    expect(screen.getByLabelText('Guarding, 1')).toBeOnTheScreen();
+  });
+
+  it('puts Test mode in the bar and a plus button beside it', async () => {
+    const { props } = await setup();
+    expect(screen.getByText('Test mode')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
+    expect(props.onCreate).toHaveBeenCalled();
   });
 
   it('tells the segment change to the parent', async () => {

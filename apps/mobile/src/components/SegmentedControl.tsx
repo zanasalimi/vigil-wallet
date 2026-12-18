@@ -11,6 +11,8 @@ import { useStretchThumb } from './useStretchThumb';
 export interface SegmentedOption<K extends string> {
   key: K;
   label: string;
+  /** A number shown in a chip after the label, for example items waiting. Zero shows nothing. */
+  count?: number;
   testID?: string;
 }
 
@@ -70,7 +72,11 @@ export function SegmentedControl<K extends string>({
               key={option.key}
               testID={option.testID}
               accessibilityRole="tab"
-              accessibilityLabel={option.label}
+              accessibilityLabel={
+                option.count === undefined || option.count === 0
+                  ? option.label
+                  : `${option.label}, ${String(option.count)}`
+              }
               accessibilityState={{ selected }}
               onPress={() => {
                 if (!selected) select(options.indexOf(option));
@@ -86,6 +92,13 @@ export function SegmentedControl<K extends string>({
               >
                 {option.label}
               </AppText>
+              {option.count === undefined || option.count === 0 ? null : (
+                <View testID={`${option.testID ?? option.key}-count`} style={styles.chip}>
+                  <AppText variant="caption" weight="600" style={styles.chipText}>
+                    {String(option.count)}
+                  </AppText>
+                </View>
+              )}
             </Pressable>
           );
         })}
@@ -112,6 +125,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
     justifyContent: 'center',
+    flexDirection: 'row',
+    gap: theme.space['1.5'],
     minHeight: theme.size['button-sm'],
   },
+  chip: {
+    alignItems: 'center',
+    backgroundColor: theme.color.status.warning,
+    borderRadius: theme.radius.full,
+    justifyContent: 'center',
+    minWidth: theme.space['4.5'],
+    paddingHorizontal: theme.space['1.5'],
+  },
+  chipText: { color: theme.color.action['on-primary'] },
 });

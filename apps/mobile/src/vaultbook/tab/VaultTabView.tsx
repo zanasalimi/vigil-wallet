@@ -10,6 +10,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { VaultRowCard } from '../../components/VaultRowCard';
 import { vaultTabCopy } from '../../copy/vaults';
+import { IconButton } from '../../components/IconButton';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
@@ -240,12 +241,25 @@ export function VaultTabView(props: VaultTabViewProps) {
   })();
 
   return (
-    <Screen title={text.title} heading="large">
+    <Screen
+      title={text.title}
+      heading="large"
+      start={test && snapshot !== null ? <Badge variant="neutral" label={text.testMode} /> : null}
+      trailing={
+        snapshot === null ? null : (
+          <IconButton
+            icon="plus"
+            label={text.newVault}
+            onPress={props.onCreate}
+            testID="vault-new"
+          />
+        )
+      }
+    >
       <ScreenScroll
         {...(props.tabBarHeight === undefined ? {} : { tabBarHeight: props.tabBarHeight })}
       >
         <View style={styles.content}>
-          {test && snapshot !== null ? <Badge variant="neutral" label={text.testMode} /> : null}
           <SegmentedControl
             label={text.segments.label}
             value={segment}
@@ -254,7 +268,8 @@ export function VaultTabView(props: VaultTabViewProps) {
               { key: 'owned', label: text.segments.owned },
               {
                 key: 'guarded',
-                label: waiting > 0 ? text.segments.guardedCount(waiting) : text.segments.guarded,
+                label: text.segments.guarded,
+                count: waiting,
               },
             ]}
           />

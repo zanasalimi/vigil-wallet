@@ -149,3 +149,21 @@ describe('Screen large title', () => {
     expect(screen.getAllByRole('header')).toHaveLength(1);
   });
 });
+
+describe('Screen start', () => {
+  it('fills the left of the bar when there is no back button, and yields to it otherwise', async () => {
+    const first = await render(
+      <Screen title="Vault" start={<Text>Test mode</Text>}>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByText('Test mode')).toBeOnTheScreen();
+    await first.unmount();
+    await render(
+      <Screen title="Vault" onBack={jest.fn()} start={<Text>Test mode</Text>}>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.queryByText('Test mode')).toBeNull();
+  });
+});
