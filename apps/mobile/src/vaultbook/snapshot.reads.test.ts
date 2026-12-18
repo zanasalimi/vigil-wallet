@@ -190,10 +190,11 @@ describe('reading the vaults over a slow public node', () => {
     expect(elapsed).toBeLessThanOrEqual(20_000);
   });
 
-  it('looks the same with a vault as without one: same searches, same persona entries', async () => {
+  it('looks the same with a vault as without one: same requests, same persona entries', async () => {
     const normal = await fourSlots(true);
     const duress = await fourSlots(false);
-    expect(duress.meter.byMethod['codeAt']).toBe(normal.meter.byMethod['codeAt']);
+    expect(duress.meter.byMethod).toEqual(normal.meter.byMethod);
+    expect(duress.meter.calls).toBe(normal.meter.calls);
     expect(Object.keys(duress.deps.persona.get().vaultStarts)).toHaveLength(4);
     expect(Object.keys(normal.deps.persona.get().vaultStarts)).toHaveLength(4);
   });

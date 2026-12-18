@@ -10,7 +10,7 @@ import { findCreationBlock } from '../vaults/creationBlock';
 import { shuffled } from '../vaults/padding';
 import { loadQueue, queueMemoryFor, type QueueLoad } from '../vaults/queue';
 import { recordFor } from '../vaults/slots';
-import type { VaultRecord } from '../vaults/types';
+import { vaultReadSlots, type VaultRecord } from '../vaults/types';
 import { emptyBook } from './bookStore';
 import { vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
@@ -158,19 +158,33 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     return moved;
   }
 
-  async function readSlots(held: readonly HeldVault[]): Promise<boolean> {
+  interface PlannedSlot {
+    chainId: string;
+    safe: string;
+    delay: string;
+    real: boolean;
+  }
+
+  /** The slots to read: the signer's plan, or only the real vaults when the plan is not available. */
+  async function planSlots(held: readonly HeldVault[]): Promise<readonly PlannedSlot[]> {
+    const plan = await deps.vault.bookSlotPlan(String(vaultChainId));
+    return plan.status === 'ok'
+      ? plan.slots
+      : held.map((entry) => ({
+          chainId: entry.vault.vault.chainId,
+          safe: entry.vault.vault.safe,
+          delay: entry.vault.vault.delay,
+          real: true,
+        }));
+  }
+
+  async function readSlots(
+    held: readonly HeldVault[],
+    planned: Promise<readonly PlannedSlot[]>,
+  ): Promise<boolean> {
     const pair = vaultPair(deps.access);
     if (pair === null) return false;
-    const plan = await deps.vault.bookSlotPlan(String(vaultChainId));
-    const slots =
-      plan.status === 'ok'
-        ? plan.slots
-        : held.map((entry) => ({
-            chainId: entry.vault.vault.chainId,
-            safe: entry.vault.vault.safe,
-            delay: entry.vault.vault.delay,
-            real: true,
-          }));
+    const slots = await planned;
     const memory = queueMemoryFor(deps.book);
     let answered = false;
     // Every slot is asked together, in a random order: the requests are the same as one after
@@ -248,22 +262,44 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     });
   }
 
-  async function payerBalances(held: readonly HeldVault[]): Promise<{
+  /**
+   * The fee and the balance of each real payer, padded with pad vaults' addresses to as many
+   * balances as there are slots, in a random order, so a persona with no vault asks for the same.
+   */
+  async function payerBalances(
+    held: readonly HeldVault[],
+    planned: Promise<readonly PlannedSlot[]>,
+  ): Promise<{
     balance: bigint | null;
     perStop: bigint;
   }> {
     const pair = vaultPair(deps.access);
-    if (pair === null || held.length === 0) return { balance: null, perStop: 0n };
+    if (pair === null) return { balance: null, perStop: 0n };
     const fees = await readFees(pair);
     if (fees.kind !== 'unavailable') {
       lastFee = feeCap(fees.value.baseFee, fees.value.priorityFee);
     }
+    const payers = held
+      .filter((entry) => entry.vault.state.kind !== 'inactive')
+      .map((entry) => ({
+        address: (entry.vault.role === 'owner'
+          ? entry.vault.vault.owner
+          : entry.vault.vault.guardian) as Address,
+        real: true,
+      }));
+    const decoys = (await planned)
+      .filter((slot) => !slot.real)
+      .slice(0, Math.max(0, vaultReadSlots - payers.length))
+      .map((slot) => ({ address: slot.safe as Address, real: false }));
+    const reads = await Promise.all(
+      shuffled([...payers, ...decoys], deps.random).map(async (payer) => ({
+        real: payer.real,
+        balance: await readBalance(pair, payer.address),
+      })),
+    );
     let lowest: bigint | null = null;
-    for (const entry of held) {
-      if (entry.vault.state.kind === 'inactive') continue;
-      const payer =
-        entry.vault.role === 'owner' ? entry.vault.vault.owner : entry.vault.vault.guardian;
-      const balance = await readBalance(pair, payer as Address);
+    for (const { real, balance } of reads) {
+      if (!real) continue;
       if (balance.kind === 'unavailable') return { balance: null, perStop: perStop() };
       if (lowest === null || balance.value < lowest) lowest = balance.value;
     }
@@ -295,7 +331,11 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       return found === null ? [] : [found];
     });
     // The payers' balances do not depend on the slots, so they are read while the slots are.
-    const [fresh, gas] = await Promise.all([readSlots(current), payerBalances(current)]);
+    const planned = planSlots(current);
+    const [fresh, gas] = await Promise.all([
+      readSlots(current, planned),
+      payerBalances(current, planned),
+    ]);
     const online = vaultPair(deps.access) !== null;
 
     const lists = summarizeBook(toBookView(book), readings);
