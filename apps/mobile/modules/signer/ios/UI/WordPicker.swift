@@ -14,6 +14,8 @@ final class WordPickerModel: ObservableObject {
   @Published var wordCount: Int { didSet { resize() } }
 
   let lookup: WordLookup
+  /// On the import page there is no 12/24 switch: typing on past a full twelve starts twenty-four.
+  var extendsPastTwelve = false
   private let importPhrase: ([Int]) async -> PickerImportResult
   private let finish: (Bool) -> Void
 
@@ -50,6 +52,10 @@ final class WordPickerModel: ObservableObject {
 
   func type(_ letter: UInt8) {
     guard prefix.count < 8 else { return }
+    if extendsPastTwelve, prefix.isEmpty, complete, wordCount == 12, current == 11 {
+      wordCount = 24
+      current = 12
+    }
     prefix.append(letter)
     let matches = lookup.suggestions(prefix: prefix, limit: 2)
     // BIP-39 words are unique by their first four letters, so one match can be taken early.
@@ -115,6 +121,24 @@ final class WordPickerModel: ObservableObject {
   }
 
   func cancel() { finish(false) }
+
+  var filledCount: Int { slots.compactMap { $0 }.count }
+
+  /// The words as indices, only when every slot is filled.
+  func takeWords() -> [Int]? { complete ? slots.compactMap { $0 } : nil }
+
+  func showChecksumError() {
+    message = Copy.badChecksum
+    Haptics.error()
+  }
+
+  func wipeWords() {
+    slots = Array(repeating: nil, count: 12)
+    wordCount = 12
+    current = 0
+    prefix = []
+    message = nil
+  }
 }
 
 struct WordPickerView: View {
@@ -122,7 +146,7 @@ struct WordPickerView: View {
   @StateObject private var capture = CaptureMonitor()
   @State private var confirmCancel = false
 
-  private let rows: [[UInt8]] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { Array($0.utf8) }
+  let rows: [[UInt8]] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { Array($0.utf8) }
 
   var body: some View {
     VStack(spacing: Space.s3) {
@@ -162,7 +186,7 @@ struct WordPickerView: View {
     }
   }
 
-  private var slotGrid: some View {
+  var slotGrid: some View {
     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s2), count: 3), spacing: Space.s2) {
       ForEach(model.slots.indices, id: \.self) { slot in
         Button { model.select(slot) } label: {
@@ -187,13 +211,13 @@ struct WordPickerView: View {
     }
   }
 
-  private func label(_ slot: Int) -> String {
+  func label(_ slot: Int) -> String {
     if slot == model.current && !model.prefix.isEmpty { return String(decoding: model.prefix, as: UTF8.self) }
     if let index = model.slots[slot] { return model.lookup.word(index) }
     return "—"
   }
 
-  private var suggestionRow: some View {
+  var suggestionRow: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: Space.s2) {
         ForEach(model.suggestions, id: \.self) { index in
@@ -211,7 +235,7 @@ struct WordPickerView: View {
   }
 
   // The system keyboard would learn the words; these keys talk only to the model.
-  private var keyboard: some View {
+  var keyboard: some View {
     VStack(spacing: Space.s2) {
       ForEach(rows.indices, id: \.self) { row in
         HStack(spacing: Space.s1) {

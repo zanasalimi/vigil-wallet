@@ -26,7 +26,7 @@ enum SignerError: Error, Equatable {
 /// the pending seeds, the storage and the screens, and it is the only place where a password is
 /// turned into bytes for the core. JavaScript sees outcomes and opaque handles only.
 @MainActor
-final class SignerController: SecretHost {
+final class SignerController: SecretHost, PhraseHost {
   private let core: KeyCore?
   private let crypto: EnclaveCrypto
   private let storage: VaultStorage
@@ -38,6 +38,7 @@ final class SignerController: SecretHost {
   private var session: CoreSession? { didSet { unlocked.set(session != nil) } }
   private let unlocked: UnlockFlag
   private var seeds: [String: CoreSeed] = [:]
+  private weak var phraseSource: PhraseSource?
   private lazy var flows = PasswordFlows(files: storage, counter: attempts, hardware: hardware)
   /// A new password between the step that chose it and the step that repeated it.
   private let stage = SecretStage()
@@ -155,6 +156,34 @@ final class SignerController: SecretHost {
     let handle = UUID().uuidString
     seeds[handle] = seed
     return ["status": "imported", "handle": handle]
+  }
+
+  /// Takes the words typed on the import page as a seed. A phrase whose checksum fails is shown as
+  /// such in the field itself; JavaScript only learns that it was not accepted, never which word.
+  func importPhrase() async throws -> [String: Any] {
+    let core = try requireCore()
+    guard let source = phraseSource, var words = source.takeWords() else { return ["status": "cancelled"] }
+    defer { words = [] }
+    guard var packed = try? SeedWords.pack(words) else { return ["status": "invalid"] }
+    defer { wipe(&packed) }
+    do {
+      let seed = try core.seedFromWordIndices(packed)
+      source.wipeWords()
+      let handle = UUID().uuidString
+      seeds[handle] = seed
+      return ["status": "imported", "handle": handle]
+    } catch {
+      source.showChecksumError()
+      return ["status": "invalid"]
+    }
+  }
+
+  func phraseLookup() throws -> WordLookup { try lookup() }
+
+  func attachPhrase(_ source: PhraseSource) { phraseSource = source }
+
+  func detachPhrase(_ source: PhraseSource) {
+    if phraseSource === source { phraseSource = nil }
   }
 
   func discardSeed(handle: String) {

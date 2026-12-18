@@ -321,6 +321,10 @@ public class SignerModule: Module {
       try await self.call { try await $0.pickSeed() }
     }
 
+    AsyncFunction("importPhrase") { () -> [String: Any] in
+      try await self.call { try await $0.importPhrase() }
+    }
+
     AsyncFunction("discardSeed") { (handle: String) in
       try await self.call { $0.discardSeed(handle: handle) }
     }
@@ -734,6 +738,15 @@ public class SignerModule: Module {
       }
 
       OnViewDidUpdateProps { (view: SecretFieldView) in
+        view.host = try? self.controller()
+        view.build()
+      }
+    }
+
+    View(PhraseFieldView.self) {
+      Events("onState")
+
+      OnViewDidUpdateProps { (view: PhraseFieldView) in
         view.host = try? self.controller()
         view.build()
       }

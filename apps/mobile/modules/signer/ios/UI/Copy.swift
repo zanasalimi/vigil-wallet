@@ -140,6 +140,12 @@ enum Copy {
   }
   static let pickerTitle = "Enter your recovery phrase"
   static let pickerBody = "Pick each word from the list. Your keyboard never sees it."
+
+  static let phraseEmpty = "Your 12 or 24 words, in order"
+  static func phraseCount(_ filled: Int, _ size: Int) -> String {
+    "\(filled) / \(size) words"
+  }
+
   static let words12 = "12 words"
   static let words24 = "24 words"
   static let importAction = "Import"
