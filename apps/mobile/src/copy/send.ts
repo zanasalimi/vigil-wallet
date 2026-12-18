@@ -64,6 +64,7 @@ export const sendCopy = {
   },
   continue: 'Continue',
   sentTo: (name: string) => `Sent to ${name}`,
+  from: 'From',
   needsRecipient: 'Enter or pick a recipient first.',
   needsTick: 'Tick the box above first.',
   amount: {
@@ -80,8 +81,8 @@ export const sendCopy = {
     needsAmount: 'Enter an amount to continue.',
     offline: 'Connect to the internet to send.',
     overBalance: (have: string, unit: string) => `You have ${have}. Enter ${unit} or less.`,
-    cannotCoverFee: (missing: string, symbol: string) =>
-      `You need ${missing} more ${symbol} to cover the network fee.`,
+    cannotCoverFee: (wallet: string, missing: string, symbol: string) =>
+      `${wallet} needs ${missing} more ${symbol} to cover the network fee.`,
     wouldFail: (reason: string | null) =>
       reason === null
         ? 'This transfer would fail. Sending it would only cost a fee.'
@@ -146,6 +147,7 @@ export const sendCopy = {
   sent: {
     to: (who: string) => `to ${who}`,
     fiatTo: (fiat: string, who: string) => `${fiat} to ${who}`,
+    from: (wallet: string) => `From ${wallet}`,
     body: (amount: string, who: string) => `${amount} to ${who}.`,
     status: 'On its way',
     fee: 'Fee',

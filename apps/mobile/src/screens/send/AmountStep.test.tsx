@@ -45,6 +45,7 @@ function setup(props: Partial<AmountStepProps> = {}) {
     <AmountStep
       assets={[eth]}
       asset={eth}
+      walletName="Main"
       nativeBalance={eth.balance}
       text=""
       fee={ready}
@@ -116,7 +117,7 @@ describe('AmountStep', () => {
   it('says how much more is needed for the fee', async () => {
     await render(setup({ text: '1', nativeBalance: ether }).view);
     expect(
-      screen.getByText('You need 0.0000252 more ETH to cover the network fee.'),
+      screen.getByText('Main needs 0.0000252 more ETH to cover the network fee.'),
     ).toBeOnTheScreen();
   });
 

@@ -36,6 +36,8 @@ export interface AmountStepProps {
   onRetryFee: () => void;
   chainName: string;
   nativeSymbol: string;
+  /** The wallet that pays, named in the fee shortage line. */
+  walletName: string;
   /** Dollar prices scaled by 1e18, or null when there is none (always null on a test network). */
   priceUsdE18: bigint | null;
   nativePriceUsdE18: bigint | null;
@@ -54,6 +56,7 @@ export function amountMessage(
   state: AmountState,
   asset: HomeRow,
   nativeSymbol: string,
+  walletName: string,
   max: bigint,
 ): string | null {
   switch (state.kind) {
@@ -67,7 +70,11 @@ export function amountMessage(
         `${formatTokenDetail(max, asset.decimals)} ${asset.symbol}`,
       );
     case 'fee-shortfall':
-      return sendCopy.amount.cannotCoverFee(formatTokenDetail(state.missing, 18), nativeSymbol);
+      return sendCopy.amount.cannotCoverFee(
+        walletName,
+        formatTokenDetail(state.missing, 18),
+        nativeSymbol,
+      );
     case 'empty':
     case 'zero':
     case 'ok':
@@ -91,6 +98,7 @@ export function AmountStep({
   onRetryFee,
   chainName,
   nativeSymbol,
+  walletName,
   priceUsdE18,
   nativePriceUsdE18,
   testnet,
@@ -113,7 +121,7 @@ export function AmountStep({
   });
   const max = maxSendable({ isNative, balance: asset.balance, maxFee });
   const ceiling = max.kind === 'ok' ? max.value : 0n;
-  const message = amountMessage(state, asset, nativeSymbol, ceiling);
+  const message = amountMessage(state, asset, nativeSymbol, walletName, ceiling);
   const over = state.kind === 'over-balance' || state.kind === 'fee-shortfall';
   const feeReady = fee.kind === 'ready';
   const estimating = fee.kind === 'loading';

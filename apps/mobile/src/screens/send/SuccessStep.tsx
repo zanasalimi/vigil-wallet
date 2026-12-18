@@ -43,6 +43,8 @@ export interface SuccessStepProps {
   to: string;
   /** The dollar value of the amount, null when the network has no price. */
   fiat: string | null;
+  /** The wallet it was sent from. */
+  from: string;
   networkName: string;
   chainId: number;
   fee: NetworkFeeText;
@@ -66,6 +68,7 @@ export function SuccessStep({
   amount,
   to,
   fiat,
+  from,
   networkName,
   chainId,
   fee,
@@ -163,6 +166,9 @@ export function SuccessStep({
         </AppText>
         <AppText variant="body" color="secondary" style={styles.centre} testID="sent-to">
           {fiat === null ? sendCopy.sent.to(to) : sendCopy.sent.fiatTo(fiat, to)}
+        </AppText>
+        <AppText variant="callout" color="secondary" style={styles.centre} testID="sent-from">
+          {sendCopy.sent.from(from)}
         </AppText>
       </View>
       <View style={styles.card} testID="sent-card">

@@ -19,6 +19,7 @@ function setup(props: Partial<SuccessStepProps> = {}) {
         amount="0.2500 ETH"
         fiat="$184.31"
         to="Ana"
+        from="Main"
         networkName="Sepolia"
         chainId={11155111}
         fee={{
@@ -72,6 +73,7 @@ describe('SuccessStep', () => {
     expect(screen.getByText('On its way')).toBeOnTheScreen();
     expect(screen.getByTestId('sent-amount')).toHaveTextContent('0.2500 ETH');
     expect(screen.getByTestId('sent-to')).toHaveTextContent('$184.31 to Ana');
+    expect(screen.getByTestId('sent-from')).toHaveTextContent('From Main');
     expect(screen.getByText('Usually confirmed in a few seconds')).toBeOnTheScreen();
     expect(haptic).toHaveBeenCalledWith('success');
   });

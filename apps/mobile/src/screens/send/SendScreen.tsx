@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
 import { IconButton } from '../../components/IconButton';
@@ -44,6 +44,8 @@ import { Screen } from '../Screen';
 import { AmountStep } from './AmountStep';
 import { ChecksStep, type ChecksSummary } from './ChecksStep';
 import { SuccessStep, type SuccessView } from './SuccessStep';
+import { AppText } from '../../components/AppText';
+import { WalletChip } from '../../components/WalletChip';
 import { RecipientStep } from './RecipientStep';
 import type { HomeRow } from '../../home/model';
 
@@ -163,6 +165,10 @@ export function SendScreen({
       : (findListedToken(chain.id, prefill.token)?.symbol ?? '');
   const { state: walletsState } = useWallets();
   const ownWallets = ownWalletsOf(walletsState, account);
+  const fromKind =
+    walletsState.status === 'ready'
+      ? (walletsState.wallets.find((entry) => entry.id === account.walletId)?.kind ?? 'derived')
+      : 'derived';
   const { state, recheck } = useRecipient(text, ownWallets, asset?.token);
   const fee = useFeeEstimate(chain, asset?.token === null, feeAttempt);
   const native = nativeInfo(chain);
@@ -436,6 +442,14 @@ export function SendScreen({
       }
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {step === 'amount' || step === 'checks' ? (
+          <View style={styles.from} testID="send-from">
+            <AppText variant="footnote" color="secondary">
+              {sendCopy.from}
+            </AppText>
+            <WalletChip name={account.name} address={account.address} kind={fromKind} />
+          </View>
+        ) : null}
         {stage.step === 'recipient' || asset === undefined ? (
           <RecipientStep
             text={text}
@@ -461,6 +475,7 @@ export function SendScreen({
           />
         ) : stage.step === 'amount' ? (
           <AmountStep
+            walletName={account.name}
             assets={assets}
             asset={asset}
             onAsset={(row: HomeRow) => {
@@ -532,6 +547,7 @@ export function SendScreen({
             amount={`${formatTokenDetail(stage.job.value, stage.job.asset.decimals)} ${stage.job.asset.symbol}`}
             to={stage.job.recipientName ?? shortAddress(stage.job.draft.recipient)}
             fiat={summaryOf(stage.job).fiat}
+            from={account.name}
             networkName={chain.name}
             chainId={chain.id}
             fee={summaryOf(stage.job).fee}
@@ -591,6 +607,7 @@ export function SendScreen({
 }
 
 const styles = StyleSheet.create({
+  from: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
     paddingBottom: theme.space['6'],
