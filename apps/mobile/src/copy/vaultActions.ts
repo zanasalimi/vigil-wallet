@@ -55,6 +55,28 @@ export const vaultActionCopy = {
     stale: 'The vault changed since this request was made. Nothing was signed. Ask for a new one.',
     mismatch: "This isn't the change the two phones agreed on. Nothing was signed.",
   },
+  move: {
+    title: 'New phone',
+    heading: (name: string) => `Move ${name} to a new phone`,
+    body: 'Nothing is sent between the phones. Your wallet words bring the vault back on the new one.',
+    steps: [
+      {
+        title: 'Restore your wallet',
+        body: 'On the new phone, restore it with your wallet words.',
+      },
+      {
+        title: 'Check the vault is there',
+        body: 'Vigil looks for your vaults after a restore. Confirm this one.',
+      },
+      {
+        title: 'Erase this wallet here',
+        body: 'Until you do, this phone can still act as the owner.',
+      },
+    ],
+    warnTitle: 'Only for your own new phone',
+    warnBody: 'With your wallet words, anyone could take the vault. Vigil never asks for them.',
+    erase: 'Erase this wallet',
+  },
   restore: {
     title: 'Guard again',
     wordsTitle: 'Enter your guardian words first',

@@ -26,6 +26,7 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/withdraw': '/vault',
   '/replace': '/vault',
   '/handover': '/vault',
+  '/move-vault': '/vault',
   '/release': '/vault',
   '/guardian-restore': '/vault',
   '/recovery': '/',

@@ -87,11 +87,7 @@ export const vaultTabCopy = {
     networkAndWait: (network: string, hours: number) =>
       `${network} · test network · money leaves after a ${String(hours)}-hour wait`,
     withdraw: 'Withdraw',
-    more: 'More',
-    moreTitle: 'More for this vault',
-    topUp: 'Top up',
-    replace: 'Replace guardian',
-    handover: 'Show handover code',
+    move: 'Move to a new phone',
     queueTitle: 'Waiting to leave',
     waitRow: 'Wait before money leaves',
     waitHours: (hours: number) => `${String(hours)} hours`,
@@ -123,7 +119,6 @@ export const vaultTabCopy = {
     },
     mismatchTitle: "This vault doesn't match",
     mismatchBody: "This vault doesn't match what was set up. Don't send funds to it.",
-    legacy: 'Move to a new guardian key',
   },
   guarding: {
     emptyTitle: "You're not guarding anyone yet",

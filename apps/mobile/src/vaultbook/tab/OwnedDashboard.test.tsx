@@ -18,7 +18,7 @@ async function setup(overrides: Partial<OwnedDashboardProps> = {}) {
     busy: false,
     phase: 'idle',
     onWithdraw: jest.fn(),
-    onTopUp: jest.fn(),
+    onMove: jest.fn(),
     onReplace: jest.fn(),
     onHandover: jest.fn(),
     onAddGuardian: jest.fn(),
@@ -128,33 +128,22 @@ describe('OwnedDashboard', () => {
     expect(screen.getByText("Your guardian's phone hasn't checked in for 2 h.")).toBeOnTheScreen();
   });
 
-  it('opens More with the actions that apply', async () => {
+  it('opens the move to a new phone from its row', async () => {
     const { props } = await setup();
-    await fireEvent.press(screen.getByText('More'));
-    await fireEvent.press(screen.getByText('Top up'));
-    expect(props.onTopUp).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByText('More'));
-    await fireEvent.press(screen.getByText('Replace guardian'));
-    expect(props.onReplace).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText('Move to a new phone'));
+    expect(props.onMove).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the handover code only when a replaced guardian has not joined', async () => {
-    await setup({ vault: vaultSummary({ status: 'waiting-to-join' }) });
-    await fireEvent.press(screen.getByText('More'));
-    expect(screen.getByText('Show handover code')).toBeOnTheScreen();
-  });
-
-  it('hides the handover code on a settled vault', async () => {
+  it('has no More menu', async () => {
     await setup();
-    await fireEvent.press(screen.getByText('More'));
-    expect(screen.queryByText('Show handover code')).toBeNull();
+    expect(screen.queryByText('More')).toBeNull();
   });
 
-  it('offers the move to a new guardian key on a legacy vault', async () => {
-    const { props } = await setup({ vault: vaultSummary({ legacyKey: true }) });
-    await fireEvent.press(screen.getByText('More'));
-    await fireEvent.press(screen.getByText('Move to a new guardian key'));
-    expect(props.onReplace).toHaveBeenCalledTimes(1);
+  it('opens the handover code from the Guardian row while the new guardian has not joined', async () => {
+    const { props } = await setup({ vault: vaultSummary({ status: 'waiting-to-join' }) });
+    await fireEvent.press(screen.getByTestId('vault-guardian'));
+    expect(props.onHandover).toHaveBeenCalledTimes(1);
+    expect(props.onReplace).not.toHaveBeenCalled();
   });
 
   it('warns on a vault that does not match what was set up', async () => {

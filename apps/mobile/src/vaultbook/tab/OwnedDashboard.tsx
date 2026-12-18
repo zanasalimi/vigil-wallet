@@ -1,9 +1,7 @@
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
-import { Button } from '../../components/Button';
 import { Icon, type IconName } from '../../components/Icon';
 import { Row } from '../../components/Row';
 import { TokenAvatar } from '../../components/TokenAvatar';
@@ -11,7 +9,6 @@ import { SettingsGroup } from '../../components/SettingsGroup';
 import { ProgressLine } from '../../components/ProgressLine';
 import { BalanceText } from '../../components/BalanceText';
 import { SectionHeader } from '../../components/SectionHeader';
-import { Sheet } from '../../components/Sheet';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultTabCopy } from '../../copy/vaults';
 import { formatTokenFixed, formatTokenList } from '../../money/amount';
@@ -38,8 +35,8 @@ export interface OwnedDashboardProps {
   busy: boolean;
   phase: SlowOpPhase;
   onWithdraw: () => void;
-  onTopUp: () => void;
   onReplace: () => void;
+  onMove: () => void;
   onHandover: () => void;
   onAddGuardian: () => void;
   onRelease: (nonce: bigint) => void;
@@ -55,7 +52,6 @@ function age(now: number, then: number): string {
 /** One owned vault: its balance, guardian, queue and the few things an owner does with it. */
 export function OwnedDashboard(props: OwnedDashboardProps) {
   const { vault, network, gas, now } = props;
-  const [more, setMore] = useState(false);
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
@@ -126,7 +122,7 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
               leading={glyph('guardian')}
               title={text.guardianRow}
               value={vault.peerName}
-              onPress={props.onReplace}
+              onPress={pending ? props.onHandover : props.onReplace}
               testID="vault-guardian"
             />
           )}
@@ -142,12 +138,10 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
             variant="setting"
             surface="card"
             control="chevron"
-            leading={glyph('more')}
-            title={text.more}
-            onPress={() => {
-              setMore(true);
-            }}
-            testID="vault-more"
+            leading={glyph('phone')}
+            title={text.move}
+            onPress={props.onMove}
+            testID="vault-move"
           />
         </SettingsGroup>
       )}
@@ -233,43 +227,6 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         ]}
       />
       {props.ios ? <IosDelayNote /> : null}
-
-      <Sheet
-        visible={more}
-        title={text.moreTitle}
-        onDismiss={() => {
-          setMore(false);
-        }}
-      >
-        <View style={styles.sheet}>
-          <Button
-            label={text.topUp}
-            variant="secondary"
-            onPress={() => {
-              setMore(false);
-              props.onTopUp();
-            }}
-          />
-          <Button
-            label={vault.legacyKey ? text.legacy : text.replace}
-            variant="secondary"
-            onPress={() => {
-              setMore(false);
-              props.onReplace();
-            }}
-          />
-          {pending ? (
-            <Button
-              label={text.handover}
-              variant="secondary"
-              onPress={() => {
-                setMore(false);
-                props.onHandover();
-              }}
-            />
-          ) : null}
-        </View>
-      </Sheet>
     </View>
   );
 }
@@ -297,5 +254,4 @@ const styles = StyleSheet.create({
   held: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
   itemMain: { flex: 1, gap: theme.space['0.5'] },
   itemEnd: { alignItems: 'flex-end' },
-  sheet: { gap: theme.space['3'] },
 });

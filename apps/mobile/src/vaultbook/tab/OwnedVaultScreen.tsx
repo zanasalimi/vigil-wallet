@@ -10,7 +10,6 @@ import { useWallet } from '../../wallet/context';
 import { useVaultsSnapshot } from '../context';
 import { useNowSeconds } from '../useNowSeconds';
 import { OwnedDashboard } from './OwnedDashboard';
-import { TopUpHost } from './TopUpHost';
 import { useOwnedActions, type OwnedNav } from './useOwnedActions';
 
 /** One owned vault opened from the list, the same dashboard the tab shows for a single vault. */
@@ -51,19 +50,6 @@ export function OwnedVaultScreen({
               phase={actions.phase}
               {...actions.handlers}
             />
-            {actions.topUp ? (
-              <TopUpHost
-                target={{ kind: 'vault', vaultId: vault.id }}
-                vaultName={vault.name}
-                symbol={snapshot.network.symbol}
-                decimals={snapshot.network.decimals}
-                onClose={actions.closeTopUp}
-                onReceive={() => {
-                  actions.closeTopUp();
-                  nav.receive();
-                }}
-              />
-            ) : null}
           </>
         ) : (
           <EmptyState

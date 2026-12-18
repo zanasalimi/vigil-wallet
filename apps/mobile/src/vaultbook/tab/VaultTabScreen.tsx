@@ -12,6 +12,7 @@ import { VaultTabView } from './VaultTabView';
 
 export interface VaultTabNav extends OwnedNav {
   create: () => void;
+  receive: () => void;
   openOwned: (id: string) => void;
   openGuarded: (id: string) => void;
   join: () => void;

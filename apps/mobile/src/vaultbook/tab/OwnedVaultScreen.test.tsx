@@ -19,7 +19,7 @@ function navMock(): OwnedNav {
     replace: jest.fn(),
     handover: jest.fn(),
     addGuardian: jest.fn(),
-    receive: jest.fn(),
+    move: jest.fn(),
   };
 }
 

@@ -9,7 +9,7 @@ export interface OwnedNav {
   replace: (id: string) => void;
   handover: (id: string) => void;
   addGuardian: (id: string, hours: number) => void;
-  receive: () => void;
+  move: (id: string) => void;
 }
 
 /** What the owner's dashboard buttons do, shared by the tab and the vault's own screen. */
@@ -21,8 +21,8 @@ export function useOwnedActions(
   handlers: Pick<
     OwnedDashboardProps,
     | 'onWithdraw'
-    | 'onTopUp'
     | 'onReplace'
+    | 'onMove'
     | 'onHandover'
     | 'onAddGuardian'
     | 'onRelease'
@@ -31,32 +31,24 @@ export function useOwnedActions(
   >;
   busy: boolean;
   phase: OwnedDashboardProps['phase'];
-  topUp: boolean;
-  closeTopUp: () => void;
 } {
   const service = useVaultsService();
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [topUp, setTopUp] = useState(false);
   const phase = useSlowOp({ running: busy, attempt });
   const id = vault?.id ?? '';
   return {
     busy,
     phase,
-    topUp,
-    closeTopUp: () => {
-      setTopUp(false);
-      reload();
-    },
     handlers: {
       onWithdraw: () => {
         nav.withdraw(id);
       },
-      onTopUp: () => {
-        setTopUp(true);
-      },
       onReplace: () => {
         nav.replace(id);
+      },
+      onMove: () => {
+        nav.move(id);
       },
       onHandover: () => {
         nav.handover(id);
