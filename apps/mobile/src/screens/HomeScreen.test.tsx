@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 
@@ -177,7 +177,7 @@ describe('HomeScreen hero', () => {
     await show(testServices({ access: accessWith([pending, pending]) }));
     expect(screen.getByLabelText(homeCopy.loading.hero)).toBeOnTheScreen();
     expect(screen.getByTestId('home-skeleton')).toBeOnTheScreen();
-    expect(screen.queryByText(homeCopy.empty.title)).toBeNull();
+    expect(screen.queryByText('Nothing here yet')).toBeNull();
   });
 
   it('says prices are unavailable and shows tokens only when no price loaded on mainnet', async () => {
@@ -330,13 +330,12 @@ describe('HomeScreen', () => {
     expect(screen.getByTestId('home-tiles')).not.toHaveStyle({ marginTop: 0 });
   });
 
-  it('tells a new account how to get its first tokens', async () => {
-    const onReceive = jest.fn();
-    await show(testServices({ access: accessWith([funded(0n), funded(0n)]) }), { onReceive });
-    expect(await screen.findByText(homeCopy.empty.title)).toBeOnTheScreen();
-    expect(screen.getByText(homeCopy.empty.body)).toBeOnTheScreen();
-    await fireEvent.press(within(screen.getByTestId('home-empty')).getByText(copy.home.receive));
-    expect(onReceive).toHaveBeenCalledTimes(1);
+  it('lists a new account zero balances as rows, with no empty state, as the kit does', async () => {
+    await show(testServices({ access: accessWith([funded(0n), funded(0n)]) }));
+    await screen.findByTestId('home-tiles');
+    expect(screen.queryByTestId('home-empty')).toBeNull();
+    expect(screen.queryByText('Nothing here yet')).toBeNull();
+    expect(screen.getAllByTestId(/^token-.*-wrap$/).length).toBeGreaterThan(0);
   });
 });
 

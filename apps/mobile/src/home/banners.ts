@@ -111,6 +111,7 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
     specs.push({
       id: 'delay-note',
       variant: 'delay-note',
+      icon: 'bell',
       title: homeCopy.banners.delayNote.title,
       message: homeCopy.banners.delayNote.message,
       dismiss: 'delay-note',

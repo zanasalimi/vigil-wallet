@@ -3,7 +3,6 @@ import { FlatList, Platform, StyleSheet, View } from 'react-native';
 
 import { useAlerts } from '../alerts/useAlerts';
 import { ActionTile } from '../components/ActionTile';
-import { EmptyState } from '../components/EmptyState';
 import { haptic } from '../components/haptics';
 import { IconButton } from '../components/IconButton';
 import { PullToRefresh } from '../components/PullToRefresh';
@@ -157,7 +156,6 @@ export function HomeScreen({
   }, []);
 
   const rows = model.rows;
-  const empty = model.loaded && model.rows.every((row) => row.balance === 0n);
   const age = model.oldestAtMs === null ? null : formatUpdated(model.oldestAtMs, now);
   const openCount = alertState.openCount;
   const pill = <ProtectionPill level={level} onPress={onProtection} />;
@@ -283,16 +281,6 @@ export function HomeScreen({
       </View>
     ) : (
       <>
-        {empty ? (
-          <EmptyState
-            mood="sleep"
-            title={homeCopy.empty.title}
-            body={homeCopy.empty.body}
-            actionLabel={copy.home.receive}
-            onAction={onReceive}
-            testID="home-empty"
-          />
-        ) : null}
         {model.hidden.length > 0 ? (
           <View>
             <Row
@@ -335,7 +323,7 @@ export function HomeScreen({
         }}
       >
         <FlatList
-          data={tab === 'tokens' && model.loaded && !empty ? rows : []}
+          data={tab === 'tokens' && model.loaded ? rows : []}
           keyExtractor={(row) => row.key}
           renderItem={({ item, index }) => (
             <HomeTokenRow

@@ -100,7 +100,10 @@ describe('composeHomeBanners', () => {
 
   it('adds the iPhone delay note only when asked', () => {
     expect(ids({ delayNote: true })).toEqual(['delay-note']);
-    expect(composeHomeBanners({ ...base, delayNote: true })[0]?.dismiss).toBe('delay-note');
+    const [note] = composeHomeBanners({ ...base, delayNote: true });
+    expect(note?.dismiss).toBe('delay-note');
+    expect(note?.icon).toBe('bell');
+    expect(note?.title).toBe('Alerts can take about 20 seconds');
   });
 
   it('shows the protection banner instead of the duplicate alert banners', () => {

@@ -17,7 +17,6 @@ export const homeCopy = {
     `Plus ${String(count)} token${count === 1 ? '' : 's'} without a price`,
   tabs: { label: 'Home view', tokens: 'Tokens', activity: 'Activity' },
   allNetworks: 'All',
-  empty: { title: 'Nothing here yet', body: 'Receive some crypto to see it here.' },
   loading: { hero: 'Loading your balances', rows: 'Loading your tokens' },
   slow: {
     explain: 'Updating your balances...',
@@ -54,9 +53,8 @@ export const homeCopy = {
       action: 'Try again',
     }),
     delayNote: {
-      title: 'Alerts can arrive late on iPhone',
-      message:
-        "Vigil checks every few seconds while it's open. When it's closed, alerts and vault updates can take about 20 seconds or more.",
+      title: 'Alerts can take about 20 seconds',
+      message: 'On iPhone, vault and alert news arrives when Vigil checks in, not instantly.',
     },
     offline: (since: string | null) => ({
       title: "You're offline",

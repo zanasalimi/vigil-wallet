@@ -1,5 +1,7 @@
 // What the protection pill and its banner say, keyed by the status the core reports.
 
+import { Platform } from 'react-native';
+
 import type { ProtectionLevel, ProtectionReason } from '../protection/status';
 
 export const protectionCopy = {
@@ -27,8 +29,8 @@ export const protectionCopy = {
     const table: Record<ProtectionReason, { title: string; line: string; action: string } | null> =
       {
         device_modified: {
-          title: 'This phone may be modified',
-          line: "Vigil can't promise protection on a modified phone. Keep only small amounts here.",
+          title: Platform.OS === 'ios' ? 'Jailbroken phone' : 'Rooted phone',
+          line: 'Other apps may see your screen. Keep large amounts elsewhere.',
           action: 'Details',
         },
         backend_unverified: {
@@ -38,7 +40,7 @@ export const protectionCopy = {
         },
         backend_unreachable: {
           title: 'Limited protection',
-          line: "Vigil can't reach its alert service, so it can't warn you about new threats. Sending and receiving still work, and risky actions ask for extra care.",
+          line: "Vigil's server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
           action: 'Try again',
         },
         simulation_unavailable: {
