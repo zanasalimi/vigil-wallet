@@ -23,6 +23,8 @@ import type { HeldToken, Outcome, QueuedWithdrawal, VaultReading, VaultsSnapshot
 const pollMs = 30_000;
 // Screens that mount together share one read instead of each asking the network.
 const freshMs = 4_000;
+/** One more look after a failed read; long enough for a busy signer or node to settle. */
+const retryAfterMs = 1_500;
 
 function queueOf(load: QueueLoad): QueuedWithdrawal[] | null {
   if (load.kind !== 'ok') return null;
@@ -301,7 +303,13 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
 
   return {
     async snapshot() {
-      const result = await snapshot();
+      let result = await snapshot();
+      // A read that fails right after a screen opens is often a busy signer or a slow node, so
+      // look once more after a short wait before telling the person the vaults are unavailable.
+      if (!result.ok) {
+        await sleep(retryAfterMs);
+        result = await snapshot(true);
+      }
       if (result.ok) shown = signatureOf(result.value);
       return result;
     },

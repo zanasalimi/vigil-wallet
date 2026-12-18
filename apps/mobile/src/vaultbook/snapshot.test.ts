@@ -176,6 +176,27 @@ describe('snapshot', () => {
     expect(await createSnapshotter(deps).snapshot()).toEqual({ ok: false, reason: 'unavailable' });
   });
 
+  it('reads again once after a short wait when the first read fails', async () => {
+    const pairings = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 'failed', reason: 'internal' })
+      .mockResolvedValue({ status: 'ok', book: ownerBook });
+    const sleep = jest.fn<Promise<void>, [number]>().mockResolvedValue(undefined);
+    const deps = adapterDeps({ vault: { pairings }, deps: { sleep } });
+    const result = await createSnapshotter(deps).snapshot();
+    expect(result.ok).toBe(true);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0]?.[0]).toBeGreaterThan(0);
+  });
+
+  it('gives up after one retry and says the vaults are unavailable', async () => {
+    const pairings = jest.fn().mockResolvedValue({ status: 'failed', reason: 'internal' });
+    const sleep = jest.fn().mockResolvedValue(undefined);
+    const deps = adapterDeps({ vault: { pairings }, deps: { sleep } });
+    expect(await createSnapshotter(deps).snapshot()).toEqual({ ok: false, reason: 'unavailable' });
+    expect(pairings).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a book the signer could not convert', async () => {
     const deps = adapterDeps({
       book: ownerBook,
