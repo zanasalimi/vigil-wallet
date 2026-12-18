@@ -34,25 +34,20 @@ export function counterpartyLabel(entry: HistoryEntry): string {
 }
 
 export function entryTitle(entry: HistoryEntry): string {
-  if (isApproval(entry)) return activityCopy.revoked(entry.symbol);
-  return entry.direction === 'sent' ? activityCopy.sent : activityCopy.received;
+  const who = counterpartyLabel(entry);
+  if (isApproval(entry)) return activityCopy.revoked(who);
+  return entry.direction === 'sent' ? activityCopy.to(who) : activityCopy.from(who);
 }
 
 /**
  * The second line of a row. A failed or dropped transfer says plainly what that means for the money.
- * A list without day headings passes `nowMs` so each row names its own day instead of the clock.
+ * The day sits in the line because a row on Home has no day heading above it.
  */
-export function entrySubtitle(entry: HistoryEntry, pendingSeconds: number, nowMs?: number): string {
+export function entrySubtitle(entry: HistoryEntry, pendingSeconds: number, nowMs: number): string {
   if (entry.status === 'failed') return activityCopy.failedLine;
   if (entry.status === 'not-sent') return activityCopy.notSentLine;
   if (entry.status === 'pending') return activityCopy.pendingFor(pendingSeconds);
-  const who = counterpartyLabel(entry);
-  const line = isApproval(entry)
-    ? who
-    : entry.direction === 'sent'
-      ? activityCopy.to(who)
-      : activityCopy.from(who);
-  return `${line} \u00b7 ${nowMs === undefined ? formatClock(entry.atMs) : dayLabel(entry.atMs, nowMs)}`;
+  return `${dayLabel(entry.atMs, nowMs)}, ${formatClock(entry.atMs)}`;
 }
 
 export function pendingSeconds(entry: HistoryEntry, nowMs: number): number {

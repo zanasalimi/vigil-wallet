@@ -11,6 +11,19 @@ describe('TxIcon', () => {
     expect(screen.getByTestId(`tx-icon-${status}`, hidden)).toBeOnTheScreen();
   });
 
+  it.each(['approval', 'revoke'] as const)('draws the %s glyph', async (direction) => {
+    await render(<TxIcon direction={direction} status="confirmed" />);
+    expect(screen.getByTestId('tx-icon', hidden)).toBeOnTheScreen();
+  });
+
+  it('is the 56 point plate at the large size', async () => {
+    await render(<TxIcon direction="sent" status="confirmed" size="lg" />);
+    expect(screen.getByTestId('tx-icon', hidden)).toHaveStyle({
+      width: theme.size['icon-xl'],
+      height: theme.size['icon-xl'],
+    });
+  });
+
   it('colours the badge by outcome', async () => {
     const { rerender } = await render(<TxIcon direction="received" status="confirmed" />);
     expect(screen.getByTestId('tx-icon-confirmed', hidden)).toHaveStyle({

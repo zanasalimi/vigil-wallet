@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { theme } from '../theme';
 import { Icon } from './Icon';
 
-export const txDirections = ['sent', 'received'] as const;
+export const txDirections = ['sent', 'received', 'approval', 'revoke'] as const;
 export type TxDirection = (typeof txDirections)[number];
 export const txStatuses = ['pending', 'confirmed', 'failed', 'stopped'] as const;
 export type TxStatus = (typeof txStatuses)[number];
@@ -11,6 +11,8 @@ export type TxStatus = (typeof txStatuses)[number];
 export interface TxIconProps {
   direction: TxDirection;
   status: TxStatus;
+  /** `lg` is the 56 point plate at the top of the detail sheet. */
+  size?: 'md' | 'lg';
   testID?: string;
 }
 
@@ -43,18 +45,19 @@ const badges: Readonly<
  * The glyph of a transaction row with its outcome in the corner. Decorative: the row's own
  * text says what happened, and the corner shape differs by outcome as well as colour.
  */
-export function TxIcon({ direction, status, testID = 'tx-icon' }: TxIconProps) {
+export function TxIcon({ direction, status, size = 'md', testID = 'tx-icon' }: TxIconProps) {
   const badge = badges[status];
+  const large = size === 'lg';
   return (
     <View
       testID={testID}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={styles.circle}
+      style={[styles.circle, large ? styles.circleLarge : null]}
     >
       <Icon
-        name={direction === 'sent' ? 'send' : 'receive'}
-        size={theme.size['icon-md']}
+        name={glyphs[direction]}
+        size={large ? theme.size['icon-lg'] : theme.size['icon-md']}
         color={theme.color.text.primary}
       />
       <View
@@ -71,6 +74,12 @@ export function TxIcon({ direction, status, testID = 'tx-icon' }: TxIconProps) {
   );
 }
 
+const glyphs = {
+  sent: 'send',
+  received: 'receive',
+  approval: 'approvals',
+  revoke: 'revoke',
+} as const;
 const circle = theme.size['touch-min-ios'];
 const badge = theme.size['icon-sm'] + theme.space['0.5'];
 
@@ -82,6 +91,10 @@ const styles = StyleSheet.create({
     height: circle,
     justifyContent: 'center',
     width: circle,
+  },
+  circleLarge: {
+    height: theme.size['icon-xl'],
+    width: theme.size['icon-xl'],
   },
   badge: {
     alignItems: 'center',

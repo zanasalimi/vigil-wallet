@@ -56,42 +56,44 @@ describe('flattenActivity', () => {
 });
 
 describe('row text', () => {
-  it('says Sent or Received, with the other side on the second line', () => {
-    expect(entryTitle(entry())).toBe('Sent');
-    expect(entrySubtitle(entry(), 0)).toMatch(/^To 0x71C7…\u2060976F · \d\d:\d\d$/);
-    expect(entryTitle(entry({ direction: 'received' }))).toBe('Received');
-    expect(entrySubtitle(entry({ direction: 'received' }), 0)).toMatch(/^From 0x71C7/);
+  it('names the other side in the title', () => {
+    expect(entryTitle(entry())).toBe('Sent to 0x71C7…\u2060976F');
+    expect(entryTitle(entry({ direction: 'received' }))).toBe('Received from 0x71C7…\u2060976F');
   });
 
   it('prefers a saved name to the address', () => {
     expect(counterpartyLabel(entry({ counterpartyName: 'Sara' }))).toBe('Sara');
+    expect(entryTitle(entry({ counterpartyName: 'Sara' }))).toBe('Sent to Sara');
   });
 
-  it('names a revoke by what it took away', () => {
-    const revoke = entry({ local: { kind: 'revoke' } as SentRecord, symbol: 'USDC' });
-    expect(entryTitle(revoke)).toBe('Revoked USDC access');
-    expect(entrySubtitle(revoke, 0)).not.toMatch(/^To /);
+  it('names a revoke by the spender it ended', () => {
+    const revoke = entry({
+      local: { kind: 'revoke' } as SentRecord,
+      counterpartyName: 'FastBridge',
+    });
+    expect(entryTitle(revoke)).toBe('Revoked FastBridge');
+  });
+
+  it('puts the day and the clock on a settled row, as the design does', () => {
+    expect(entrySubtitle(entry(), 0, now)).toBe('Today, 09:12');
+    const old = entry({ atMs: now - 24 * 3_600_000 });
+    expect(entrySubtitle(old, 0, now)).toMatch(/^Yesterday, \d\d:\d\d$/);
   });
 
   it('explains a failed transfer in plain words', () => {
-    expect(entrySubtitle(entry({ status: 'failed' }), 0)).toBe(
+    expect(entrySubtitle(entry({ status: 'failed' }), 0, now)).toBe(
       'Failed. Nothing was sent. You paid a network fee.',
+    );
+    expect(entrySubtitle(entry({ status: 'not-sent' }), 0, now)).toBe(
+      'Not sent. The network dropped it.',
     );
   });
 
   it('counts how long a transfer has been pending', () => {
     const pending = entry({ status: 'pending', atMs: now - 42_000 });
     expect(pendingSeconds(pending, now)).toBe(42);
-    expect(entrySubtitle(pending, 42)).toBe('Pending · 42 s');
+    expect(entrySubtitle(pending, 42, now)).toBe('Pending 42 s');
     expect(pendingSeconds(entry(), now)).toBe(0);
-  });
-});
-
-describe('the day on a row without a heading', () => {
-  it('names the day instead of the clock when the list has no day headings', () => {
-    expect(entrySubtitle(entry(), 0, now)).toMatch(/^To 0x71C7…\u2060976F · Today$/);
-    const old = entry({ atMs: now - 24 * 3_600_000 });
-    expect(entrySubtitle(old, 0, now)).toMatch(/· Yesterday$/);
   });
 });
 

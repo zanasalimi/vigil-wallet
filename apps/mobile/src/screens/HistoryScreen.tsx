@@ -3,23 +3,19 @@ import { RefreshControl, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
 
 import { AppText } from '../components/AppText';
-import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Row } from '../components/Row';
-import { Sheet } from '../components/Sheet';
-import { chainById, nativeInfo } from '../chains/chains';
 import { activityCopy } from '../copy/activity';
-import { filterEntries, isApproval, type HistoryEntry, type HistoryFilter } from '../history/build';
-import { entryTitle, flattenActivity, pendingSeconds, type ActivityItem } from '../history/rows';
+import { filterEntries, type HistoryEntry, type HistoryFilter } from '../history/build';
+import { flattenActivity, pendingSeconds, type ActivityItem } from '../history/rows';
 import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
 import { useEntryFiat } from '../history/useEntryFiat';
-import { formatTokenDetail } from '../money/amount';
 import type { ReplaceKind } from '../send/replace';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
-import { formatAbsolute, formatUpdated } from '../time/time';
+import { formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import {
@@ -30,6 +26,7 @@ import {
   ActivityPartial,
   ActivityRow,
 } from './ActivityList';
+import { ActivityDetailSheet } from './ActivityDetailSheet';
 import { Screen, useScreenScrollOffset } from './Screen';
 
 export interface HistoryScreenProps {
@@ -56,7 +53,6 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
-  const noteSeen = useStore(wallet.persona, (data) => data.historyNoteSeen);
   const scrollOffset = useScreenScrollOffset();
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [showHidden, setShowHidden] = useState(false);
@@ -109,6 +105,7 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
       ) : (
         <ActivityRow
           entry={item.entry}
+          nowMs={now}
           pendingSeconds={pendingSeconds(item.entry, now)}
           replaceable={item.replaceable}
           offline={offline}
@@ -132,17 +129,6 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
 
   const header = (
     <View style={styles.header}>
-      {noteSeen ? null : (
-        <Banner
-          variant="info"
-          title={activityCopy.note}
-          actionLabel={activityCopy.noteDismiss}
-          onAction={() => {
-            wallet.persona.set((data) => ({ ...data, historyNoteSeen: true }));
-          }}
-          message=""
-        />
-      )}
       {activity.originalConfirmedFirst ? (
         <AppText variant="footnote">{activityCopy.originalConfirmed}</AppText>
       ) : null}
@@ -237,41 +223,14 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
         windowSize={7}
       />
 
-      <Sheet
-        visible={selected !== null}
-        title={
-          selected === null
-            ? ''
-            : isApproval(selected)
-              ? entryTitle(selected)
-              : activityCopy.detailTitle(entryTitle(selected), selected.symbol)
-        }
+      <ActivityDetailSheet
+        entry={selected}
+        fiat={selected === null ? null : fiatOf(selected)}
+        nowMs={now}
         onDismiss={() => {
           setSelected(null);
         }}
-      >
-        {selected === null ? null : (
-          <View style={styles.detail}>
-            {isApproval(selected) ? null : (
-              <AppText>{`${formatTokenDetail(selected.amount, selected.decimals)} ${selected.symbol}`}</AppText>
-            )}
-            <AppText color="secondary">{`${chainById(selected.chainId).name} \u00b7 ${formatAbsolute(selected.atMs)}`}</AppText>
-            {selected.status === 'failed' && selected.feePaid !== null ? (
-              <AppText>
-                {activityCopy.feePaid(
-                  `${formatTokenDetail(selected.feePaid, 18)} ${nativeInfo(chainById(selected.chainId)).symbol}`,
-                )}
-              </AppText>
-            ) : null}
-            <AppText variant="footnote" weight="600" color="secondary">
-              {activityCopy.detailsHeading}
-            </AppText>
-            <AppText variant="footnote" color="secondary" selectable>
-              {selected.hash}
-            </AppText>
-          </View>
-        )}
-      </Sheet>
+      />
 
       <SpeedUpSheet
         entry={replacing?.entry ?? null}
@@ -293,6 +252,5 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.space['screen-gutter'], paddingBottom: theme.space['6'] },
   header: { gap: theme.space['3'], paddingBottom: theme.space['2'] },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
-  detail: { gap: theme.space['2'] },
   footer: { paddingVertical: theme.space['4'] },
 });

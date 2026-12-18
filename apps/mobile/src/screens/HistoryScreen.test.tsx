@@ -89,10 +89,9 @@ async function settle(ms = 30) {
 
 describe('HistoryScreen', () => {
   describe('empty', () => {
-    it('says there is no activity yet and what will show up here', async () => {
+    it('says nothing is here yet', async () => {
       await show(build(false).wallet);
-      expect(screen.getByText('No activity yet')).toBeOnTheScreen();
-      expect(screen.getByText('Sends, receives and approvals show up here.')).toBeOnTheScreen();
+      expect(screen.getByText('Nothing here yet')).toBeOnTheScreen();
     });
   });
 
@@ -112,26 +111,31 @@ describe('HistoryScreen', () => {
     it('keeps a revoke under Approvals and out of Sent', async () => {
       const { wallet } = build(false);
       wallet.persona.set((data) =>
-        recordSend(data, { ...pending(wallet.nowMs()), kind: 'revoke', amount: 0n }),
+        recordSend(data, {
+          ...pending(wallet.nowMs()),
+          kind: 'revoke',
+          status: 'confirmed',
+          amount: 0n,
+        }),
       );
       await show(wallet);
       await fireEvent.press(screen.getByTestId('history-filter-sent'));
-      expect(screen.queryByText('Revoked ETH access')).toBeNull();
+      expect(screen.queryByText('Revoked 0x2222…\u20602222')).toBeNull();
       await fireEvent.press(screen.getByTestId('history-filter-approvals'));
-      expect(screen.getByText('Revoked ETH access')).toBeOnTheScreen();
+      expect(screen.getByText('Revoked 0x2222…\u20602222')).toBeOnTheScreen();
     });
   });
 
   describe('rows', () => {
-    it('groups by day and names Sent with the other side underneath', async () => {
+    it('groups by day and names the other side in the title', async () => {
       const { wallet } = build(false);
       wallet.persona.set((data) =>
         recordSend(data, { ...pending(wallet.nowMs()), status: 'confirmed' }),
       );
       await show(wallet);
       expect(screen.getByText('Today')).toBeOnTheScreen();
-      expect(screen.getAllByText('Sent')).toHaveLength(2);
-      expect(screen.getByText(/^To 0x2222…\u20602222/)).toBeOnTheScreen();
+      expect(screen.getByText('Sent to 0x2222…\u20602222')).toBeOnTheScreen();
+      expect(screen.getByText(/^Today, \d\d:\d\d$/)).toBeOnTheScreen();
       // The tick on the icon carries the state, as in the design; the word is for screen readers.
       expect(screen.queryByText('Confirmed')).toBeNull();
       expect(screen.getByLabelText(/Confirmed/)).toBeOnTheScreen();
@@ -139,23 +143,24 @@ describe('HistoryScreen', () => {
 
     it('counts a pending send in seconds', async () => {
       await show(build(true).wallet);
-      expect(screen.getByText(/^Pending · \d+ s$/)).toBeOnTheScreen();
+      expect(screen.getByText(/^Pending \d+ s$/)).toBeOnTheScreen();
     });
 
-    it('draws a pending send with its glyph, a clock badge and the word Pending', async () => {
+    it('draws a pending send as a card with its clock badge, what is being sent and to whom', async () => {
       await show(build(true).wallet);
       expect(
         screen.getByTestId('tx-icon-pending', { includeHiddenElements: true }),
       ).toBeOnTheScreen();
-      expect(screen.getByText('Pending')).toBeOnTheScreen();
+      expect(screen.getByText(/^Sending 0\.1 ETH to /)).toBeOnTheScreen();
     });
 
-    it('lists a revoke by what it removed, with no amount', async () => {
+    it('lists a revoke by the spender it ended, with the token and no amount', async () => {
       const { wallet } = build(false);
       wallet.persona.set((data) =>
         recordSend(data, {
           ...pending(wallet.nowMs()),
           kind: 'revoke',
+          status: 'confirmed',
           token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
           amount: 0n,
           symbol: 'TKN',
@@ -163,8 +168,18 @@ describe('HistoryScreen', () => {
         }),
       );
       await show(wallet);
-      expect(screen.getByText('Revoked TKN access')).toBeOnTheScreen();
+      expect(screen.getByText('Revoked 0x2222…\u20602222')).toBeOnTheScreen();
+      expect(screen.getByText('TKN')).toBeOnTheScreen();
       expect(screen.queryByText(/^[-−]0 TKN$/)).toBeNull();
+    });
+
+    it('words a revoke that is still pending as Revoking', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, { ...pending(wallet.nowMs()), kind: 'revoke', amount: 0n }),
+      );
+      await show(wallet);
+      expect(screen.getByText('Revoking 0x2222…\u20602222')).toBeOnTheScreen();
     });
 
     it('says plainly what a failed send means', async () => {
@@ -177,14 +192,6 @@ describe('HistoryScreen', () => {
         screen.getByText('Failed. Nothing was sent. You paid a network fee.'),
       ).toBeOnTheScreen();
       expect(screen.getByText('Failed')).toBeOnTheScreen();
-    });
-
-    it('shows the one-time note and remembers that it was dismissed', async () => {
-      const { wallet } = build(false);
-      await show(wallet);
-      expect(screen.getByText(/ETH sent to you from elsewhere/)).toBeOnTheScreen();
-      await fireEvent.press(screen.getByText('Got it'));
-      expect(wallet.persona.get().historyNoteSeen).toBe(true);
     });
   });
 
@@ -239,7 +246,7 @@ describe('HistoryScreen', () => {
       await act(() => {
         wallet.connectivity.set({ offline: true });
       });
-      expect(screen.getByText('Pending')).toBeOnTheScreen();
+      expect(screen.getByText(/^Pending \d+ s$/)).toBeOnTheScreen();
       expect(screen.getByText(/^Updated /)).toBeOnTheScreen();
       expect(screen.getByTestId(`speed-up-0x${'b'.repeat(64)}:local`)).toBeDisabled();
       expect(screen.getByTestId(`cancel-0x${'b'.repeat(64)}:local`)).toBeDisabled();
@@ -285,6 +292,34 @@ describe('HistoryScreen', () => {
       await show(build(true).wallet);
       await fireEvent.press(screen.getByTestId(rowId));
       expect(screen.getByText('Details')).toBeOnTheScreen();
+    });
+
+    it('shows status, value, network and fee in the details sheet, with the hash and explorer actions', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, { ...pending(wallet.nowMs()), status: 'confirmed', feePaid: 21_000n }),
+      );
+      await show(wallet);
+      await fireEvent.press(screen.getByTestId(rowId));
+      expect(screen.getByText('Status')).toBeOnTheScreen();
+      expect(screen.getByText('Confirmed')).toBeOnTheScreen();
+      expect(screen.getByText('Value')).toBeOnTheScreen();
+      expect(screen.getByText('Network')).toBeOnTheScreen();
+      expect(screen.getByText('Fee')).toBeOnTheScreen();
+      expect(screen.getByText('Copy hash')).toBeOnTheScreen();
+      expect(screen.getByText('Explorer')).toBeOnTheScreen();
+    });
+
+    it('copies the hash from the details sheet', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, { ...pending(wallet.nowMs()), status: 'confirmed' }),
+      );
+      await show(wallet);
+      await fireEvent.press(screen.getByTestId(rowId));
+      await fireEvent.press(screen.getByTestId('detail-copy-hash'));
+      await settle();
+      expect(screen.getByText('Copied')).toBeOnTheScreen();
     });
   });
 });

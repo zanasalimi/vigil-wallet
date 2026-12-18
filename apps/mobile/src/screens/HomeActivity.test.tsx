@@ -87,13 +87,13 @@ describe('Home Activity', () => {
   it('lists a send that is still pending as soon as it was made', async () => {
     await showActivity();
     expect(screen.getByTestId(`activity-${hash}:local`)).toBeOnTheScreen();
-    expect(screen.getByText('Pending')).toBeOnTheScreen();
+    expect(screen.getByText(/^Pending \d+ s$/)).toBeOnTheScreen();
   });
 
   it('has no day headings, so a settled row names its own day', async () => {
     await showActivity('confirmed');
     expect(screen.queryByText('Today')).toBeNull();
-    expect(screen.getByText(/^To 0x2222.*· Today$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^Today, \d\d:\d\d$/)).toBeOnTheScreen();
   });
 
   it('offers Speed up and Cancel on a pending send and rests them offline', async () => {

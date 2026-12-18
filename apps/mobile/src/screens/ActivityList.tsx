@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
@@ -16,8 +16,9 @@ import { componentCopy } from '../copy/components';
 import { activityCopy } from '../copy/activity';
 import type { Activity } from '../history/useActivity';
 import type { HistoryEntry } from '../history/build';
-import { entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
-import { formatTokenList, minus } from '../money/amount';
+import { counterpartyLabel, entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
+import { chainById, nativeInfo } from '../chains/chains';
+import { formatTokenDetail, formatTokenList, minus } from '../money/amount';
 import { theme } from '../theme';
 import { isApproval } from '../history/build';
 
@@ -35,7 +36,7 @@ export interface ActivityListProps {
   fiatOf?: (entry: HistoryEntry) => string | null;
 }
 
-const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
+export const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
   pending: activityCopy.status.pending,
   confirmed: activityCopy.status.confirmed,
   failed: activityCopy.status.failed,
@@ -53,7 +54,7 @@ const statusBadge: Readonly<Record<HistoryEntry['status'], BadgeVariant>> = {
   'not-sent': 'neutral',
 };
 
-const txStatus: Readonly<Record<HistoryEntry['status'], TxStatus>> = {
+export const txStatus: Readonly<Record<HistoryEntry['status'], TxStatus>> = {
   pending: 'pending',
   confirmed: 'confirmed',
   failed: 'failed',
@@ -68,12 +69,92 @@ export interface ActivityRowProps {
   pendingSeconds: number;
   replaceable: boolean;
   offline: boolean;
-  /** Set by a list without day headings, so each row names its own day. */
-  dayNowMs?: number;
+  /** The clock the row's day is named against. */
+  nowMs: number;
   fiat?: string | null;
   onOpen: (entry: HistoryEntry) => void;
   onSpeedUp?: (entry: HistoryEntry) => void;
   onCancel?: (entry: HistoryEntry) => void;
+}
+
+/** What the transaction cost the sender, in the network's own coin. */
+export function feeText(entry: HistoryEntry): string {
+  const symbol = nativeInfo(chainById(entry.chainId)).symbol;
+  return `${formatTokenDetail(entry.feePaid ?? 0n, 18)} ${symbol}`;
+}
+
+interface PendingCardProps {
+  entry: HistoryEntry;
+  seconds: number;
+  disabled: boolean;
+  onOpen: (entry: HistoryEntry) => void;
+  onSpeedUp: (entry: HistoryEntry) => void;
+  onCancel: (entry: HistoryEntry) => void;
+}
+
+/** A send still waiting on the chain, with the two ways to move it along under its own words. */
+function PendingCard({ entry, seconds, disabled, onOpen, onSpeedUp, onCancel }: PendingCardProps) {
+  const state = disabled ? 'disabled' : 'default';
+  const who = counterpartyLabel(entry);
+  const title = isApproval(entry)
+    ? activityCopy.revoking(who)
+    : activityCopy.sendingTo(
+        `${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
+        who,
+      );
+  return (
+    <View style={styles.card} testID={`pending-card-${entry.id}`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}. ${activityCopy.pendingFor(seconds)}`}
+        onPress={() => {
+          onOpen(entry);
+        }}
+        style={styles.cardHead}
+        testID={`activity-${entry.id}`}
+      >
+        <TxIcon direction="sent" status="pending" />
+        <View style={styles.cardText}>
+          <AppText variant="row-title" numberOfLines={1}>
+            {title}
+          </AppText>
+          <AppText variant="sub" style={styles.pendingLine}>
+            {activityCopy.pendingFor(seconds)}
+          </AppText>
+        </View>
+      </Pressable>
+      <View style={styles.buttons}>
+        <Button
+          variant="secondary"
+          size="md"
+          width="fill"
+          state={state}
+          icon={<Icon name="flash" size={theme.size['icon-sm']} color={theme.color.text.primary} />}
+          label={activityCopy.speedUp}
+          onPress={() => {
+            onSpeedUp(entry);
+          }}
+          testID={`speed-up-${entry.id}`}
+        />
+        <Button
+          variant="destructive-soft"
+          size="md"
+          width="fill"
+          state={state}
+          label={activityCopy.cancel}
+          onPress={() => {
+            onCancel(entry);
+          }}
+          testID={`cancel-${entry.id}`}
+        />
+      </View>
+      {disabled ? (
+        <AppText variant="footnote" color="secondary" testID={`needs-connection-${entry.id}`}>
+          {activityCopy.needsConnection}
+        </AppText>
+      ) : null}
+    </View>
+  );
 }
 
 export const ActivityRow = memo(function ActivityRow({
@@ -81,7 +162,7 @@ export const ActivityRow = memo(function ActivityRow({
   pendingSeconds: seconds,
   replaceable,
   offline,
-  dayNowMs,
+  nowMs,
   fiat = null,
   onOpen,
   onSpeedUp,
@@ -89,16 +170,36 @@ export const ActivityRow = memo(function ActivityRow({
 }: ActivityRowProps) {
   const sign = entry.direction === 'sent' ? minus : '+';
   const actions = replaceable && onSpeedUp !== undefined && onCancel !== undefined;
-  const state = offline ? 'disabled' : 'default';
+  const approval = isApproval(entry);
+  if (actions) {
+    return (
+      <PendingCard
+        entry={entry}
+        seconds={seconds}
+        disabled={offline}
+        onOpen={onOpen}
+        onSpeedUp={onSpeedUp}
+        onCancel={onCancel}
+      />
+    );
+  }
   return (
     <View>
       <Row
         variant="transaction"
         title={entryTitle(entry)}
-        subtitle={entrySubtitle(entry, seconds, dayNowMs)}
-        leading={<TxIcon direction={entry.direction} status={txStatus[entry.status]} />}
-        {...(isApproval(entry)
-          ? {}
+        subtitle={entrySubtitle(entry, seconds, nowMs)}
+        leading={
+          <TxIcon
+            direction={approval ? 'revoke' : entry.direction}
+            status={txStatus[entry.status]}
+          />
+        }
+        {...(approval
+          ? {
+              value: entry.symbol,
+              ...(entry.feePaid === null ? {} : { subValue: activityCopy.feeLine(feeText(entry)) }),
+            }
           : {
               value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
               ...(fiat === null ? {} : { subValue: fiat }),
@@ -118,42 +219,6 @@ export const ActivityRow = memo(function ActivityRow({
         }}
         testID={`activity-${entry.id}`}
       />
-      {actions ? (
-        <View style={styles.actions}>
-          <View style={styles.buttons}>
-            <Button
-              variant="secondary"
-              size="md"
-              width="fill"
-              state={state}
-              icon={
-                <Icon name="flash" size={theme.size['icon-sm']} color={theme.color.text.primary} />
-              }
-              label={activityCopy.speedUp}
-              onPress={() => {
-                onSpeedUp(entry);
-              }}
-              testID={`speed-up-${entry.id}`}
-            />
-            <Button
-              variant="destructive-soft"
-              size="md"
-              width="fill"
-              state={state}
-              label={activityCopy.cancel}
-              onPress={() => {
-                onCancel(entry);
-              }}
-              testID={`cancel-${entry.id}`}
-            />
-          </View>
-          {offline ? (
-            <AppText variant="footnote" color="secondary" testID={`needs-connection-${entry.id}`}>
-              {activityCopy.needsConnection}
-            </AppText>
-          ) : null}
-        </View>
-      ) : null}
     </View>
   );
 });
@@ -201,14 +266,7 @@ export function ActivityError({ onRetry }: { onRetry: () => void }) {
 }
 
 export function ActivityEmpty() {
-  return (
-    <EmptyState
-      mood="sleep"
-      title={activityCopy.empty.title}
-      body={activityCopy.empty.body}
-      testID="activity-empty"
-    />
-  );
+  return <EmptyState mood="sleep" title={activityCopy.empty} body="" testID="activity-empty" />;
 }
 
 export function ActivityPartial({ networks }: { networks: readonly string[] }) {
@@ -250,7 +308,7 @@ export function ActivityList({
           pendingSeconds={pendingSeconds(entry, nowMs)}
           replaceable={entry.status === 'pending' && activity.isReplaceable(entry.hash)}
           offline={offline}
-          dayNowMs={nowMs}
+          nowMs={nowMs}
           fiat={fiatOf?.(entry) ?? null}
           onOpen={onOpen}
           {...(onSpeedUp === undefined ? {} : { onSpeedUp })}
@@ -277,10 +335,15 @@ const styles = StyleSheet.create({
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
   partial: { paddingVertical: theme.space['2'] },
   older: { paddingVertical: theme.space['4'] },
-  actions: {
-    gap: theme.space['1'],
-    paddingHorizontal: theme.space['screen-gutter'],
-    paddingBottom: theme.space['3'],
+  card: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.lg,
+    gap: theme.space['3'],
+    marginBottom: theme.space['2'],
+    padding: theme.space['3'],
   },
+  cardHead: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
+  cardText: { flex: 1 },
+  pendingLine: { color: theme.color.status.warning },
   buttons: { flexDirection: 'row', gap: theme.space['2'] },
 });
