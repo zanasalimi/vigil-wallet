@@ -4,6 +4,15 @@ import { formatClock, formatDayDate, formatWeekdayClock } from '../../time/time'
 import type { WithdrawQuote } from '../service';
 import { WithdrawView, type WithdrawViewProps } from './WithdrawView';
 
+// The dot grids run a frame loop that the fake clock would spin through; their own tests cover the
+// drawing, so here they only report which figure they show.
+jest.mock('../../components/DotMatrix', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    DotMatrix: ({ pattern }: { pattern: string }) => <View testID={`dots-${pattern}`} />,
+  };
+});
+
 const to = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
 const eth = 10n ** 18n;
 const quote: WithdrawQuote = {

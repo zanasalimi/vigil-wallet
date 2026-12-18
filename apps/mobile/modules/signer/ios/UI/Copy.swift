@@ -66,6 +66,11 @@ enum Copy {
   static let passwordPasteOff = "Paste is turned off for passwords. Type it in."
   static let passwordChangeTitle = "Change password"
   static let passwordEraseTitle = "Enter your password to erase"
+
+  static let signWrongPassword = "That password isn't right. Nothing was signed. Try again."
+  static let signNotConfirmed = "Couldn't confirm it was you. Nothing was signed. Try again."
+  static let signLocked = "Your wallet locked itself. Nothing was signed. Unlock it and try again."
+
   static let passwordSignTitle = "Enter your password to sign"
   static let passwordCreateTitle = "Create a password"
   static let passwordSignBody = "This phone has no screen lock, so your password confirms every signature."

@@ -57,6 +57,11 @@ internal object Copy {
   const val PASSWORD_PASTE_OFF = "Paste is turned off for passwords. Type it in."
   const val PASSWORD_CHANGE_TITLE = "Change password"
   const val PASSWORD_ERASE_TITLE = "Enter your password to erase"
+
+  const val SIGN_WRONG_PASSWORD = "That password isn't right. Nothing was signed. Try again."
+  const val SIGN_NOT_CONFIRMED = "Couldn't confirm it was you. Nothing was signed. Try again."
+  const val SIGN_LOCKED = "Your wallet locked itself. Nothing was signed. Unlock it and try again."
+
   const val PASSWORD_SIGN_TITLE = "Enter your password to sign"
   const val PASSWORD_CREATE_TITLE = "Create a password"
   const val PASSWORD_SIGN_BODY = "This phone has no screen lock, so your password confirms every signature."
@@ -195,9 +200,6 @@ internal object Copy {
   const val UNLIMITED = "Unlimited"
   const val PRESENCE_TITLE = "Confirm to sign"
   const val PRESENCE_HELP = "Signing needs your fingerprint, face or phone passcode. Try again, or reject."
-  const val SIGN_WRONG_PASSWORD = "That password isn't right. Nothing was signed. Try again."
-  const val SIGN_NOT_CONFIRMED = "Couldn't confirm it was you. Nothing was signed. Try again."
-  const val SIGN_LOCKED = "Your wallet locked itself. Nothing was signed. Unlock it and try again."
   const val SIGN_FAILED = "Something went wrong preparing this signature. Nothing was signed. Try again."
   const val YOU = "You"
   const val DETAILS = "Details"

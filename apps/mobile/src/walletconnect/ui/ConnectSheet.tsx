@@ -1,10 +1,9 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Modal, StyleSheet, View } from 'react-native';
 
 import {
   AppText,
   Button,
-  DomainDisplay,
   HoldButton,
   RiskBadge,
   Sheet,
@@ -13,17 +12,23 @@ import {
   type RiskLevel,
 } from '../../components';
 import { ButtonRow } from '../../components/Button';
-import { Monogram } from '../../components/Monogram';
 import { Icon, type IconName } from '../../components/Icon';
+import { Identicon } from '../../components/Identicon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { SectionHeader } from '../../components/SectionHeader';
+import { TokenAvatar } from '../../components/TokenAvatar';
 import { useSlowOp } from '../../components/useSlowOp';
+import { Screen } from '../../screens/Screen';
+import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
+import { networkLogoOf } from '../../tokens/logos';
 import { chainName } from '../chains';
+import { isIdnHost } from '../domain';
 import { connectCopy, findingCopy, permissions } from '../copy';
-import { shortAddress } from '../format';
+import { shortAddress, unicodeHost } from '../format';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import { sanitizeDappText } from '../sanitize';
+import { DappLogo } from './DappLogo';
 
 export interface ConnectSheetProps {
   visible: boolean;
@@ -139,92 +144,125 @@ export function ConnectSheet({
       </View>
     );
 
+  const idn = assessment.host !== null && isIdnHost(assessment.host);
+  const shownAs =
+    idn && assessment.host !== null ? sanitizeDappText(unicodeHost(assessment.host), 253) : null;
   return (
-    <Sheet
+    <Modal
       visible={visible}
-      title={connectCopy.title(assessment.registrable ?? host)}
-      detent="large"
-      onDismiss={onCancel}
-      actions={actions}
-      testID="wc-connect-sheet"
+      animationType="slide"
+      onRequestClose={onCancel}
+      statusBarTranslucent
+      navigationBarTranslucent
     >
-      <View style={styles.content}>
-        <View style={styles.identity}>
-          <Monogram name={assessment.registrable ?? host} />
-          {assessment.host === null ? null : <DomainDisplay host={assessment.host} />}
-        </View>
-        <View style={styles.badge}>
-          <RiskBadge
-            level={riskOf[outcome]}
-            {...(verified ? { label: connectCopy.verified } : {})}
-          />
-        </View>
-        {outcome === 'blocked' ? null : (
-          <AppText variant="callout" color="secondary">
-            {connectCopy.intro}
-          </AppText>
-        )}
-        <View style={styles.findings}>
-          {shown.map((finding) => {
-            const copy = findingCopy(finding, host);
-            return (
-              <View
-                key={finding.kind}
-                style={styles.finding}
-                accessible
-                accessibilityLabel={[severityWord[finding.severity], copy.title, copy.detail]
-                  .filter((part) => part !== undefined)
-                  .join('. ')}
-              >
-                <AppText variant="caption" weight="600" color="secondary">
-                  {severityWord[finding.severity]}
-                </AppText>
-                <AppText variant="callout" weight="600">
-                  {copy.title}
-                </AppText>
-                {copy.detail === undefined ? null : (
-                  <AppText variant="footnote" color="secondary">
-                    {copy.detail}
-                  </AppText>
-                )}
-              </View>
-            );
-          })}
-        </View>
-        <UntrustedText origin={host} maxLength={80}>
-          {connectCopy.callsItself(name)}
-        </UntrustedText>
-        {outcome === 'blocked' ? null : (
-          <>
-            <View style={styles.card}>
-              <Line label={connectCopy.account} value={shortAddress(account)} />
-              {assessment.approvedChains.map((chain, index) => (
-                <Line
-                  key={chain}
-                  label={index === 0 ? connectCopy.networks : ''}
-                  value={chainName(chain)}
-                />
-              ))}
-            </View>
-            <View>
-              <SectionHeader title={connectCopy.ableTo} />
-              {permissions.map((permission) => (
-                <View key={permission.text} style={styles.permission}>
+      <Screen title={connectCopy.page} leading="close" onBack={onCancel} footer={actions}>
+        <ScreenScroll testID="wc-connect-sheet">
+          <View style={styles.content}>
+            <View style={styles.identity}>
+              <DappLogo host={host} size="hero" />
+              <AppText variant="title-2" accessibilityRole="header" testID="wc-name">
+                {idn ? host : (assessment.registrable ?? host)}
+              </AppText>
+              {assessment.host === null ? null : (
+                <View style={styles.domain} testID="wc-domain-chip">
                   <Icon
-                    name={permissionIcons[permission.icon]}
-                    size={theme.size['icon-md']}
-                    color={theme.color.text.primary}
+                    name="lock"
+                    size={theme.size['icon-sm']}
+                    color={theme.color.text.secondary}
                   />
-                  <AppText variant="callout" color="secondary" style={styles.permissionText}>
-                    {permission.text}
+                  <AppText variant="subhead" weight="500" color="secondary" testID="wc-domain">
+                    {assessment.host}
                   </AppText>
                 </View>
-              ))}
+              )}
+              {shownAs === null ? null : (
+                <AppText variant="footnote" color="secondary" style={styles.centred}>
+                  {`Shown as ${host}. Its letters look like: ${shownAs}`}
+                </AppText>
+              )}
+              <RiskBadge
+                level={riskOf[outcome]}
+                {...(verified ? { label: connectCopy.verified } : {})}
+              />
             </View>
-          </>
-        )}
-      </View>
-    </Sheet>
+            {outcome === 'blocked' ? null : (
+              <AppText variant="callout" color="secondary">
+                {connectCopy.intro}
+              </AppText>
+            )}
+            <View style={styles.findings}>
+              {shown.map((finding) => {
+                const copy = findingCopy(finding, host);
+                return (
+                  <View
+                    key={finding.kind}
+                    style={styles.finding}
+                    accessible
+                    accessibilityLabel={[severityWord[finding.severity], copy.title, copy.detail]
+                      .filter((part) => part !== undefined)
+                      .join('. ')}
+                  >
+                    <AppText variant="caption" weight="600" color="secondary">
+                      {severityWord[finding.severity]}
+                    </AppText>
+                    <AppText variant="callout" weight="600">
+                      {copy.title}
+                    </AppText>
+                    {copy.detail === undefined ? null : (
+                      <AppText variant="footnote" color="secondary">
+                        {copy.detail}
+                      </AppText>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+            <UntrustedText origin={host} maxLength={80}>
+              {connectCopy.callsItself(name)}
+            </UntrustedText>
+            {outcome === 'blocked' ? null : (
+              <>
+                <View style={styles.card}>
+                  <Line
+                    label={connectCopy.account}
+                    value={shortAddress(account)}
+                    lead={
+                      <Identicon
+                        address={account}
+                        size={theme.size['avatar-token'] - theme.space['2']}
+                      />
+                    }
+                  />
+                  {assessment.approvedChains.map((chain, index) => (
+                    <Line
+                      key={chain}
+                      label={index === 0 ? connectCopy.network : ''}
+                      value={chainName(chain)}
+                      lead={<NetworkMark chain={chain} />}
+                    />
+                  ))}
+                </View>
+                <View>
+                  <SectionHeader title={connectCopy.ableTo} />
+                  {permissions.map((permission) => (
+                    <View key={permission.text} style={styles.permission}>
+                      <Icon
+                        name={permissionIcons[permission.icon]}
+                        size={theme.size['icon-md']}
+                        color={theme.color.text.primary}
+                      />
+                      <AppText variant="callout" color="secondary" style={styles.permissionText}>
+                        {permission.text}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
+          </View>
+        </ScreenScroll>
+      </Screen>
+    </Modal>
   );
 }
 
@@ -270,10 +308,18 @@ function CheckingSheet({ visible, onCancel }: { visible: boolean; onCancel: () =
   );
 }
 
-function Line({ label, value }: { label: string; value: string }) {
+function NetworkMark({ chain }: { chain: number }) {
+  const logo = networkLogoOf(chain);
+  return (
+    <TokenAvatar symbol={chainName(chain)} size="sm" {...(logo === undefined ? {} : { logo })} />
+  );
+}
+
+function Line({ label, value, lead }: { label: string; value: string; lead?: ReactNode }) {
   return (
     <View style={styles.line}>
-      <AppText variant="callout" color="secondary">
+      {lead}
+      <AppText variant="headline" style={styles.lineLabel}>
         {label}
       </AppText>
       <AppText variant="callout" weight="600">
@@ -285,8 +331,18 @@ function Line({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   content: { gap: theme.space['4'] },
-  badge: { alignItems: 'flex-start' },
-  identity: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
+  identity: { alignItems: 'center', gap: theme.space['2.5'], paddingTop: theme.space['4'] },
+  domain: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.full,
+    flexDirection: 'row',
+    gap: theme.space['1.5'],
+    paddingHorizontal: theme.space['3'],
+    paddingVertical: theme.space['1.5'],
+  },
+  centred: { textAlign: 'center' },
+  lineLabel: { flex: 1 },
   findings: { gap: theme.space['3'] },
   finding: { gap: theme.space['0.5'] },
   card: {

@@ -1,5 +1,5 @@
 import { useEffect, type ComponentProps } from 'react';
-import { Pressable } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
@@ -7,6 +7,7 @@ import { theme } from '../../theme';
 import { WalletProvider } from '../../wallet/context';
 import { createWalletConnectGateway, type WalletConnectGateway } from '../../walletconnect/gateway';
 import type { CameraAccess } from '../../camera/useCameraAccess';
+import type { Contact } from '../../store/persona';
 import { ScannerScreen } from './ScannerScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -39,15 +40,23 @@ function FakeCamera({
   );
 }
 
+afterEach(() => {
+  Platform.OS = 'ios';
+});
+
 async function show(
   permission: CameraAccess,
   scanned = to,
   walletConnect?: WalletConnectGateway,
   extra: Partial<ComponentProps<typeof ScannerScreen>> = {},
+  contacts: readonly Contact[] = [],
 ) {
   const services = testServices(walletConnect === undefined ? {} : { walletConnect });
   const opened = jest.fn();
+  const copied = jest.fn().mockResolvedValue(undefined);
   services.platform.openSystemSettings = opened;
+  services.platform.copyText = copied;
+  services.persona.set((data) => ({ ...data, contacts }));
   const props = {
     permission,
     onRequestPermission: jest.fn(),
@@ -65,66 +74,79 @@ async function show(
       <ScannerScreen {...props} />
     </WalletProvider>,
   );
-  return { opened, props };
+  return { opened, copied, props };
 }
 
 describe('ScannerScreen', () => {
   describe('permission', () => {
-    it('asks before using the camera the first time', async () => {
+    it('explains the camera first, with Continue and Paste instead', async () => {
       const { props } = await show('undetermined');
-      expect(screen.getByText('Allow the camera to scan')).toBeOnTheScreen();
-      await fireEvent.press(screen.getByText('Allow camera'));
+      expect(screen.getByText('Scan codes with your camera')).toBeOnTheScreen();
+      expect(
+        screen.getByText(
+          'Vigil only uses it to read QR codes. Nothing is recorded, and nothing leaves this phone.',
+        ),
+      ).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Continue'));
       expect(props.onRequestPermission).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByText('Paste instead'));
+      expect(props.onPaste).toHaveBeenCalledTimes(1);
     });
 
     it('asks again after a first refusal the system still allows asking about', async () => {
       const { props } = await show('denied-can-ask');
-      await fireEvent.press(screen.getByText('Allow camera'));
+      await fireEvent.press(screen.getByText('Continue'));
       expect(props.onRequestPermission).toHaveBeenCalledTimes(1);
     });
 
-    it('says to open settings once the system will not ask again, and offers paste', async () => {
-      const { opened, props } = await show('denied-blocked');
-      expect(screen.getByText('Camera is off for Vigil')).toBeOnTheScreen();
-      await fireEvent.press(screen.getByText('Open settings'));
-      expect(opened).toHaveBeenCalledTimes(1);
-      await fireEvent.press(screen.getByText('Paste instead'));
-      expect(props.onPaste).toHaveBeenCalledTimes(1);
-    });
-
-    it('lets the user paste while the camera has not been allowed yet', async () => {
-      const { props } = await show('undetermined');
-      await fireEvent.press(screen.getByText('Paste instead'));
-      expect(props.onPaste).toHaveBeenCalledTimes(1);
-    });
+    it.each([
+      ['ios', 'Settings → Vigil → Camera'],
+      ['android', 'Settings → Apps → Vigil → Permissions'],
+    ] as const)(
+      'says where to turn the camera on for %s, opens settings and offers paste',
+      async (os, path) => {
+        Platform.OS = os;
+        const { opened, props } = await show('denied-blocked');
+        expect(screen.getByText('The camera is off for Vigil')).toBeOnTheScreen();
+        expect(
+          screen.getByText(`Turn it on in ${path} to scan codes. You can still paste an address.`),
+        ).toBeOnTheScreen();
+        await fireEvent.press(screen.getByText('Open Settings'));
+        expect(opened).toHaveBeenCalledTimes(1);
+        await fireEvent.press(screen.getByText('Paste instead'));
+        expect(props.onPaste).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('stays black until the system has answered', async () => {
       await show('undetermined', to, undefined, { ready: false });
-      expect(screen.queryByText('Allow camera')).toBeNull();
-      expect(screen.queryByText('Camera is off for Vigil')).toBeNull();
-    });
-
-    it('closes from the bar', async () => {
-      const { props } = await show('denied-blocked');
-      await fireEvent.press(screen.getByLabelText('Close'));
-      expect(props.onBack).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Continue')).toBeNull();
+      expect(screen.queryByText('The camera is off for Vigil')).toBeNull();
     });
   });
 
   describe('camera', () => {
-    it('frames the code at 240 and says what to do', async () => {
+    it('frames the code at 240 with four corners and says what to do', async () => {
       await show('granted');
       expect(screen.getByTestId('scan-frame')).toHaveStyle({
         width: theme.size['scan-frame'],
         height: theme.size['scan-frame'],
       });
+      expect(screen.getAllByTestId('scan-corner')).toHaveLength(4);
       expect(screen.getByText('Scan a code')).toBeOnTheScreen();
-      expect(screen.getByText('Point the camera at a QR code.')).toBeOnTheScreen();
+      expect(screen.getByText('Point at a QR code')).toBeOnTheScreen();
+      expect(screen.getByText('Addresses, payment links and app connections')).toBeOnTheScreen();
     });
 
-    it('keeps Paste instead within reach', async () => {
+    it('closes from the bar', async () => {
       const { props } = await show('granted');
-      await fireEvent.press(screen.getByText('Paste instead'));
+      await fireEvent.press(screen.getByLabelText('Close'));
+      expect(props.onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Paste within reach', async () => {
+      const { props } = await show('granted');
+      await fireEvent.press(screen.getByText('Paste'));
       expect(props.onPaste).toHaveBeenCalledTimes(1);
     });
 
@@ -141,7 +163,7 @@ describe('ScannerScreen', () => {
 
     it('shows how far a code that spans several frames has been read', async () => {
       await show('granted', to, undefined, { progress: { done: 2, total: 5 } });
-      expect(screen.getByText('Reading code, 2 of 5')).toBeOnTheScreen();
+      expect(screen.getByText('Reading part 2 of 5')).toBeOnTheScreen();
     });
   });
 
@@ -177,25 +199,70 @@ describe('ScannerScreen', () => {
       expect(screen.getByText('Starting the camera...')).toBeOnTheScreen();
     });
 
-    it('still offers Paste instead after 10 s', async () => {
+    it('still offers Paste after 10 s', async () => {
       await showStarting();
       await act(async () => {
         await jest.advanceTimersByTimeAsync(10000);
       });
-      expect(screen.getByText('Paste instead')).toBeOnTheScreen();
+      expect(screen.getByText('Paste')).toBeOnTheScreen();
     });
   });
 
-  it('passes a usable code on', async () => {
-    const { props } = await show('granted');
-    await fireEvent.press(screen.getByTestId('camera'));
-    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'send' }));
+  describe('address found', () => {
+    it('shows an address nobody has sent to as new and sends only when asked', async () => {
+      const { props } = await show('granted');
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(screen.getByText('Address found')).toBeOnTheScreen();
+      expect(screen.getByText('Found an address')).toBeOnTheScreen();
+      expect(screen.getByText('New address')).toBeOnTheScreen();
+      expect(screen.getByText("0x5aAe…eAed · you've never sent here")).toBeOnTheScreen();
+      expect(props.onResult).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Send here'));
+      expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'send' }));
+    });
+
+    it('turns the corners green once an address is found', async () => {
+      await show('granted');
+      await fireEvent.press(screen.getByTestId('camera'));
+      for (const corner of screen.getAllByTestId('scan-corner')) {
+        expect(corner).toHaveStyle({ borderColor: theme.color.status.safe });
+      }
+    });
+
+    it('names a contact and offers to send to them', async () => {
+      const { props } = await show('granted', to, undefined, {}, [{ name: 'Sara', address: to }]);
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(screen.getByText('Sara')).toBeOnTheScreen();
+      expect(screen.getByText('0x5aAe…eAed · in your address book')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Send to Sara'));
+      expect(props.onResult).toHaveBeenCalledTimes(1);
+    });
+
+    it('copies the address and says so', async () => {
+      const { copied } = await show('granted');
+      await fireEvent.press(screen.getByTestId('camera'));
+      await fireEvent.press(screen.getByText('Copy'));
+      expect(copied).toHaveBeenCalledWith(to);
+      expect(await screen.findByText('Copied')).toBeOnTheScreen();
+    });
+
+    it('goes back to looking when the sheet is closed', async () => {
+      const { props } = await show('granted');
+      await fireEvent.press(screen.getByTestId('camera'));
+      await fireEvent.press(screen.getByTestId('sheet-close'));
+      expect(props.onResult).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId('camera'));
+      expect(screen.getByText('Address found')).toBeOnTheScreen();
+    });
   });
 
-  it('shows why a code cannot be used and keeps scanning', async () => {
+  it('says why a code cannot be used in the hint, turns the corners amber and keeps scanning', async () => {
     const { props } = await show('granted', 'https://example.com');
     await fireEvent.press(screen.getByTestId('camera'));
-    expect(screen.getByText("That code isn't one Vigil can use.")).toBeOnTheScreen();
+    expect(screen.getByText("That code isn't one Vigil can use")).toBeOnTheScreen();
+    for (const corner of screen.getAllByTestId('scan-corner')) {
+      expect(corner).toHaveStyle({ borderColor: theme.color.status.warning });
+    }
     expect(props.onResult).not.toHaveBeenCalled();
   });
 

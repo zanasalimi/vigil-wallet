@@ -73,10 +73,11 @@ describe('ConnectSheet safe', () => {
   it('offers Connect as the primary action and shows the evidence', async () => {
     const { view, handlers } = setup(proposal());
     await render(view);
-    expect(screen.getByText('example.org')).toBeOnTheScreen();
-    expect(screen.getByTestId('monogram', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('wc-name')).toHaveTextContent('example.org');
+    expect(screen.getByTestId('wc-domain')).toHaveTextContent('app.example.org');
+    expect(screen.getByTestId('dapp-logo', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByText('Sepolia')).toBeOnTheScreen();
-    expect(screen.getByText('example.org wants to connect')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Connect' })).toBeOnTheScreen();
     expect(
       screen.getByText(
         "It will see your address and balances and can ask you to sign. It can't move anything without your approval.",
