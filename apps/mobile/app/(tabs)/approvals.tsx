@@ -7,7 +7,9 @@ export default function ApprovalsRoute() {
   const focused = useIsFocused();
   return (
     <AccountGate>
-      {(account) => <ApprovalsScreen account={account} focused={focused} />}
+      {(account, wallet) => (
+        <ApprovalsScreen account={account} focused={focused} walletShown={wallet} />
+      )}
     </AccountGate>
   );
 }

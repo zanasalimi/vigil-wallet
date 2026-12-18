@@ -26,7 +26,12 @@ async function mount(access: CameraAccess, ready = true) {
       }}
     />,
   );
-  return { ...handlers, feed: (data: string) => { feed(data); } };
+  return {
+    ...handlers,
+    feed: (data: string) => {
+      feed(data);
+    },
+  };
 }
 
 describe('addressFromCode', () => {

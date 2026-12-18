@@ -39,6 +39,10 @@ export const walletCopy = {
     imported: 'imported',
     watch: 'watch only',
   },
+  approvalsWatch: {
+    title: 'Watch only',
+    message: "You can see what this wallet has approved. Vigil can't revoke for it.",
+  },
   chip: {
     imported: 'Imported',
     watch: 'Watch only',

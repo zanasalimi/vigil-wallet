@@ -8,16 +8,20 @@ import { useRevokeAll } from '../approvals/useRevokeAll';
 import { useTabBarClearance } from '../shell/TabBar';
 import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
+import type { Wallet } from '../../modules/signer';
+import { chipOf } from '../wallet/chipOf';
 import type { WalletAccount } from '../wallet/services';
 
 export interface ApprovalsScreenProps {
   account: WalletAccount;
   /** Whether this tab is the one on screen. */
   focused: boolean;
+  /** The wallet the account came from; a watched one makes the list read only. */
+  walletShown?: Wallet | null;
 }
 
 /** The Approvals tab: one scan per account, shared with Home, and revoke through the native sheet. */
-export function ApprovalsScreen({ account, focused }: ApprovalsScreenProps) {
+export function ApprovalsScreen({ account, focused, walletShown = null }: ApprovalsScreenProps) {
   const wallet = useWallet();
   const { state, controller } = useApprovals(account);
   const clearance = useTabBarClearance();
@@ -32,7 +36,8 @@ export function ApprovalsScreen({ account, focused }: ApprovalsScreenProps) {
     <ApprovalsView
       state={state}
       nowMs={wallet.nowMs()}
-      watchOnly={false}
+      watchOnly={walletShown !== null && !walletShown.canSign}
+      walletChip={chipOf(walletShown)}
       bottomClearance={clearance}
       revoked={revoked}
       refreshing={refreshing}

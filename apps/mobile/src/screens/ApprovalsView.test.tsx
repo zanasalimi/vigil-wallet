@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { walletCopy } from '../copy/wallets';
 
 import type { ApprovalsState, ChainView } from '../approvals/controller';
 import { permit2 } from '../approvals/confirm';
@@ -120,6 +121,8 @@ const risky = row({
 afterEach(() => {
   jest.useRealTimers();
 });
+
+const watchedAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 
 describe('ApprovalsView list', () => {
   it('lists each approval with its amount, age and badge word', async () => {
@@ -460,6 +463,29 @@ describe('ApprovalsView revoke', () => {
     await fireEvent.press(screen.getByTestId('approval-' + row().key));
     expect(screen.getByText('Watch-only account. Import its key to revoke.')).toBeOnTheScreen();
     expect(screen.queryByTestId('approval-revoke')).toBeNull();
+  });
+
+  it('says a watched wallet is read only, names it, and keeps the list', async () => {
+    await render(
+      <ApprovalsView
+        {...props([chain({ rows: [row()] })], {
+          watchOnly: true,
+          walletChip: { name: 'vitalik.eth', address: watchedAddress, kind: 'watch' },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('approvals-watch-banner')).toBeOnTheScreen();
+    expect(screen.getByText(walletCopy.approvalsWatch.message)).toBeOnTheScreen();
+    expect(screen.getByTestId('approvals-wallet-chip')).toHaveAccessibleName(
+      'vitalik.eth, watch only',
+    );
+    expect(screen.getByTestId('approval-' + row().key)).toBeOnTheScreen();
+  });
+
+  it('shows no watch banner for a wallet that signs', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    expect(screen.queryByTestId('approvals-watch-banner')).toBeNull();
+    expect(screen.queryByTestId('approvals-wallet-chip')).toBeNull();
   });
 
   it('shows a row being revoked with a spinner, and no second revoke', async () => {
