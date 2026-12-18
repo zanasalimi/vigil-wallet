@@ -378,3 +378,26 @@ fn a_book_that_cannot_be_read_is_an_internal_error() {
         Some(WalletError::Internal)
     );
 }
+
+#[test]
+fn legacy_owner_records_can_be_matched_against_every_owner_account() {
+    let session = phone();
+    let owners = session.owner_account_addresses().unwrap();
+    assert_eq!(owners.len(), 64);
+    assert_eq!(
+        owners[..16],
+        session
+            .wallet_discovery_addresses(wallets(&session))
+            .unwrap()[..]
+    );
+    assert_eq!(session.first_wallet_index().unwrap(), 0);
+    session.lock();
+    assert_eq!(
+        session.owner_account_addresses().err(),
+        Some(WalletError::Locked)
+    );
+    assert_eq!(
+        session.first_wallet_index().err(),
+        Some(WalletError::Locked)
+    );
+}

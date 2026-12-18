@@ -56,6 +56,8 @@ const signerOnly = [
   'wallet_import_preview',
   'wallet_list_create',
   'wallet_remove',
+  'owner_account_addresses',
+  'first_wallet_index',
   'KeyError',
   'UnlockError',
   'BackupError',

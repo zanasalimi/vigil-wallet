@@ -386,6 +386,17 @@ impl Session {
         self.wallets(|session| Ok(session.wallet_list_reconcile(&list, &book)?.into()))
     }
 
+    /// EIP-55 addresses of accounts 0 to 63, the ones that can own a vault. Only for moving
+    /// older pairing records that name an owner by address.
+    pub fn owner_account_addresses(&self) -> Result<Vec<String>, WalletError> {
+        self.wallets(|session| Ok(addresses(&session.owner_account_addresses()?)))
+    }
+
+    /// The first account a new wallet may take: 1 while account 0 guards a vault, else 0.
+    pub fn first_wallet_index(&self) -> Result<u32, WalletError> {
+        self.wallets(|session| Ok(session.first_wallet_index()))
+    }
+
     /// One EIP-55 address per position, always eight; pad addresses for empty positions.
     pub fn wallet_addresses(&self, list: Vec<u8>) -> Result<Vec<String>, WalletError> {
         let list = self::list(&list)?;
