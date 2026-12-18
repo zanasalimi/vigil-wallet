@@ -7,6 +7,7 @@ const withoutBack = new Set([
   'src/guardian/GuardianWordsGate.tsx',
   'src/onboarding/StepLayout.tsx',
   'src/screens/AccountGate.tsx',
+  'src/screens/AlertsScreen.tsx', // the kit draws no back control on the alert center; the system back and swipe leave it
   'src/screens/ApprovalsView.tsx',
   'src/screens/HomeScreen.tsx',
   'src/screens/SecondPasswordReadyScreen.tsx',

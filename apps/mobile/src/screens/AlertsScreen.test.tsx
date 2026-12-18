@@ -100,7 +100,6 @@ function notificationsAt(
 
 async function show(services: WalletServices) {
   const handlers = {
-    onBack: jest.fn(),
     onOpenAlert: jest.fn(),
     onReviewApprovals: jest.fn(),
     onOpenSettings: jest.fn(),
@@ -130,7 +129,7 @@ describe('AlertsScreen header', () => {
   it('shows the protection status in one row', async () => {
     setProtectionSource(createProtectionSource(status({})));
     await show(testServices());
-    expect(screen.getByText('Protected')).toBeOnTheScreen();
+    expect(screen.getByTestId('alerts-status-text')).toHaveTextContent(/^Watching /);
   });
 
   it('adds the reason when protection is limited', async () => {
@@ -140,7 +139,7 @@ describe('AlertsScreen header', () => {
       ),
     );
     await show(testServices());
-    expect(screen.getByTestId('alerts-status-reason')).toHaveTextContent('Limited protection');
+    expect(screen.getByTestId('alerts-status-text')).toHaveTextContent('Limited protection');
   });
 
   it('shows the delay note under the status on iPhone, and not on Android', async () => {
@@ -158,10 +157,9 @@ describe('AlertsScreen header', () => {
     expect(screen.queryByText(alertsCopy.delayNote.title)).toBeNull();
   });
 
-  it('goes back', async () => {
-    const handlers = await show(testServices());
-    await fireEvent.press(screen.getByTestId('nav-back'));
-    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+  it('draws no back button, as the design has none; the system back leaves', async () => {
+    await show(testServices());
+    expect(screen.queryByTestId('nav-back')).toBeNull();
   });
 });
 

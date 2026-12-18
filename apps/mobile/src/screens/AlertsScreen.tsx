@@ -31,21 +31,20 @@ import { copy } from '../copy/copy';
 import { chainById } from '../chains/chains';
 import { protectionBanner } from '../protection/banner';
 import { networkNameOf } from '../protection/networkName';
-import { ProtectionLine } from '../protection/ProtectionLine';
+import { WatchLine } from '../protection/WatchLine';
 import { useProtectionStatus } from '../protection/source';
 import { NotificationPrePrompt } from '../push/NotificationPrePrompt';
 import { useNotificationPermission } from '../push/usePermission';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatAbsolute, formatUpdated } from '../time/time';
-import { useWallet } from '../wallet/context';
+import { useAccounts, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { Screen } from './Screen';
 import { ScreenList } from './ScreenList';
 
 export interface AlertsScreenProps {
   account: WalletAccount;
-  onBack: () => void;
   onOpenAlert: (key: string) => void;
   onReviewApprovals: () => void;
   /** Opens the app's own Settings, for the reasons that are fixed there. */
@@ -116,7 +115,6 @@ const AlertItem = memo(function AlertItem({ alert, action, now, onOpen, onUndo }
 /** The alert center: what needs attention first, what was seen after, and whether Vigil can see. */
 export function AlertsScreen({
   account,
-  onBack,
   onOpenAlert,
   onReviewApprovals,
   onOpenSettings,
@@ -132,6 +130,9 @@ export function AlertsScreen({
   const [promptLater, setPromptLater] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
   const [guardianSheet, setGuardianSheet] = useState(false);
+  const accounts = useAccounts();
+  const names =
+    accounts.status === 'ready' ? accounts.accounts.map((entry) => entry.name) : [account.name];
   const approvals = approvalsController(wallet, account);
   const approvalState = useStore(approvals.state, (value) => value);
   const now = wallet.nowMs();
@@ -244,6 +245,7 @@ export function AlertsScreen({
 
   const header = (
     <View style={styles.header}>
+      <WatchLine status={status} names={names} nowMs={now} testID="alerts-status" />
       <SegmentedControl
         label={alertsCopy.tabs.label}
         value={tab}
@@ -255,7 +257,6 @@ export function AlertsScreen({
         }))}
         testID="alerts-tabs"
       />
-      <ProtectionLine status={status} testID="alerts-status" />
       {showDelayNote ? (
         <Banner
           variant="delay-note"
@@ -350,7 +351,6 @@ export function AlertsScreen({
     <Screen
       title={alertsCopy.title}
       heading="large"
-      onBack={onBack}
       {...(failedFirst || loading
         ? {}
         : {

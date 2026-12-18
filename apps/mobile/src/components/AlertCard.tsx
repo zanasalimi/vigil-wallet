@@ -116,6 +116,7 @@ export function AlertCard({
         accessibilityRole="button"
         accessibilityLabel={`${look.name}. ${title}. ${time}`}
         onPress={onOpen}
+        hitSlop={(minTouchTarget() - iconPlate) / 2}
         style={styles.header}
       >
         <View style={[styles.icon, { backgroundColor: look.icon, opacity: look.opacity }]}>
@@ -136,12 +137,12 @@ export function AlertCard({
         {body}
       </AppText>
       {repeats > 1 ? (
-        <AppText variant="footnote" color="secondary" style={styles.body}>
+        <AppText variant="footnote" color="secondary" style={styles.extra}>
           {alertsCopy.count(repeats)}
         </AppText>
       ) : null}
       {note === undefined ? null : (
-        <AppText variant="footnote" color="secondary" style={styles.body}>
+        <AppText variant="footnote" color="secondary" style={styles.extra}>
           {note}
         </AppText>
       )}
@@ -186,13 +187,12 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: theme.radius.hero,
     padding: theme.space['4'],
-    gap: theme.space['2.5'],
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.space['3'],
-    minHeight: minTouchTarget(),
+    minHeight: iconPlate,
   },
   icon: {
     width: iconPlate,
@@ -202,6 +202,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: { flex: 1 },
-  body: { marginLeft: iconPlate + theme.space['3'] },
-  action: { marginTop: theme.space['1'], marginLeft: iconPlate + theme.space['3'] },
+  body: { marginLeft: iconPlate + theme.space['3'], marginTop: theme.space['2.5'] },
+  extra: { marginLeft: iconPlate + theme.space['3'], marginTop: theme.space['1'] },
+  action: { marginTop: theme.space['3.5'], marginLeft: iconPlate + theme.space['3'] },
 });

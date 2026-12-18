@@ -14,6 +14,8 @@ export const alertsCopy = {
   },
   tabs: { label: 'Alert filter', all: 'All', security: 'Security', activity: 'Activity' },
   settingsLabel: 'Alert settings',
+  watching: (names: string, checked: string | null) =>
+    checked === null ? `Watching ${names}` : `Watching ${names} · checked ${checked}`,
   banner: {
     title: (count: number) =>
       count === 1 ? '1 alert needs you' : `${String(count)} alerts need you`,

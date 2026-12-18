@@ -10,9 +10,6 @@ export default function AlertsRoute() {
       {(account) => (
         <AlertsScreen
           account={account}
-          onBack={() => {
-            nav.back();
-          }}
           onOpenAlert={(key) => {
             nav.open(withParams('/alert', { key }));
           }}
