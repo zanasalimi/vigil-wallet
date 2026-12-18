@@ -17,7 +17,10 @@ import {
   clearPendingVault,
   updateVault,
   setSentStatus,
+  removeDiscovered,
+  type PersonaData,
   setTokenChoice,
+  toggleStar,
   tokenKey,
   type SentRecord,
 } from './persona';
@@ -85,6 +88,23 @@ describe('persona reducers', () => {
   it('stores token choices by chain and address', () => {
     const data = setTokenChoice(emptyPersona, 1, alice, 'shown');
     expect(data.tokenChoices[tokenKey(1, alice.toLowerCase())]).toBe('shown');
+  });
+
+  it('stars and unstars a token, the native coin included', () => {
+    const starred = toggleStar(toggleStar(emptyPersona, 1, alice), 1, null);
+    expect(starred.starred).toEqual([tokenKey(1, alice), tokenKey(1, 'native')]);
+    expect(toggleStar(starred, 1, alice).starred).toEqual([tokenKey(1, 'native')]);
+  });
+
+  it('removes an added token with its choice and star', () => {
+    const added: PersonaData = {
+      ...toggleStar(setTokenChoice(emptyPersona, 1, alice, 'hidden'), 1, alice),
+      discovered: [{ chainId: 1, address: alice, symbol: 'PEPE', name: 'Pepe', decimals: 18 }],
+    };
+    const gone = removeDiscovered(added, 1, alice);
+    expect(gone.discovered).toEqual([]);
+    expect(gone.tokenChoices).toEqual({});
+    expect(gone.starred).toEqual([]);
   });
 });
 

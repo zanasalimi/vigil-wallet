@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { QueueCard } from './QueueCard';
 import { dayTime, tickCount, unlockClock } from './UnlockCountdown';
@@ -49,6 +49,20 @@ describe('QueueCard', () => {
     expect(screen.getByText('Unlocks in')).toBeOnTheScreen();
     expect(screen.getByLabelText('31h 40m 56s')).toBeOnTheScreen();
     expect(screen.getByText(/^Queued \w{3} \d{2}:\d{2}$/)).toBeOnTheScreen();
+  });
+
+  it('counts the seconds down once a second between the screen refreshes', async () => {
+    jest.useFakeTimers();
+    try {
+      await setup(100_000 + 3600 + 56);
+      expect(screen.getByLabelText('01h 00m 56s')).toBeOnTheScreen();
+      await act(() => {
+        jest.advanceTimersByTime(6000);
+      });
+      expect(screen.getByLabelText('01h 00m 50s')).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('draws 48 ticks, the elapsed share filled', async () => {

@@ -39,6 +39,12 @@ function TokenRoute({ account }: { account: WalletAccount }) {
       onReceive={() => {
         nav.open('/receive');
       }}
+      onApprovals={() => {
+        nav.goTo('/approvals');
+      }}
+      onHistory={() => {
+        nav.open('/history');
+      }}
       onHome={() => {
         nav.goTo('/');
       }}

@@ -22,6 +22,8 @@ export interface SegmentedControlProps<K extends string> {
   onChange: (key: K) => void;
   /** Names the group for screen readers, for example "Activity filter". */
   label: string;
+  /** `dark` lifts the thumb to a grey plate, for a control that sits under a chart. */
+  tone?: 'light' | 'dark';
   testID?: string;
 }
 
@@ -31,6 +33,7 @@ export function SegmentedControl<K extends string>({
   value,
   onChange,
   label,
+  tone = 'light',
   testID = 'segmented',
 }: SegmentedControlProps<K>) {
   const [width, setWidth] = useState(0);
@@ -64,7 +67,10 @@ export function SegmentedControl<K extends string>({
         }}
         style={styles.track}
       >
-        <Animated.View testID="segmented-indicator" style={[styles.indicator, indicator]} />
+        <Animated.View
+          testID="segmented-indicator"
+          style={[styles.indicator, tone === 'dark' ? styles.indicatorDark : null, indicator]}
+        />
         {options.map((option) => {
           const selected = option.key === value;
           return (
@@ -87,7 +93,11 @@ export function SegmentedControl<K extends string>({
                 variant="subhead"
                 weight="600"
                 style={{
-                  color: selected ? theme.color.action['on-primary'] : theme.color.text.secondary,
+                  color: selected
+                    ? tone === 'dark'
+                      ? theme.color.text.primary
+                      : theme.color.action['on-primary']
+                    : theme.color.text.secondary,
                 }}
               >
                 {option.label}
@@ -121,6 +131,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: theme.space['1'],
   },
+  indicatorDark: { backgroundColor: theme.color.background['surface-4'] },
   option: {
     alignItems: 'center',
     flex: 1,

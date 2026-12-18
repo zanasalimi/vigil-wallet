@@ -131,6 +131,18 @@ export const tokenBadgeSizeSmall = 14;
 export const tokenBadgeOverhangSmall = 2;
 export const tokenBadgeRingSmall = 2;
 
+export const badgeIconSize = 14;
+
+// The 24 point logo beside the title in a token's bar, and the 56 point logo of its page.
+export const tokenLogoSizeBar = 24;
+export const tokenBadgeSizeBar = 11;
+export const tokenBadgeOverhangBar = 1;
+export const tokenBadgeRingBar = 1.5;
+export const tokenLogoSizeHero = 56;
+export const tokenBadgeSizeHero = 22;
+export const tokenBadgeOverhangHero = 4;
+export const tokenBadgeRingHero = 3;
+
 /** The balance on Home: tracking and line box in em of its font size, and the symbol's share of it. */
 export const balanceTracking = -0.05;
 export const balanceLine = 1.12;

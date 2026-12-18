@@ -47,6 +47,8 @@ export interface DiscoveredToken {
   symbol: string;
   name: string;
   decimals: number;
+  /** Set when an app asked for the token, so its page can say who added it and when. */
+  addedBy?: { app: string; atMs: number };
 }
 
 export interface ScannedRange {
@@ -97,6 +99,8 @@ export interface PersonaData {
   ensLast: Readonly<Record<string, Address>>;
   tokenChoices: Readonly<Record<string, TokenChoice>>;
   discovered: readonly DiscoveredToken[];
+  /** Tokens starred on their page, as `tokenKey` values; the native coin is keyed `native`. */
+  starred: readonly string[];
   balances: Readonly<Record<string, BalanceSnapshot>>;
   /** The last approvals found per network and account, so the list opens at once and offline. */
   approvals: Readonly<Record<string, ApprovalsSnapshot>>;
@@ -152,6 +156,7 @@ export const emptyPersona: PersonaData = {
   ensLast: {},
   tokenChoices: {},
   discovered: [],
+  starred: [],
   balances: {},
   approvals: {},
   scanned: [],
@@ -236,6 +241,33 @@ export function setTokenChoice(
   choice: TokenChoice,
 ): PersonaData {
   return { ...data, tokenChoices: { ...data.tokenChoices, [tokenKey(chainId, address)]: choice } };
+}
+
+export function toggleStar(
+  data: PersonaData,
+  chainId: number,
+  address: string | null,
+): PersonaData {
+  const key = tokenKey(chainId, address ?? 'native');
+  return {
+    ...data,
+    starred: data.starred.includes(key)
+      ? data.starred.filter((entry) => entry !== key)
+      : [...data.starred, key],
+  };
+}
+
+/** Takes a token an app added back out of the list, with its choice and star. */
+export function removeDiscovered(data: PersonaData, chainId: number, address: string): PersonaData {
+  const key = tokenKey(chainId, address);
+  return {
+    ...data,
+    discovered: data.discovered.filter((entry) => tokenKey(entry.chainId, entry.address) !== key),
+    tokenChoices: Object.fromEntries(
+      Object.entries(data.tokenChoices).filter(([entry]) => entry !== key),
+    ),
+    starred: data.starred.filter((entry) => entry !== key),
+  };
 }
 
 /** Adds a vault, or replaces the record of the same Safe on the same chain. */

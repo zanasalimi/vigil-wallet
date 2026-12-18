@@ -64,6 +64,16 @@ describe('Screen', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('draws a custom bar title and still names the page for a screen reader', async () => {
+    await render(
+      <Screen title="Ethereum" titleNode={<Text testID="logo-title">logo</Text>} onBack={jest.fn()}>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByTestId('logo-title')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Ethereum' })).toBeOnTheScreen();
+  });
+
   it('offers Close instead of Back on a screen that opens over the others', async () => {
     const onBack = jest.fn();
     await render(

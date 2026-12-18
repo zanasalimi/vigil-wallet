@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -38,8 +38,23 @@ export function dayTime(unixSeconds: number): string {
   return `${days[d.getDay()] ?? ''} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** "Unlocks in" over the running h m s clock. */
-export function UnlockClock({ left }: { left: number }) {
+/**
+ * "Unlocks in" over the running h m s clock. The screen above refreshes every half minute, so the
+ * seconds are counted here from the last value it handed down and re-based whenever it hands a new one.
+ */
+export function UnlockClock({ left: handed }: { left: number }) {
+  const base = useRef({ handed, at: Date.now() });
+  const [, tick] = useState(0);
+  if (base.current.handed !== handed) base.current = { handed, at: Date.now() };
+  useEffect(() => {
+    const timer = setInterval(() => {
+      tick((n) => n + 1);
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  const left = Math.max(0, handed - Math.floor((Date.now() - base.current.at) / 1000));
   return (
     <View style={styles.time}>
       <AppText variant="callout" color="secondary">

@@ -4,12 +4,20 @@ import { theme } from '../theme';
 import { AppText } from './AppText';
 import {
   tokenBadgeOverhang,
+  tokenBadgeOverhangBar,
+  tokenBadgeOverhangHero,
   tokenBadgeOverhangSmall,
+  tokenBadgeRingBar,
+  tokenBadgeRingHero,
   tokenBadgeRing,
   tokenBadgeRingSmall,
   tokenBadgeSize,
+  tokenBadgeSizeBar,
+  tokenBadgeSizeHero,
   tokenBadgeSizeSmall,
   tokenLogoSize,
+  tokenLogoSizeBar,
+  tokenLogoSizeHero,
   tokenLogoSizeSmall,
 } from './metrics';
 
@@ -19,8 +27,8 @@ export interface TokenAvatarProps {
   logo?: ImageSourcePropType;
   /** The network's own logo, drawn in the corner badge. */
   networkLogo?: ImageSourcePropType;
-  /** `sm` is the 32 point logo beside a label; `md` is the 44 point logo of a list row. */
-  size?: 'sm' | 'md';
+  /** `bar` (24) sits beside a title, `sm` (32) beside a label, `md` (44) is a list row and `hero` (56) heads a token's page. */
+  size?: 'bar' | 'sm' | 'md' | 'hero';
   testID?: string;
 }
 
@@ -64,6 +72,18 @@ export function TokenAvatar({
 }
 
 const dimensions = {
+  bar: {
+    logo: tokenLogoSizeBar,
+    badge: tokenBadgeSizeBar,
+    overhang: tokenBadgeOverhangBar,
+    ring: tokenBadgeRingBar,
+  },
+  hero: {
+    logo: tokenLogoSizeHero,
+    badge: tokenBadgeSizeHero,
+    overhang: tokenBadgeOverhangHero,
+    ring: tokenBadgeRingHero,
+  },
   md: {
     logo: tokenLogoSize,
     badge: tokenBadgeSize,
@@ -108,4 +128,9 @@ function build({ logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof
   });
 }
 
-const stylesBySize = { md: build(dimensions.md), sm: build(dimensions.sm) };
+const stylesBySize = {
+  bar: build(dimensions.bar),
+  sm: build(dimensions.sm),
+  md: build(dimensions.md),
+  hero: build(dimensions.hero),
+};

@@ -29,6 +29,8 @@ export function useScreenScrollOffset(): SharedValue<number> | null {
 
 export interface ScreenProps {
   title?: string;
+  /** Replaces the plain bar title, for a logo beside the name. `title` still names the page. */
+  titleNode?: ReactNode;
   onBack?: () => void;
   /** A screen that opens over the others leaves with Close, as the design shows; the rest go Back. */
   leading?: 'back' | 'close';
@@ -52,6 +54,7 @@ export interface ScreenProps {
  */
 export function Screen({
   title,
+  titleNode,
   onBack,
   leading = 'back',
   trailing,
@@ -110,6 +113,15 @@ export function Screen({
                     {title}
                   </AppText>
                 </Animated.View>
+              ) : titleNode !== undefined ? (
+                <View
+                  accessible
+                  accessibilityRole="header"
+                  accessibilityLabel={title}
+                  style={[styles.title, styles.centre]}
+                >
+                  {titleNode}
+                </View>
               ) : (
                 <AppText
                   variant="headline"

@@ -64,9 +64,9 @@ describe('PriceChart', () => {
     expect(screen.getByLabelText(/ETH price, 1 day/)).toBeOnTheScreen();
   });
 
-  it('is 200 tall, and 160 on a short screen', async () => {
+  it('is 170 tall as the kit draws it, and 160 on a short screen', async () => {
     const { rerender } = await render(<PriceChart points={points} label="ETH price" />);
-    expect(screen.getByLabelText(/ETH price/)).toHaveStyle({ height: 200 });
+    expect(screen.getByLabelText(/ETH price/)).toHaveStyle({ height: 170 });
     await rerender(<PriceChart points={points} label="ETH price" compact />);
     expect(screen.getByLabelText(/ETH price/)).toHaveStyle({ height: 160 });
   });
@@ -78,7 +78,18 @@ describe('PriceChart accessibility', () => {
     const chart = screen.getByTestId('price-chart');
     expect(chart).toHaveProp('accessibilityRole', 'adjustable');
     await fireEvent(chart, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
-    expect(screen.getByTestId('chart-readout')).toHaveTextContent(/^\$3\.00/);
+    expect(screen.getByTestId('chart-readout')).toHaveTextContent(/\S/);
+  });
+
+  it('reports the sample under a screen reader step and keeps the price in the spoken value', async () => {
+    const onScrub = jest.fn();
+    await render(<PriceChart points={points} label="ETH price, 1 day" onScrub={onScrub} />);
+    const chart = screen.getByTestId('price-chart');
+    await fireEvent(chart, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+    expect(onScrub).toHaveBeenCalledWith(1);
+    expect(chart).toHaveProp('accessibilityValue', {
+      text: expect.stringMatching(/^\$3\.00/) as string,
+    });
   });
 
   it('shows the readout empty until something is selected', async () => {

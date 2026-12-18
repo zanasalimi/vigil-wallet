@@ -15,7 +15,16 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import Svg, { ClipPath, Circle, Defs, Line, Path, Rect } from 'react-native-svg';
+import Svg, {
+  ClipPath,
+  Circle,
+  Defs,
+  Line,
+  LinearGradient,
+  Path,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 
 import { formatPrice } from '../money/amount';
 import type { PricePoint } from '../prices/prices';
@@ -112,6 +121,8 @@ export interface PriceChartProps {
   label: string;
   /** Short screens draw the chart lower so the balance and actions stay in view. */
   compact?: boolean;
+  /** Called with the sample under the finger, and null when it lifts, so a price above can follow. */
+  onScrub?: (index: number | null) => void;
   testID?: string;
 }
 
@@ -121,11 +132,17 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const morphSpring = spring('gentle');
 
-// The design system gives the compact chart its own height; the token set has no name for it.
+// The kit draws the chart 170 tall; the compact one keeps its own height. The token set names neither.
+const kitChartHeight = 170;
 const compactChartHeight = 160;
+// The tooltip over the finger is about this wide; it is kept inside the chart.
+const tooltipWidth = 120;
+const endDotRing = 2.5;
+const scrubDotRing = 3;
+const scrubDotRadius = 5.5;
 
 export function chartHeight(compact: boolean): number {
-  return compact ? compactChartHeight : theme.size['chart-height'];
+  return compact ? compactChartHeight : kitChartHeight;
 }
 const pulseMs = 1800;
 const idle = -1;
@@ -139,6 +156,7 @@ export function PriceChart({
   points,
   label,
   compact = false,
+  onScrub,
   testID = 'price-chart',
 }: PriceChartProps) {
   const [width, setWidth] = useState(0);
@@ -196,9 +214,11 @@ export function PriceChart({
 
   const show = (index: number) => {
     setActive(index);
+    onScrub?.(index);
   };
   const hide = () => {
     setActive(null);
+    onScrub?.(null);
   };
 
   const pan = usePanGesture({
@@ -223,6 +243,13 @@ export function PriceChart({
     },
   });
 
+  const area = useAnimatedProps(() => ({
+    d: `${
+      progress.value >= 1
+        ? settledPath.value
+        : morphPath(fromYs.value, toYs.value, progress.value, width)
+    }V${String(height)}H0Z`,
+  }));
   const drawn = useAnimatedProps(() => ({
     d:
       progress.value >= 1
@@ -264,12 +291,18 @@ export function PriceChart({
     selected === undefined
       ? undefined
       : `${formatPrice(selected.usdE18)} \u00b7 ${formatAbsolute(selected.atMs)}`;
+  const moving = first !== undefined && last !== undefined && last.usdE18 < first.usdE18;
+  const tone = moving ? theme.color.status.danger : theme.color.status.safe;
+  const tipX = Math.min(
+    Math.max((active === null ? 0 : (xs[active] ?? 0)) - tooltipWidth / 2, 0),
+    Math.max(width - tooltipWidth, 0),
+  );
 
   // A screen reader cannot drag, so increment and decrement walk the samples instead.
   function onAccessibilityAction(event: AccessibilityActionEvent) {
     const from = active ?? count - 1;
-    if (event.nativeEvent.actionName === 'increment') setActive(Math.min(count - 1, from + step));
-    if (event.nativeEvent.actionName === 'decrement') setActive(Math.max(0, from - step));
+    if (event.nativeEvent.actionName === 'increment') show(Math.min(count - 1, from + step));
+    if (event.nativeEvent.actionName === 'decrement') show(Math.max(0, from - step));
   }
 
   function onLayout(event: LayoutChangeEvent) {
@@ -278,15 +311,18 @@ export function PriceChart({
 
   return (
     <View>
-      <AppText
-        variant="footnote"
-        color="secondary"
-        testID="chart-readout"
-        style={styles.readout}
-        accessibilityElementsHidden={selected === undefined}
-      >
-        {readout ?? ' '}
-      </AppText>
+      <View style={styles.tipRow}>
+        <AppText
+          variant="caption"
+          weight="500"
+          color="secondary"
+          testID="chart-readout"
+          style={[styles.tip, { left: tipX }]}
+          accessibilityElementsHidden={selected === undefined}
+        >
+          {selected === undefined ? ' ' : formatAbsolute(selected.atMs)}
+        </AppText>
+      </View>
       <GestureDetector gesture={pan}>
         <View
           testID={testID}
@@ -301,6 +337,10 @@ export function PriceChart({
         >
           <Svg width={width} height={height}>
             <Defs>
+              <LinearGradient id="chart-area" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={tone} stopOpacity={0.14} />
+                <Stop offset="1" stopColor={tone} stopOpacity={0} />
+              </LinearGradient>
               <ClipPath id="chart-past">
                 <AnimatedRect height={height} animatedProps={clip} />
               </ClipPath>
@@ -312,7 +352,13 @@ export function PriceChart({
               y2={baseline}
               stroke={theme.color.border.hairline}
               strokeWidth={1}
-              strokeDasharray="4 4"
+              strokeDasharray="1 5"
+              strokeLinecap="round"
+            />
+            <AnimatedPath
+              animatedProps={area}
+              clipPath="url(#chart-past)"
+              fill="url(#chart-area)"
             />
             <AnimatedPath
               animatedProps={drawn}
@@ -325,7 +371,7 @@ export function PriceChart({
             <AnimatedPath
               animatedProps={drawn}
               clipPath="url(#chart-past)"
-              stroke={theme.color.text.primary}
+              stroke={tone}
               strokeWidth={2}
               fill="none"
               strokeLinejoin="round"
@@ -339,9 +385,20 @@ export function PriceChart({
               animatedProps={line}
             />
             {end === undefined ? null : (
-              <AnimatedCircle fill={theme.color.text.primary} animatedProps={endDot} />
+              <AnimatedCircle
+                fill={tone}
+                stroke={theme.color.background.canvas}
+                strokeWidth={endDotRing}
+                animatedProps={endDot}
+              />
             )}
-            <AnimatedCircle r={4} fill={theme.color.text.primary} animatedProps={scrubDot} />
+            <AnimatedCircle
+              r={scrubDotRadius}
+              fill={theme.color.text.primary}
+              stroke={theme.color.background.canvas}
+              strokeWidth={scrubDotRing}
+              animatedProps={scrubDot}
+            />
           </Svg>
         </View>
       </GestureDetector>
@@ -349,4 +406,7 @@ export function PriceChart({
   );
 }
 
-const styles = StyleSheet.create({ readout: { minHeight: theme.space['6'] } });
+const styles = StyleSheet.create({
+  tipRow: { height: theme.space['6'] },
+  tip: { position: 'absolute', textAlign: 'center', top: theme.space['1'], width: tooltipWidth },
+});

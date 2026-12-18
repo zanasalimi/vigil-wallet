@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
 import { tokenCopy } from '../copy/home';
+import { tokenDetailCopy as kit } from '../copy/tokenDetail';
 import type { HomeRow } from '../home/model';
 import type { HistoryResult } from '../prices/prices';
 import { WalletProvider } from '../wallet/context';
@@ -78,6 +79,8 @@ interface Handlers {
   onSend: () => void;
   onReceive: () => void;
   onBack: () => void;
+  onApprovals: () => void;
+  onHistory: () => void;
   onHome: () => void;
 }
 
@@ -93,6 +96,8 @@ async function show(
         onBack={() => undefined}
         onSend={() => undefined}
         onReceive={() => undefined}
+        onApprovals={() => undefined}
+        onHistory={() => undefined}
         onHome={() => undefined}
         {...extra}
       />
@@ -164,28 +169,96 @@ describe('TokenDetailScreen price', () => {
     wallet.connectivity.set({ offline: true });
     await show(wallet, mainnetRow);
     expect(history).not.toHaveBeenCalled();
-    expect(screen.getByText('$3,000.00')).toBeOnTheScreen();
-    expect(screen.getByText(words.priceAge('12 min ago'))).toBeOnTheScreen();
-    expect(screen.getByText(words.offlineSend)).toBeOnTheScreen();
+    expect(screen.getByText(kit.offline.bannerTitle)).toBeOnTheScreen();
+    expect(screen.getByText(kit.offline.bannerBody('12 min ago'))).toBeOnTheScreen();
+    expect(screen.getByText(kit.offline.price('$4,500.00', '12 min ago'))).toBeOnTheScreen();
   });
 });
 
-describe('TokenDetailScreen actions', () => {
-  it('pins Send and Receive and calls them', async () => {
+describe('TokenDetailScreen full page', () => {
+  it('draws the price, the move, the range control, the balance and the four tiles', async () => {
+    const history = jest.fn().mockResolvedValue(chartAnswer);
+    const onSend = jest.fn();
+    const onReceive = jest.fn();
+    const onApprovals = jest.fn();
+    const onHistory = jest.fn();
+    await show(mainnet(history), mainnetRow, { onSend, onReceive, onApprovals, onHistory });
+    expect(screen.getByRole('header', { name: '$4,500.00' })).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Up \$500\.00 \(12\.50%\) today/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(words.priceRange)).toBeOnTheScreen();
+    expect(screen.getByText(kit.yourBalance)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('tile-send'));
+    await fireEvent.press(screen.getByTestId('tile-receive'));
+    await fireEvent.press(screen.getByTestId('tile-approvals'));
+    await fireEvent.press(screen.getByTestId('tile-history'));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onReceive).toHaveBeenCalledTimes(1);
+    expect(onApprovals).toHaveBeenCalledTimes(1);
+    expect(onHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the high and the low of the range from the real points, named by the range', async () => {
+    await show(mainnet(jest.fn().mockResolvedValue(chartAnswer)), mainnetRow);
+    expect(screen.getByLabelText('24h high, $4,500.00')).toBeOnTheScreen();
+    expect(screen.getByLabelText('24h low, $4,000.00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('1W'));
+    await settle();
+    expect(screen.getByLabelText('7d high, $4,500.00')).toBeOnTheScreen();
+  });
+
+  it('puts a falling price in words and without a sign', async () => {
+    const falling: HistoryResult = {
+      ok: true,
+      history: {
+        asOfMs: 1,
+        points: [
+          { atMs: 1, usdE18: 4500n * e18 },
+          { atMs: 2, usdE18: 4000n * e18 },
+        ],
+      },
+    };
+    await show(mainnet(jest.fn().mockResolvedValue(falling)), mainnetRow);
+    expect(screen.getByLabelText(/^Down \$500\.00 \(11\.11%\) today/)).toBeOnTheScreen();
+  });
+
+  it('stars and unstars the token and remembers it', async () => {
+    const wallet = mainnet(jest.fn().mockResolvedValue(chartAnswer));
+    await show(wallet, mainnetRow);
+    await fireEvent.press(screen.getByLabelText(kit.star));
+    expect(wallet.persona.get().starred).toEqual(['1:native']);
+    await fireEvent.press(screen.getByLabelText(kit.unstar));
+    expect(wallet.persona.get().starred).toEqual([]);
+  });
+});
+
+describe('TokenDetailScreen small page', () => {
+  it('offers Send and Receive on a test network token', async () => {
     const onSend = jest.fn();
     const onReceive = jest.fn();
     await show(testServices(), row, { onSend, onReceive });
-    await fireEvent.press(screen.getByLabelText(words.send));
-    await fireEvent.press(screen.getByLabelText(words.receive));
+    await fireEvent.press(screen.getByLabelText(kit.send));
+    await fireEvent.press(screen.getByLabelText(kit.receive));
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onReceive).toHaveBeenCalledTimes(1);
   });
 
-  it('disables Send at zero balance and says why', async () => {
+  it('says none is held, with Receive as the one action', async () => {
+    const onReceive = jest.fn();
+    await show(testServices(), { ...row, balance: 0n, amount: '0' }, { onReceive });
+    expect(screen.getByText(kit.zero.title('ETH', 'Sepolia'))).toBeOnTheScreen();
+    expect(screen.getByText(kit.zero.body)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(kit.send)).toBeNull();
+    await fireEvent.press(screen.getByLabelText(kit.receive));
+    expect(onReceive).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns Send off while offline and says so in a banner', async () => {
     const onSend = jest.fn();
-    await show(testServices(), { ...row, balance: 0n, amount: '0' }, { onSend });
-    expect(screen.getAllByText(words.noBalance('ETH')).length).toBeGreaterThan(0);
-    await fireEvent.press(screen.getByLabelText(words.send));
+    const wallet = testServices();
+    wallet.connectivity.set({ offline: true });
+    await show(wallet, row, { onSend });
+    expect(screen.getByText(kit.offline.bannerTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText(kit.send));
     expect(onSend).not.toHaveBeenCalled();
   });
 });
@@ -196,7 +269,7 @@ describe('TokenDetailScreen details', () => {
     expect(screen.queryByText(usdc)).toBeNull();
     await fireEvent.press(screen.getByText(words.details));
     expect(screen.getByText(words.network)).toBeOnTheScreen();
-    expect(screen.getAllByText('Sepolia')).toHaveLength(2);
+    expect(screen.getAllByText('Sepolia')).toHaveLength(1);
     expect(screen.getByText(usdc)).toBeOnTheScreen();
   });
 
@@ -209,48 +282,70 @@ describe('TokenDetailScreen details', () => {
   });
 });
 
-describe('TokenDetailScreen unlisted and hidden', () => {
-  it('warns about an unlisted token above everything else', async () => {
+describe('TokenDetailScreen unlisted, hidden and added', () => {
+  it('warns about an unlisted token with the badge, the price line and the banner', async () => {
     await show(testServices(), unlisted);
-    expect(screen.getByText(words.unlistedTitle)).toBeOnTheScreen();
-    expect(screen.getByText(words.unlistedBody)).toBeOnTheScreen();
+    expect(screen.getByText(kit.unlisted.badge)).toBeOnTheScreen();
+    expect(screen.getByText(kit.unlisted.price)).toBeOnTheScreen();
+    expect(screen.getByText(kit.unlisted.bannerTitle)).toBeOnTheScreen();
   });
 
   it('does not warn about a listed token', async () => {
     await show(testServices(), row);
-    expect(screen.queryByText(words.unlistedTitle)).toBeNull();
+    expect(screen.queryByText(kit.unlisted.badge)).toBeNull();
   });
 
-  it('hides again through a confirmation', async () => {
+  it('hides in one tap with a toast, then offers Show on Home', async () => {
     const wallet = testServices();
     await show(wallet, unlisted);
-    await fireEvent.press(screen.getByText(words.hideAgain));
-    expect(await screen.findByText(tokenCopy.visibility.hideTitle)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText(tokenCopy.visibility.hideAction));
+    await fireEvent.press(screen.getByText(kit.hide));
     expect(wallet.persona.get().tokenChoices[`11155111:${other}`]).toBe('hidden');
+    expect(await screen.findByText(kit.hidden.toast('XYZ'))).toBeOnTheScreen();
+    expect(screen.getByText(kit.hidden.bannerTitle)).toBeOnTheScreen();
+    expect(screen.getByText(kit.showOnHome)).toBeOnTheScreen();
   });
 
-  it('says a hidden token is hidden and shows it through a confirmation when unlisted', async () => {
+  it('shows a hidden token again in one tap, and the hide button then reads Hide again', async () => {
     const wallet = testServices();
     wallet.persona.set((data) => ({
       ...data,
       tokenChoices: { [`11155111:${other}`]: 'hidden' },
     }));
     await show(wallet, unlisted);
-    expect(screen.getByText(words.hiddenLine)).toBeOnTheScreen();
-    expect(screen.queryByText(words.hideAgain)).toBeNull();
-    await fireEvent.press(screen.getByText(words.showOnHome));
-    expect(await screen.findByText(tokenCopy.visibility.showTitle)).toBeOnTheScreen();
-    // The screen's own button carries the same words, so the sheet's is the last one.
-    const [, confirm] = screen.getAllByText(tokenCopy.visibility.showAction);
-    if (confirm === undefined) throw new Error('The sheet action is missing');
-    await fireEvent.press(confirm);
+    expect(screen.getByText(kit.hidden.badge)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(kit.showOnHome));
     expect(wallet.persona.get().tokenChoices[`11155111:${other}`]).toBe('shown');
+    expect(await screen.findByText(kit.hidden.shownToast('XYZ'))).toBeOnTheScreen();
+    expect(screen.getByText(kit.hideAgain)).toBeOnTheScreen();
+  });
+
+  it('names the app that added a hidden token and removes it from the list', async () => {
+    const wallet = testServices();
+    wallet.persona.set((data) => ({
+      ...data,
+      tokenChoices: { [`11155111:${other}`]: 'hidden' },
+      discovered: [
+        {
+          chainId: 11155111,
+          address: other,
+          symbol: 'XYZ',
+          name: 'Xyz',
+          decimals: 18,
+          addedBy: { app: 'Uniswap', atMs: wallet.nowMs() - 120_000 },
+        },
+      ],
+    }));
+    await show(wallet, { ...unlisted, balance: 0n, amount: '0' });
+    expect(screen.getByText(kit.added.bannerTitle('Uniswap'))).toBeOnTheScreen();
+    expect(screen.getByText(kit.added.sub('Uniswap', '2 min ago'))).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(kit.added.remove));
+    expect(wallet.persona.get().discovered).toEqual([]);
+    expect(await screen.findByText(kit.added.removedToast('XYZ'))).toBeOnTheScreen();
   });
 
   it('offers no hide control for the native coin', async () => {
     await show(testServices(), row);
-    expect(screen.queryByText(words.hideAgain)).toBeNull();
+    expect(screen.queryByText(kit.hide)).toBeNull();
   });
 });
 
@@ -264,20 +359,22 @@ describe('TokenDetailScreen missing token', () => {
           onBack={() => undefined}
           onSend={() => undefined}
           onReceive={() => undefined}
+          onApprovals={() => undefined}
+          onHistory={() => undefined}
           onHome={() => undefined}
         />
       </WalletProvider>,
     );
     expect(screen.getByLabelText('Loading')).toBeOnTheScreen();
-    expect(screen.queryByText(words.missingTitle)).toBeNull();
+    expect(screen.queryByText(kit.missing.title)).toBeNull();
   });
 
   it('never shows a blank screen and goes back to Home', async () => {
     const onHome = jest.fn();
     await show(testServices(), undefined, { onHome });
-    expect(screen.getByText(words.missingTitle)).toBeOnTheScreen();
-    expect(screen.getByText(words.missingBody)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText(words.backToHome));
+    expect(screen.getByText(kit.missing.title)).toBeOnTheScreen();
+    expect(screen.getByText(kit.missing.body)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(kit.missing.back));
     expect(onHome).toHaveBeenCalledTimes(1);
   });
 });

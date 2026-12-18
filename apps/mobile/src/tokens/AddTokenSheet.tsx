@@ -97,7 +97,12 @@ export function AddTokenSheet({ visible, request, verify, onClose }: AddTokenShe
             onPress={() => {
               if (!ready) return;
               wallet.persona.set((data) =>
-                addWatchedToken(data, { ...request.token, symbol, name }),
+                addWatchedToken(data, {
+                  ...request.token,
+                  symbol,
+                  name,
+                  addedBy: { app: request.app, atMs: wallet.nowMs() },
+                }),
               );
               onClose();
             }}

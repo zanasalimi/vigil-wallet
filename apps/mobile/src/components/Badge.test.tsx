@@ -11,6 +11,13 @@ const expected: Record<BadgeVariant, { bg: string; fg: string }> = {
 };
 
 describe('Badge', () => {
+  it('draws an icon before the label only when given one', async () => {
+    const { rerender } = await render(<Badge variant="neutral" label="Hidden" />);
+    expect(screen.queryByTestId('badge-icon')).toBeNull();
+    await rerender(<Badge variant="neutral" label="Hidden" icon="eyeOff" />);
+    expect(screen.getByTestId('badge-icon')).toBeOnTheScreen();
+  });
+
   it.each(badgeVariants)('%s has its tint and a text label', async (variant) => {
     await render(<Badge variant={variant} label="Mainnet" />);
     expect(screen.getByTestId('badge')).toHaveStyle({ backgroundColor: expected[variant].bg });

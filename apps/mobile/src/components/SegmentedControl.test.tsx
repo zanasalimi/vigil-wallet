@@ -52,6 +52,22 @@ describe('SegmentedControl', () => {
     expect(screen.getByText('Activity')).toHaveStyle({ color: theme.color.text.secondary });
   });
 
+  it('draws the dark tone with a grey thumb and a white selected label', async () => {
+    await render(
+      <SegmentedControl
+        options={options}
+        value="tokens"
+        onChange={jest.fn()}
+        label="x"
+        tone="dark"
+      />,
+    );
+    expect(screen.getByTestId('segmented-indicator')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-4'],
+    });
+    expect(screen.getByText('Tokens')).toHaveStyle({ color: theme.color.text.primary });
+  });
+
   it('puts an option test id on its tab', async () => {
     await render(
       <SegmentedControl
