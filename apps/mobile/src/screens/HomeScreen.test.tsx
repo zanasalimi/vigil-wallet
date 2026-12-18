@@ -20,6 +20,7 @@ import { WalletProvider } from '../wallet/context';
 import type { HomeWallets } from '../wallet/useHomeWallets';
 import type { Wallet } from '../../modules/signer';
 import { walletCopy } from '../copy/wallets';
+import { setReduceMotion } from '../motion/reduceMotion';
 import { announce } from '../components/a11y';
 import { stubMeasureInWindow } from '../../test/fakes/measure';
 import { walletIdOf } from '../../test/fakes/wallets';
@@ -675,5 +676,53 @@ describe('HomeScreen wallet pill', () => {
     await open();
     await fireEvent.press(await screen.findByRole('menuitem', { name: /^My vault, vault/ }));
     expect(onOpenVaultEntry).toHaveBeenCalledWith(vault);
+  });
+
+  it("shows the hero skeleton, never the old wallet's total, when the picked wallet has nothing cached", async () => {
+    const services = testServices({ access: accessWith([]) });
+    services.persona.set((data) => ({
+      ...data,
+      balances: {
+        ...data.balances,
+        [balanceKey(11155111, testAccount.address)]: {
+          chainId: 11155111,
+          account: testAccount.address,
+          native: 2n * 10n ** 18n,
+          nativeAgreement: 'single',
+          tokens: [],
+          atMs: services.nowMs(),
+          blockNumber: 1n,
+        },
+      },
+    }));
+    const other = '0x1111111111111111111111111111111111111111' as const;
+    const screenFor = (account: typeof testAccount) => (
+      <WalletProvider services={services}>
+        <HomeScreen account={account} {...handlers} />
+      </WalletProvider>
+    );
+    const { rerender } = await render(screenFor({ ...testAccount, name: 'Main' }));
+    expect(screen.getAllByLabelText('2 ETH').length).toBeGreaterThan(0);
+    await rerender(screenFor({ ...testAccount, address: other, name: 'Savings' }));
+    expect(screen.getByLabelText(homeCopy.loading.hero)).toBeOnTheScreen();
+    expect(screen.queryByLabelText('2 ETH')).toBeNull();
+  });
+
+  describe('with reduced motion', () => {
+    afterEach(() => {
+      setReduceMotion(false);
+    });
+
+    it('still opens the menu, switches on a pick and announces it', async () => {
+      setReduceMotion(true);
+      jest.useFakeTimers();
+      const wallets = view();
+      await show(testServices(), { account: { ...testAccount, name: 'Main' }, wallets });
+      await open();
+      await fireEvent.press(await screen.findByRole('menuitem', { name: /^Savings/ }));
+      expect(wallets.selection?.select).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith('Switched to Savings');
+      jest.useRealTimers();
+    });
   });
 });
