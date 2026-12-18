@@ -368,6 +368,7 @@ Known, recorded, and not mitigated further in this version.
 | R49 | The wallet does not offer cancelling a single-use permit, because it keeps no record of the permits the user signed | Ordered invalidation kills every permit signed for a nonce it passes, and the nonce check at signing blocks a permit for the landing nonce |
 | R50 | A guardian replacement can be made to revert by a first-broadcast front-run of the new canceller | It costs gas only and the retry uses a new address (see V20) |
 | R51 | The pairing record codec and its transitions are written twice, in Kotlin and Swift | Both run the same conformance vectors (`record-vectors.json`); moving the logic into the core is planned |
+| R52 | An alert can only name a wallet whose approvals the app has scanned, and the scan runs while Home is open, so a wallet that has not been scanned yet, or an approval granted since the last scan, can be flagged on the server side without a local alert for it | The scan covers every signing wallet whenever Home opens and pads to the same number of positions for any wallet count, so the network cannot count wallets. A watched wallet is never stored, so it cannot get an alert it could not act on. The server-side flag and the vault protections are unaffected, and Revoke stays available from the Approvals screen |
 
 ## 8. Out of scope
 
