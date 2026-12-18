@@ -56,6 +56,7 @@ function setup(overrides: Partial<ConnectedAppsProps> = {}) {
   const props: ConnectedAppsProps = {
     status: 'ready',
     sessions,
+    walletName: () => null,
     now,
     state: 'ready',
     waiting: [],
@@ -85,6 +86,16 @@ describe('Connected apps list', () => {
     expect(screen.queryByText(/Last used/)).toBeNull();
     expect(screen.queryByText(/0x5290/)).toBeNull();
     expect(screen.getByText('aave.com')).toBeOnTheScreen();
+  });
+
+  it('names the wallet each app is bound to, and falls back to the address when it is not named', async () => {
+    const { view } = setup({ walletName: (session) => (session.topic === 'a' ? 'Savings' : null) });
+    await render(view);
+    expect(screen.getByText(/^Savings · Sepolia/)).toBeOnTheScreen();
+    expect(screen.getByText(/^0x5290…9EE7 · Sepolia/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('app.uniswap.org'));
+    expect(screen.getByText('Wallet')).toBeOnTheScreen();
+    expect(screen.getByText('Savings')).toBeOnTheScreen();
   });
 
   it('is a pushed screen with Back and a scan shortcut in the bar', async () => {

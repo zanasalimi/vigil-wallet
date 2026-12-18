@@ -29,6 +29,8 @@ import { DappLogo } from './DappLogo';
 export interface ConnectedAppsProps {
   status: ConnectedAppsStatus;
   sessions: readonly SessionSummary[];
+  /** The name of the wallet a session is bound to, or null when the list does not name it. */
+  walletName: (session: SessionSummary) => string | null;
   /** Unix seconds, for "Last used 2 h ago". */
   now: number;
   /** `reconnecting` while the relay connection is down. */
@@ -70,6 +72,7 @@ interface Removed {
 export function ConnectedApps({
   status,
   sessions,
+  walletName,
   now,
   state,
   waiting,
@@ -214,6 +217,7 @@ export function ConnectedApps({
                 <AppRow
                   key={session.topic}
                   session={session}
+                  wallet={walletName(session)}
                   now={now}
                   disconnecting={disconnecting.has(session.topic)}
                   busy={disconnectingAll}
@@ -310,6 +314,7 @@ function LoadingRows() {
 
 interface AppRowProps {
   session: SessionSummary;
+  wallet: string | null;
   now: number;
   disconnecting: boolean;
   /** Every app is being disconnected: the spinner shows, the one line lives under the button. */
@@ -317,7 +322,7 @@ interface AppRowProps {
   onDisconnect: () => void;
 }
 
-function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps) {
+function AppRow({ session, wallet, now, disconnecting, busy, onDisconnect }: AppRowProps) {
   const subtitle = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
   const label = [
     session.domain,
@@ -341,7 +346,7 @@ function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps
               </AppText>
             )}
             <AppText variant="footnote" color="secondary" numberOfLines={1}>
-              {subtitle}
+              {`${wallet ?? shortAddress(session.account)} · ${subtitle}`}
             </AppText>
           </View>
         </View>
