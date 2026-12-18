@@ -11,6 +11,8 @@ import { Skeleton } from '../components/Skeleton';
 import { UnderlineTabs } from '../components/UnderlineTabs';
 import { useSlowOp } from '../components/useSlowOp';
 import { slowOpTimeouts } from '../components/slowOp';
+import { GuardPill } from '../components/GuardPill';
+import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
 import { homeCopy } from '../copy/home';
 import { useActivity } from '../history/useActivity';
@@ -157,7 +159,19 @@ export function HomeScreen({
   const rows = model.rows;
   const age = model.oldestAtMs === null ? null : formatUpdated(model.oldestAtMs, now);
   const openCount = alertState.openCount;
-  const pill = <ProtectionPill level={level} onPress={onProtection} />;
+  // Open alerts take the pill, as the design draws it: it is the one place a red alert shows on Home.
+  const pill =
+    openCount > 0 ? (
+      <GuardPill
+        tone="danger"
+        label={alertsCopy.pill.needsYou(openCount)}
+        description={alertsCopy.pill.needsYouSpoken(openCount)}
+        onPress={onAlerts}
+        testID="alerts-pill"
+      />
+    ) : (
+      <ProtectionPill level={level} onPress={onProtection} />
+    );
 
   const tiles = (above: boolean) => (
     <View

@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { Platform } from 'react-native';
 
 import { bannersFor } from '../alerts/banners';
-import { openAlerts } from '../alerts/state';
 import { useAlerts } from '../alerts/useAlerts';
 import { flaggedRows, flaggedSignature } from '../approvals/banner';
 import { useApprovals } from '../approvals/useApprovals';
@@ -35,7 +34,7 @@ export function useHomeBanners(
   const active = useActiveChain();
   const status = useProtectionStatus();
   const permission = useNotificationPermission();
-  const { data: alertsData, state: alertState } = useAlerts();
+  const { state: alertState } = useAlerts();
   const { state: approvalState } = useApprovals(account);
   const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const dismissedSet = useStore(wallet.persona, (data) => data.approvalBannerDismissed);
@@ -47,15 +46,12 @@ export function useHomeBanners(
   }, [approvalState.chains]);
 
   const banners = useMemo(() => {
-    const topRed = openAlerts(alertsData).find((alert) => alert.level === 'red');
     const network = (chainId: number | null) =>
       chains.find((chain) => chain.id === chainId)?.name ?? chains[0]?.name ?? '';
     return composeHomeBanners({
       alerts: bannersFor({
         state: alertState,
         permission: permission.permission,
-        topRed: topRed ?? null,
-        surface: 'home',
       }),
       protection: protectionBanner(status, { networkName: network }),
       approvals: flagged.count > 0 && flagged.signature !== dismissedSet ? flagged : null,
@@ -67,7 +63,6 @@ export function useHomeBanners(
       offlineSince,
     });
   }, [
-    alertsData,
     alertState,
     permission.permission,
     status,

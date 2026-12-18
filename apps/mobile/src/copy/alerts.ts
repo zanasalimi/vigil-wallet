@@ -10,18 +10,15 @@ export const alertsCopy = {
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
     needsYou: (count: number) => `${String(count)} needs you`,
+    // Said in full so a screen reader hears what the short pill means.
+    needsYouSpoken: (count: number) =>
+      count === 1 ? '1 alert needs you' : `${String(count)} alerts need you`,
     clear: 'All clear',
   },
   tabs: { label: 'Alert filter', all: 'All', security: 'Security', activity: 'Activity' },
   settingsLabel: 'Alert settings',
   watching: (names: string, checked: string | null) =>
     checked === null ? `Watching ${names}` : `Watching ${names} · checked ${checked}`,
-  banner: {
-    title: (count: number) =>
-      count === 1 ? '1 alert needs you' : `${String(count)} alerts need you`,
-    reported: (name: string) => `${name} was reported as hacked`,
-    open: 'Open alerts',
-  },
   red: {
     burstTitle: (name: string) => `${name} was hacked`,
     listTitle: (name: string) => `${name} was hacked`,

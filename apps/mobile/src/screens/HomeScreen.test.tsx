@@ -9,6 +9,7 @@ import { applyDrafts } from '../alerts/state';
 import { emptyAlerts } from '../alerts/types';
 import { alertsController } from '../alerts/useAlerts';
 import { approvalsController } from '../approvals/useApprovals';
+import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
 import { homeCopy, tokenCopy } from '../copy/home';
 import { protectionCopy } from '../copy/protection';
@@ -482,9 +483,19 @@ describe('HomeScreen alerts', () => {
     await show(services, { onAlerts });
     expect(screen.getByTestId('alerts-badge')).toBeOnTheScreen();
     expect(screen.getByLabelText(homeCopy.bell(1))).toBeOnTheScreen();
-    expect(await screen.findByTestId('banner-danger')).toBeOnTheScreen();
+    // The red alert is the pill, as the design draws it, and no card repeats it.
+    expect(screen.queryByTestId('banner-danger')).toBeNull();
+    expect(screen.getByText(alertsCopy.pill.needsYou(1))).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('alerts'));
     expect(onAlerts).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByLabelText(alertsCopy.pill.needsYouSpoken(1)));
+    expect(onAlerts).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts the protection state back in the pill while nothing needs the user', async () => {
+    await show(testServices());
+    expect(screen.queryByTestId('alerts-pill')).toBeNull();
+    expect(screen.getByTestId('protection-pill')).toBeOnTheScreen();
   });
 
   it('shows no badge and no danger banner while nothing needs the user', async () => {

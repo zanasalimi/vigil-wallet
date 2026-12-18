@@ -1,7 +1,6 @@
 import { alertsCopy } from '../copy/alerts';
 import { bannersFor, type BannerInput } from './banners';
 import type { AlertsState } from './controller';
-import type { Alert } from './types';
 
 const state: AlertsState = {
   loaded: true,
@@ -14,52 +13,15 @@ const state: AlertsState = {
   redOpen: 0,
 };
 
-const red: Alert = {
-  key: 'k',
-  kind: 'contract_hacked',
-  level: 'red',
-  chainId: 1,
-  address: '0x52908400098527886E0F7030069857D2E4169EE7',
-  role: 'spender',
-  nonce: '',
-  flagId: '1',
-  blockNumber: 1n,
-  facts: {},
-  state: 'open',
-  count: 1,
-  firstSeenMs: 0,
-  lastSeenMs: 0,
-  handledAtMs: null,
-  expectedUntilMs: null,
-};
-
 const input = (overrides: Partial<BannerInput> = {}): BannerInput => ({
   state,
   permission: 'granted',
-  topRed: null,
-  surface: 'home',
   ...overrides,
 });
 
 describe('bannersFor', () => {
   it('shows nothing when everything is working', () => {
     expect(bannersFor(input())).toEqual([]);
-  });
-
-  it('shows the danger banner on Home while a red alert is open, never dismissible', () => {
-    const [banner] = bannersFor(
-      input({ state: { ...state, openCount: 2, redOpen: 2 }, topRed: red }),
-    );
-    expect(banner).toMatchObject({
-      id: 'danger',
-      variant: 'danger',
-      title: alertsCopy.banner.title(2),
-      message: alertsCopy.banner.reported('0x5290…9EE7'),
-      action: 'open-alerts',
-    });
-    expect(
-      bannersFor(input({ state: { ...state, redOpen: 1 }, topRed: red, surface: 'alerts' })),
-    ).toEqual([]);
   });
 
   it('says alerts are off when notifications are not allowed, but not in a build without them', () => {
@@ -103,20 +65,17 @@ describe('bannersFor', () => {
     });
   });
 
-  it('orders danger first and keeps the rest in a stable order', () => {
+  it('keeps the banners in a stable order', () => {
     const many = bannersFor(
       input({
         state: {
           ...state,
-          redOpen: 1,
-          openCount: 1,
           gap: true,
           watcher: { status: 'late', lagMs: 3 * 60_000 },
         },
-        topRed: red,
         permission: 'ask',
       }),
     );
-    expect(many.map((banner) => banner.id)).toEqual(['danger', 'late', 'gap', 'permission']);
+    expect(many.map((banner) => banner.id)).toEqual(['late', 'gap', 'permission']);
   });
 });
