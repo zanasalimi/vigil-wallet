@@ -9,6 +9,7 @@
 //! key sign for a vault it should not.
 
 mod book_support;
+mod keys_support;
 mod pairing_support;
 
 use alloy_primitives::{Address, U256};
@@ -1436,5 +1437,55 @@ fn an_owner_account_past_the_wallet_limit_is_refused() {
         PairingBook::empty()
             .recovered(&[], &vault(63), &healthy(&found), true)
             .is_ok()
+    );
+}
+
+#[test]
+fn an_owned_vault_found_again_must_name_the_account_that_derives_its_owner() {
+    let hardware = keys_support::TestHardware::android();
+    let provisioned = keys_support::provisioned(&hardware);
+    let session = vigil_core::keys::unlock(
+        keys_support::PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
+    let accounts = session.owner_account_addresses().unwrap();
+    let p = pairing(1, 2);
+    let mut config = planned(&p.guardian, salt(4));
+    config.owner = accounts[9];
+    let reads = healthy(&config);
+    let vault = |account| RecoveredVault {
+        role: VaultRole::Owner,
+        account,
+        config: config.clone(),
+        found_at: 5,
+    };
+    let book = PairingBook::empty();
+    // The account that derives the owner gets exactly what the book decides.
+    assert_eq!(
+        session.recovered(&book, &[], &vault(9), &reads, true),
+        book.recovered(&[], &vault(9), &reads, true)
+    );
+    for other in [0, 8, 10, 63] {
+        assert_eq!(
+            session.recovered(&book, &[], &vault(other), &reads, true),
+            Err(BookError::Mismatch),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        session.recovered(&book, &[], &vault(64), &reads, true),
+        Err(BookError::WrongState)
+    );
+    // A guarded vault names no account of this persona, so nothing is derived for it.
+    let guarded = RecoveredVault {
+        role: VaultRole::Guardian,
+        ..vault(9)
+    };
+    assert_eq!(
+        session.recovered(&book, &[], &guarded, &reads, true),
+        book.recovered(&[], &guarded, &reads, true)
     );
 }

@@ -797,3 +797,81 @@ fn a_legacy_owner_record_converts_on_any_owner_account_and_no_further() {
     );
     assert!(PairingBook::from_record_json(&legacy_record_owned_by(past), &accounts).is_err());
 }
+
+#[test]
+fn a_reserve_flip_with_every_account_used_keeps_account_zero_as_a_wallet_that_cannot_sign() {
+    let mut session = session();
+    let account_zero = derived(&session, 0);
+    let used_up = WalletList::decode(&list_bytes(64, &[(1, 0, 0, account_zero, "Main")])).unwrap();
+    session.reserve_legacy_guardian(account_zero).unwrap();
+    let flipped = session
+        .wallet_list_reconcile(&used_up, &PairingBook::empty())
+        .unwrap();
+    assert_eq!(
+        WalletList::decode(&flipped.list.encode()),
+        Ok(flipped.list.clone())
+    );
+    assert_eq!(kinds(&flipped.list), [WalletKind::Derived { index: 0 }]);
+    assert_eq!(
+        flipped.list.signer(WalletId(0)),
+        Err(WalletError::AccountReserved)
+    );
+}
+
+#[test]
+fn reconcile_always_writes_a_list_that_reads_back() {
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, TestRunner};
+
+    let normal = session();
+    let mut reserving = session();
+    let account_zero = derived(&reserving, 0);
+    reserving.reserve_legacy_guardian(account_zero).unwrap();
+    let addresses = normal.owner_account_addresses().unwrap();
+
+    let cases = (
+        any::<bool>(),
+        1u8..=64,
+        proptest::collection::btree_set(0u8..64, 1..=4),
+        proptest::option::of(0u32..64),
+    );
+    TestRunner::new(Config::with_cases(96))
+        .run(&cases, |(guarding, next_index, picks, owner)| {
+            let session = if guarding { &reserving } else { &normal };
+            let picks: Vec<u8> = picks.into_iter().filter(|i| *i < next_index).collect();
+            prop_assume!(!picks.is_empty());
+            let names: Vec<String> = picks.iter().map(|i| format!("W{i}")).collect();
+            let rows: Vec<(u8, u8, u32, Address, &str)> = picks
+                .iter()
+                .zip(&names)
+                .zip(0u32..)
+                .map(|((i, name), id)| (1, *i, id, addresses[usize::from(*i)], name.as_str()))
+                .collect();
+            let list = WalletList::decode(&list_bytes(next_index, &rows)).unwrap();
+            let book = owner.map_or_else(PairingBook::empty, owner_book);
+            let out = session.wallet_list_reconcile(&list, &book).unwrap();
+            prop_assert_eq!(WalletList::decode(&out.list.encode()), Ok(out.list));
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn discovery_never_lists_an_account_used_before_it_ran() {
+    let session = session();
+    let list = new_list(&session);
+    let (two, second) = session.wallet_add_derived(&list, "Spending").unwrap();
+    assert_eq!(second.kind, WalletKind::Derived { index: 1 });
+    let removed = two.remove(second.id, &PairingBook::empty()).unwrap();
+    let mut activity = [false; 16];
+    activity[1] = true;
+    activity[2] = true;
+    let (found, added) = session
+        .wallet_discover(&removed, &PairingBook::empty(), &activity)
+        .unwrap();
+    assert_eq!(
+        added.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        [WalletKind::Derived { index: 2 }]
+    );
+    assert!(!kinds(&found).contains(&WalletKind::Derived { index: 1 }));
+}

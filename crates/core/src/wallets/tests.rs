@@ -826,6 +826,18 @@ fn a_pushed_entry_gets_the_next_id_and_raises_the_derived_mark() {
     assert_eq!(list.view().next_index, 10);
     assert!(list.view().backup_stale);
     assert_eq!(WalletList::decode(&list.encode()), Ok(list.clone()));
+    // An account past the limit would write a list that no longer reads back.
+    assert_eq!(
+        sample()
+            .push(WalletKind::Derived { index: 64 }, name("Past"), addr(0x44))
+            .err(),
+        Some(WalletError::KeysExhausted)
+    );
+    assert!(
+        sample()
+            .push(WalletKind::Derived { index: 63 }, name("Last"), addr(0x44))
+            .is_ok()
+    );
     assert_eq!(
         sample()
             .push(WalletKind::Watch, name("MAIN"), addr(0x44))

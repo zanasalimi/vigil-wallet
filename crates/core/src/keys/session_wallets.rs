@@ -10,8 +10,9 @@ use super::session_guardian::wallet_keys;
 use super::slot::{MAX_IMPORTED_KEYS, SecretKey};
 use super::{Hardware, KeyError, Session};
 use crate::derivation::Wallet;
-use crate::pairing::PairingBook;
+use crate::pairing::{BookError, GuardianKey, PairingBook, Recovered, RecoveredVault, VaultRole};
 use crate::signing::address_of;
+use crate::vault::VaultSnapshot;
 use crate::wallets::{
     DERIVED_LIMIT, DISCOVERY_SLOTS, MAX_WALLETS, OwnAddresses, Reconciled, WalletEntry,
     WalletError, WalletImported, WalletKind, WalletList, WalletName, WalletReconciled,
@@ -47,6 +48,34 @@ impl Session {
             .collect()
     }
 
+    /// [`PairingBook::recovered`], after checking that an owned vault's owner is the address
+    /// of the account it names, so a vault found again is never pinned to an account that
+    /// cannot sign for it.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch` when the account does not derive the owner, or cannot be derived; otherwise
+    /// what the book decides.
+    pub fn recovered(
+        &self,
+        book: &PairingBook,
+        candidates: &[(GuardianKey, Address)],
+        vault: &RecoveredVault,
+        reads: &VaultSnapshot,
+        vouched: bool,
+    ) -> Result<Recovered, BookError> {
+        if vault.role == VaultRole::Owner && vault.account < crate::pairing::OWNER_ACCOUNTS {
+            let owner = self
+                .entropy()
+                .ok()
+                .and_then(|entropy| derived_address(&entropy.wallet(), vault.account).ok());
+            if owner != Some(vault.config.owner) {
+                return Err(BookError::Mismatch);
+            }
+        }
+        book.recovered(candidates, vault, reads, vouched)
+    }
+
     /// 1 while account 0 is reserved for guarding, else 0.
     pub fn first_wallet_index(&self) -> u32 {
         u32::from(self.reserves_account_zero())
@@ -63,6 +92,7 @@ impl Session {
         list: &WalletList,
     ) -> Result<[Address; MAX_WALLETS], WalletError> {
         let wallet = self.entropy()?.wallet();
+        let imports = import_addresses_with(&self.contents.imported, address_of)?;
         let entries = list.view().entries;
         let mut out = [Address::ZERO; MAX_WALLETS];
         for (position, slot) in (0u8..).zip(out.iter_mut()) {
@@ -79,15 +109,11 @@ impl Session {
                 Some(entry) => {
                     let expected = match entry.kind {
                         WalletKind::Derived { .. } => derived,
-                        WalletKind::Imported { slot } => {
-                            let key = self
-                                .contents
-                                .imported
-                                .get(usize::from(slot))
-                                .and_then(Option::as_ref)
-                                .ok_or(WalletError::Unreadable)?;
-                            address_of(key)?
-                        }
+                        WalletKind::Imported { slot } => imports
+                            .get(usize::from(slot))
+                            .copied()
+                            .flatten()
+                            .ok_or(WalletError::Unreadable)?,
                         WalletKind::Watch => entry.address,
                     };
                     if expected != entry.address {
@@ -105,6 +131,24 @@ fn derived_address(wallet: &Wallet, index: u32) -> Result<Address, WalletError> 
     wallet
         .address(index)
         .map_err(|_| WalletError::Key(KeyError::Internal))
+}
+
+/// Stands in for an empty import slot, so every slot costs the same work.
+const FILLER_KEY: [u8; 32] = [0x01; 32];
+
+/// The address of the key in every import slot, `None` for an empty one. Works out an address
+/// for every slot, the filler key standing in for an empty one, so the time an unlock takes
+/// does not tell how many keys it holds.
+fn import_addresses_with(
+    imported: &[Option<SecretKey>; MAX_IMPORTED_KEYS],
+    mut address: impl FnMut(&[u8; 32]) -> Result<Address, KeyError>,
+) -> Result<[Option<Address>; MAX_IMPORTED_KEYS], KeyError> {
+    let mut out = [None; MAX_IMPORTED_KEYS];
+    for (slot, held) in out.iter_mut().zip(imported) {
+        let found = address(held.as_deref().unwrap_or(&FILLER_KEY))?;
+        *slot = held.as_ref().map(|_| found);
+    }
+    Ok(out)
 }
 
 fn parse_key(key: &[u8]) -> Result<SecretKey, WalletError> {
@@ -156,29 +200,33 @@ impl Session {
                 .into_iter()
                 .find(|entry| entry.kind == WalletKind::Derived { index: 0 });
             if let Some(zero) = zero {
-                next = next.without(zero.id);
-                changes.push(Reconciled::BecameGuardian {
-                    id: zero.id,
-                    name: zero.name,
-                });
-            }
-            // A list always keeps a derived wallet, so the first account the slot allows
-            // takes account 0's place.
-            if !next
-                .view()
-                .entries
-                .iter()
-                .any(|entry| matches!(entry.kind, WalletKind::Derived { .. }))
-            {
-                let index = next.view().next_index.max(1);
-                let name = WalletName::default_for(&WalletKind::Derived { index }, &next);
-                next = next
-                    .push(
-                        WalletKind::Derived { index },
-                        name,
-                        derived_address(&wallet, index)?,
-                    )?
-                    .0;
+                let mut dropped = next.without(zero.id);
+                // A list always keeps a derived wallet, so the next account takes account 0's
+                // place. With every account used there is none to take; account 0 then stays
+                // listed, and the list refuses to sign with it while it is reserved.
+                let kept = dropped
+                    .view()
+                    .entries
+                    .iter()
+                    .any(|entry| matches!(entry.kind, WalletKind::Derived { .. }));
+                let index = dropped.view().next_index.max(1);
+                if !kept && index < DERIVED_LIMIT {
+                    let name = WalletName::default_for(&WalletKind::Derived { index }, &dropped);
+                    dropped = dropped
+                        .push(
+                            WalletKind::Derived { index },
+                            name,
+                            derived_address(&wallet, index)?,
+                        )?
+                        .0;
+                }
+                if kept || index < DERIVED_LIMIT {
+                    next = dropped;
+                    changes.push(Reconciled::BecameGuardian {
+                        id: zero.id,
+                        name: zero.name,
+                    });
+                }
             }
         }
         for index in book.owner_indices() {
@@ -202,14 +250,15 @@ impl Session {
             }
         }
         let mut unlisted = 0u8;
-        for (slot, key) in (0u8..).zip(&self.contents.imported) {
-            let Some(key) = key else { continue };
+        let imports = import_addresses_with(&self.contents.imported, address_of)?;
+        for (slot, address) in (0u8..).zip(imports) {
+            let Some(address) = address else { continue };
             if next.import_slot_listed(slot) {
                 continue;
             }
             let kind = WalletKind::Imported { slot };
             let name = WalletName::for_reconciled_import(&next);
-            match next.push(kind, name, address_of(key)?) {
+            match next.push(kind, name, address) {
                 Ok((listed, entry)) => {
                     next = listed;
                     changes.push(Reconciled::ImportListed { id: entry.id, slot });
@@ -425,11 +474,13 @@ impl Session {
         }
         let addresses = self.wallet_discovery_addresses(list)?;
         let first = self.first_wallet_index();
+        // An account handed out before discovery ran, then removed, stays unused.
+        let used = list.view().next_index;
         let mut next = list.clone();
         let mut added = Vec::new();
         for ((offset, active), address) in (0u32..).zip(activity).zip(addresses) {
             let index = first.saturating_add(offset);
-            if !*active || next.derived_index_listed(index) || next.view().full {
+            if !*active || index < used || next.view().full {
                 continue;
             }
             let kind = WalletKind::Derived { index };
@@ -475,5 +526,34 @@ impl Session {
             .iter()
             .take(MAX_IMPORTED_KEYS)
             .position(Option::is_none)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_import_slot_costs_one_address_whether_or_not_it_holds_a_key() {
+        let mut slots: [Option<SecretKey>; MAX_IMPORTED_KEYS] = Default::default();
+        let mut counted = Vec::new();
+        for held in [0usize, 3, MAX_IMPORTED_KEYS] {
+            for slot in slots.iter_mut().take(held) {
+                *slot = Some(Zeroizing::new([0x31; 32]));
+            }
+            let mut calls = 0;
+            let found = import_addresses_with(&slots, |key| {
+                calls += 1;
+                address_of(key)
+            })
+            .unwrap();
+            assert_eq!(found.iter().filter(|a| a.is_some()).count(), held);
+            counted.push(calls);
+        }
+        assert_eq!(counted, [MAX_IMPORTED_KEYS; 3]);
+        assert_eq!(
+            import_addresses_with(&slots, address_of).unwrap()[0],
+            Some(address_of(&[0x31; 32]).unwrap())
+        );
     }
 }

@@ -154,7 +154,8 @@ impl WalletList {
     ///
     /// # Errors
     ///
-    /// `Full`, `Name(Taken)`, or `AddressTaken` when an entry already has `address`.
+    /// `Full`, `KeysExhausted` for an account past the limit, `Name(Taken)`, or `AddressTaken`
+    /// when an entry already has `address`.
     pub(crate) fn push(
         &self,
         kind: WalletKind,
@@ -164,6 +165,9 @@ impl WalletList {
         let count = self.occupied().count();
         if count >= MAX_WALLETS {
             return Err(WalletError::Full);
+        }
+        if matches!(kind, WalletKind::Derived { index } if index >= DERIVED_LIMIT) {
+            return Err(WalletError::KeysExhausted);
         }
         let folded = name.folded();
         if self.occupied().any(|entry| entry.name.folded() == folded) {
