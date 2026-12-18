@@ -11,15 +11,15 @@ import { SectionHeader } from '../components/SectionHeader';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingsGroup } from '../components/SettingsGroup';
 import { Toast } from '../components/Toast';
+import { TokenAvatar } from '../components/TokenAvatar';
 import { chainsForMode, type NetworkMode, type SupportedChain } from '../chains/chains';
 import { networksCopy } from '../copy/settings';
 import { hostOf } from '../rpc/userEndpoint';
-import { setRpcUrl } from '../store/persona';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
+import { networkLogoOf } from '../tokens/logos';
 import { useSettings, useWallet } from '../wallet/context';
-import { setMode, toggleChain } from '../wallet/settings';
-import { RpcAddressSheet } from './RpcAddressSheet';
+import { setMode } from '../wallet/settings';
 import { Screen } from './Screen';
 
 const serverWords = {
@@ -29,18 +29,24 @@ const serverWords = {
   offline: networksCopy.serverOffline,
 } as const;
 
-/** The network mode first, in plain words. Per-network switches sit behind one Advanced row. */
-export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
+/** The network mode first, then one row per network, each opening its own page. */
+export function NetworkSettingsScreen({
+  onBack,
+  onOpenNetwork,
+  onVerification,
+}: {
+  onBack: () => void;
+  onOpenNetwork: (chainId: number) => void;
+  /** Only passed in development builds, where the signed fixtures exist. */
+  onVerification?: () => void;
+}) {
   const wallet = useWallet();
   const settings = useSettings();
   const mode = settings.mode;
   const [confirming, setConfirming] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const server = useBackendStatus();
-  const [editing, setEditing] = useState<SupportedChain | null>(null);
   const ownUrls = useStore(wallet.persona, (data) => data.rpcUrls);
-  const offline = useStore(wallet.connectivity, (value) => value.offline);
   useStore(wallet.settings, (value) => value);
 
   function choose(next: 'real' | 'test'): void {
@@ -54,10 +60,15 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
     }
   }
 
+  const sub = (chain: SupportedChain): string => {
+    if (!settings.enabledChainIds.includes(chain.id)) return networksCopy.hiddenFromHome;
+    const own = ownUrls[String(chain.id)];
+    return own === undefined ? networksCopy.builtIn : networksCopy.ownRpc(hostOf(own));
+  };
+
   return (
     <Screen title={networksCopy.title} onBack={onBack}>
       <ScrollView contentContainerStyle={styles.content}>
-        <AppText color="secondary">{networksCopy.body}</AppText>
         <SegmentedControl
           label={networksCopy.mode}
           options={[
@@ -70,6 +81,36 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
         <AppText variant="footnote" color="secondary" style={styles.note}>
           {mode === 'mainnet' ? networksCopy.realNote : networksCopy.testNote}
         </AppText>
+
+        <SettingsGroup>
+          {chainsForMode(mode).map((chain) => {
+            const logo = networkLogoOf(chain.id);
+            return (
+              <Row
+                key={chain.id}
+                variant="setting"
+                surface="card"
+                control="chevron"
+                leading={
+                  <TokenAvatar
+                    size="sm"
+                    symbol={chain.name}
+                    {...(logo === undefined ? {} : { logo })}
+                  />
+                }
+                title={chain.name}
+                subtitle={sub(chain)}
+                {...(mode === 'testnet'
+                  ? { badge: { label: networksCopy.testBadge, variant: 'neutral' as const } }
+                  : {})}
+                onPress={() => {
+                  onOpenNetwork(chain.id);
+                }}
+                testID={`network-row-${String(chain.id)}`}
+              />
+            );
+          })}
+        </SettingsGroup>
 
         <SectionHeader title={networksCopy.serverTitle} />
         {server === 'unreachable' ? (
@@ -91,55 +132,23 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
             value={serverWords[server]}
             testID="networks-server"
           />
-        </SettingsGroup>
-
-        <SettingsGroup>
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            title={networksCopy.advanced}
-            expanded={advanced}
-            onPress={() => {
-              setAdvanced((open) => !open);
-            }}
-            testID="networks-advanced"
-          />
-          {advanced
-            ? chainsForMode(mode).flatMap((chain) => [
-                <Row
-                  key={chain.id}
-                  variant="setting"
-                  surface="card"
-                  title={chain.name}
-                  subtitle={networksCopy.builtIn}
-                  control="switch"
-                  checked={settings.enabledChainIds.includes(chain.id)}
-                  onCheckedChange={(on) => {
-                    const result = toggleChain(wallet.settings.get(), chain.id, on);
-                    if (result.ok) wallet.settings.set(result.settings);
-                    else setToast(networksCopy.keepOne);
-                  }}
-                  testID={`network-toggle-${String(chain.id)}`}
-                />,
-                <Row
-                  key={`${String(chain.id)}-address`}
-                  variant="setting"
-                  surface="card"
-                  control="chevron"
-                  title={networksCopy.rpc.row(chain.name)}
-                  value={
-                    ownUrls[String(chain.id)] === undefined
-                      ? networksCopy.rpc.builtIn
-                      : hostOf(ownUrls[String(chain.id)] ?? '')
-                  }
-                  onPress={() => {
-                    setEditing(chain);
-                  }}
-                  testID={`network-address-${String(chain.id)}`}
-                />,
-              ])
-            : null}
+          {onVerification === undefined ? null : (
+            <Row
+              variant="setting"
+              surface="card"
+              control="chevron"
+              leading={
+                <Icon
+                  name="check"
+                  size={theme.size['icon-md']}
+                  color={theme.color.text.secondary}
+                />
+              }
+              title={networksCopy.signedChecks}
+              onPress={onVerification}
+              testID="networks-verification"
+            />
+          )}
         </SettingsGroup>
       </ScrollView>
 
@@ -162,30 +171,6 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
         }}
         testID="networks-switch"
       />
-
-      {editing === null ? null : (
-        <RpcAddressSheet
-          visible
-          network={editing.name}
-          chainId={editing.id}
-          current={ownUrls[String(editing.id)]}
-          offline={offline}
-          probe={(url) => wallet.access.probeChainId(editing, url)}
-          onSave={(url) => {
-            wallet.persona.set((data) => setRpcUrl(data, editing.id, url));
-            setEditing(null);
-            setToast(networksCopy.rpc.saved);
-          }}
-          onReset={() => {
-            wallet.persona.set((data) => setRpcUrl(data, editing.id, null));
-            setEditing(null);
-            setToast(networksCopy.rpc.resetDone);
-          }}
-          onDismiss={() => {
-            setEditing(null);
-          }}
-        />
-      )}
 
       <Toast
         visible={toast !== null}

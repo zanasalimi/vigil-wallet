@@ -15,8 +15,8 @@ export interface ChainAccess {
   allDown(chain: SupportedChain): boolean;
   /** Replaces the person's own endpoint per chain id; the pools take it up at once. */
   setUserUrls(urls: Readonly<Record<number, string>>): void;
-  /** Which network an address says it is, asked once and never kept as a reader. */
-  probeChainId(chain: SupportedChain, url: string): Promise<number>;
+  /** Which network an address says it is and its latest block, asked once and never kept as a reader. */
+  probeChainId(chain: SupportedChain, url: string): Promise<{ chainId: number; block: bigint }>;
 }
 
 export interface ConnectivitySource {
@@ -185,6 +185,10 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
         pool.setUser(userUrlsOf(chainId));
       });
     },
-    probeChainId: (chain, url) => options.makeReader(chain, url).chainId(),
+    probeChainId: async (chain, url) => {
+      const reader = options.makeReader(chain, url);
+      const chainId = await reader.chainId();
+      return { chainId, block: (await reader.head()).number };
+    },
   };
 }

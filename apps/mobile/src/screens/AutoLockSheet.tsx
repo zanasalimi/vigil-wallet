@@ -1,4 +1,5 @@
-import { Button } from '../components/Button';
+import { Platform } from 'react-native';
+
 import { AppText } from '../components/AppText';
 import { RadioCard } from '../components/RadioCard';
 import { Sheet } from '../components/Sheet';
@@ -30,7 +31,6 @@ export function AutoLockSheet({
       title={autoLockCopy.title}
       onDismiss={onDismiss}
       testID="auto-lock-sheet"
-      actions={<Button label={autoLockCopy.done} onPress={onDismiss} testID="auto-lock-done" />}
     >
       {autoLockChoices.map((choice) => (
         <RadioCard
@@ -45,8 +45,8 @@ export function AutoLockSheet({
           testID={`auto-lock-${choice}`}
         />
       ))}
-      <AppText variant="footnote" color="secondary">
-        {autoLockCopy.helper}
+      <AppText variant="subhead" color="secondary">
+        {autoLockCopy.helper(Platform.OS === 'ios')}
       </AppText>
     </Sheet>
   );

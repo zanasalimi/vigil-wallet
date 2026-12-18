@@ -61,6 +61,14 @@ export function guardsAVault(book: PairingBook): boolean {
   );
 }
 
+/** Who this phone guards for, once each, for the Settings line under Guardian key. */
+export function guardedNames(book: PairingBook): string[] {
+  const names = book.pairings
+    .filter((pairing) => pairing.role === 'guardian')
+    .map((pairing) => pairing.peerLabel);
+  return [...new Set(names)];
+}
+
 export function ownsAVault(book: PairingBook): boolean {
   return book.vaults.some((entry) => entry.role === 'owner' && live(entry.state));
 }

@@ -48,7 +48,7 @@ function setup(broadcast: () => Promise<`0x${string}`>) {
     ensPair: () => null,
     allDown: () => false,
     setUserUrls: () => undefined,
-    probeChainId: () => Promise.resolve(0),
+    probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
   };
   return { access, persona: createStore(emptyPersona) };
 }
@@ -343,7 +343,7 @@ describe('executeSend before broadcast', () => {
       ensPair: () => null,
       allDown: () => false,
       setUserUrls: () => undefined,
-      probeChainId: () => Promise.resolve(0),
+      probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
     };
     const result = await executeSend(
       {

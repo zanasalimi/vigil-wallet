@@ -15,11 +15,14 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 
-async function show(services: WalletServices = testServices()) {
+async function show(
+  services: WalletServices = testServices(),
+  onOpenNetwork: (chainId: number) => void = () => undefined,
+) {
   jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
   await render(
     <WalletProvider services={services}>
-      <NetworkSettingsScreen onBack={() => undefined} />
+      <NetworkSettingsScreen onBack={() => undefined} onOpenNetwork={onOpenNetwork} />
     </WalletProvider>,
   );
   return services;
@@ -33,7 +36,6 @@ describe('NetworkSettingsScreen mode', () => {
   it('puts the mode first, in plain words, starting in test mode', async () => {
     const services = await show();
     expect(screen.getByRole('header', { name: networksCopy.title })).toBeOnTheScreen();
-    expect(screen.getByText(networksCopy.body)).toBeOnTheScreen();
     expect(screen.getByText(networksCopy.real)).toBeOnTheScreen();
     expect(screen.getByText(networksCopy.test)).toBeOnTheScreen();
     expect(screen.getByText(networksCopy.testNote)).toBeOnTheScreen();
@@ -66,29 +68,36 @@ describe('NetworkSettingsScreen mode', () => {
 });
 
 describe('NetworkSettingsScreen networks', () => {
-  it('keeps the per-network rows behind Advanced', async () => {
+  it('lists every test network with a Test badge, the way the kit does', async () => {
     await show();
-    expect(screen.queryByText('Sepolia')).toBeNull();
-    await fireEvent.press(screen.getByTestId('networks-advanced'));
     expect(screen.getByText('Sepolia')).toBeOnTheScreen();
+    expect(screen.getByText('Base Sepolia')).toBeOnTheScreen();
+    expect(screen.getAllByText(networksCopy.testBadge).length).toBe(5);
     expect(screen.getAllByText(networksCopy.builtIn).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/rpc/i)).toBeNull();
+    expect(screen.queryByTestId('networks-advanced')).toBeNull();
   });
 
-  it('switches a network off and on and keeps at least one on', async () => {
-    const services = await show();
-    await fireEvent.press(screen.getByTestId('networks-advanced'));
-    const on = services.settings.get().enabledChainIds.filter((id) => id >= 0);
-    expect(on.length).toBeGreaterThan(1);
-    await fireEvent(screen.getByTestId('network-toggle-84532'), 'checkedChange', false);
-    expect(services.settings.get().enabledChainIds).not.toContain(84532);
-    await fireEvent(screen.getByTestId('network-toggle-84532'), 'checkedChange', true);
-    expect(services.settings.get().enabledChainIds).toContain(84532);
-    for (const id of [11155420, 421614, 84532, 80002, 11155111]) {
-      await fireEvent(screen.getByTestId(`network-toggle-${String(id)}`), 'checkedChange', false);
-    }
-    expect(screen.getByText(networksCopy.keepOne)).toBeOnTheScreen();
-    expect(services.settings.get().enabledChainIds).toContain(11155111);
+  it('says a hidden network is hidden from Home and a custom one is your RPC', async () => {
+    const services = testServices();
+    services.settings.set((value) => ({
+      ...value,
+      enabledChainIds: value.enabledChainIds.filter((id) => id !== 80002),
+    }));
+    services.persona.set((data) => ({
+      ...data,
+      rpcUrls: { '11155111': 'https://mine.example.org/v1/secret' },
+    }));
+    await show(services);
+    expect(screen.getByText(networksCopy.hiddenFromHome)).toBeOnTheScreen();
+    expect(screen.getByText(networksCopy.ownRpc('mine.example.org'))).toBeOnTheScreen();
+    expect(screen.queryByText(/secret/)).toBeNull();
+  });
+
+  it('opens the network page for the row that was pressed', async () => {
+    const onOpenNetwork = jest.fn();
+    await show(testServices(), onOpenNetwork);
+    await fireEvent.press(screen.getByTestId('network-row-84532'));
+    expect(onOpenNetwork).toHaveBeenCalledWith(84532);
   });
 });
 
@@ -106,7 +115,7 @@ describe('NetworkSettingsScreen server', () => {
     jest.spyOn(services.backend, 'health').mockReturnValue(new Promise(() => undefined));
     await render(
       <WalletProvider services={services}>
-        <NetworkSettingsScreen onBack={() => undefined} />
+        <NetworkSettingsScreen onBack={() => undefined} onOpenNetwork={() => undefined} />
       </WalletProvider>,
     );
     expect(screen.getByText(networksCopy.serverChecking)).toBeOnTheScreen();
@@ -117,7 +126,7 @@ describe('NetworkSettingsScreen server', () => {
     jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'fail' });
     await render(
       <WalletProvider services={services}>
-        <NetworkSettingsScreen onBack={() => undefined} />
+        <NetworkSettingsScreen onBack={() => undefined} onOpenNetwork={() => undefined} />
       </WalletProvider>,
     );
     expect(await screen.findByText(networksCopy.serverDown)).toBeOnTheScreen();
@@ -130,6 +139,30 @@ describe('NetworkSettingsScreen server', () => {
     await show(services);
     expect(screen.getByText(networksCopy.serverOffline)).toBeOnTheScreen();
     expect(screen.queryByText(networksCopy.limitedTitle)).toBeNull();
+  });
+});
+
+describe('NetworkSettingsScreen signed response checks', () => {
+  it('offers the developer check only when the build passes it in', async () => {
+    const onVerification = jest.fn();
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    await render(
+      <WalletProvider services={services}>
+        <NetworkSettingsScreen
+          onBack={() => undefined}
+          onOpenNetwork={() => undefined}
+          onVerification={onVerification}
+        />
+      </WalletProvider>,
+    );
+    await fireEvent.press(screen.getByText(networksCopy.signedChecks));
+    expect(onVerification).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no such row in a release build', async () => {
+    await show();
+    expect(screen.queryByText(networksCopy.signedChecks)).toBeNull();
   });
 });
 
@@ -146,64 +179,5 @@ describe('NetworkSettingsScreen in both wallets', () => {
     );
     await screen.findByText(networksCopy.serverWorking);
     expect(screenTexts()).toEqual(first);
-  });
-});
-
-describe('NetworkSettingsScreen own node address', () => {
-  async function openSheet(services = testServices()) {
-    await show(services);
-    await fireEvent.press(screen.getByTestId('networks-advanced'));
-    await fireEvent.press(screen.getByTestId('network-address-11155111'));
-    return services;
-  }
-
-  it('shows the built-in address until one is set', async () => {
-    await show();
-    await fireEvent.press(screen.getByTestId('networks-advanced'));
-    expect(screen.getByTestId('network-address-11155111')).toHaveTextContent(
-      networksCopy.rpc.builtIn,
-      { exact: false },
-    );
-  });
-
-  it('keeps a checked address in this wallet only and shows its host', async () => {
-    const services = await openSheet();
-    await fireEvent.changeText(
-      screen.getByLabelText(networksCopy.rpc.label),
-      'https://mine.example.org/v1/secret',
-    );
-    await fireEvent.press(screen.getByTestId('rpc-save'));
-    await waitFor(() => {
-      expect(services.persona.get().rpcUrls['11155111']).toBe('https://mine.example.org/v1/secret');
-    });
-    expect(services.settings.get()).not.toHaveProperty('rpcUrls');
-    expect(screen.getByTestId('network-address-11155111')).toHaveTextContent('mine.example.org', {
-      exact: false,
-    });
-    expect(screen.queryByText(/secret/)).toBeNull();
-  });
-
-  it('does not keep an address that belongs to another network', async () => {
-    const services = testServices();
-    services.access.probeChainId = () => Promise.resolve(1);
-    await openSheet(services);
-    await fireEvent.changeText(
-      screen.getByLabelText(networksCopy.rpc.label),
-      'https://mine.example.org',
-    );
-    await fireEvent.press(screen.getByTestId('rpc-save'));
-    expect(await screen.findByText(networksCopy.rpc.errors.mismatch)).toBeOnTheScreen();
-    expect(services.persona.get().rpcUrls).toEqual({});
-  });
-
-  it('goes back to the default address', async () => {
-    const services = testServices();
-    services.persona.set((data) => ({
-      ...data,
-      rpcUrls: { '11155111': 'https://mine.example.org' },
-    }));
-    await openSheet(services);
-    await fireEvent.press(screen.getByTestId('rpc-reset'));
-    expect(services.persona.get().rpcUrls).toEqual({});
   });
 });

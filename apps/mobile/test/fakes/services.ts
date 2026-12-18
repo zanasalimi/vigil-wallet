@@ -86,7 +86,7 @@ export function accessWith(readers: readonly ChainReader[]): ChainAccess {
     },
     allDown: () => readers.length === 0,
     setUserUrls: () => undefined,
-    probeChainId: (chain) => Promise.resolve(chain.id),
+    probeChainId: (chain) => Promise.resolve({ chainId: chain.id, block: 24_881_302n }),
   };
 }
 

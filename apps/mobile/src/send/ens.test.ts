@@ -14,7 +14,7 @@ function accessOf(first: ChainReader, second: ChainReader): ChainAccess {
     ensPair: () => [first, second],
     allDown: () => false,
     setUserUrls: () => undefined,
-    probeChainId: () => Promise.resolve(0),
+    probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
   };
 }
 
@@ -109,7 +109,7 @@ describe('resolveName', () => {
       ensPair: () => null,
       allDown: () => true,
       setUserUrls: () => undefined,
-      probeChainId: () => Promise.resolve(0),
+      probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
     };
     expect((await resolveName(none, 'testnet', sepolia, 'ali.eth')).kind).toBe('unconfirmed');
   });

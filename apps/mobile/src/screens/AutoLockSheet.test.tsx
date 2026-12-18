@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import { autoLockCopy } from '../copy/settings';
 import { autoLockChoices } from '../wallet/settings';
@@ -23,18 +24,28 @@ describe('AutoLockSheet', () => {
     for (const choice of autoLockChoices) {
       expect(screen.getByText(autoLockCopy.choices[choice])).toBeOnTheScreen();
     }
-    expect(screen.getByText(autoLockCopy.helper)).toBeOnTheScreen();
+    expect(screen.getByText(autoLockCopy.helper(true))).toBeOnTheScreen();
     expect(screen.getAllByText(autoLockCopy.recommended)).toHaveLength(1);
     expect(screen.getByTestId('auto-lock-1m')).toBeSelected();
   });
 
-  it('reports the chosen delay and closes with Done', async () => {
+  it('reports the chosen delay and closes with the header button, not a Done button', async () => {
     const props = base();
     await render(<AutoLockSheet {...props} />);
     await fireEvent.press(screen.getByTestId('auto-lock-15m'));
     expect(props.onChange).toHaveBeenCalledWith('15m');
-    await fireEvent.press(screen.getByTestId('auto-lock-done'));
+    expect(screen.queryByTestId('auto-lock-done')).toBeNull();
+    await fireEvent.press(screen.getByTestId('sheet-close'));
     expect(props.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('names fingerprint, not Face ID, on Android', async () => {
+    const original = Platform.OS;
+    Platform.OS = 'android';
+    await render(<AutoLockSheet {...base()} />);
+    expect(screen.getByText(autoLockCopy.helper(false))).toBeOnTheScreen();
+    expect(screen.queryByText(/Face ID/)).toBeNull();
+    Platform.OS = original;
   });
 
   it('holds every choice still while disabled', async () => {

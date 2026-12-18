@@ -13,6 +13,8 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/alert': '/alerts',
   '/backup': '/settings',
   '/networks': '/settings',
+  '/network': '/networks',
+  '/verification': '/networks',
   '/protection': '/settings',
   '/connected-apps': '/settings',
   '/advanced-security': '/settings',

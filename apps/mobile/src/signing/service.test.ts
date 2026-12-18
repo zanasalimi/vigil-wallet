@@ -30,7 +30,7 @@ const access: ChainAccess = {
   ensPair: () => null,
   allDown: () => false,
   setUserUrls: () => undefined,
-  probeChainId: () => Promise.resolve(0),
+  probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
 };
 
 const prepared = {

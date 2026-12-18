@@ -32,7 +32,7 @@ export const settingsCopy = {
   protectionRow: 'Status',
   protectionSubtitle: {
     safe: 'Every transaction is checked before you sign',
-    limited: "Some checks can't run right now",
+    limited: "Vigil's server isn't answering. Checks before signing are off.",
   },
   protection: { safe: 'Protected', limited: 'Limited' },
   connectedApps: 'Connected apps',
@@ -40,29 +40,35 @@ export const settingsCopy = {
   networksSubtitle: (mode: string, count: number) => `${mode} · ${String(count)} networks`,
   backendRow: 'Vigil server',
   backendSubtitle: 'Simulations and risk checks',
+  sourceRow: 'Source code',
+  sourceValue: 'GitHub',
+  sourceUrl: 'https://github.com/zanasalimi/vigil-wallet',
   guardianRow: 'Guardian key',
-  guardianSubtitle: 'Guardian words, on paper only',
+  guardianSubtitle: (names: readonly string[]) =>
+    names.length === 1
+      ? `Guards ${names[0] ?? ''}'s vault \u00b7 words on paper`
+      : names.length === 2
+        ? `Guards ${names[0] ?? ''}'s and ${names[1] ?? ''}'s vaults \u00b7 words on paper`
+        : `Guards ${String(names.length)} vaults \u00b7 words on paper`,
   backendStatus: {
     checking: 'Checking...',
-    reachable: 'Reachable',
-    unreachable: "Can't reach",
+    reachable: 'Working',
+    unreachable: 'Not answering',
     offline: 'Offline',
   },
   advancedSecurityRow: 'Advanced security',
   advancedSecuritySubtitle: 'More password and wallet options',
   version: 'Version',
   versionUnknown: 'Unknown',
-  signedChecks: 'Signed response checks',
-  erase: 'Erase Vigil',
+  erase: 'Erase this wallet',
   copyAddress: 'Copy address',
   copied: 'Address copied',
 } as const;
 
 export const autoLockCopy = {
   title: 'Lock Vigil after',
-  helper:
-    "Vigil locks when you leave the app for this long. Camera, Face ID and file pickers don't count.",
-  done: 'Done',
+  helper: (ios: boolean) =>
+    `Vigil locks when you leave the app for this long. Camera, ${ios ? 'Face ID' : 'fingerprint'} and file pickers don't count.`,
   choices: {
     immediately: 'Immediately',
     '1m': '1 minute',
@@ -199,7 +205,6 @@ export const secondWalletCopy = {
 
 export const networksCopy = {
   title: 'Networks',
-  body: 'Choose which networks Vigil uses.',
   mode: 'Network mode',
   real: 'Real money',
   test: 'Test mode',
@@ -211,31 +216,39 @@ export const networksCopy = {
   switchConfirm: 'Use real money',
   switchCancel: 'Cancel',
   backOnTest: 'Back in test mode',
-  advanced: 'Advanced',
   builtIn: "Vigil's servers",
   keepOne: 'Keep at least one network on.',
-  rpc: {
-    row: (network: string) => `${network} connection address`,
-    builtIn: 'Built in',
-    title: (network: string) => `${network} connection address`,
-    body: 'Use your own node to read balances and send on this network. Checks and alerts still come from Vigil.',
-    label: 'Node address',
-    placeholder: 'https://',
-    save: 'Save address',
-    reset: 'Reset to default',
-    checking: 'Checking this address...',
-    stuck: "Couldn't reach it",
-    tryAgain: 'Try again',
-    offline: "You're offline. Connect to check an address.",
+  testBadge: 'Test',
+  signedChecks: 'Signed response checks',
+  hiddenFromHome: 'Hidden from Home',
+  ownRpc: (host: string) => `Your RPC \u00b7 ${host}`,
+  detail: {
+    showOnHome: 'Show on Home',
+    showOnHomeHint: 'Hide it to keep Home tidy',
+    readsTitle: 'Where Vigil reads balances',
+    vigil: { title: "Vigil's servers", hint: 'Rotates between providers, no account needed' },
+    own: { title: 'My own RPC', hint: 'For people who run their own node' },
+    field: 'RPC address',
+    test: 'Test connection',
+    testing: 'Asking the RPC...',
+    idle: "Vigil checks it's the right network before using it",
+    works: (block: string, ms: number) => `Works \u00b7 block ${block} \u00b7 ${String(ms)} ms`,
+    wrong: (served: string | null, network: string) =>
+      `That RPC is for ${served ?? 'another network'}, not ${network}`,
+    down: "Couldn't reach it. Check the address.",
     errors: {
       invalid: "That address isn't a valid RPC URL.",
       insecure: 'Use an address that starts with https.',
       credentials: 'Leave the user name and password out of the address.',
-      mismatch: 'That address is for a different network.',
-      unreachable: "Couldn't reach that RPC. Check the address.",
     },
-    saved: 'Address saved',
-    resetDone: 'Back to the built-in address',
+    offline: "You're offline. Connect to test an address.",
+    technical: 'Technical details',
+    chainId: 'Chain ID',
+    currency: 'Currency',
+    explorer: 'Explorer',
+    saved: 'Using your RPC',
+    resetDone: "Using Vigil's servers",
+    missing: 'That network is not available.',
   },
   serverTitle: 'Vigil server',
   serverRow: 'Simulations and risk checks',

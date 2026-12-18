@@ -26,13 +26,6 @@ export default function SettingsRoute() {
       onReset={() => {
         nav.open('/reset');
       }}
-      {...(__DEV__
-        ? {
-            onVerification: () => {
-              nav.open('/verification');
-            },
-          }
-        : {})}
     />
   );
 }

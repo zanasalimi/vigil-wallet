@@ -45,9 +45,16 @@ describe('user endpoints', () => {
   it('asks an address which network it is, without keeping it', async () => {
     const access = createChainAccess({
       now: () => 0,
-      makeReader: (_chain, url) => fakeReader(url, { chainId: () => Promise.resolve(84532) }),
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          chainId: () => Promise.resolve(84532),
+          head: () => Promise.resolve({ number: 7n, timestamp: 1n, baseFeePerGas: 1n }),
+        }),
     });
-    await expect(access.probeChainId(sepolia, mine)).resolves.toBe(84532);
+    await expect(access.probeChainId(sepolia, mine)).resolves.toEqual({
+      chainId: 84532,
+      block: 7n,
+    });
     expect(access.display(sepolia, 3).map((reader) => reader.url)).not.toContain(mine);
   });
 });

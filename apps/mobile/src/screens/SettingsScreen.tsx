@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Constants from 'expo-constants';
-import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
 import { useBackendStatus } from '../api/useBackendStatus';
@@ -15,7 +15,8 @@ import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { chainsForMode } from '../chains/chains';
 import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
-import { guardsAVault } from '../vaultbook/bookStore';
+import { guardedNames, guardsAVault } from '../vaultbook/bookStore';
+import { withSystemUi } from '../shell/systemUi';
 import { useDeviceCheck } from '../shell/useDeviceCheck';
 import { useTabBarClearance } from '../shell/TabBar';
 import { theme } from '../theme';
@@ -33,8 +34,6 @@ export interface SettingsScreenProps {
   onReset: () => void;
   /** Opens the screen that lists why protection is limited, when the build has one. */
   onProtection?: () => void;
-  /** Only passed in development builds. */
-  onVerification?: () => void;
 }
 
 export function SettingsScreen({
@@ -45,7 +44,6 @@ export function SettingsScreen({
   onAdvancedSecurity,
   onReset,
   onProtection,
-  onVerification,
 }: SettingsScreenProps) {
   const wallet = useWallet();
   const { vault, settings: store } = wallet;
@@ -65,6 +63,8 @@ export function SettingsScreen({
   const backupValue = useBackupValue();
   const backupDone = backupValue === settingsCopy.backupValue.done;
   const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
+  const book = useStore(wallet.book.store, (state) => state.book);
+  const guarded = useMemo(() => guardedNames(book), [book]);
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
@@ -230,7 +230,7 @@ export function SettingsScreen({
                 control="chevron"
                 leading={glyph('guardian')}
                 title={settingsCopy.guardianRow}
-                subtitle={settingsCopy.guardianSubtitle}
+                subtitle={settingsCopy.guardianSubtitle(guarded)}
                 onPress={onBackup}
                 testID="settings-guardian-key"
               />
@@ -253,10 +253,12 @@ export function SettingsScreen({
           <Row
             variant="setting"
             surface="card"
-            leading={glyph('secWarn')}
+            control="chevron"
+            leading={glyph('shield')}
             title={settingsCopy.backendRow}
-            subtitle={wallet.backend.host ?? settingsCopy.backendSubtitle}
+            subtitle={settingsCopy.backendSubtitle}
             value={backendLabel}
+            onPress={onNetworks}
             testID="settings-backend"
           />
         </SettingsGroup>
@@ -285,17 +287,17 @@ export function SettingsScreen({
             value={Constants.expoConfig?.version ?? settingsCopy.versionUnknown}
             testID="settings-version"
           />
-          {onVerification === undefined ? null : (
-            <Row
-              variant="setting"
-              surface="card"
-              control="chevron"
-              leading={glyph('check')}
-              title={settingsCopy.signedChecks}
-              onPress={onVerification}
-              testID="settings-verification"
-            />
-          )}
+          <Row
+            variant="setting"
+            surface="card"
+            leading={glyph('star')}
+            title={settingsCopy.sourceRow}
+            value={settingsCopy.sourceValue}
+            onPress={() => {
+              void withSystemUi(() => Linking.openURL(settingsCopy.sourceUrl));
+            }}
+            testID="settings-source"
+          />
         </SettingsGroup>
 
         <View style={styles.reset}>

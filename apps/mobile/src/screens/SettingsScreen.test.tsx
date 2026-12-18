@@ -1,6 +1,6 @@
 import type { PairingBook } from '../../modules/signer';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import type { HealthResult } from '../api/health';
 import { secretFieldHarness } from '../../test/fakes/secretField';
@@ -154,12 +154,26 @@ describe('SettingsScreen groups', () => {
     expect(screen.queryByText(/duress|decoy/i)).toBeNull();
   });
 
-  it('names the erase row with the one verb and offers the signed checks only when given', async () => {
+  it('names the erase row as the kit does and keeps the signed checks off this page', async () => {
     await mount();
-    expect(screen.getByText(settingsCopy.erase)).toBeOnTheScreen();
+    expect(screen.getByText('Erase this wallet')).toBeOnTheScreen();
+    expect(screen.queryByText('Signed response checks')).toBeNull();
     expect(screen.queryByTestId('settings-verification')).toBeNull();
-    await render(tree({ ...handlers(), onVerification: () => undefined }, testServices()));
-    expect(screen.getByTestId('settings-verification')).toBeOnTheScreen();
+  });
+
+  it('opens Networks from the Vigil server row, where its group lives', async () => {
+    const props = await mount();
+    expect(screen.getByText('Simulations and risk checks')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('settings-backend'));
+    expect(props.onNetworks).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the source code on GitHub from About', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue();
+    await mount();
+    expect(screen.getByText('GitHub')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('settings-source'));
+    expect(open).toHaveBeenCalledWith(settingsCopy.sourceUrl);
   });
 
   it('shows the app version', async () => {
@@ -246,6 +260,7 @@ describe('SettingsScreen backup value', () => {
       { exact: false },
     );
     expect(screen.getByTestId('settings-guardian-key')).toBeOnTheScreen();
+    expect(screen.getByText("Guards Ana's vault \u00b7 words on paper")).toBeOnTheScreen();
   });
 });
 
