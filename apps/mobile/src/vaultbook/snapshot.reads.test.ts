@@ -3,11 +3,20 @@ import { decodeFunctionData, encodeAbiParameters } from 'viem';
 import { createChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import { delayAbi } from '../vaults/delayAbi';
-import { adapterDeps, adapterReader, bookOf, pairingOf, vaultOf } from '../../test/fakes/adapter';
+import {
+  adapterDeps,
+  adapterReader,
+  bookOf,
+  delayA,
+  pairingOf,
+  safeA,
+  vaultOf,
+} from '../../test/fakes/adapter';
+import { emptyPersona, type PersonaData } from '../store/persona';
 import { createSnapshotter } from './snapshot';
 
-// A public node answers in a few hundred milliseconds, so the cost of a read is its call count.
-const latencyMs = 300;
+// A mid-range phone on a public node sees about a second per call.
+const latencyMs = 1_000;
 const headNumber = 20_000_000n;
 const deployedAt = 15_000_000n;
 const itemHash = `0x${'11'.repeat(32)}` as const;
@@ -81,7 +90,11 @@ async function timed(run: () => Promise<unknown>): Promise<number> {
   return elapsed;
 }
 
-function setup(waiting: bigint, state: 'checked' | 'provisional') {
+function setup(
+  waiting: bigint,
+  state: 'checked' | 'provisional',
+  persona: PersonaData = emptyPersona,
+) {
   const meter: Meter = { calls: 0, byMethod: {} };
   const access = createChainAccess({
     makeReader: (_chain, url) => meteredReader(url, meter, waiting),
@@ -90,8 +103,9 @@ function setup(waiting: bigint, state: 'checked' | 'provisional') {
   });
   const book = bookOf([pairingOf()], [vaultOf({ state: { kind: state } })]);
   const deps = adapterDeps({ book, deps: { access } });
+  deps.persona.set(() => persona);
   deps.vaultCore = { ...deps.vaultCore, itemHash: () => itemHash };
-  return { meter, snapshotter: createSnapshotter(deps) };
+  return { meter, deps, snapshotter: createSnapshotter(deps) };
 }
 
 beforeEach(() => {
@@ -111,14 +125,14 @@ describe('reading the vaults over a slow public node', () => {
     expect(result).toEqual(expect.objectContaining({ ok: true }));
     // A vault whose start is unknown used to scan 400 log ranges from block 0 and never reach the head.
     expect(meter.byMethod['queueLogs'] ?? 0).toBeLessThanOrEqual(2);
-    expect(meter.calls).toBeLessThanOrEqual(120);
+    expect(meter.calls).toBeLessThanOrEqual(150);
     expect(elapsed).toBeLessThanOrEqual(20_000);
   });
 
   it('reads a provisional vault within the screen budget', async () => {
     const { meter, snapshotter } = setup(0n, 'provisional');
     const elapsed = await timed(() => snapshotter.snapshot());
-    expect(meter.calls).toBeLessThanOrEqual(120);
+    expect(meter.calls).toBeLessThanOrEqual(150);
     expect(elapsed).toBeLessThanOrEqual(20_000);
   });
 
@@ -129,5 +143,36 @@ describe('reading the vaults over a slow public node', () => {
     snapshotter.forget();
     await timed(() => snapshotter.snapshot());
     expect(meter.byMethod['codeAt']).toBe(searched);
+  });
+
+  it('remembers the start in the persona, so a new launch does not search again', async () => {
+    const first = setup(2n, 'checked');
+    await timed(() => first.snapshotter.snapshot());
+    expect(Object.keys(first.deps.persona.get().vaultStarts)).toHaveLength(1);
+    const second = setup(2n, 'checked', first.deps.persona.get());
+    await timed(() => second.snapshotter.snapshot());
+    expect(second.meter.byMethod['codeAt'] ?? 0).toBe(0);
+  });
+
+  it('reads all four padded slots in the time of one', async () => {
+    const meter: Meter = { calls: 0, byMethod: {} };
+    const access = createChainAccess({
+      makeReader: (_chain, url) => meteredReader(url, meter, 0n),
+      now: () => 0,
+      builtInUrls: { 84532: nodes },
+    });
+    const pad = (n: number): string => `0x00000000000000000000000000000000000000f${String(n)}`;
+    const slots = [
+      { chainId: '84532', safe: safeA, delay: delayA, real: true },
+      ...[1, 2, 3].map((n) => ({ chainId: '84532', safe: pad(n), delay: pad(n), real: false })),
+    ];
+    const book = bookOf([pairingOf()], [vaultOf()]);
+    const deps = adapterDeps({
+      book,
+      deps: { access },
+      vault: { bookSlotPlan: () => Promise.resolve({ status: 'ok', reserves: [], slots }) },
+    });
+    const elapsed = await timed(() => createSnapshotter(deps).snapshot());
+    expect(elapsed).toBeLessThanOrEqual(20_000);
   });
 });

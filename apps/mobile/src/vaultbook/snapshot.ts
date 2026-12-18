@@ -69,19 +69,27 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   let stopNews: (() => void) | null = null;
 
   const sleep = sleeper(deps);
-  // Where each vault began, found once: the search is dozens of sequential reads on public nodes.
-  const starts = new Map<string, { block: bigint | null; at: number }>();
+  // Where each vault began. Remembered in the persona once found, because the search is dozens of
+  // reads on public nodes; one the nodes could not name is looked for again after a while.
+  const failedStarts = new Map<string, number>();
 
   async function creationBlockOf(record: VaultRecord): Promise<bigint | null> {
-    const key = record.config.safe.toLowerCase();
-    const known = starts.get(key);
-    if (known !== undefined && (known.block !== null || deps.nowMs() - known.at < startRetryMs)) {
-      return known.block;
-    }
+    const id = `${String(record.config.chainId)}:${record.config.safe.toLowerCase()}`;
+    const stored = deps.persona.get().vaultStarts[id];
+    if (stored !== undefined) return BigInt(stored);
+    const failedAt = failedStarts.get(id);
+    if (failedAt !== undefined && deps.nowMs() - failedAt < startRetryMs) return null;
     const pair = vaultPair(deps.access);
     if (pair === null) return null;
     const block = await findCreationBlock(pair, record.config.safe);
-    starts.set(key, { block, at: deps.nowMs() });
+    if (block === null) {
+      failedStarts.set(id, deps.nowMs());
+      return null;
+    }
+    deps.persona.set((persona) => ({
+      ...persona,
+      vaultStarts: { ...persona.vaultStarts, [id]: block.toString() },
+    }));
     return block;
   }
 
@@ -128,7 +136,9 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
           }));
     const memory = queueMemoryFor(deps.book);
     let answered = false;
-    for (const slot of shuffled(slots, deps.random)) {
+    // Every slot is asked together, in a random order: the requests are the same as one after
+    // the other, but the wait is that of one slot, not four.
+    const readSlot = async (slot: (typeof slots)[number]): Promise<void> => {
       const entry = held.find(
         (candidate) => candidate.vault.vault.safe.toLowerCase() === slot.safe.toLowerCase(),
       );
@@ -156,9 +166,9 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       ]);
       // Decoy slots are read the same way, so the reads do not tell a real vault from a decoy.
       const inVault = await heldTokens(pair, record.config.safe, balance);
-      if (!slot.real || entry === undefined) continue;
+      if (!slot.real || entry === undefined) return;
       const waiting = queueOf(queue);
-      if (waiting === null || balance.kind === 'unavailable') continue;
+      if (waiting === null || balance.kind === 'unavailable') return;
       readings.set(normalId(entry.vault.pairingId), {
         queue: waiting,
         readAt: Math.floor(deps.nowMs() / 1000),
@@ -166,7 +176,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
         tokens: inVault,
       });
       answered = true;
-    }
+    };
+    await Promise.all(shuffled(slots, deps.random).map(readSlot));
     return answered;
   }
 
@@ -245,9 +256,9 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       const found = vaultAt(book, entry.pairingId);
       return found === null ? [] : [found];
     });
-    const fresh = await readSlots(current);
+    // The payers' balances do not depend on the slots, so they are read while the slots are.
+    const [fresh, gas] = await Promise.all([readSlots(current), payerBalances(current)]);
     const online = vaultPair(deps.access) !== null;
-    const gas = await payerBalances(current);
 
     const lists = summarizeBook(toBookView(book), readings);
     const mark = (list: typeof lists.owned) =>

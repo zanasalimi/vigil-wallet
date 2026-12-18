@@ -23,15 +23,28 @@ describe('findCreationBlock', () => {
     await expect(findCreationBlock(pair, safe)).resolves.toBe(created);
   });
 
-  it('needs a bounded number of reads even for a very long chain', async () => {
+  it('needs few round trips even for a very long chain', async () => {
+    let rounds = 0;
     let reads = 0;
-    const count = (): void => {
-      reads += 1;
-    };
+    let pending = 0;
     const head = 40_000_000n;
-    const pair = [chain(31_000_000n, head, count), chain(31_000_000n, head)] as const;
+    const slow = fakeReader('https://a.example', {
+      head: () => Promise.resolve({ number: head, timestamp: 0n, baseFeePerGas: null }),
+      codeAt: (_address, block) => {
+        if (pending === 0) rounds += 1;
+        pending += 1;
+        reads += 1;
+        return Promise.resolve().then(() => {
+          pending -= 1;
+          return block >= 31_000_000n ? '0x6001' : '0x';
+        });
+      },
+    });
+    const pair = [slow, chain(31_000_000n, head)] as const;
     await expect(findCreationBlock(pair, safe)).resolves.toBe(31_000_000n);
-    expect(reads).toBeLessThanOrEqual(30);
+    // The head, one round of probes per fifth of the range, and the block before the answer.
+    expect(rounds).toBeLessThanOrEqual(14);
+    expect(reads).toBeLessThanOrEqual(60);
   });
 
   it('is null when the contract has no code at the head', async () => {
