@@ -758,3 +758,42 @@ fn every_account_that_can_own_a_vault_has_its_address() {
         assert_eq!(addresses[index as usize], derived(&session, index));
     }
 }
+
+/// The native record's "a pin names its owner and its guardian" section, its owner moved to
+/// `owner`.
+fn legacy_record_owned_by(owner: Address) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/mobile/modules/signer/conformance/record-vectors.json");
+    let vectors: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let pin = vectors["defs"]["pin0"].to_string().replace(
+        "3c9229289a6125f7fdf1885a77bb12c37a8d3b4a",
+        &owner.to_string().to_lowercase()[2..],
+    );
+    format!(r#"{{"vaults":[{pin}]}}"#).into_bytes()
+}
+
+#[test]
+fn a_legacy_owner_record_converts_on_any_owner_account_and_no_further() {
+    let session = session();
+    let accounts = session.owner_account_addresses().unwrap();
+    for index in [9u32, 63] {
+        let json = legacy_record_owned_by(accounts[index as usize]);
+        let book = PairingBook::from_record_json(&json, &accounts).unwrap();
+        let pairing = &book.view().pairings[0];
+        assert!(pairing.restored);
+        assert_eq!(pairing.key, PairKey::Account { index });
+        let list = session.wallet_list_create(&book, None).unwrap().list;
+        assert!(kinds(&list).contains(&WalletKind::Derived { index }));
+    }
+
+    // Account 64 is past every account the wallet list can hold.
+    let past = derived(&session, 64);
+    let mut longer = accounts.clone();
+    longer.push(past);
+    assert_eq!(
+        PairingBook::from_record_json(&legacy_record_owned_by(past), &longer).err(),
+        Some(vigil_core::pairing::BookError::Unreadable)
+    );
+    assert!(PairingBook::from_record_json(&legacy_record_owned_by(past), &accounts).is_err());
+}

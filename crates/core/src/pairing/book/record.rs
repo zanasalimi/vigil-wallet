@@ -353,8 +353,13 @@ fn build(old: &OldRecord, accounts: &[Address]) -> Option<PairingBook> {
                 }
             }
             _ => {
-                let account = accounts.iter().position(|a| *a == pin.owner)?;
-                let restored = restored_owner(pin, u32::try_from(account).ok()?);
+                // Past the owner accounts the wallet list could never sign for the vault.
+                let account = accounts
+                    .iter()
+                    .position(|a| *a == pin.owner)
+                    .and_then(|account| u32::try_from(account).ok())
+                    .filter(|account| *account < super::OWNER_ACCOUNTS)?;
+                let restored = restored_owner(pin, account);
                 if book.entry(&restored.id).is_none() {
                     book.pairings.push(Entry {
                         pairing: restored.clone(),
