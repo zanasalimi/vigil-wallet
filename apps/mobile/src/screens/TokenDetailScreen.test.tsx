@@ -415,6 +415,52 @@ describe('TokenDetailScreen when it cannot send', () => {
     expect(onReceive).not.toHaveBeenCalled();
   });
 
+  it('turns Approvals off for a vault, which holds none, and keeps History on', async () => {
+    const onApprovals = jest.fn();
+    const onHistory = jest.fn();
+    await render(
+      <WalletProvider services={testServices()}>
+        <TokenDetailScreen
+          row={row}
+          blocked="This is a vault. Start a withdrawal from the Vault tab."
+          noApprovals
+          onBack={() => undefined}
+          onSend={() => undefined}
+          onReceive={() => undefined}
+          onApprovals={onApprovals}
+          onHistory={onHistory}
+          onHome={() => undefined}
+        />
+      </WalletProvider>,
+    );
+    await settle();
+    await fireEvent.press(screen.getByRole('button', { name: words.approvals }));
+    await fireEvent.press(screen.getByRole('button', { name: words.history }));
+    expect(onApprovals).not.toHaveBeenCalled();
+    expect(onHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Approvals and History on for a watched wallet, which can still read them', async () => {
+    const onApprovals = jest.fn();
+    await render(
+      <WalletProvider services={testServices()}>
+        <TokenDetailScreen
+          row={row}
+          blocked="This wallet is watch only. Vigil can't send or receive for it."
+          onBack={() => undefined}
+          onSend={() => undefined}
+          onReceive={() => undefined}
+          onApprovals={onApprovals}
+          onHistory={() => undefined}
+          onHome={() => undefined}
+        />
+      </WalletProvider>,
+    );
+    await settle();
+    await fireEvent.press(screen.getByRole('button', { name: words.approvals }));
+    expect(onApprovals).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves both on and says nothing when nothing blocks it', async () => {
     await show(testServices(), row);
     expect(screen.queryByTestId('token-blocked')).toBeNull();

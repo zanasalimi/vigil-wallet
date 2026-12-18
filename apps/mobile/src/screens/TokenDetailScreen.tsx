@@ -60,6 +60,8 @@ export interface TokenDetailScreenProps {
   onHome: () => void;
   /** Why this screen cannot send or receive, for a vault or a watched wallet. The buttons are off while it is set. */
   blocked?: string;
+  /** A vault holds no approvals, so the tile is off; a watched wallet still reads its own. */
+  noApprovals?: boolean;
 }
 
 const ranges: readonly HistoryRange[] = ['hour', 'day', 'week', 'month', 'year'];
@@ -178,6 +180,7 @@ interface TokenDetailProps {
   onApprovals: () => void;
   onHistory: () => void;
   blocked?: string;
+  noApprovals?: boolean;
 }
 
 function TokenDetail({
@@ -189,6 +192,7 @@ function TokenDetail({
   onApprovals,
   onHistory,
   blocked,
+  noApprovals = false,
 }: TokenDetailProps) {
   const wallet = useWallet();
   const settings = useSettings();
@@ -594,6 +598,7 @@ function TokenDetail({
             label={kit.approvals}
             icon="approvals"
             variant="primary"
+            state={noApprovals ? 'disabled' : 'default'}
             onPress={onApprovals}
             testID="tile-approvals"
           />

@@ -43,6 +43,7 @@ function TokenRoute({ account, picked }: { account: WalletAccount; picked: Walle
       row={row}
       loading={!model.loaded}
       {...(blocked === undefined ? {} : { blocked })}
+      noApprovals={entry !== undefined}
       onBack={() => {
         nav.back();
       }}
