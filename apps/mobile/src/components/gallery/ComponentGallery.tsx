@@ -13,6 +13,8 @@ import {
   PermissionState,
   QrCode,
   RoleChip,
+  WalletChip,
+  walletChipKinds,
   SegmentedControl,
   Switch,
   UnderlineTabs,
@@ -231,6 +233,15 @@ function VaultSection() {
     <Section title="Vaults">
       {vaultRoles.map((role) => (
         <RoleChip key={role} role={role} testID={`gallery-role-${role}`} />
+      ))}
+      {walletChipKinds.map((kind) => (
+        <WalletChip
+          key={kind}
+          name={kind === 'derived' ? 'Main' : 'Old key'}
+          address="0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F"
+          kind={kind}
+          testID={`gallery-wallet-${kind}`}
+        />
       ))}
       {vaultRowStates.map((state) => (
         <VaultRowCard

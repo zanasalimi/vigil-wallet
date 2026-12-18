@@ -1,0 +1,53 @@
+import { render, screen } from '@testing-library/react-native';
+
+import { theme } from '../theme';
+import { WalletChip, walletChipKinds } from './WalletChip';
+
+const address = '0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F';
+
+describe('WalletChip', () => {
+  it('shows a wallet from the recovery phrase with its name alone', async () => {
+    await render(<WalletChip name="Main" address={address} kind="derived" />);
+    expect(screen.getByText('Main', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.queryByText(/imported|watch only/i, { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByLabelText('Main')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['imported', 'Imported', 'imported'],
+    ['watch', 'Watch only', 'watch only'],
+  ] as const)('says %s in words, not only in colour', async (kind, word, spoken) => {
+    await render(<WalletChip name="Old key" address={address} kind={kind} />);
+    expect(screen.getByText(`\u00b7 ${word}`, { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByLabelText(`Old key, ${spoken}`)).toBeOnTheScreen();
+  });
+
+  it('is the same grey for every kind', async () => {
+    for (const kind of walletChipKinds) {
+      await render(<WalletChip name="W" address={address} kind={kind} testID={`chip-${kind}`} />);
+      expect(screen.getByTestId(`chip-${kind}`)).toHaveStyle({
+        backgroundColor: theme.color.background['surface-2'],
+      });
+    }
+  });
+
+  it('cleans a name with invisible or direction-changing characters and keeps it on one line', async () => {
+    await render(<WalletChip name={'Sav\u202Eings\n2'} address={address} kind="derived" />);
+    expect(screen.getByText('Savings 2', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('takes no press and hides its face from screen readers', async () => {
+    await render(<WalletChip name="Main" address={address} kind="derived" />);
+    expect(screen.getByTestId('wallet-chip')).not.toHaveProp('onPress');
+    expect(screen.getByTestId('identicon', { includeHiddenElements: true })).toHaveProp(
+      'accessibilityElementsHidden',
+      true,
+    );
+  });
+
+  it('lets a long name wrap instead of cutting it', async () => {
+    const long = 'A wallet with a rather long name';
+    await render(<WalletChip name={long} address={address} kind="derived" />);
+    expect(screen.getByText(long, { includeHiddenElements: true })).not.toHaveProp('numberOfLines');
+  });
+});

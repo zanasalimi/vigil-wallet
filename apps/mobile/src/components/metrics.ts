@@ -58,6 +58,10 @@ export const identiconCard = 22;
 /** Shortest footer of a vault card, so a card with a button and one without are as tall. */
 export const vaultFooterMin = 34;
 
+/** The identicon sizes the kit draws: the chip, the pill and the menu, the Settings card and the wallet detail. */
+export const identiconSizes = { guardian: 22, chip: 24, menu: 32, card: 44, detail: 64 } as const;
+export type IdenticonSize = (typeof identiconSizes)[keyof typeof identiconSizes];
+
 /** Room the native password field needs for its fields, strength meter and submit button. */
 export const secretFieldHeight = theme.size['touch-min-android'] * 5;
 

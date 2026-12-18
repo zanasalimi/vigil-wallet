@@ -61,6 +61,8 @@ export {
 } from './PermissionState';
 export { PriceChart, type PriceChartProps } from './PriceChart';
 export { QrCode, type QrCodeProps } from './QrCode';
+export { Menu, menuRowKinds, type MenuProps, type MenuRowData } from './Menu';
+export { WalletChip, walletChipKinds, type WalletChipProps } from './WalletChip';
 export { RoleChip, vaultRoles, type RoleChipProps, type VaultRole } from './RoleChip';
 export { SegmentedControl, type SegmentedControlProps } from './SegmentedControl';
 export { Switch, switchStates, type SwitchProps } from './Switch';

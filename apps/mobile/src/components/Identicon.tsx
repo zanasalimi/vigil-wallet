@@ -2,10 +2,11 @@ import { useId } from 'react';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 import { identiconBox, identiconOf } from './identiconShape';
+import type { IdenticonSize } from './metrics';
 
 export interface IdenticonProps {
   address: string;
-  size?: number;
+  size?: IdenticonSize;
   testID?: string;
 }
 
