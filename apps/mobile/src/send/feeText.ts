@@ -1,4 +1,4 @@
-import { fiatValueE18, formatFiat, formatTokenDetail } from '../money/amount';
+import { fiatValueE18, formatFeeCeiling, formatFiat } from '../money/amount';
 
 export interface NetworkFeeInput {
   /** The most the fee can come to, in the coin's smallest unit. */
@@ -20,7 +20,7 @@ export interface NetworkFeeText {
 
 /** Fiat leads and is approximate; the exact ceiling follows. Test coins have no fiat anywhere. */
 export function networkFee(input: NetworkFeeInput): NetworkFeeText {
-  const exact = `up to ${formatTokenDetail(input.maxFee, 18)} ${input.symbol}`;
+  const exact = `up to ${formatFeeCeiling(input.maxFee, 18)} ${input.symbol}`;
   if (input.testnet === true) {
     return { headline: `a small amount of test ${input.symbol}`, exact, both: exact };
   }

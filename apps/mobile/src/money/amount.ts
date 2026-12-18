@@ -2,6 +2,7 @@
 export const minus = '−';
 
 const listDecimalPlaces = 4;
+const feeDecimalPlaces = 7;
 const maxDecimals = 36;
 const e18 = 10n ** 18n;
 const centUnit = e18 / 100n;
@@ -55,6 +56,21 @@ export function formatTokenDetail(value: bigint, decimals: number): string {
   const unit = 10n ** BigInt(decimals);
   const tail = (magnitude % unit).toString().padStart(decimals, '0').replace(/0+$/, '');
   const head = groupDigits((magnitude / unit).toString());
+  return withSign(negative, tail === '' ? head : `${head}.${tail}`);
+}
+
+/**
+ * A fee at the precision the design shows (seven places), rounded up: a ceiling that reads lower
+ * than what it can cost would understate what the person agrees to pay.
+ */
+export function formatFeeCeiling(value: bigint, decimals: number): string {
+  const { negative, magnitude } = magnitudeOf(value);
+  const kept = Math.min(decimals, feeDecimalPlaces);
+  const step = 10n ** BigInt(decimals - kept);
+  const shown = (magnitude + step - 1n) / step;
+  const scale = 10n ** BigInt(kept);
+  const tail = (shown % scale).toString().padStart(kept, '0').replace(/0+$/, '');
+  const head = groupDigits((shown / scale).toString());
   return withSign(negative, tail === '' ? head : `${head}.${tail}`);
 }
 

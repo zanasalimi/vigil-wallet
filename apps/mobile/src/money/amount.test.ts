@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import {
   formatFiat,
   formatPercent,
+  formatFeeCeiling,
   formatPrice,
   formatTokenDetail,
   formatTokenFixed,
@@ -124,6 +125,40 @@ describe('formatTokenDetail', () => {
     expect(formatTokenDetail(50000000000000001n, 18)).toBe('0.050000000000000001');
     expect(formatTokenDetail(2950000000n, 6)).toBe('2,950');
     expect(formatTokenDetail(0n, 6)).toBe('0');
+  });
+});
+
+describe('formatFeeCeiling', () => {
+  it('shows seven decimal places', () => {
+    expect(formatFeeCeiling(5_200_000_000_000n, 18)).toBe('0.0000052');
+    expect(formatFeeCeiling(0n, 18)).toBe('0');
+    expect(formatFeeCeiling(10n ** 18n, 18)).toBe('1');
+  });
+
+  it('rounds up, so a fee is never shown below what it can cost', () => {
+    expect(formatFeeCeiling(5_200_000_000_001n, 18)).toBe('0.0000053');
+    expect(formatFeeCeiling(1n, 18)).toBe('0.0000001');
+    expect(formatFeeCeiling(366_572_443_504n, 18)).toBe('0.0000004');
+  });
+
+  it('carries into the whole part', () => {
+    expect(formatFeeCeiling(10n ** 18n + 1n, 18)).toBe('1.0000001');
+    expect(formatFeeCeiling(999_999_999_999_999_999n, 18)).toBe('1');
+  });
+
+  it('is exact for a token with fewer decimals', () => {
+    expect(formatFeeCeiling(1_500_000n, 6)).toBe('1.5');
+  });
+
+  it('never shows less than the value', () => {
+    fc.assert(
+      fc.property(amountArb, decimalsArb, (value, decimals) => {
+        const shown = formatFeeCeiling(value, decimals).replace(/,/gu, '');
+        const [whole = '0', fraction = ''] = shown.split('.');
+        const scaled = BigInt(whole + fraction.padEnd(decimals, '0').slice(0, decimals));
+        expect(scaled >= value).toBe(true);
+      }),
+    );
   });
 });
 

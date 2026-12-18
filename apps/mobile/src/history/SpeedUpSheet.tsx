@@ -13,7 +13,7 @@ import { Announce } from '../components/Announce';
 import { liveRegion } from '../components/a11y';
 import { chainById, nativeInfo } from '../chains/chains';
 import { replaceCopy } from '../copy/replace';
-import { fiatValueE18, formatFiat, formatTokenDetail } from '../money/amount';
+import { fiatValueE18, formatFeeCeiling, formatFiat, formatTokenDetail } from '../money/amount';
 import { priceFor } from '../prices/prices';
 import type { ReplaceKind } from '../send/replace';
 import { useStore } from '../store/store';
@@ -170,7 +170,7 @@ export function SpeedUpSheet({
                         key={option}
                         title={replaceCopy.levels[option]}
                         value={replaceCopy.upTo(
-                          `${formatTokenDetail(preparedFor(view.plan, option).maxTotalFee, 18)} ${symbol}`,
+                          `${formatFeeCeiling(preparedFor(view.plan, option).maxTotalFee, 18)} ${symbol}`,
                         )}
                         selected={level === option}
                         onSelect={() => {

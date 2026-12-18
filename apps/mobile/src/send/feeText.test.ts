@@ -38,4 +38,9 @@ describe('networkFee', () => {
     expect(fee.headline).toBe('a small amount of test ETH');
     expect(fee.exact).toBe('up to 0.0000252 ETH');
   });
+
+  it('rounds the exact ceiling up to the shown precision, never down', () => {
+    const fee = networkFee({ maxFee: 366_572_443_504n, symbol: 'ETH', priceUsdE18: null });
+    expect(fee.exact).toBe('up to 0.0000004 ETH');
+  });
 });
