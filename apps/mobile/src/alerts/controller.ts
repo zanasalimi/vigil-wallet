@@ -20,7 +20,7 @@ import {
   resolveAlert,
   undoExpected as undoAlertExpected,
 } from './state';
-import type { Alert, FlagMatcher, WatchedVault } from './types';
+import type { Alert, AlertDraft, FlagMatcher, WatchedVault } from './types';
 
 export type RefreshReason = 'start' | 'poll' | 'pull' | 'wake';
 
@@ -71,6 +71,8 @@ export interface AlertsController {
   rescanNow(): Promise<void>;
   /** Matches the cache this install already holds against the open persona, without a request. */
   match(): void;
+  /** Adds alerts the phone worked out itself, such as a new unlimited approval. True if any was new. */
+  addDrafts(drafts: readonly AlertDraft[]): boolean;
   acknowledge(key: string, force: boolean): Promise<AcknowledgeResult>;
   markExpected(key: string): void;
   undoExpected(key: string): void;
@@ -247,6 +249,15 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     refresh,
     async rescanNow() {
       await rescan();
+    },
+    addDrafts(drafts) {
+      const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));
+      const fresh = drafts.filter((draft) => !known.has(draft.key));
+      if (fresh.length === 0) return false;
+      const now = deps.nowMs();
+      deps.persona.set((data) => ({ ...data, alerts: applyDrafts(data.alerts, fresh, now).data }));
+      publish({});
+      return true;
     },
     match() {
       runMatch();

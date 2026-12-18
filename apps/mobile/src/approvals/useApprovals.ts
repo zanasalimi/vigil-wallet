@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 
+import { alertsController } from '../alerts/useAlerts';
+import { coreNewUnlimited } from '../alerts/coreMatch';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { useStore } from '../store/store';
 import { useEnabledChains, useWallet } from '../wallet/context';
@@ -44,6 +46,14 @@ export function approvalsController(
       verdict: wallet.backend.verdict,
       risk: wallet.backend.risk,
       riskSubjects: coreRiskSubjects,
+    },
+    ...(wallet.limitBuilder === undefined ? {} : { limit: wallet.limitBuilder }),
+    onScanned: (_chainId, previous, current) => {
+      try {
+        alertsController(wallet).addDrafts(coreNewUnlimited(previous, current));
+      } catch {
+        // A failed comparison only means no alert this time; it must never fail the scan.
+      }
     },
   });
   perAccount.set(key, created);

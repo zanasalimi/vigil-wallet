@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 
+import type { ScannedAllowance } from '../alerts/coreMatch';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
@@ -9,6 +10,7 @@ import { createStore, type Store } from '../store/store';
 import { findListedToken } from '../tokens/lists';
 import { confirmApprovals, type Confirmation } from './confirm';
 import type { ApprovalsQuery, ApprovalsResult } from './request';
+import { executeLimit, type LimitBuilder } from './limit';
 import { executeRevoke, type RevokeDeps } from './revoke';
 import { riskOf, rowFromRecord, type ApprovalRow } from './rows';
 import {
@@ -52,6 +54,16 @@ export type Notice =
       token?: Address;
       permits?: 'cancelled' | 'not-cancelled';
     }
+  | {
+      kind: 'limited';
+      spender: Address;
+      symbol: string;
+      amount: bigint;
+      decimals: number | null;
+      chainId: number;
+      token: Address;
+    }
+  | { kind: 'limit-failed' }
   | { kind: 'revoke-failed' }
   | { kind: 'not-revocable' }
   | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
@@ -70,6 +82,8 @@ export interface ApprovalsController {
   load(): Promise<void>;
   retry(chainId: number): Promise<void>;
   revoke(row: ApprovalRow): Promise<void>;
+  /** Cuts an unlimited approval to `amount` base units through the same signer sheet as a revoke. */
+  limit(row: ApprovalRow, amount: bigint): Promise<void>;
   dismissNotice(): void;
 }
 
@@ -83,6 +97,17 @@ export interface ApprovalsControllerDeps {
   nowMs: () => number;
   sleep: (ms: number) => Promise<void>;
   revoke: Pick<RevokeDeps, 'builder' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
+  /** Builds approve(spender, amount) in the core. Absent until the core offers it: Limit then says it cannot. */
+  limit?: LimitBuilder;
+  /**
+   * Called when a chain's scan has finished with the ERC-20 allowances it held before and after.
+   * `previous` is null on a wallet's first scan, so what was already open is never announced.
+   */
+  onScanned?: (
+    chainId: number,
+    previous: readonly ScannedAllowance[] | null,
+    current: readonly ScannedAllowance[],
+  ) => void;
 }
 
 interface ChainData {
@@ -291,6 +316,22 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     entry.target.risk = [...riskBySpender.values()];
   }
 
+  function allowancesOf(chainId: number, records: readonly ApprovalRecord[]): ScannedAllowance[] {
+    return records.flatMap((record) =>
+      record.standard === 'erc20' && record.amount !== null
+        ? [
+            {
+              chainId,
+              token: record.token,
+              spender: record.spender,
+              amount: record.amount,
+              blockNumber: record.blockNumber,
+            },
+          ]
+        : [],
+    );
+  }
+
   async function scan(chain: SupportedChain): Promise<void> {
     const entry = dataFor(chain.id);
     entry.status = entry.records.length === 0 && entry.toBlock === null ? 'loading' : entry.status;
@@ -304,6 +345,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       return;
     }
     entry.headBlock = head;
+    const previous = entry.toBlock === null ? null : allowancesOf(chain.id, entry.records);
 
     // What the chain says now comes first, so a grant revoked elsewhere never shows.
     if (entry.records.length > 0) {
@@ -347,6 +389,9 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       entry.status = page.hasMore && progressed ? 'backfilling' : 'ready';
       publish();
       if (!page.hasMore || !progressed) break;
+    }
+    if (entry.status === 'ready') {
+      deps.onScanned?.(chain.id, previous, allowancesOf(chain.id, entry.records));
     }
     publish();
   }
@@ -494,11 +539,78 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     }
   }
 
+  async function limit(row: ApprovalRow, amount: bigint): Promise<void> {
+    if (state.get().revoking.has(row.key)) return;
+    const chain = chainOf(row.chainId);
+    const record = dataFor(row.chainId).records.find(
+      (item) => `${String(row.chainId)}|${recordKey(item)}` === row.key,
+    );
+    if (chain === undefined || record === undefined) return;
+    if (deps.limit === undefined) {
+      notify({ kind: 'limit-failed' });
+      return;
+    }
+    setRevoking(row.key, true);
+    state.set((previous) => ({ ...previous, notice: null }));
+    try {
+      const result = await executeLimit(
+        {
+          access: deps.access,
+          persona: deps.persona,
+          nowMs: deps.nowMs,
+          ...deps.revoke,
+          limit: deps.limit,
+        },
+        {
+          chain,
+          from: deps.account,
+          signer: deps.signerRef,
+          record,
+          symbol: row.symbol,
+          decimals: row.decimals,
+          amount,
+        },
+      );
+      switch (result.kind) {
+        case 'sent':
+          notify({
+            kind: 'limited',
+            spender: record.spender,
+            symbol: row.symbol,
+            amount,
+            decimals: row.decimals,
+            chainId: chain.id,
+            token: record.token,
+          });
+          break;
+        case 'short-of-fee':
+          notify({ kind: 'short-of-fee', chainId: chain.id, shortfall: result.shortfall });
+          break;
+        case 'unreachable':
+          notify({ kind: 'revoke-offline' });
+          break;
+        case 'unavailable':
+        case 'broadcast-failed':
+          notify({ kind: 'limit-failed' });
+          break;
+        case 'cancelled':
+        case 'locked':
+        case 'blocked':
+          // The sheet already told the user what happened.
+          break;
+      }
+    } finally {
+      setRevoking(row.key, false);
+      publish();
+    }
+  }
+
   return {
     state,
     load,
     retry: (chainId) => scanOnce(chainId),
     revoke,
+    limit,
     dismissNotice: () => {
       state.set((previous) => ({ ...previous, notice: null }));
     },

@@ -18,6 +18,8 @@ import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { AlertsScreen } from './AlertsScreen';
 
+jest.mock('../signing/coreLimit', () => ({ coreIsBroadGrant: () => false }));
+
 // A pull is a gesture the test renderer cannot make; the stub hands the refresh to a button.
 jest.mock('../components/PullToRefresh', () => {
   const react = jest.requireActual<typeof import('react')>('react');
@@ -250,6 +252,92 @@ describe('AlertsScreen card actions', () => {
     await show(services);
     await fireEvent.press(screen.getByText(alertsCopy.vault.cancelGuardian));
     expect(screen.getByText(copy.vault.cancelSheetBody)).toBeOnTheScreen();
+  });
+});
+
+const unlimitedDraft: AlertDraft = {
+  key: 'unlimited_approval|1|0x52908400098527886e0f7030069857d2e4169ee7|0xdac17f958d2ee523a2206206994597c13d831ec7',
+  kind: 'unlimited_approval',
+  level: 'caution',
+  chainId: 1,
+  address: '0x52908400098527886E0F7030069857D2E4169EE7',
+  role: 'spender',
+  nonce: '',
+  token: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+  flagId: '',
+  blockNumber: 1n,
+  facts: {},
+  count: 1,
+};
+
+describe('AlertsScreen unlimited approval', () => {
+  it('says who can spend all of which token, and offers to choose a limit when nothing suggests one', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [unlimitedDraft], now).data);
+    withApprovals(services, [hackedRow]);
+    await show(services);
+    expect(screen.getByText(alertsCopy.unlimited.title)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.unlimited.body('0x5290…9EE7', 'USDT'))).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.unlimited.chooseLimit)).toBeOnTheScreen();
+  });
+
+  it('opens the limit sheet to pick an amount, and signs nothing until one is chosen', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [unlimitedDraft], now).data);
+    const approvals = withApprovals(services, [hackedRow]);
+    const limit = jest.spyOn(approvals, 'limit').mockResolvedValue();
+    await show(services);
+    await fireEvent.press(screen.getByText(alertsCopy.unlimited.chooseLimit));
+    expect(screen.getByTestId('limit-sheet')).toBeOnTheScreen();
+    expect(limit).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId('limit-amount'), '25');
+    await fireEvent.press(screen.getByTestId('limit-continue'));
+    expect(limit).toHaveBeenCalledWith(hackedRow, 25_000_000n);
+  });
+
+  it('offers no button when the approval is not in the list the app read', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [unlimitedDraft], now).data);
+    withApprovals(services, []);
+    await show(services);
+    expect(screen.queryByText(alertsCopy.unlimited.chooseLimit)).toBeNull();
+  });
+
+  it('says it could not limit, and that nothing changed', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [unlimitedDraft], now).data);
+    const approvals = withApprovals(services, [hackedRow]);
+    approvals.state.set((value) => ({ ...value, notice: { kind: 'limit-failed' } }));
+    await show(services);
+    expect(screen.getByTestId('alerts-limit-failed')).toHaveTextContent(/Nothing changed/);
+  });
+
+  it('toasts Approved with the app, amount and logo once the limit is sent', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [unlimitedDraft], now).data);
+    const approvals = withApprovals(services, [hackedRow]);
+    approvals.state.set((value) => ({
+      ...value,
+      notice: {
+        kind: 'limited',
+        spender: hackedRow.spender,
+        symbol: 'USDT',
+        amount: 500_000_000n,
+        decimals: 6,
+        chainId: 1,
+        token: hackedRow.token,
+      },
+    }));
+    await show(services);
+    expect(screen.getByText(alertsCopy.unlimited.toastCaption)).toBeOnTheScreen();
+    expect(screen.getByText('0x5290…9EE7 · up to 500 USDT')).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.unlimited.toastDone)).toBeOnTheScreen();
+    expect(screen.getByTestId('toast-logo')).toBeOnTheScreen();
   });
 });
 

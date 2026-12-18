@@ -40,6 +40,7 @@ function controllerThat(result: (key: string) => 'revoked' | 'cancelled') {
     load: () => Promise.resolve(),
     retry: () => Promise.resolve(),
     revoke,
+    limit: () => Promise.resolve(),
     dismissNotice: () => undefined,
   };
   return { controller, revoke };

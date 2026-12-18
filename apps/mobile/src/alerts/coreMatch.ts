@@ -46,6 +46,7 @@ const alertKinds = (): Readonly<Record<core.AlertKind, AlertKind>> => ({
   [core.AlertKind.ContractOwnerChanged]: 'contract_owner_changed',
   [core.AlertKind.VaultWithdrawalQueued]: 'vault_withdrawal_queued',
   [core.AlertKind.VaultConfigChanged]: 'vault_config_changed',
+  [core.AlertKind.UnlimitedApproval]: 'unlimited_approval',
 });
 
 const roles = (): Readonly<Record<core.AlertRole, AlertRole>> => ({
@@ -218,6 +219,7 @@ function draftOf(draft: core.AlertDraft, flags: ReadonlyMap<string, Flag>): Aler
     address: getAddress(draft.address),
     role,
     nonce: draft.nonce ?? '',
+    ...(draft.token === undefined ? {} : { token: getAddress(draft.token) }),
     flagId: draft.flagId,
     blockNumber: BigInt(draft.blockNumber),
     // The facts are advisory and shown only after a chain read, so the feed's own values
@@ -225,6 +227,37 @@ function draftOf(draft: core.AlertDraft, flags: ReadonlyMap<string, Flag>): Aler
     facts: flags.get(draft.flagId)?.facts ?? {},
     count: draft.count,
   };
+}
+
+/** One ERC-20 allowance as the approvals scan stores it. */
+export interface ScannedAllowance {
+  chainId: number;
+  token: string;
+  spender: string;
+  amount: bigint;
+  blockNumber: bigint;
+}
+
+const allowanceOf = (entry: ScannedAllowance): core.Allowance => ({
+  chainId: String(entry.chainId),
+  token: entry.token,
+  spender: entry.spender,
+  amount: entry.amount.toString(),
+  blockNumber: entry.blockNumber.toString(),
+});
+
+/**
+ * Alerts for unlimited approvals that appeared between two scans of one persona. The core
+ * decides what counts as unlimited and as new; nothing here leaves the phone. `previous` is
+ * null before the first scan, which the core answers with nothing.
+ */
+export function coreNewUnlimited(
+  previous: readonly ScannedAllowance[] | null,
+  current: readonly ScannedAllowance[],
+): AlertDraft[] {
+  return core
+    .newUnlimitedApprovals(previous?.map(allowanceOf), current.map(allowanceOf))
+    .map((draft) => draftOf(draft, new Map()));
 }
 
 /**

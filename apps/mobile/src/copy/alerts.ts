@@ -57,6 +57,21 @@ export const alertsCopy = {
           ? 'Alerts for this vault are on · renewed yesterday'
           : `Alerts for this vault are on · renewed ${String(days)} days ago`,
   },
+  unlimited: {
+    title: 'New unlimited approval',
+    body: (spender: string, symbol: string) => `${spender} can spend all your ${symbol}.`,
+    anyToken: 'tokens',
+    limitTo: (amount: string, symbol: string) => `Limit to ${amount} ${symbol}`,
+    chooseLimit: 'Choose a limit',
+    toastLine: (spender: string, amount: string) => `${spender} · up to ${amount}`,
+    limiting: 'Updating',
+    failed: {
+      title: "Couldn't limit it",
+      body: 'Nothing changed and the approval is still open. Try again in a moment.',
+    },
+    toastCaption: 'Approved',
+    toastDone: 'Done',
+  },
   detail: {
     title: 'Alert',
     unnamedApp: 'An app',

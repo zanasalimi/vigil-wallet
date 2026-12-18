@@ -60,11 +60,13 @@ export type RevokeResult =
  * from the core; this function adds the nonce, a high-priority fee and the optional simulation
  * verdict, and broadcasts only what the sheet returns signed.
  */
-async function sendCall(
+export async function sendCall(
   deps: RevokeDeps,
   input: Omit<RevokeInput, 'record'>,
   call: RevokeCallData,
   target: { spender: Address; token: Address },
+  /** Replaces the revoke record, for a call that is not a revoke. It gets the sent hash and fees. */
+  recordSent?: (hash: Hex, fees: { nonce: number }) => void,
 ): Promise<RevokeResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
@@ -109,6 +111,10 @@ async function sendCall(
 
   // Kept with its signed bytes so Speed up can replace it in the same nonce slot.
   const fees = prepared.prepared;
+  if (recordSent !== undefined) {
+    recordSent(sent.hash, { nonce: fees.nonce });
+    return { kind: 'sent', hash: sent.hash };
+  }
   deps.persona.set((data) =>
     recordSend(data, {
       hash: sent.hash,

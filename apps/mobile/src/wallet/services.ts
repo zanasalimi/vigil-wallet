@@ -7,6 +7,7 @@ import type { SignerRef, TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder } from '../approvals/coreRevoke';
+import type { LimitBuilder } from '../approvals/limit';
 import type { BackendServices } from '../api/backend';
 import type { AlertServices } from '../alerts/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
@@ -59,6 +60,8 @@ export interface WalletServices {
   signer: TransactionSigner;
   /** Builds revoke calls in the core; JavaScript never assembles them. */
   revokeBuilder: RevokeBuilder;
+  /** Builds approve(spender, amount) in the core. Unset until the core offers it; Limit then says it cannot. */
+  limitBuilder?: LimitBuilder;
   /** Vault planning, calldata and checks, all computed in the core. */
   vaultCore: VaultCore;
   /** The vault requests the native sheet signs; keys never reach JavaScript. */

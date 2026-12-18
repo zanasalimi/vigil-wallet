@@ -8,6 +8,7 @@ export const alertKinds = [
   'contract_owner_changed',
   'vault_withdrawal_queued',
   'vault_config_changed',
+  'unlimited_approval',
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 
@@ -31,6 +32,8 @@ export interface Alert {
   role: AlertRole;
   /** Tells two alerts of one kind on one address apart; empty for most. */
   nonce: string;
+  /** Only for `unlimited_approval`: the token the app was given unlimited access to. */
+  token?: Address;
   flagId: string;
   blockNumber: bigint;
   /** Advisory server facts; shown only after the chain has been read. */
@@ -126,6 +129,7 @@ export interface AlertDraft {
   address: Address;
   role: AlertRole;
   nonce: string;
+  token?: Address;
   flagId: string;
   blockNumber: bigint;
   facts: FlagFacts;

@@ -5,10 +5,18 @@ import Animated from 'react-native-reanimated';
 import { AlertActivity } from '../alerts/AlertActivity';
 import { shortAge } from '../alerts/age';
 import { segmentEnter } from '../alerts/enter';
-import { presentAlert } from '../alerts/present';
+import { suggestLimit } from '../alerts/limitSuggestion';
+import { nameOf, presentAlert } from '../alerts/present';
 import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { handledAlerts, openAlerts } from '../alerts/state';
+import type { ApprovalRow } from '../approvals/rows';
 import { approvalsController } from '../approvals/useApprovals';
+import { Toast } from '../components/Toast';
+import { TokenAvatar } from '../components/TokenAvatar';
+import { formatTokenList } from '../money/amount';
+import { coreIsBroadGrant } from '../signing/coreLimit';
+import { LimitSheet } from '../signing/ui/LimitSheet';
+import { avatarLogos } from '../tokens/logos';
 import type { Alert } from '../alerts/types';
 import { useAlerts } from '../alerts/useAlerts';
 import { useActivity } from '../history/useActivity';
@@ -130,11 +138,21 @@ export function AlertsScreen({
   const [promptLater, setPromptLater] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
   const [guardianSheet, setGuardianSheet] = useState(false);
+  const [limiting, setLimiting] = useState<ApprovalRow | null>(null);
   const accounts = useAccounts();
   const names =
     accounts.status === 'ready' ? accounts.accounts.map((entry) => entry.name) : [account.name];
   const approvals = approvalsController(wallet, account);
   const approvalState = useStore(approvals.state, (value) => value);
+  const limitName =
+    limiting === null
+      ? ''
+      : nameOf({
+          address: limiting.spender,
+          chainId: limiting.chainId,
+          role: 'spender',
+        }).toLowerCase();
+  const limitedNotice = approvalState.notice?.kind === 'limited' ? approvalState.notice : null;
   const now = wallet.nowMs();
   const { notifications } = wallet.alerts;
 
@@ -191,8 +209,48 @@ export function AlertsScreen({
     else if (left.length === 0) await controller.acknowledge(alert.key, false);
   };
 
+  const limitFor = async (alert: Alert, row: ApprovalRow, amount: bigint) => {
+    await approvals.limit(row, amount);
+    if (approvals.state.get().notice?.kind === 'limited') {
+      await controller.acknowledge(alert.key, false);
+    }
+  };
+
   const actionFor = (alert: Alert): AlertCardProps['action'] | undefined => {
     if (alert.state !== 'open') return undefined;
+    if (alert.kind === 'unlimited_approval') {
+      const row = approvalState.chains
+        .flatMap((view) => view.rows)
+        .find(
+          (candidate) =>
+            candidate.chainId === alert.chainId &&
+            candidate.standard === 'erc20' &&
+            candidate.token.toLowerCase() === alert.token?.toLowerCase() &&
+            candidate.spender.toLowerCase() === alert.address.toLowerCase(),
+        );
+      if (row === undefined) return undefined;
+      const suggestion =
+        row.decimals === null
+          ? null
+          : suggestLimit(
+              activity.entries,
+              { chainId: alert.chainId, spender: alert.address, token: row.token },
+              now,
+            );
+      const busy = approvalState.revoking.has(row.key);
+      return {
+        label: busy
+          ? alertsCopy.unlimited.limiting
+          : suggestion === null || row.decimals === null
+            ? alertsCopy.unlimited.chooseLimit
+            : alertsCopy.unlimited.limitTo(formatTokenList(suggestion, row.decimals), row.symbol),
+        busy,
+        onPress: () => {
+          if (suggestion === null) setLimiting(row);
+          else void limitFor(alert, row, suggestion);
+        },
+      };
+    }
     if (alert.kind === 'vault_withdrawal_queued') {
       return {
         label: alertsCopy.vault.cancelGuardian,
@@ -295,6 +353,14 @@ export function AlertsScreen({
           testID="alerts-protection-banner"
         />
       )}
+      {approvalState.notice?.kind === 'limit-failed' ? (
+        <Banner
+          variant="danger"
+          title={alertsCopy.unlimited.failed.title}
+          message={alertsCopy.unlimited.failed.body}
+          testID="alerts-limit-failed"
+        />
+      ) : null}
       {state.gap ? (
         <Banner
           variant="warning"
@@ -440,6 +506,68 @@ export function AlertsScreen({
       >
         <AppText variant="body">{copy.vault.cancelSheetBody}</AppText>
       </Sheet>
+      {limiting === null ? null : (
+        <LimitSheet
+          question={{
+            requester: { kind: 'dapp', domain: limitName, verified: false },
+            chainId: limiting.chainId,
+            token: limiting.token,
+            spender: limiting.spender,
+            symbol: limiting.symbol,
+            decimals: limiting.decimals,
+            stated: null,
+            balance: null,
+            isBroad: (amount) =>
+              coreIsBroadGrant(limiting.chainId, limiting.token, amount, limiting.decimals),
+          }}
+          onAnswer={(choice) => {
+            const row = limiting;
+            setLimiting(null);
+            const alert = data.items.find(
+              (item) =>
+                item.kind === 'unlimited_approval' &&
+                item.chainId === row.chainId &&
+                item.address.toLowerCase() === row.spender.toLowerCase(),
+            );
+            if (choice?.kind === 'exact' && alert !== undefined) {
+              void limitFor(alert, row, choice.amount);
+            }
+          }}
+        />
+      )}
+      <Toast
+        visible={limitedNotice !== null}
+        caption={alertsCopy.unlimited.toastCaption}
+        trailing={alertsCopy.unlimited.toastDone}
+        message={
+          limitedNotice === null
+            ? ''
+            : alertsCopy.unlimited.toastLine(
+                nameOf({
+                  address: limitedNotice.spender,
+                  chainId: limitedNotice.chainId,
+                  role: 'spender',
+                }),
+                limitedNotice.decimals === null
+                  ? limitedNotice.symbol
+                  : `${formatTokenList(limitedNotice.amount, limitedNotice.decimals)} ${limitedNotice.symbol}`,
+              )
+        }
+        {...(limitedNotice === null
+          ? {}
+          : {
+              logo: (
+                <TokenAvatar
+                  size="toast"
+                  symbol={limitedNotice.symbol}
+                  {...avatarLogos(limitedNotice.chainId, limitedNotice.token, limitedNotice.symbol)}
+                />
+              ),
+            })}
+        onDismiss={() => {
+          approvals.dismissNotice();
+        }}
+      />
       <NotificationPrePrompt
         visible={prompting}
         onDone={(outcome) => {

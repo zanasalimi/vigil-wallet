@@ -534,3 +534,35 @@ describe('a persona that is behind the cache', () => {
     expect(parts.persona.get().alerts.items).toHaveLength(2);
   });
 });
+
+describe('addDrafts', () => {
+  const unlimited = {
+    key: `unlimited_approval|1|${spender.toLowerCase()}|${token.toLowerCase()}`,
+    kind: 'unlimited_approval' as const,
+    level: 'caution' as const,
+    chainId: 1,
+    address: spender,
+    role: 'spender' as const,
+    nonce: '',
+    token,
+    flagId: '',
+    blockNumber: 21_000_000n,
+    facts: {},
+    count: 1,
+  };
+
+  it('puts a draft made on the phone into the list and counts it as needing attention', () => {
+    const { controller, persona } = setup();
+    expect(controller.addDrafts([unlimited])).toBe(true);
+    expect(persona.get().alerts.items.map((item) => item.key)).toEqual([unlimited.key]);
+    expect(persona.get().alerts.items[0]?.token).toBe(token);
+    expect(controller.state.get().openCount).toBe(1);
+  });
+
+  it('does not bump the count of an alert it already holds, so a rescan stays quiet', () => {
+    const { controller, persona } = setup();
+    controller.addDrafts([unlimited]);
+    expect(controller.addDrafts([unlimited])).toBe(false);
+    expect(persona.get().alerts.items[0]?.count).toBe(1);
+  });
+});

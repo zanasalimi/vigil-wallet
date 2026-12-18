@@ -111,3 +111,31 @@ describe('presentAlert', () => {
     ).toBe(alertsCopy.vault.cancelledTitle);
   });
 });
+
+describe('presentAlert, unlimited approval', () => {
+  const unlimited = alert({
+    kind: 'unlimited_approval',
+    level: 'caution',
+    token: usdt,
+    key: `unlimited_approval|1|${spender.toLowerCase()}|${usdt.toLowerCase()}`,
+  });
+
+  it('says who can spend all of which token, from the compiled-in token list only', () => {
+    expect(presentAlert(unlimited, null)).toEqual({
+      title: alertsCopy.unlimited.title,
+      body: alertsCopy.unlimited.body('0x5290…9EE7', 'USDT'),
+      tone: 'warning',
+    });
+  });
+
+  it('says tokens when the token is not on a list, never a name the feed supplied', () => {
+    const unknown = alert({
+      ...unlimited,
+      token: '0x1111111111111111111111111111111111111111',
+      facts: { symbol: 'FREE' },
+    });
+    expect(presentAlert(unknown, null).body).toBe(
+      alertsCopy.unlimited.body('0x5290…9EE7', alertsCopy.unlimited.anyToken),
+    );
+  });
+});

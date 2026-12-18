@@ -92,6 +92,8 @@ function build(
     reader?: ChainReader;
     persona?: PersonaData;
     chains?: () => ReturnType<ApprovalsControllerDeps['chains']>;
+    limit?: ApprovalsControllerDeps['limit'];
+    onScanned?: ApprovalsControllerDeps['onScanned'];
   } = {},
 ) {
   const queue = [...(options.pages ?? [Promise.resolve({ ok: true as const, page: page() })])];
@@ -119,6 +121,8 @@ function build(
       },
       signer,
     },
+    ...(options.limit === undefined ? {} : { limit: options.limit }),
+    ...(options.onScanned === undefined ? {} : { onScanned: options.onScanned }),
   };
   return { controller: createApprovalsController(deps), queries, persona, signer, reader };
 }
@@ -513,5 +517,73 @@ describe('approvals controller', () => {
       expect(signer.requests).toEqual([]);
       expect(controller.state.get().revoking.size).toBe(0);
     });
+  });
+});
+
+describe('scan report', () => {
+  it("reports no earlier scan on a wallet's first scan, then what it held before", async () => {
+    const seen: (readonly unknown[] | null)[] = [];
+    const { controller } = build({
+      onScanned: (_chain, previous) => {
+        seen.push(previous);
+      },
+    });
+    await controller.load();
+    await controller.retry(1);
+    expect(seen[0]).toBeNull();
+    expect(seen[1]).not.toBeNull();
+  });
+
+  it('reports only the token allowances, with their amounts', async () => {
+    const reports: { token: string; amount: bigint }[][] = [];
+    const { controller } = build({
+      onScanned: (_chain, _previous, current) => {
+        reports.push(current.map(({ token, amount }) => ({ token, amount })));
+      },
+    });
+    await controller.load();
+    expect(reports[0]?.every((entry) => entry.amount >= 0n)).toBe(true);
+    expect(reports[0]?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('limit', () => {
+  const builder = { build: () => ({ to: usdc as `0x${string}`, data: '0x095ea7b3' as const }) };
+
+  it('sends the capped approval and says what it was limited to', async () => {
+    const reader = chainReader(
+      { [router.toLowerCase()]: 5_000_000n },
+      {
+        balance: () => Promise.resolve(10n ** 18n),
+        transactionCount: () => Promise.resolve(3),
+        priorityFee: () => Promise.resolve(gwei),
+        estimateGas: () => Promise.resolve(40_000n),
+        feeHistory: () => Promise.resolve({ nextBaseFee: gwei, tips: [gwei] }),
+        broadcast: (raw) => Promise.resolve(keccak256(raw)),
+      },
+    );
+    const { controller, signer, persona } = build({ limit: builder, reader });
+    await controller.load();
+    const row = view(controller)?.rows[0];
+    if (row === undefined) throw new Error('no row');
+    await controller.limit(row, 500_000_000n);
+    expect(signer.requests).toHaveLength(1);
+    expect(controller.state.get().notice).toMatchObject({
+      kind: 'limited',
+      symbol: 'USDC',
+      amount: 500_000_000n,
+    });
+    expect(persona.get().approvalLog[0]).toMatchObject({ amount: 500_000_000n, limited: true });
+    expect(controller.state.get().revoking.size).toBe(0);
+  });
+
+  it('says it could not when the app has no way to build the call, and signs nothing', async () => {
+    const { controller, signer } = build();
+    await controller.load();
+    const row = view(controller)?.rows[0];
+    if (row === undefined) throw new Error('no row');
+    await controller.limit(row, 5n);
+    expect(signer.requests).toEqual([]);
+    expect(controller.state.get().notice).toEqual({ kind: 'limit-failed' });
   });
 });

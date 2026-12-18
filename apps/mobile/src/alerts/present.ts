@@ -75,6 +75,15 @@ export function presentAlert(alert: Alert, atRisk: AtRisk | null): AlertPresenta
         body: alertsCopy.vault.queuedBody,
         tone: 'critical',
       };
+    case 'unlimited_approval': {
+      const listed =
+        alert.token === undefined ? undefined : findListedToken(alert.chainId, alert.token);
+      return {
+        title: alertsCopy.unlimited.title,
+        body: alertsCopy.unlimited.body(name, listed?.symbol ?? alertsCopy.unlimited.anyToken),
+        tone: 'warning',
+      };
+    }
     case 'vault_config_changed':
       return alert.nonce.startsWith('delay_nonce_set')
         ? {

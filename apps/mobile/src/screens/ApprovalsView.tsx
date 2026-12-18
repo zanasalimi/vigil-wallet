@@ -42,6 +42,7 @@ import { chainById, nativeInfo } from '../chains/chains';
 import { approvalsCopy } from '../copy/approvals';
 import { copy } from '../copy/copy';
 import { protectionCopy } from '../copy/protection';
+import { alertsCopy } from '../copy/alerts';
 import { formatTokenDetail } from '../money/amount';
 import { reasonText } from '../signing/reasons';
 import { theme } from '../theme';
@@ -95,6 +96,15 @@ export function noticeText(notice: Notice): string {
   switch (notice.kind) {
     case 'revoked':
       return revokedText(notice);
+    case 'limited':
+      return alertsCopy.unlimited.toastLine(
+        shortAddress(notice.spender),
+        notice.decimals === null
+          ? notice.symbol
+          : `${formatTokenDetail(notice.amount, notice.decimals)} ${notice.symbol}`,
+      );
+    case 'limit-failed':
+      return alertsCopy.unlimited.failed.body;
     case 'revoke-failed':
       return copy.approvals.revokeFailed;
     case 'not-revocable':
