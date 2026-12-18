@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { bannersFor } from '../alerts/banners';
 import { useAlerts } from '../alerts/useAlerts';
 import { flaggedRows, flaggedSignature } from '../approvals/banner';
-import { useApprovals } from '../approvals/useApprovals';
+import { useApprovals, useScanSigningWallets } from '../approvals/useApprovals';
 import { protectionBanner } from '../protection/banner';
 import { useProtectionStatus } from '../protection/source';
 import { useNotificationPermission } from '../push/usePermission';
@@ -43,6 +43,7 @@ export function useHomeBanners(
   const permission = useNotificationPermission();
   const { state: alertState } = useAlerts();
   const { state: approvalState } = useApprovals(account);
+  useScanSigningWallets();
   const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const dismissedSet = useStore(wallet.persona, (data) => data.approvalBannerDismissed);
   const delayDismissed = useStore(wallet.persona, (data) => data.delayNoteDismissed);

@@ -12,6 +12,7 @@ import {
   type ApprovalsController,
   type ApprovalsState,
 } from './controller';
+import { scanSigningWallets } from './scanAll';
 
 // Home and the Approvals tab read one scan, and a scan keeps running while the tab is closed.
 const controllers = new WeakMap<WalletServices, Map<string, ApprovalsController>>();
@@ -73,4 +74,25 @@ export function useApprovals(account: WalletAccount): {
     void controller.load();
   }, [controller, networks]);
   return { state, controller };
+}
+
+/** Keeps every signing wallet's approvals scanned, so an alert can name any of them. */
+export function useScanSigningWallets(): void {
+  const wallet = useWallet();
+  const chains = useEnabledChains();
+  const networks = chains.map((chain) => chain.id).join(',');
+  useEffect(() => {
+    let active = true;
+    void wallet.signer
+      .accounts()
+      .then((accounts) =>
+        active
+          ? scanSigningWallets(accounts, (account) => approvalsController(wallet, account))
+          : undefined,
+      )
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [wallet, networks]);
 }
