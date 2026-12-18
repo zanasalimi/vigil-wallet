@@ -153,7 +153,7 @@ export const detailCopy = {
   watchNote: {
     title: 'Watch only',
     message:
-      "Vigil can show this wallet but can't send from it, swap, or connect apps to it. It sends no alerts for it.",
+      "Vigil can show this wallet but can't send from it or connect apps to it. It sends no alerts for it.",
   },
   remove: 'Remove wallet',
   stopWatching: 'Stop watching',

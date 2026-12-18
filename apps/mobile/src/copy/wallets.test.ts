@@ -41,4 +41,11 @@ describe('wallet copy', () => {
     expect(walletCopy.amount.ago('$12,480.32', 20)).toBe('$12,480.32 \u00b7 20 min ago');
     expect(walletCopy.vault.delay(48)).toBe('48h delay');
   });
+
+  it('says a watched wallet cannot send or receive, and never mentions swapping', () => {
+    expect(walletCopy.watchOnlyLine).toBe(
+      "This wallet is watch only. Vigil can't send or receive for it.",
+    );
+    expect(sentences(walletCopy).join(' ').toLowerCase()).not.toContain('swap');
+  });
 });

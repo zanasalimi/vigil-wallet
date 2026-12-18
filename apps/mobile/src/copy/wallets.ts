@@ -34,7 +34,7 @@ export const walletCopy = {
     activityWaiting: (to: string, left: string) => `To ${to} · ready in ${left}`,
     activityReady: (to: string) => `To ${to} · ready to release`,
   },
-  watchOnlyLine: "This wallet is watch only. Vigil can't send, swap or receive for it.",
+  watchOnlyLine: "This wallet is watch only. Vigil can't send or receive for it.",
   kind: {
     imported: 'imported',
     watch: 'watch only',

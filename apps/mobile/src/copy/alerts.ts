@@ -34,7 +34,7 @@ export const alertsCopy = {
     ownerBody: 'Whoever owns it can change how it works. Check that you still trust it.',
     tokenTitle: (token: string) => `${token} changed its code`,
     tokenBody:
-      'The token you hold now runs different code. Read the announcement before you send or swap it.',
+      'The token you hold now runs different code. Read the announcement before you send it.',
   },
   vault: {
     queuedTitle: 'Vault withdrawal queued',
