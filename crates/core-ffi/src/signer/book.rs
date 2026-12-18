@@ -9,6 +9,7 @@ use alloy_primitives::{Address, B256, U256};
 use vigil_core::pairing as core;
 use vigil_core::pairing::PairingBook;
 
+use super::Session;
 use super::pairing::{PairError, PairedRecord};
 use crate::frame::{Frame, PairParams};
 use crate::guard::{Internal, guarded};
@@ -581,7 +582,8 @@ pub fn book_joined(
 }
 
 /// A vault found again from the seed alone. `candidates` are every guardian key this wallet
-/// could hold; `vouched` is the user's own answer for a vault no pairing vouches for.
+/// could hold; `vouched` is the user's own answer for a vault no pairing vouches for. Native
+/// code calls [`Session::recover_vault`] instead, which also checks the owner account.
 #[uniffi::export]
 pub fn book_recovered(
     book: Vec<u8>,
@@ -591,23 +593,61 @@ pub fn book_recovered(
     vouched: bool,
 ) -> Result<Recovered, BookError> {
     guarded(|| {
-        let candidates = candidates
-            .iter()
-            .map(|candidate| Ok((candidate.key.into(), address_of(&candidate.address)?)))
-            .collect::<Result<Vec<_>, BookError>>()?;
-        let vault = core::RecoveredVault {
-            role: vault.role.into(),
-            account: vault.account,
-            config: vault.config.parse().map_err(|_| BookError::Malformed)?,
-            found_at: vault.found_at,
-        };
-        let recovered = decode(&book)?.recovered(&candidates, &vault, &snapshot(reads), vouched)?;
-        Ok(Recovered {
-            book: recovered.book.encode(),
-            reserve_account_zero: recovered.reserve_account_zero,
-            pinned: recovered.pinned,
-        })
+        let (candidates, vault) = recovered_inputs(&candidates, &vault)?;
+        let found = decode(&book)?.recovered(&candidates, &vault, &snapshot(reads), vouched)?;
+        Ok(recovered(&found))
     })
+}
+
+#[uniffi::export]
+impl Session {
+    /// [`book_recovered`] for this persona: an owned vault is pinned only when its account
+    /// derives the vault's owner, else `Mismatch`. `Internal` while locked.
+    pub fn recover_vault(
+        &self,
+        book: Vec<u8>,
+        candidates: Vec<GuardianCandidate>,
+        vault: RecoveredVault,
+        reads: VaultSnapshot,
+        vouched: bool,
+    ) -> Result<Recovered, BookError> {
+        guarded(|| {
+            let (candidates, vault) = recovered_inputs(&candidates, &vault)?;
+            let book = decode(&book)?;
+            let reads = snapshot(reads);
+            let found = self.with_open(BookError::Internal, BookError::Internal, |session| {
+                Ok(session.recovered(&book, &candidates, &vault, &reads, vouched)?)
+            })?;
+            Ok(recovered(&found))
+        })
+    }
+}
+
+type Candidates = Vec<(vigil_core::pairing::GuardianKey, Address)>;
+
+fn recovered_inputs(
+    candidates: &[GuardianCandidate],
+    vault: &RecoveredVault,
+) -> Result<(Candidates, core::RecoveredVault), BookError> {
+    let candidates = candidates
+        .iter()
+        .map(|candidate| Ok((candidate.key.into(), address_of(&candidate.address)?)))
+        .collect::<Result<Vec<_>, BookError>>()?;
+    let vault = core::RecoveredVault {
+        role: vault.role.into(),
+        account: vault.account,
+        config: vault.config.parse().map_err(|_| BookError::Malformed)?,
+        found_at: vault.found_at,
+    };
+    Ok((candidates, vault))
+}
+
+fn recovered(found: &core::Recovered) -> Recovered {
+    Recovered {
+        book: found.book.encode(),
+        reserve_account_zero: found.reserve_account_zero,
+        pinned: found.pinned,
+    }
 }
 
 #[uniffi::export]

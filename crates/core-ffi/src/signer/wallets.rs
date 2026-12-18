@@ -215,6 +215,19 @@ impl From<core::WalletError> for WalletError {
     }
 }
 
+/// An address pasted for a watch entry. Mixed case is an EIP-55 checksum and must be right,
+/// so a mistyped address is refused; one case throughout carries no checksum.
+fn watch_address(text: &str) -> Result<Address, WalletError> {
+    let address = parse_address(text).map_err(|_| WalletError::Internal)?;
+    let digits = text.get(2..).unwrap_or_default();
+    let mixed = digits.bytes().any(|b| b.is_ascii_lowercase())
+        && digits.bytes().any(|b| b.is_ascii_uppercase());
+    if mixed && address.to_checksum(None) != text {
+        return Err(WalletError::Internal);
+    }
+    Ok(address)
+}
+
 fn list(bytes: &[u8]) -> Result<core::WalletList, WalletError> {
     Ok(core::WalletList::decode(bytes)?)
 }
@@ -422,7 +435,7 @@ impl Session {
         name: String,
     ) -> Result<WalletChange, WalletError> {
         let list = self::list(&list)?;
-        let address = parse_address(&address).map_err(|_| WalletError::Internal)?;
+        let address = watch_address(&address)?;
         self.wallets(|session| {
             let (next, added) = session.wallet_add_watch(&list, address, &name)?;
             Ok(change(&next, added))

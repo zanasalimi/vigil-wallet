@@ -15,9 +15,10 @@ use std::sync::Arc;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    FeeInput, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams, PairError,
-    PairParams, Pairing, Reconciled, Seed, Session, SlotId, VaultKey, WalletError, WalletKind,
-    book_empty, max_wallets, pad_wallet_address, provision, unlock, wallet_list_mark_backed_up,
+    BookError, FeeInput, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams,
+    PairError, PairParams, Pairing, Reconciled, RecoveredVault, Seed, Session, SlotId, VaultConfig,
+    VaultKey, VaultRole, VaultSnapshot, WalletError, WalletKind, book_empty, book_recovered,
+    max_wallets, pad_wallet_address, provision, unlock, wallet_list_mark_backed_up,
     wallet_list_rename, wallet_list_view, wallet_name_check,
 };
 use wallets_support::{MAIN, wallets};
@@ -399,5 +400,70 @@ fn legacy_owner_records_can_be_matched_against_every_owner_account() {
     assert_eq!(
         session.first_wallet_index().err(),
         Some(WalletError::Locked)
+    );
+}
+
+#[test]
+fn a_watch_address_in_mixed_case_must_carry_its_checksum() {
+    let session = phone();
+    let checksummed = "0x52908400098527886E0F7030069857D2E4169EE7";
+    let lower = checksummed.to_lowercase();
+    let mut wrong = checksummed.to_owned();
+    // One letter flipped in case keeps the address but breaks its checksum.
+    let at = checksummed.find('E').unwrap();
+    wrong.replace_range(at..=at, "e");
+    assert_eq!(
+        session
+            .wallet_add_watch(wallets(&session), wrong, "Bad".into())
+            .err(),
+        Some(WalletError::Internal)
+    );
+    for good in [checksummed.to_owned(), lower] {
+        let added = session
+            .wallet_add_watch(wallets(&session), good.clone(), "Good".into())
+            .unwrap();
+        assert_eq!(added.entry.address, checksummed, "{good}");
+    }
+}
+
+#[test]
+fn a_recovered_vault_is_pinned_only_to_the_account_that_derives_its_owner() {
+    let session = phone();
+    let owners = session.owner_account_addresses().unwrap();
+    let vault = |account: u32, owner: &str| RecoveredVault {
+        role: VaultRole::Owner,
+        account,
+        config: VaultConfig {
+            chain_id: 11_155_111,
+            safe: pad_wallet_address(1),
+            delay: pad_wallet_address(2),
+            canceller: pad_wallet_address(3),
+            owner: owner.to_owned(),
+            guardian: pad_wallet_address(4),
+            cooldown_secs: 86_400,
+            expiration_secs: 604_800,
+        },
+        found_at: 1,
+    };
+    let reads = || VaultSnapshot { results: vec![] };
+    assert_eq!(
+        session
+            .recover_vault(book_empty(), vec![], vault(8, &owners[9]), reads(), true)
+            .err(),
+        Some(BookError::Mismatch)
+    );
+    // The right account goes on to the book, which refuses these empty reads.
+    assert_eq!(
+        session
+            .recover_vault(book_empty(), vec![], vault(9, &owners[9]), reads(), true)
+            .err(),
+        book_recovered(book_empty(), vec![], vault(9, &owners[9]), reads(), true).err()
+    );
+    session.lock();
+    assert_eq!(
+        session
+            .recover_vault(book_empty(), vec![], vault(9, &owners[9]), reads(), true)
+            .err(),
+        Some(BookError::Internal)
     );
 }

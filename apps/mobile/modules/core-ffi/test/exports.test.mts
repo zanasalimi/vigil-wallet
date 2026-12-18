@@ -58,6 +58,7 @@ const signerOnly = [
   'wallet_remove',
   'owner_account_addresses',
   'first_wallet_index',
+  'recover_vault',
   'KeyError',
   'UnlockError',
   'BackupError',
