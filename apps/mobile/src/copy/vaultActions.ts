@@ -151,8 +151,8 @@ export const vaultActionCopy = {
     offline: 'Connect to the internet to finish the update.',
   },
   recovery: {
-    title: 'We found these vaults',
-    body: 'After a restore, Vigil checks the network for vaults tied to this wallet. Confirm the ones you recognise.',
+    title: 'Check your vaults',
+    body: 'Vigil found these on the network from your recovery phrase. Verify each one before you rely on it.',
     looking: 'Looking for your vaults...',
     lookingTitle: 'Looking around',
     lookingBody: 'Checking what changed on this wallet while it was away.',

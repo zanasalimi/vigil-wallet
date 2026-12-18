@@ -29,7 +29,12 @@ async function setup(overrides: Partial<RecoveryViewProps> = {}) {
 describe('RecoveryView', () => {
   it('lists own and guarded vaults with their role in words', async () => {
     await setup();
-    expect(screen.getByText('We found these vaults')).toBeOnTheScreen();
+    expect(screen.getByText('Check your vaults')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        'Vigil found these on the network from your recovery phrase. Verify each one before you rely on it.',
+      ),
+    ).toBeOnTheScreen();
     expect(screen.getByText('Savings')).toBeOnTheScreen();
     expect(screen.getByText("Ana's vault")).toBeOnTheScreen();
     expect(screen.getByText('Owner')).toBeOnTheScreen();
