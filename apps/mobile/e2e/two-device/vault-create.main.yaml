@@ -51,12 +51,9 @@ env:
     commands:
       - tapOn:
           id: tab-vault
-- extendedWaitUntil:
-    visible:
-      id: vault-dashboard
-    timeout: 60000
+- runFlow: ../subflows/open-owned-vault.yaml
 - assertVisible: 'Guardian: .*'
-- assertVisible: Money leaves after a ${DELAY_HOURS}-hour wait
+- assertVisible: Base Sepolia · test network · money leaves after a ${DELAY_HOURS}-hour wait
 - assertVisible: No withdrawals waiting
 - assertVisible: Withdraw
 - assertVisible: More

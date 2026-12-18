@@ -19,10 +19,7 @@ env:
       COLD: 'true'
 - tapOn:
     id: tab-vault
-- extendedWaitUntil:
-    visible:
-      id: vault-dashboard
-    timeout: 60000
+- runFlow: subflows/open-owned-vault.yaml
 - assertVisible: 'Guardian: .*'
 - assertVisible: Fees come from this wallet.
 - runFlow: subflows/assert-ios-delay-note.yaml

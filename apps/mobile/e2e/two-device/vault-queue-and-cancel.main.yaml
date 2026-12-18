@@ -21,10 +21,7 @@ env:
       COLD: 'true'
 - tapOn:
     id: tab-vault
-- extendedWaitUntil:
-    visible:
-      id: vault-dashboard
-    timeout: 60000
+- runFlow: ../subflows/open-owned-vault.yaml
 # The dashboard redraws as its reads land, and Withdraw wakes up once they have.
 - retry:
     maxRetries: 2

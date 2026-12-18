@@ -22,10 +22,7 @@ env:
       COLD: 'true'
 - tapOn:
     id: tab-vault
-- extendedWaitUntil:
-    visible:
-      id: vault-dashboard
-    timeout: 60000
+- runFlow: ../subflows/open-owned-vault.yaml
 - scrollUntilVisible:
     element: More
     direction: DOWN
