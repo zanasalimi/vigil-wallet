@@ -197,7 +197,7 @@ export const networksCopy = {
   serverOffline: 'Offline',
   limitedTitle: 'Limited protection',
   limitedBody:
-    "The server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
+    "The server isn't answering, so transactions can't be checked before you sign. Sending still works, but check each one yourself.",
 } as const;
 
 export const forgetCopy = {
