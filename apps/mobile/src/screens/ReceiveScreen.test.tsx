@@ -182,4 +182,11 @@ describe('ReceiveScreen', () => {
       expect(services.copied).toEqual([testAccount.address]);
     });
   });
+
+  it('has no code and no copy for a watched address, and says why', async () => {
+    await show(testServices(), true, undefined, { watchOnly: true });
+    expect(screen.getByTestId('receive-watch-only')).toBeOnTheScreen();
+    expect(screen.queryByTestId('receive-qr')).toBeNull();
+    expect(screen.queryByTestId('receive-copy')).toBeNull();
+  });
 });

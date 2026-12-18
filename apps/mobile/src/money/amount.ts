@@ -100,16 +100,6 @@ export function formatTokenList(value: bigint, decimals: number): string {
   return withSign(negative, tail === '' ? head : `${head}.${tail}`);
 }
 
-/** Four decimal places, always, rounded down: the wallet menu lines amounts up like the kit's "0.2500 ETH". */
-export function formatTokenFixed(value: bigint, decimals: number): string {
-  const { negative, magnitude } = magnitudeOf(value);
-  const kept = Math.min(decimals, listDecimalPlaces);
-  const shown = magnitude / 10n ** BigInt(decimals - kept);
-  const scale = 10n ** BigInt(kept);
-  const tail = (shown % scale).toString().padStart(kept, '0').padEnd(listDecimalPlaces, '0');
-  return withSign(negative, `${groupDigits((shown / scale).toString())}.${tail}`);
-}
-
 /** USD value (scaled by 1e18) of a token balance at a price scaled by 1e18, rounded down. */
 export function fiatValueE18(balance: bigint, decimals: number, usdE18: bigint): bigint {
   return (balance * usdE18) / 10n ** BigInt(decimals);

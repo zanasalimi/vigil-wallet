@@ -16,6 +16,7 @@ import { Toast } from '../components/Toast';
 import { useSlowOp } from '../components/useSlowOp';
 import { stampIn } from '../motion/rise';
 import { componentCopy } from '../copy/components';
+import { walletCopy } from '../copy/wallets';
 import { copy } from '../copy/copy';
 import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
@@ -31,6 +32,8 @@ export interface ReceiveScreenProps {
   account: WalletAccount | null;
   /** The derivation ended without an address, so the way out shows at once. */
   failed?: boolean;
+  /** A watched address has no key on this phone, so there is nothing to receive for. */
+  watchOnly?: boolean;
   onRetry?: () => void;
   onBackUp: () => void;
   onBack: () => void;
@@ -39,6 +42,7 @@ export interface ReceiveScreenProps {
 export function ReceiveScreen({
   account,
   failed = false,
+  watchOnly = false,
   onRetry,
   onBackUp,
   onBack,
@@ -83,7 +87,11 @@ export function ReceiveScreen({
           />
         ) : null}
 
-        {account === null ? (
+        {watchOnly ? (
+          <AppText color="secondary" testID="receive-watch-only">
+            {walletCopy.watchOnlyLine}
+          </AppText>
+        ) : account === null ? (
           <View style={styles.waiting}>
             <View
               style={styles.qr}

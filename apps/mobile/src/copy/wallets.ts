@@ -12,6 +12,7 @@ export const walletCopy = {
     addOrImportHint: 'Add a wallet, watch an address or import a key',
     explainer: 'One recovery phrase makes all your wallets. Watch any address without a key.',
   },
+  watchOnlyLine: "This wallet is watch only. Vigil can't send, swap or receive for it.",
   kind: {
     imported: 'imported',
     watch: 'watch only',

@@ -7,6 +7,7 @@ import { useBackendStatus } from '../api/useBackendStatus';
 import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { Identicon } from '../components/Identicon';
+import { identiconSizes } from '../components/metrics';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
@@ -22,10 +23,13 @@ import { useTabBarClearance } from '../shell/TabBar';
 import { theme } from '../theme';
 import { useConnectedApps } from '../walletconnect/useConnectedApps';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
+import { useHomeSelection } from '../wallet/useHomeSelection';
 import { AutoLockSheet } from './AutoLockSheet';
 import { Screen } from './Screen';
 
 export interface SettingsScreenProps {
+  /** Opens the detail screen of the wallet the card shows. */
+  onOpenWallet: (id: number) => void;
   onNetworks: () => void;
   onConnectedApps: () => void;
   onBackup: () => void;
@@ -37,6 +41,7 @@ export interface SettingsScreenProps {
 }
 
 export function SettingsScreen({
+  onOpenWallet,
   onNetworks,
   onConnectedApps,
   onBackup,
@@ -57,6 +62,14 @@ export function SettingsScreen({
 
   const deviceCheck = useDeviceCheck(vault);
   const accounts = useAccounts();
+  const picked = useHomeSelection();
+  // The card is the wallet picked in the Home pill; before the list is read it is the first signing wallet.
+  const card =
+    picked !== null
+      ? { ...picked.lastWallet, id: Number(picked.lastWallet.id) }
+      : accounts.status === 'ready'
+        ? { id: Number(accounts.active.walletId), ...accounts.active }
+        : null;
   const connectedApps = useConnectedApps().sessions.length;
   const protectedNow = useStore(wallet.backend.status, (status) => status.available);
   const backendLabel = settingsCopy.backendStatus[useBackendStatus()];
@@ -72,15 +85,19 @@ export function SettingsScreen({
   return (
     <Screen title={settingsCopy.title} heading="large" emptyBar>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
-        {accounts.status === 'ready' ? (
+        {card === null ? null : (
           <SettingsGroup>
             <View style={styles.account}>
               <Row
                 variant="contact"
                 surface="card"
-                title={accounts.active.name}
-                subtitle={`${accounts.active.address.slice(0, 6)}…${accounts.active.address.slice(-4)}`}
-                leading={<Identicon address={accounts.active.address} />}
+                control="chevron"
+                title={card.name}
+                subtitle={`${card.address.slice(0, 6)}\u2026${card.address.slice(-4)}`}
+                leading={<Identicon address={card.address} size={identiconSizes.card} />}
+                onPress={() => {
+                  onOpenWallet(card.id);
+                }}
                 testID="settings-account"
               />
               <View style={styles.copy}>
@@ -89,8 +106,8 @@ export function SettingsScreen({
                   label={settingsCopy.copyAddress}
                   testID="settings-copy-address"
                   onPress={() => {
-                    wallet.clipboard.remember(accounts.active.address);
-                    void wallet.platform.copyText(accounts.active.address).then(() => {
+                    wallet.clipboard.remember(card.address);
+                    void wallet.platform.copyText(card.address).then(() => {
                       setToast(settingsCopy.copied);
                     });
                   }}
@@ -98,7 +115,7 @@ export function SettingsScreen({
               </View>
             </View>
           </SettingsGroup>
-        ) : null}
+        )}
 
         <SectionHeader title={settingsCopy.groups.wallet} />
         <SettingsGroup>

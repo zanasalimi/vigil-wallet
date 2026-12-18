@@ -8,7 +8,7 @@ export default function WithdrawRoute() {
   const nav = useNav();
   const { vault } = useLocalSearchParams<{ vault?: string }>();
   return (
-    <AccountGate>
+    <AccountGate as="signing">
       {(account) => (
         <WithdrawScreen
           vaultId={vault ?? ''}

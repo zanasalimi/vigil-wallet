@@ -45,6 +45,7 @@ jest.mock('../../modules/signer/secretField', () => ({
 }));
 
 const handlers = (): SettingsScreenProps => ({
+  onOpenWallet: jest.fn(),
   onNetworks: jest.fn(),
   onConnectedApps: jest.fn(),
   onBackup: jest.fn(),
@@ -89,6 +90,16 @@ describe('SettingsScreen groups', () => {
     await mount();
     expect(screen.getByRole('header', { name: settingsCopy.title })).toBeOnTheScreen();
     expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
+  });
+
+  it("draws the wallet's identicon on the card and opens its detail from the card, not from Copy", async () => {
+    const { onOpenWallet } = await mount();
+    const card = await screen.findByTestId('settings-account');
+    expect(screen.getByTestId('identicon', { includeHiddenElements: true })).toBeOnTheScreen();
+    await fireEvent.press(card);
+    expect(onOpenWallet).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('settings-copy-address'));
+    expect(onOpenWallet).toHaveBeenCalledTimes(1);
   });
 
   it('lists the groups in order', async () => {

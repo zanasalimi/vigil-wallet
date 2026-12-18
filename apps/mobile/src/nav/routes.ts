@@ -11,6 +11,7 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/history': '/',
   '/alerts': '/',
   '/alert': '/alerts',
+  '/wallet': '/settings',
   '/backup': '/settings',
   '/backup-file': '/backup',
   '/networks': '/settings',
@@ -59,7 +60,13 @@ const secretRoutes: ReadonlySet<string> = new Set([
  * Routes that say nothing without their parameters: the saved stack keeps only paths, so one of
  * these would come back pointing at an item it no longer knows.
  */
-const parameterRoutes: ReadonlySet<string> = new Set(['/token', '/alert', '/withdraw', '/replace']);
+const parameterRoutes: ReadonlySet<string> = new Set([
+  '/token',
+  '/alert',
+  '/withdraw',
+  '/replace',
+  '/wallet',
+]);
 
 export function needsParams(route: string): boolean {
   return parameterRoutes.has(route);

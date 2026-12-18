@@ -42,6 +42,8 @@ describe('route table', () => {
     expect(holdsSecret('/handover')).toBe(true);
     expect(holdsSecret('/token')).toBe(false);
     expect(needsParams('/token')).toBe(true);
+    expect(needsParams('/wallet')).toBe(true);
+    expect(parentOf('/wallet')).toBe('/settings');
     expect(needsParams('/history')).toBe(false);
     expect(parentOf('/second-password')).toBe('/advanced-security');
     expect(parentOf('/second-password-new')).toBe('/second-password');

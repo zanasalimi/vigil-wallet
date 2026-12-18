@@ -120,3 +120,36 @@ export const removeCopy = {
     pending: 'A transfer from this wallet is still pending. Try again after it confirms.',
   },
 } as const;
+
+export const detailCopy = {
+  detailsFor: (name: string, kind: string | null) =>
+    [name, kind, 'wallet details'].filter((part): part is string => part !== null).join(', '),
+  copy: 'Copy',
+  copyLabel: 'Copy address',
+  copied: 'Address copied',
+  receive: 'Receive',
+  rows: {
+    name: 'Name',
+    type: 'Type',
+    owns: 'Owns',
+    apps: 'Connected apps',
+  },
+  type: {
+    derived: 'From your recovery phrase',
+    imported: 'Imported key',
+    watch: 'Watch only',
+  },
+  apps: (count: number) => (count === 1 ? '1 app' : `${String(count)} apps`),
+  importedNote: {
+    title: 'Not covered by your recovery phrase',
+    message: 'Keep your backup file up to date, or keep the private key safe somewhere else.',
+  },
+  watchNote: {
+    title: 'Watch only',
+    message:
+      "Vigil can show this wallet but can't send from it, swap, or connect apps to it. It sends no alerts for it.",
+  },
+  remove: 'Remove wallet',
+  stopWatching: 'Stop watching',
+  unreadable: "Couldn't read your wallet list. Your keys are safe. Try again.",
+} as const;

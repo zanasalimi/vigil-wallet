@@ -21,7 +21,7 @@ export default function SendRoute() {
       }}
     >
       {(dismiss) => (
-        <AccountGate>
+        <AccountGate as="signing">
           {(account) => (
             <SendScreen
               account={account}

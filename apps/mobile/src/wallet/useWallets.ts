@@ -65,8 +65,9 @@ export function useWalletsFrom(source: WalletsSource): {
 
   useEffect(() => {
     let live = true;
-    source
-      .read()
+    // A signer that is not there throws on the call itself, not through the promise.
+    Promise.resolve()
+      .then(() => source.read())
       .then((result) => {
         if (live) setState(stateOf(result));
       })
@@ -78,14 +79,16 @@ export function useWalletsFrom(source: WalletsSource): {
     };
   }, [source, tick]);
 
-  useEffect(
-    () =>
-      source.subscribe((event) => {
+  useEffect(() => {
+    try {
+      return source.subscribe((event) => {
         setDropped(event.dropped);
         setTick((value) => value + 1);
-      }),
-    [source],
-  );
+      });
+    } catch {
+      return undefined;
+    }
+  }, [source]);
 
   return { state, dropped, refresh };
 }

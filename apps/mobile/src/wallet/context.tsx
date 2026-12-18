@@ -46,7 +46,9 @@ export function defaultWalletName(index: number): string {
 
 /** Accounts come from the native signer; names are placeholders until the accounts slice stores them. */
 export function useAccounts(): AccountsState {
-  const { signer } = useWallet();
+  const { signer, persona } = useWallet();
+  // The wallet that last signed is the one Send, Withdraw and every fee act for; the pill sets it.
+  const lastSigning = useStore(persona, (data) => data.walletSelection?.lastSigning ?? null);
   const [state, setState] = useState<AccountsState>({ status: 'loading' });
   useEffect(() => {
     let active = true;
@@ -58,11 +60,11 @@ export function useAccounts(): AccountsState {
           ...entry,
           name: entry.name,
         }));
-        const first = accounts[0];
+        const chosen = accounts.find((entry) => entry.walletId === lastSigning) ?? accounts[0];
         setState(
-          first === undefined
+          chosen === undefined
             ? { status: 'unavailable' }
-            : { status: 'ready', accounts, active: first },
+            : { status: 'ready', accounts, active: chosen },
         );
       })
       .catch(() => {
@@ -71,6 +73,6 @@ export function useAccounts(): AccountsState {
     return () => {
       active = false;
     };
-  }, [signer]);
+  }, [signer, lastSigning]);
   return state;
 }

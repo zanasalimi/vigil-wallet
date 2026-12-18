@@ -119,4 +119,19 @@ describe('useWalletsFrom', () => {
     control.change(ok([]));
     expect(control.read.mock.calls.length).toBe(reads);
   });
+
+  it('reads as locked when the signer is not there at all and throws on the call', async () => {
+    const missing: WalletsSource = {
+      read: () => {
+        throw new Error('no signer');
+      },
+      subscribe: () => {
+        throw new Error('no signer');
+      },
+    };
+    const { result } = await renderHook(() => useWalletsFrom(missing));
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: 'locked' });
+    });
+  });
 });
