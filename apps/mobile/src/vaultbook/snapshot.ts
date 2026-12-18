@@ -25,6 +25,8 @@ const pollMs = 30_000;
 const freshMs = 4_000;
 /** One more look after a failed read; long enough for a busy signer or node to settle. */
 const retryAfterMs = 1_500;
+/** A start the nodes could not name is looked for again after this long, not on every poll. */
+const startRetryMs = 300_000;
 
 function queueOf(load: QueueLoad): QueuedWithdrawal[] | null {
   if (load.kind !== 'ok') return null;
@@ -67,6 +69,21 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   let stopNews: (() => void) | null = null;
 
   const sleep = sleeper(deps);
+  // Where each vault began, found once: the search is dozens of sequential reads on public nodes.
+  const starts = new Map<string, { block: bigint | null; at: number }>();
+
+  async function creationBlockOf(record: VaultRecord): Promise<bigint | null> {
+    const key = record.config.safe.toLowerCase();
+    const known = starts.get(key);
+    if (known !== undefined && (known.block !== null || deps.nowMs() - known.at < startRetryMs)) {
+      return known.block;
+    }
+    const pair = vaultPair(deps.access);
+    if (pair === null) return null;
+    const block = await findCreationBlock(pair, record.config.safe);
+    starts.set(key, { block, at: deps.nowMs() });
+    return block;
+  }
 
   async function verifyProvisional(held: readonly HeldVault[]): Promise<boolean> {
     const pair = vaultPair(deps.access);
@@ -88,7 +105,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       if (confirmed.status !== 'ok') continue;
       mismatched.delete(id);
       moved = true;
-      const createdBlock = (await findCreationBlock(pair, record.config.safe)) ?? 0n;
+      const createdBlock = (await creationBlockOf(record)) ?? 0n;
       deps.persona.set((persona) =>
         saveVault(persona, { ...record, createdBlock, createdAtMs: deps.nowMs() }),
       );
@@ -125,7 +142,14 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
             });
       const [queue, balance] = await Promise.all([
         loadQueue(
-          { pair, core: deps.vaultCore, vaultQueue: deps.backend.vaultQueue, sleep, memory },
+          {
+            pair,
+            core: deps.vaultCore,
+            vaultQueue: deps.backend.vaultQueue,
+            sleep,
+            memory,
+            creationBlock: creationBlockOf,
+          },
           record,
         ),
         readBalance(pair, record.config.safe),

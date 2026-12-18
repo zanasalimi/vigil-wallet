@@ -470,3 +470,45 @@ describe('keepReadable', () => {
     expect(keepReadable(shown, next)).toBe(next);
   });
 });
+
+describe('loadQueue log scan bounds', () => {
+  const logs = (): Promise<QueueLog[]> => Promise.resolve([logOf(5n), logOf(6n)]);
+
+  it('does not scan a range too long to cover, and fails closed', async () => {
+    let asked = 0;
+    const reader = chain(
+      {
+        head: () =>
+          Promise.resolve({ number: 40_000_000n, timestamp: 1_300_000n, baseFeePerGas: 1n }),
+        queueLogs: () => {
+          asked += 1;
+          return logs();
+        },
+      },
+      1_300_000n,
+    );
+    const result = await loadQueue(deps(reader, down), { ...record, createdBlock: 0n });
+    expect(asked).toBe(0);
+    expect(result.kind).toBe('items-failed');
+  });
+
+  it('looks the start up once, only for a scan, and scans from there', async () => {
+    const froms: bigint[] = [];
+    const reader = chain({
+      head: () =>
+        Promise.resolve({ number: 40_000_000n, timestamp: 1_300_000n, baseFeePerGas: 1n }),
+      queueLogs: (_delay, from) => {
+        froms.push(from);
+        return logs();
+      },
+    });
+    const creationBlock = jest.fn(() => Promise.resolve<bigint | null>(39_990_000n));
+    const result = await loadQueue(
+      { ...deps(reader, down), creationBlock },
+      { ...record, createdBlock: 0n },
+    );
+    expect(result.kind).toBe('ok');
+    expect(creationBlock).toHaveBeenCalledTimes(1);
+    expect(froms[0]).toBe(39_990_000n);
+  });
+});

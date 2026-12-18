@@ -68,6 +68,11 @@ export interface QueueDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Past items whose outcome is known, kept between reads; see queueMemoryFor. */
   memory?: QueueMemory;
+  /**
+   * The block a vault began in, for a record that does not know it. Asked only when a log scan is
+   * needed, so a vault with nothing to prove never pays for the search.
+   */
+  creationBlock?: (record: VaultRecord) => Promise<bigint | null>;
 }
 
 /**
@@ -193,7 +198,9 @@ async function fromLogs(
 ): Promise<Map<bigint, Candidate> | null> {
   const found = new Map<bigint, Candidate>();
   try {
-    const chunks = logChunks(record.createdBlock, headBlock).slice(0, maxLogChunks);
+    const chunks = logChunks(record.createdBlock, headBlock);
+    // A range this long is not scanned in part: the newest items would be the ones left out.
+    if (chunks.length > maxLogChunks) return null;
     const read: QueueLog[][] = await Promise.all(
       chunks.map(([from, to]) => pair[0].queueLogs(record.config.delay, from, to)),
     );
@@ -354,6 +361,19 @@ async function readQueue(
     };
   }
 
+  // Without a known start a scan would begin at block 0 and run to its limit, so the start is
+  // looked up once, and only for the reads that scan.
+  let started: Promise<VaultRecord> | null = null;
+  const withStart = (): Promise<VaultRecord> => {
+    if (record.createdBlock !== 0n || deps.creationBlock === undefined) {
+      return Promise.resolve(record);
+    }
+    started ??= deps
+      .creationBlock(record)
+      .then((block) => (block === null ? record : { ...record, createdBlock: block }));
+    return started;
+  };
+
   const metas = await readMetas(deps.pair, record, state.txNonce, to);
   if (metas === null) return { kind: 'items-failed', state };
   const wanted = (candidates: Map<bigint, Candidate>): Candidate[] | null => {
@@ -374,7 +394,7 @@ async function readQueue(
   let chosen = server.answered ? wanted(from) : null;
   if (chosen === null) {
     source = 'chain';
-    const logs = await fromLogs(deps.pair, record, headBlock);
+    const logs = await fromLogs(deps.pair, await withStart(), headBlock);
     chosen = logs === null ? null : wanted(logs);
     from = logs ?? new Map<bigint, Candidate>();
   }
@@ -416,7 +436,15 @@ async function readQueue(
       historyComplete: false,
     });
   }
-  const history = await readHistory(deps, record, state, lowest, headBlock, from, here);
+  const history = await readHistory(
+    deps,
+    lowest < state.txNonce ? await withStart() : record,
+    state,
+    lowest,
+    headBlock,
+    from,
+    here,
+  );
   return {
     kind: 'ok',
     state,
