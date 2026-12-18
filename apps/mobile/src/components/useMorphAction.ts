@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { MorphPhase } from './MorphButton';
 
+/** `cancelled` is a person's own choice, such as closing a picker: it is neither a result nor a failure. */
+export type MorphOutcome = boolean | 'cancelled';
+
 /**
  * Drives a MorphButton. The busy word stays for at least `minBusyMs` so a check that answers at
  * once still reads as a check, and an action that throws counts as a failed one.
@@ -19,7 +22,7 @@ export function useMorphAction(minBusyMs: number) {
   }, []);
 
   const run = useCallback(
-    async (action: () => boolean | Promise<boolean>): Promise<boolean> => {
+    async (action: () => MorphOutcome | Promise<MorphOutcome>): Promise<MorphOutcome> => {
       if (busy.current) return false;
       busy.current = true;
       setPhase('busy');
@@ -27,17 +30,21 @@ export function useMorphAction(minBusyMs: number) {
         try {
           return await action();
         } catch {
-          return false;
+          return false as MorphOutcome;
         }
       })();
       const floor = new Promise<void>((resolve) => setTimeout(resolve, minBusyMs));
       const [ok] = await Promise.all([answer, floor]);
       busy.current = false;
-      if (mounted.current) setPhase(ok ? 'done' : 'error');
+      if (mounted.current) setPhase(ok === 'cancelled' ? 'idle' : ok ? 'done' : 'error');
       return ok;
     },
     [minBusyMs],
   );
 
-  return { phase, run };
+  const reset = useCallback(() => {
+    setPhase('idle');
+  }, []);
+
+  return { phase, run, reset };
 }

@@ -10,6 +10,27 @@ import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
+
+// A pull is a gesture the test renderer cannot make; the stub hands the refresh to a button.
+jest.mock('../components/PullToRefresh', () => {
+  const react = jest.requireActual<typeof import('react')>('react');
+  const native = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    PullToRefresh: ({
+      onRefresh,
+      children,
+    }: {
+      onRefresh: () => void;
+      children: import('react').ReactNode;
+    }) =>
+      react.createElement(
+        native.View,
+        null,
+        react.createElement(native.Pressable, { testID: 'pull-refresh', onPress: onRefresh }),
+        children,
+      ),
+  };
+});
 import { ApprovalsView, type ApprovalsViewProps } from './ApprovalsView';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -177,12 +198,7 @@ describe('ApprovalsView list', () => {
   it('refreshes on pull', async () => {
     const onRefresh = jest.fn();
     await render(<ApprovalsView {...props([chain({ rows: [row()] })], { onRefresh })} />);
-    const list = screen.getByTestId('approvals-list');
-    await act(() => {
-      (
-        list.props as { refreshControl: { props: { onRefresh: () => void } } }
-      ).refreshControl.props.onRefresh();
-    });
+    await fireEvent.press(screen.getByTestId('pull-refresh'));
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 

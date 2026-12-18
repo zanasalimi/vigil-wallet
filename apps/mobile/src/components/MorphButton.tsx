@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import Animated from 'react-native-reanimated';
 
 import { theme } from '../theme';
-import { Button, type ButtonVariant } from './Button';
+import { Button, type ButtonSize, type ButtonVariant } from './Button';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
 import { useShake } from './motion';
@@ -16,6 +16,7 @@ export interface MorphButtonProps {
   labels: Readonly<Record<MorphPhase, string>>;
   onPress: () => void;
   variant?: Extract<ButtonVariant, 'primary' | 'secondary'>;
+  size?: ButtonSize;
   testID?: string;
 }
 
@@ -28,6 +29,7 @@ export function MorphButton({
   labels,
   onPress,
   variant = 'primary',
+  size = 'lg',
   testID,
 }: MorphButtonProps) {
   const shaker = useShake();
@@ -49,6 +51,7 @@ export function MorphButton({
       <Button
         label={labels[phase]}
         variant={variant}
+        size={size}
         state={phase === 'busy' ? 'loading' : 'default'}
         icon={
           finished ? (

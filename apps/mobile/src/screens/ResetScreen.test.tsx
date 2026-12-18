@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
-import { eraseCopy } from '../copy/settings';
+import { eraseCopy } from '../copy/backup';
 import { emptyPersona, markPhraseChecked } from '../store/persona';
 import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
@@ -48,53 +48,66 @@ async function mount(
   return { reset: resetFn, onBackUp, vault };
 }
 
-async function hold(id: string) {
-  await fireEvent(screen.getByTestId(id), 'pressIn');
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(1300);
-  });
+async function press(id: string) {
+  await fireEvent.press(screen.getByTestId(id));
 }
 
 describe('ResetScreen', () => {
-  it('names the one verb and says what is lost and what stays', async () => {
+  it('names the one verb, lists what happens and keeps the screen private', async () => {
     const { vault } = await mount(true);
     expect(screen.getByRole('header', { name: eraseCopy.title })).toBeOnTheScreen();
-    expect(screen.getAllByText(eraseCopy.body)).toHaveLength(1);
-    for (const row of eraseCopy.rows) expect(screen.getByText(row.text)).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.intro('Main'))).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.rows.keys)).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.rows.money)).toBeOnTheScreen();
     expect(screen.queryByText(/reset/i)).toBeNull();
     expect(vault.calls).toContain('setScreenSecure:true');
   });
 
-  it('shows the backup status in words', async () => {
+  it('shows the backup status in words, with the file date when there is one', async () => {
     await mount(true);
-    expect(screen.getByLabelText(new RegExp(eraseCopy.backedUp))).toBeOnTheScreen();
+    expect(screen.getByLabelText(new RegExp(eraseCopy.status.ok))).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.status.okLine(true, null))).toBeOnTheScreen();
   });
 
-  it('erases only after a full hold when a backup exists', async () => {
+  it('with a backup there is one red button, and it asks in a dialog before erasing', async () => {
     const { reset } = await mount(true);
-    expect(screen.queryByText(eraseCopy.understand)).toBeNull();
-    await fireEvent.press(screen.getByTestId('reset-hold'));
+    expect(screen.queryByTestId('reset-backup-first')).toBeNull();
+    await press('reset-erase');
     expect(reset).not.toHaveBeenCalled();
-    await hold('reset-hold');
+    expect(await screen.findByText(eraseCopy.dialog.backed.title('Main'))).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.dialog.backed.body)).toBeOnTheScreen();
+    await press('dialog-confirm');
     expect(reset).toHaveBeenCalledTimes(1);
   });
 
-  it('without a backup, offers Back up first and holds the erase until the person agrees', async () => {
-    const { reset, onBackUp } = await mount(false);
-    expect(screen.getByLabelText(new RegExp(eraseCopy.notBackedUp))).toBeOnTheScreen();
-    expect(screen.getByText(eraseCopy.notBackedUpBody)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText(eraseCopy.backUpFirst));
-    expect(onBackUp).toHaveBeenCalledTimes(1);
-    await hold('reset-hold');
+  it('Cancel in the dialog erases nothing', async () => {
+    const { reset } = await mount(true);
+    await press('reset-erase');
+    await press('dialog-cancel');
     expect(reset).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText(eraseCopy.understand));
-    await hold('reset-hold');
+  });
+
+  it('without a backup the main action is Back up first and Erase anyway asks again', async () => {
+    const { reset, onBackUp } = await mount(false);
+    expect(screen.getByLabelText(new RegExp(eraseCopy.status.none))).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.status.noneLine(null))).toBeOnTheScreen();
+    await press('reset-backup-first');
+    expect(onBackUp).toHaveBeenCalledTimes(1);
+    await press('reset-erase');
+    expect(await screen.findByText(eraseCopy.dialog.none.title)).toBeOnTheScreen();
+    expect(screen.getByText(eraseCopy.dialog.none.body(null))).toBeOnTheScreen();
+    await press('dialog-cancel');
+    expect(onBackUp).toHaveBeenCalledTimes(2);
+    expect(reset).not.toHaveBeenCalled();
+    await press('reset-erase');
+    await press('dialog-confirm');
     expect(reset).toHaveBeenCalledTimes(1);
   });
 
   it('says Erasing after two seconds and offers Keep waiting after ten', async () => {
     await mount(true, () => new Promise(() => undefined));
-    await hold('reset-hold');
+    await press('reset-erase');
+    await press('dialog-confirm');
     await act(async () => {
       await jest.advanceTimersByTimeAsync(2_000);
     });
@@ -108,13 +121,15 @@ describe('ResetScreen', () => {
 
   it('says nothing when the person backs out of the password', async () => {
     await mount(true, () => Promise.resolve(false));
-    await hold('reset-hold');
+    await press('reset-erase');
+    await press('dialog-confirm');
     expect(screen.queryByText(eraseCopy.failed)).toBeNull();
   });
 
   it('says a failed erase in words', async () => {
     await mount(true, () => Promise.reject(new Error('native')));
-    await hold('reset-hold');
+    await press('reset-erase');
+    await press('dialog-confirm');
     expect(screen.getByText(eraseCopy.failed)).toBeOnTheScreen();
   });
 

@@ -1,0 +1,110 @@
+/** The backup page and the erase pages. Where the kit draws them its words are used as drawn. */
+export const backupCopy = {
+  title: 'Backup',
+  hero: {
+    ok: 'Your wallet is backed up',
+    none: 'Not backed up yet',
+    noneLine: 'A lost phone means lost funds. It takes a minute.',
+    failed: "Backup file didn't save",
+    failedLine: 'Your words on paper still bring your wallet back',
+    both: (words: string, file: string) => `Words written down ${words} · file saved ${file}`,
+    wordsOnly: (words: string) => `Words written down ${words}`,
+    fileOnly: (file: string) => `File saved ${file}`,
+    imported: 'Restored from your words',
+  },
+  banners: {
+    failed: {
+      title: "Backup file didn't save",
+      message:
+        'Choose another place and try again. Your words on paper still bring your wallet back.',
+    },
+    offline: {
+      title: "You're offline",
+      message:
+        'Nothing here needs a connection. You can still write down your words or save a file.',
+    },
+  },
+  sections: { words: 'Wallet words', file: 'Backup file', guardian: 'Guardian words' },
+  words: {
+    row: 'Wallet words on paper',
+    done: (when: string) => `Written down ${when}`,
+    imported: 'Restored from your words',
+    missing: 'Not written down yet',
+    badgeDone: 'Backed up',
+    badgeMissing: 'Not backed up',
+  },
+  file: {
+    row: 'Encrypted backup file',
+    saved: (when: string) => `Holds your wallet words only · saved ${when}`,
+    none: 'Holds your wallet words only · not saved yet',
+    failed: (when: string) => `Couldn't save on ${when} · choose another place`,
+    button: { idle: 'Save', busy: 'Saving', done: 'Saved', error: 'Failed' },
+  },
+  guardian: {
+    row: 'Guardian words on paper',
+    done: 'Backed up',
+    missing: 'Not backed up',
+    ok: (when: string) => `Paper only, never in the file · written down ${when}`,
+    needed: (names: string) => `Paper only. If this phone is lost, ${names} need a new guardian`,
+    notYet: 'Paper only, never in the file · not written down yet',
+    ownersFallback: 'the people whose vaults you guard',
+  },
+  separate:
+    "Wallet words and guardian words are two separate sets. The backup file is locked with a password only you know, and Vigil can't read it or reset that password.",
+  opening: 'Opening your words...',
+  stuck: 'This is taking longer than usual.',
+  keepWaiting: 'Keep waiting',
+} as const;
+
+export const eraseCopy = {
+  title: 'Erase wallet',
+  intro: (name: string) => `This removes ${name} from this phone. Here's what that means:`,
+  rows: {
+    keys: 'Your keys are deleted from this phone',
+    money: 'Your money stays on the blockchain. Your 12 words or your backup file bring it back.',
+    guardian: (names: string) =>
+      `You stop guarding ${names} vaults until you restore your guardian words. They'll be told.`,
+    vault: 'Your vault keeps its money. Restore to reach it again.',
+  },
+  status: {
+    ok: 'Backed up',
+    okLine: (words: boolean, file: string | null) =>
+      [words ? 'Words on paper' : null, file === null ? null : `file saved ${file}`]
+        .filter((part): part is string => part !== null)
+        .join(' · '),
+    none: 'Not backed up',
+    noneLine: (amount: string | null) =>
+      amount === null
+        ? "Erasing now loses this wallet's money for good. Nobody can bring it back, including us."
+        : `Erasing now loses ${amount} for good. Nobody can bring it back, including us.`,
+  },
+  erase: 'Erase wallet',
+  backUpFirst: 'Back up first',
+  eraseAnyway: 'Erase anyway',
+  dialog: {
+    backed: {
+      title: (name: string) => `Erase ${name} from this phone?`,
+      body: 'You can bring it back with your 12 words or your backup file and its password.',
+      confirm: 'Erase',
+      cancel: 'Cancel',
+    },
+    none: {
+      title: 'Erase without a backup?',
+      body: (amount: string | null) =>
+        amount === null
+          ? "This wallet's money will be lost. This can't be undone."
+          : `${amount} will be lost. This can't be undone.`,
+      confirm: 'Erase anyway',
+      cancel: 'Back up first',
+    },
+  },
+  erasing: 'Erasing Vigil...',
+  stuck: 'This is taking longer than usual.',
+  keepWaiting: 'Keep waiting',
+  failed: "Couldn't erase Vigil. Try again.",
+  done: {
+    title: 'Wallet erased',
+    body: 'Nothing of your wallet is left on this phone. Restore it any time with your backup.',
+    action: 'Set up Vigil',
+  },
+} as const;

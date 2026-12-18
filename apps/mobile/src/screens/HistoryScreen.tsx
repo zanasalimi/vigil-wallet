@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
@@ -27,7 +26,8 @@ import {
   ActivityRow,
 } from './ActivityList';
 import { ActivityDetailSheet } from './ActivityDetailSheet';
-import { Screen, useScreenScrollOffset } from './Screen';
+import { Screen } from './Screen';
+import { ScreenList } from './ScreenList';
 
 export interface HistoryScreenProps {
   account: WalletAccount;
@@ -53,7 +53,7 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
-  const scrollOffset = useScreenScrollOffset();
+  const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [showHidden, setShowHidden] = useState(false);
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
@@ -66,10 +66,6 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
     // The age of the list on screen is when it was last read with a connection.
     if (activity.status === 'ready' && !offline) setLastReadMs(wallet.nowMs());
   }, [activity.status, offline, wallet]);
-
-  const onScroll = useAnimatedScrollHandler((event) => {
-    if (scrollOffset !== null) scrollOffset.value = event.contentOffset.y;
-  });
 
   const items = useMemo(
     () =>
@@ -95,7 +91,10 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
     setReplacing({ entry, kind: 'cancel' });
   }, []);
   const retry = useCallback(() => {
-    void refresh();
+    setRefreshing(true);
+    void refresh().finally(() => {
+      setRefreshing(false);
+    });
   }, [refresh]);
 
   const renderItem = useCallback(
@@ -201,24 +200,16 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
 
   return (
     <>
-      <Animated.FlatList
+      <ScreenList
         data={state === 'list' ? items : []}
         keyExtractor={(item: ActivityItem) => item.key}
         renderItem={renderItem}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         {...(state === 'list' ? { ListFooterComponent: footer } : {})}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
         stickyHeaderIndices={[]}
-        refreshControl={
-          <RefreshControl
-            refreshing={false}
-            onRefresh={retry}
-            tintColor={theme.color.text.secondary}
-          />
-        }
-        contentContainerStyle={styles.content}
+        onRefresh={retry}
+        refreshing={refreshing}
         initialNumToRender={12}
         windowSize={7}
       />
@@ -249,7 +240,6 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: theme.space['screen-gutter'], paddingBottom: theme.space['6'] },
   header: { gap: theme.space['3'], paddingBottom: theme.space['2'] },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
   footer: { paddingVertical: theme.space['4'] },

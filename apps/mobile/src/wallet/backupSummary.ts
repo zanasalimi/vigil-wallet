@@ -11,3 +11,7 @@ export function walletBackupDate(status: BackupStatus): string | null {
   ].filter((time): time is number => time !== null);
   return times.length === 0 ? null : shortDate(Math.max(...times));
 }
+
+/** The date with its year, as the backup page writes it: "2 Dec 2026". */
+export const fullDate = (ms: number): string =>
+  new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });

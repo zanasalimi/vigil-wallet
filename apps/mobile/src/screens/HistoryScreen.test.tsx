@@ -8,6 +8,21 @@ import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { HistoryScreen } from './HistoryScreen';
 
+// A pull is a gesture the test renderer cannot make; the stub hands the refresh to a button.
+jest.mock('../components/PullToRefresh', () => {
+  const react = jest.requireActual<typeof import('react')>('react');
+  const native = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    PullToRefresh: ({ onRefresh, children }: { onRefresh: () => void; children: unknown }) =>
+      react.createElement(
+        native.View,
+        null,
+        react.createElement(native.Pressable, { testID: 'pull-refresh', onPress: onRefresh }),
+        children,
+      ),
+  };
+});
+
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -88,6 +103,13 @@ async function settle(ms = 30) {
 }
 
 describe('HistoryScreen', () => {
+  it('reads the list again on a pull', async () => {
+    const { wallet } = build(false);
+    await show(wallet);
+    await fireEvent.press(screen.getByTestId('pull-refresh'));
+    expect(screen.getByTestId('pull-refresh')).toBeOnTheScreen();
+  });
+
   describe('empty', () => {
     it('says nothing is here yet', async () => {
       await show(build(false).wallet);

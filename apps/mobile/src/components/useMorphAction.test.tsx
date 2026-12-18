@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 
-import { useMorphAction } from './useMorphAction';
+import { useMorphAction, type MorphOutcome } from './useMorphAction';
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -13,7 +13,7 @@ describe('useMorphAction', () => {
   it('stays busy for at least the minimum, then reports done', async () => {
     const { result } = await renderHook(() => useMorphAction(900));
     expect(result.current.phase).toBe('idle');
-    let outcome: boolean | undefined;
+    let outcome: MorphOutcome | undefined;
     await act(async () => {
       void result.current
         .run(() => true)
@@ -42,6 +42,24 @@ describe('useMorphAction', () => {
       await jest.advanceTimersByTimeAsync(150);
     });
     expect(result.current.phase).toBe('error');
+  });
+
+  it('goes back to idle when the person cancelled, and can be reset', async () => {
+    const { result } = await renderHook(() => useMorphAction(100));
+    await act(async () => {
+      void result.current.run(() => 'cancelled');
+      await jest.advanceTimersByTimeAsync(150);
+    });
+    expect(result.current.phase).toBe('idle');
+    await act(async () => {
+      void result.current.run(() => true);
+      await jest.advanceTimersByTimeAsync(150);
+    });
+    expect(result.current.phase).toBe('done');
+    await act(() => {
+      result.current.reset();
+    });
+    expect(result.current.phase).toBe('idle');
   });
 
   it('ignores a second run while busy', async () => {

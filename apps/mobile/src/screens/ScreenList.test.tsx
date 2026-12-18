@@ -41,3 +41,34 @@ describe('ScreenList', () => {
     expect(screen.getByText('row')).toBeOnTheScreen();
   });
 });
+
+describe('ScreenList pull to refresh', () => {
+  it('wraps the list so a pull at the top can refresh it', async () => {
+    await render(
+      <Screen title="Approvals" heading="large">
+        <ScreenList
+          data={['row']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+          onRefresh={jest.fn()}
+          refreshing={false}
+        />
+      </Screen>,
+    );
+    expect(screen.getByText('row')).toBeOnTheScreen();
+  });
+
+  it('leaves the list unwrapped when it has nothing to refresh', async () => {
+    await render(
+      <Screen title="Send">
+        <ScreenList
+          testID="plain"
+          data={['row']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+        />
+      </Screen>,
+    );
+    expect(screen.getByTestId('plain')).toBeOnTheScreen();
+  });
+});

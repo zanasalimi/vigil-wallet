@@ -85,68 +85,6 @@ export const changePasswordCopy = {
   saved: 'Password changed',
 } as const;
 
-export const backupCopy = {
-  title: 'Backup',
-  body: 'Back up so you can get your wallet back if you lose this phone.',
-  separate:
-    'Wallet words and guardian words are two separate sets. The backup file is locked with a password only you know.',
-  notBackedUpTitle: 'Not backed up',
-  notBackedUpBody: 'A lost phone means lost funds.',
-  backUpNow: 'Back up now',
-  wallet: {
-    title: 'Wallet words',
-    ok: (when: string | null) => (when === null ? 'Backed up' : `Backed up on ${when}`),
-    missing: 'Not backed up',
-    phraseRow: 'Recovery phrase',
-    phraseHint: 'Shows only after your password',
-    fileRow: 'Backup file',
-    fileHint: 'Holds your wallet words only',
-    fileSave: 'Save',
-    saving: 'Saving...',
-    opening: 'Opening your phrase...',
-    saveFailed: "Backup didn't save. Try again.",
-  },
-  guardian: {
-    title: 'Guardian words',
-    row: 'Guardian words on paper',
-    done: 'Backed up',
-    body: "A separate set of words that lets a new phone keep guarding vaults. They can't open your wallet.",
-    ok: (when: string) => `Paper only, never in the file · ${when}`,
-    missing: 'Not backed up',
-    needed: 'A new phone needs them to keep guarding',
-    beforeGuarding: 'Not backed up. Do this before you guard a vault.',
-    restore: 'Restore guardian words',
-  },
-  keepWaiting: 'Keep waiting',
-  tryAgain: 'Try again',
-  stuck: 'This is taking longer than usual.',
-} as const;
-
-export const eraseCopy = {
-  title: 'Erase Vigil on this phone?',
-  body: 'This removes your wallet from this phone. You can restore it only with your recovery phrase or a backup file.',
-  backedUp: 'Backed up',
-  notBackedUp: 'Not backed up',
-  notBackedUpBody:
-    'Erasing now loses your funds for good. Nobody can bring them back, including us.',
-  understand: 'I understand I have no backup',
-  backUpFirst: 'Back up first',
-  hold: 'Hold to erase',
-  verb: 'erase',
-  erasing: 'Erasing Vigil...',
-  stuck: 'This is taking longer than usual.',
-  keepWaiting: 'Keep waiting',
-  failed: "Couldn't erase Vigil. Try again.",
-  rows: [
-    { icon: 'delete', text: 'Your keys are deleted from this phone' },
-    { icon: 'key', text: 'Your money stays on the blockchain. Your backup brings it back.' },
-    {
-      icon: 'guardian',
-      text: 'You stop guarding vaults until you restore your guardian words.',
-    },
-  ],
-} as const;
-
 export const advancedSecurityCopy = {
   title: 'Advanced security',
   secondPassword: 'Second password',

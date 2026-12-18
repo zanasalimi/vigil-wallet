@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { AlertActivity } from '../alerts/AlertActivity';
@@ -16,7 +16,6 @@ import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardPill } from '../components/GuardPill';
-import { haptic } from '../components/haptics';
 import { IconButton } from '../components/IconButton';
 import { PermissionState } from '../components/PermissionState';
 import { ProgressLine } from '../components/ProgressLine';
@@ -37,6 +36,7 @@ import { formatAbsolute, formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { Screen } from './Screen';
+import { ScreenList } from './ScreenList';
 
 export interface AlertsScreenProps {
   account: WalletAccount;
@@ -310,7 +310,7 @@ export function AlertsScreen({
         />
       }
     >
-      <FlatList
+      <ScreenList
         testID="alerts-list"
         data={entries}
         keyExtractor={(entry) =>
@@ -345,18 +345,11 @@ export function AlertsScreen({
                 </AppText>
               ),
             })}
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={state.checking && !loading}
-            onRefresh={() => {
-              if (Platform.OS === 'ios') haptic('primary-press');
-              refresh();
-              void activity.refresh();
-            }}
-            tintColor={theme.color.text.secondary}
-          />
-        }
+        refreshing={state.checking && !loading}
+        onRefresh={() => {
+          refresh();
+          void activity.refresh();
+        }}
       />
       <NotificationPrePrompt
         visible={prompting}
@@ -370,10 +363,6 @@ export function AlertsScreen({
 }
 
 const styles = StyleSheet.create({
-  content: {
-    paddingHorizontal: theme.space['screen-gutter'],
-    paddingBottom: theme.space['8'],
-  },
   header: { gap: theme.space['3'], paddingBottom: theme.space['3'] },
   item: { gap: theme.space['1'], alignItems: 'stretch', paddingBottom: theme.space['3'] },
   skeletons: { gap: theme.space['3'] },

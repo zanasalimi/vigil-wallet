@@ -4,11 +4,11 @@ import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
 import type { PairingBook } from '../../modules/signer';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
-import { backupCopy } from '../copy/settings';
+import { backupCopy } from '../copy/backup';
 import { emptyPersona, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
-import { shortDate } from '../wallet/backupSummary';
+import { fullDate } from '../wallet/backupSummary';
 import { BackupScreen, type BackupScreenProps } from './BackupScreen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -52,7 +52,6 @@ async function mount(
   const handlers = {
     onBack: jest.fn(),
     onShowGuardianWords: jest.fn(),
-    onRestoreGuardianWords: jest.fn(),
     ...props,
   };
   await render(
@@ -67,64 +66,107 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe('BackupScreen cards', () => {
-  it('shows two separate cards with their own status, and says they are two sets', async () => {
+async function press(id: string) {
+  await fireEvent.press(screen.getByTestId(id));
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+describe('BackupScreen hero and rows', () => {
+  it('shows the not-backed-up hero with the cost of a lost phone, and no extra banner', async () => {
     await mount();
     expect(screen.getByRole('header', { name: backupCopy.title })).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.body)).toBeOnTheScreen();
     expect(
-      screen.getByLabelText(`${backupCopy.wallet.title}. ${backupCopy.wallet.missing}`),
+      screen.getByLabelText(`${backupCopy.hero.none}. ${backupCopy.hero.noneLine}`),
     ).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.separate)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.guardian.title)).toBeOnTheScreen();
-  });
-
-  it('warns once with the cost of losing the phone and offers Back up now', async () => {
-    await mount();
-    expect(screen.getByTestId('backup-banner')).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.notBackedUpBody)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.backUpNow)).toBeOnTheScreen();
-  });
-
-  it('shows the date the wallet words were backed up and drops the warning', async () => {
-    await mount({ backup: { phrase: { state: 'checked', atMs: dec8 }, file: null } });
-    expect(
-      screen.getByLabelText(`${backupCopy.wallet.title}. ${backupCopy.wallet.ok(shortDate(dec8))}`),
-    ).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.words.missing)).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.file.none)).toBeOnTheScreen();
     expect(screen.queryByTestId('backup-banner')).toBeNull();
+    expect(screen.getByText(backupCopy.separate)).toBeOnTheScreen();
   });
 
-  it('shows the later of the phrase and the file, and no date for imported words', async () => {
+  it('says both dates, with the year, once the words and the file are done', async () => {
     await mount({
       backup: { phrase: { state: 'checked', atMs: dec8 }, file: { atMs: dec10 } },
     });
-    expect(screen.getByText(backupCopy.wallet.ok(shortDate(dec10)))).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText(
+        `${backupCopy.hero.ok}. ${backupCopy.hero.both(fullDate(dec8), fullDate(dec10))}`,
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.words.done(fullDate(dec8)))).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.file.saved(fullDate(dec10)))).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('backup-phrase')).getByText(backupCopy.words.badgeDone),
+    ).toBeOnTheScreen();
+  });
+
+  it('says only the words, or only the file, when only one is done', async () => {
+    await mount({ backup: { phrase: { state: 'checked', atMs: dec8 }, file: null } });
+    expect(screen.getByText(backupCopy.hero.wordsOnly(fullDate(dec8)))).toBeOnTheScreen();
     await screen.unmount();
+    await mount({ backup: { phrase: { state: 'none' }, file: { atMs: dec10 } } });
+    expect(screen.getByText(backupCopy.hero.fileOnly(fullDate(dec10)))).toBeOnTheScreen();
+  });
+
+  it('names no date for words that were typed in', async () => {
     await mount({ backup: { phrase: { state: 'imported' }, file: null } });
-    expect(screen.getByText(backupCopy.wallet.ok(null))).toBeOnTheScreen();
+    expect(screen.getAllByText(backupCopy.words.imported)).toHaveLength(2);
   });
 
-  it('always shows the guardian card, with the before-guarding line and no banner for it', async () => {
+  it('shows the offline banner that says nothing here needs a connection', async () => {
+    const persona = createStore<PersonaData>({ ...emptyPersona });
+    const services = testServices({ vault: fakeVault(), persona });
+    services.connectivity.set({ offline: true });
+    await services.book.refresh();
+    await render(
+      <WalletProvider services={services}>
+        <BackupScreen onBack={jest.fn()} onShowGuardianWords={jest.fn()} />
+      </WalletProvider>,
+    );
+    expect(screen.getByText(backupCopy.banners.offline.message)).toBeOnTheScreen();
+  });
+
+  it('shows no offline banner while online', async () => {
     await mount();
-    expect(screen.getByText(backupCopy.guardian.beforeGuarding)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.guardian.row)).toBeOnTheScreen();
-    expect(screen.getByText(backupCopy.guardian.restore)).toBeOnTheScreen();
+    expect(screen.queryByTestId('backup-offline')).toBeNull();
   });
 
-  it('says plainly that the guardian words are missing on a phone that guards', async () => {
+  it('has no restore row for guardian words: that entry lives on the Vault tab', async () => {
+    await mount();
+    expect(screen.queryByTestId('backup-guardian-restore')).toBeNull();
+  });
+});
+
+describe('BackupScreen guardian words', () => {
+  it('says before guarding that it is paper only and not yet written', async () => {
+    await mount();
+    expect(screen.getByText(backupCopy.guardian.notYet)).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.guardian.row)).toBeOnTheScreen();
+  });
+
+  it('names the people who need a new guardian when this phone guards their vaults', async () => {
     await mount({}, fakeVault({ book: guardianBook }));
     expect(
-      within(screen.getByTestId('backup-guardian-show')).getByText(backupCopy.guardian.needed),
+      within(screen.getByTestId('backup-guardian-show')).getByText(
+        backupCopy.guardian.needed('Ana'),
+      ),
     ).toBeOnTheScreen();
-    expect(screen.queryByText(backupCopy.guardian.beforeGuarding)).toBeNull();
   });
 
-  it('shows the date the guardian words were backed up', async () => {
+  it('shows the date the guardian words were written down', async () => {
     await mount({ guardianWords: { state: 'checked', atMs: dec10 } });
-    expect(screen.getByText(backupCopy.guardian.ok(shortDate(dec10)))).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.guardian.ok(fullDate(dec10)))).toBeOnTheScreen();
   });
 
-  it('renders the same cards whichever wallet is open', async () => {
+  it('opens the guardian words', async () => {
+    const props = await mount();
+    await fireEvent.press(screen.getByTestId('backup-guardian-show'));
+    expect(props.onShowGuardianWords).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the same page whichever wallet is open', async () => {
     await mount();
     const first = screenTexts();
     await screen.unmount();
@@ -138,80 +180,65 @@ describe('BackupScreen actions', () => {
     const vault = fakeVault();
     vault.results.phrase = 'done';
     const { persona } = await mount({}, vault);
-    await fireEvent.press(screen.getByTestId('backup-phrase'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await press('backup-phrase');
     expect(persona.get().backup.phrase.state).toBe('none');
     vault.results.phrase = 'checked';
-    await fireEvent.press(screen.getByTestId('backup-phrase'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await press('backup-phrase');
     expect(persona.get().backup.phrase.state).toBe('checked');
   });
 
-  it('Back up now opens the same native phrase view', async () => {
-    const { vault } = await mount();
-    await fireEvent.press(screen.getByText(backupCopy.backUpNow));
-    expect(vault.calls).toContain('showRecoveryPhrase');
-  });
-
-  it('seals and exports the file and records the date', async () => {
+  it('seals and exports the file, records the date and shows Saved', async () => {
+    jest.useFakeTimers();
     const { vault, persona } = await mount();
-    await fireEvent.press(screen.getByTestId('backup-file'));
+    await press('backup-file');
+    expect(screen.getByLabelText(backupCopy.file.button.busy)).toBeOnTheScreen();
     await act(async () => {
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(1100);
     });
     expect(vault.calls).toEqual(['sealBackup', 'exportBackup']);
     expect(persona.get().backup.file).not.toBeNull();
+    expect(screen.getByLabelText(backupCopy.file.button.done)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1600);
+    });
+    expect(screen.getByLabelText(backupCopy.file.button.idle)).toBeOnTheScreen();
   });
 
   it.each([
     ['cancelled seal', 'sealBackup', { status: 'cancelled' }],
     ['cancelled export', 'exportBackup', 'cancelled'],
   ] as const)('records nothing and says nothing after a %s', async (_name, key, value) => {
+    jest.useFakeTimers();
     const vault = fakeVault();
     (vault.results as Record<string, unknown>)[key] = value;
     const { persona } = await mount({}, vault);
-    await fireEvent.press(screen.getByTestId('backup-file'));
+    await press('backup-file');
     await act(async () => {
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(1100);
     });
     expect(persona.get().backup.file).toBeNull();
-    expect(screen.queryByText(backupCopy.wallet.saveFailed)).toBeNull();
+    expect(screen.queryByTestId('backup-failed')).toBeNull();
+    expect(screen.getByLabelText(backupCopy.file.button.idle)).toBeOnTheScreen();
   });
 
-  it('says a failed save in words and keeps the file row usable', async () => {
+  it('says a failed save in a banner and the hero, keeps the paper reassurance and lets it be retried', async () => {
+    jest.useFakeTimers();
     const vault = fakeVault();
     vault.results.sealBackup = { status: 'failed', reason: 'internal' };
     await mount({}, vault);
-    await fireEvent.press(screen.getByTestId('backup-file'));
+    await press('backup-file');
     await act(async () => {
-      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(1100);
     });
-    expect(screen.getByText(backupCopy.wallet.saveFailed)).toBeOnTheScreen();
-    expect(screen.getByTestId('backup-file')).not.toBeDisabled();
+    expect(screen.getByText(backupCopy.banners.failed.message)).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.hero.failedLine)).toBeOnTheScreen();
+    expect(screen.getByLabelText(backupCopy.file.button.error)).toBeOnTheScreen();
+    expect(screen.getByTestId('backup-file')).toBeEnabled();
   });
 
-  it('shows one paper-only guardian row and no cloud anywhere', async () => {
+  it('shows no cloud anywhere', async () => {
     await mount();
-    expect(screen.getByText(backupCopy.wallet.fileHint)).toBeOnTheScreen();
     expect(screen.queryByText(/cloud|icloud|google drive/i)).toBeNull();
-    expect(screen.queryByTestId('backup-guardian-check')).toBeNull();
-  });
-
-  it('drops the restore row once the guardian words are checked', async () => {
-    await mount({ guardianWords: { state: 'checked', atMs: dec10 } });
-    expect(screen.queryByTestId('backup-guardian-restore')).toBeNull();
-  });
-
-  it('opens the guardian words screens', async () => {
-    const props = await mount();
-    await fireEvent.press(screen.getByTestId('backup-guardian-show'));
-    await fireEvent.press(screen.getByTestId('backup-guardian-restore'));
-    expect(props.onShowGuardianWords).toHaveBeenCalledTimes(1);
-    expect(props.onRestoreGuardianWords).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -222,28 +249,16 @@ describe('BackupScreen slow actions', () => {
     vault.showRecoveryPhrase = () => new Promise(() => undefined);
     await mount({}, vault);
     await fireEvent.press(screen.getByTestId('backup-phrase'));
-    expect(screen.queryByText(backupCopy.wallet.opening)).toBeNull();
+    expect(screen.queryByText(backupCopy.opening)).toBeNull();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(2_000);
     });
-    expect(screen.getByText(backupCopy.wallet.opening)).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.opening)).toBeOnTheScreen();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(8_000);
     });
     expect(screen.getByText(backupCopy.stuck)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText(backupCopy.keepWaiting));
     expect(screen.queryByText(backupCopy.stuck)).toBeNull();
-  });
-
-  it('says Saving for the file', async () => {
-    jest.useFakeTimers();
-    const vault = fakeVault();
-    vault.sealBackup = () => new Promise(() => undefined);
-    await mount({}, vault);
-    await fireEvent.press(screen.getByTestId('backup-file'));
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(2_000);
-    });
-    expect(screen.getByText(backupCopy.wallet.saving)).toBeOnTheScreen();
   });
 });

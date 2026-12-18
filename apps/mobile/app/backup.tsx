@@ -12,9 +12,6 @@ export default function BackupRoute() {
       onShowGuardianWords={() => {
         nav.open(withParams('/guardian-words', { mode: 'show' }));
       }}
-      onRestoreGuardianWords={() => {
-        nav.open('/guardian-words-restore');
-      }}
     />
   );
 }

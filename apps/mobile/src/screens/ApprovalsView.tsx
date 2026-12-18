@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { ApprovalsState, ChainView, Notice } from '../approvals/controller';
 import type { RevokedItem } from '../approvals/revoked';
@@ -572,13 +572,8 @@ export function ApprovalsView({
         ListHeaderComponent={header}
         ListFooterComponent={footer}
         contentContainerStyle={{ paddingBottom: bottomClearance }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={theme.color.text.secondary}
-          />
-        }
+        refreshing={refreshing}
+        onRefresh={onRefresh}
       />
 
       <Sheet
