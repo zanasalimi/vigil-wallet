@@ -569,7 +569,7 @@ export function SendScreen({
           logo={
             <TokenAvatar
               symbol={stage.job.asset.symbol}
-              size="md"
+              size="toast"
               {...avatarLogos(
                 stage.job.asset.chainId,
                 stage.job.asset.token,
