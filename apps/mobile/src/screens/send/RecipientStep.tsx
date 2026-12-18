@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { isAddress, type Address } from 'viem';
 
@@ -35,7 +35,8 @@ export interface RecipientStepProps {
   notice?: string;
   /** Up to five people this account sent to, newest first. */
   recents: readonly RecentPerson[];
-  contacts: readonly { name: string; address: string }[];
+  /** `sends` is how often this account has sent to them, shown as the row's second line. */
+  contacts: readonly { name: string; address: string; sends?: number }[];
   offline: boolean;
   onPaste: () => void;
   /** Text that arrived in the field in one step, which is how a system paste looks. */
@@ -186,6 +187,20 @@ export function RecipientStep({
   // Only a failed two-source code check turns Continue off for an address that is not blocked.
   const unverified = ready !== null && !ready.canContinue && ready.status.kind !== 'blocked';
   const known = ready?.status.kind === 'known' ? ready.status : null;
+  // Someone already in the book or the history is the one case with nothing to read first, so
+  // picking, typing or pasting them moves on by itself. Anything with a warning keeps a button.
+  const [wantsOn, setWantsOn] = useState(false);
+  // The state follows the text one render late, so it only counts when it is about this text.
+  const typed = text.trim().toLowerCase();
+  const current =
+    ready !== null &&
+    (typed === ready.address.toLowerCase() || typed === ready.name?.toLowerCase());
+  const goesOn = known !== null && canContinue && current;
+  useEffect(() => {
+    if (!wantsOn || !goesOn) return;
+    setWantsOn(false);
+    onContinue();
+  }, [wantsOn, goesOn]);
   const listed = recents.length > 0;
 
   return (
@@ -196,6 +211,7 @@ export function RecipientStep({
           value={text}
           onChangeText={(next) => {
             setChecked(false);
+            setWantsOn(true);
             if (looksPasted(text, next)) onTextPasted(next);
             onChangeText(next);
           }}
@@ -204,7 +220,16 @@ export function RecipientStep({
           autoCorrect={false}
           {...(problem === undefined ? {} : { error: problem })}
           icon="search"
-          trailing={<FieldButton icon="clipboard" label={sendCopy.field.paste} onPress={onPaste} />}
+          trailing={
+            <FieldButton
+              icon="clipboard"
+              label={sendCopy.field.paste}
+              onPress={() => {
+                setWantsOn(true);
+                onPaste();
+              }}
+            />
+          }
           testID="send-recipient-input"
         />
 
@@ -341,9 +366,10 @@ export function RecipientStep({
                   <Row
                     variant="contact"
                     title={person.name ?? shortAddress(person.address)}
-                    {...(person.name === null ? {} : { subtitle: shortAddress(person.address) })}
+                    subtitle={`${shortAddress(person.address)} \u00b7 ${person.when}`}
                     leading={<Identicon address={person.address} />}
                     onPress={() => {
+                      setWantsOn(true);
                       onChangeText(person.address);
                     }}
                     testID={`recent-${person.address}`}
@@ -364,9 +390,13 @@ export function RecipientStep({
                   <Row
                     variant="contact"
                     title={contact.name}
-                    subtitle={shortAddress(contact.address)}
+                    subtitle={sendCopy.recents.bookLine(
+                      shortAddress(contact.address),
+                      contact.sends ?? 0,
+                    )}
                     leading={<Identicon address={contact.address} />}
                     onPress={() => {
+                      setWantsOn(true);
                       onChangeText(contact.address);
                     }}
                   />
@@ -377,13 +407,15 @@ export function RecipientStep({
         </View>
       ) : null}
 
-      <Button
-        label={sendCopy.continue}
-        state={canContinue ? 'default' : 'disabled'}
-        {...(canContinue ? {} : { hint: continueBlocker })}
-        onPress={onContinue}
-        testID="send-continue"
-      />
+      {ready === null || known !== null ? null : (
+        <Button
+          label={sendCopy.continue}
+          state={canContinue ? 'default' : 'disabled'}
+          {...(canContinue ? {} : { hint: continueBlocker })}
+          onPress={onContinue}
+          testID="send-continue"
+        />
+      )}
     </View>
   );
 }

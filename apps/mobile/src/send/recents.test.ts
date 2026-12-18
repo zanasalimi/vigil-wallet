@@ -1,7 +1,7 @@
 import type { Address } from 'viem';
 
 import type { Contact, SentRecord } from '../store/persona';
-import { recentRecipients } from './recents';
+import { recentRecipients, sendCounts, sentWhen } from './recents';
 
 const me: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const ana: Address = '0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F';
@@ -94,5 +94,35 @@ describe('recentRecipients', () => {
 
   it('leaves the name empty when there is none', () => {
     expect(recentRecipients([sent({ to: ana })], [], me)[0]?.name).toBeNull();
+  });
+});
+
+describe('sentWhen', () => {
+  const now = 100 * 86_400_000;
+  it.each([
+    [0, 'today'],
+    [1, 'yesterday'],
+    [3, '3 days ago'],
+    [8, 'last week'],
+    [21, '3 weeks ago'],
+    [90, '3 months ago'],
+  ])('says %i days back as %s', (days, words) => {
+    expect(sentWhen(now - days * 86_400_000 - 1000, now)).toBe(words);
+  });
+});
+
+describe('sendCounts', () => {
+  it('counts real sends from this account to each address, ignoring case and failures', () => {
+    const counts = sendCounts(
+      [
+        sent({ to: ana }),
+        sent({ to: ana.toLowerCase() as Address }),
+        sent({ to: ana, status: 'failed' }),
+        sent({ to: bo }),
+      ],
+      me,
+    );
+    expect(counts.get(ana.toLowerCase())).toBe(2);
+    expect(counts.get(bo.toLowerCase())).toBe(1);
   });
 });

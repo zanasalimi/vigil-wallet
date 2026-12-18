@@ -8,7 +8,7 @@ import { sendCopy } from '../../copy/send';
 import { copy } from '../../copy/copy';
 import { groupDigits } from '../../money/amount';
 import { priceFor } from '../../prices/prices';
-import { recentRecipients } from '../../send/recents';
+import { recentRecipients, sendCounts } from '../../send/recents';
 import { checkOutcome, checkSend, sourceCount, type SendChecks } from '../../send/checks';
 import { networkFee } from '../../send/feeText';
 import { useConfirmation } from '../../send/useConfirmation';
@@ -159,6 +159,11 @@ export function SendScreen({
   const priceOf = (token: string | null): bigint | null =>
     testnet || prices === null ? null : (priceFor(prices, chain.id, token)?.usdE18 ?? null);
   const recents = recentRecipients(persona.sent, persona.contacts, account.address);
+  const counts = sendCounts(persona.sent, account.address);
+  const book = persona.contacts.map((contact) => ({
+    ...contact,
+    sends: counts.get(contact.address.toLowerCase()) ?? 0,
+  }));
 
   const checkDeps = {
     verdict: wallet.backend.verdict,
@@ -421,7 +426,7 @@ export function SendScreen({
             state={state}
             chainName={chain.name}
             recents={recents}
-            contacts={persona.contacts}
+            contacts={book}
             offline={offline}
             {...(missingToken ? { notice: copy.send.tokenNotHeld(missingSymbol, chain.name) } : {})}
             onTextPasted={(pasted) => {

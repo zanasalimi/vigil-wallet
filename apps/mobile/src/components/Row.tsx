@@ -189,7 +189,10 @@ export function Row({
   const asSwitch = variant === 'setting' && control === 'switch';
   const swipeable = variant === 'approval' && onRevoke !== undefined && !loading && !disabled;
   const pressable = !loading && (asSwitch ? onCheckedChange !== undefined : onPress !== undefined);
-  const showChevron = variant === 'navigation' || (variant === 'setting' && control === 'chevron');
+  const showChevron =
+    variant === 'navigation' ||
+    (variant === 'setting' && control === 'chevron') ||
+    (variant === 'contact' && onPress !== undefined);
   const pressed = !loading && !disabled && (state === 'pressed' || livePressed);
 
   function setArmedFromUi(next: boolean) {

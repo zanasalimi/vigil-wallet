@@ -55,6 +55,8 @@ export const sendCopy = {
     list: 'Recent recipients',
     empty: 'People you send to will appear here.',
     book: 'Address book',
+    bookLine: (short: string, sends: number) =>
+      sends === 0 ? short : `${short} \u00b7 ${String(sends)} ${sends === 1 ? 'send' : 'sends'}`,
   },
   continue: 'Continue',
   needsRecipient: 'Enter or pick a recipient first.',

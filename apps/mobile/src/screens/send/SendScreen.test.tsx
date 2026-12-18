@@ -106,7 +106,7 @@ async function toAmountStep() {
 describe('SendScreen', () => {
   it('cannot continue with an empty recipient', async () => {
     await show(services({ kind: 'unavailable' }));
-    expect(screen.getByTestId('send-continue')).toBeDisabled();
+    expect(screen.queryByTestId('send-continue')).toBeNull();
   });
 
   it('explains a typo in the address', async () => {

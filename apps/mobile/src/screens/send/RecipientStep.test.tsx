@@ -62,7 +62,7 @@ describe('RecipientStep empty and recents', () => {
     await render(setup().view);
     expect(screen.getByText('People you send to will appear here.')).toBeOnTheScreen();
     expect(screen.getByText('Or pick someone below')).toBeOnTheScreen();
-    expect(screen.getByTestId('send-continue')).toBeDisabled();
+    expect(screen.queryByTestId('send-continue')).toBeNull();
   });
 
   it('asks for a name, an ENS name or an address, with the one hint under the field', async () => {
@@ -74,16 +74,16 @@ describe('RecipientStep empty and recents', () => {
   it('lists recent recipients as a list, named from the address book when there is one', async () => {
     const { view, handlers } = setup({
       recents: [
-        { address: ana, name: 'Ana' },
-        { address: bo, name: null },
+        { address: ana, name: 'Ana', when: 'yesterday' },
+        { address: bo, name: null, when: 'last week' },
       ],
     });
     await render(view);
     expect(screen.getByLabelText('Recent recipients')).toHaveProp('accessibilityRole', 'list');
     expect(screen.getByText('Ana')).toBeOnTheScreen();
-    expect(screen.getByText('0x71C9…8a3F')).toBeOnTheScreen();
+    expect(screen.getByText('0x71C9…8a3F · yesterday')).toBeOnTheScreen();
     // A person with no name shows the short address as the title.
-    expect(screen.getByText('0x3Bd2…19aC')).toBeOnTheScreen();
+    expect(screen.getByText('0x3Bd2…19aC · last week')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Ana'));
     expect(handlers.onChangeText).toHaveBeenCalledWith(ana);
   });
@@ -148,7 +148,7 @@ describe('RecipientStep errors', () => {
   ])('explains %j in words', async (state, words) => {
     await render(setup({ text: 'x', state }).view);
     expect(screen.getByText(words)).toBeOnTheScreen();
-    expect(screen.getByTestId('send-continue')).toBeDisabled();
+    expect(screen.queryByTestId('send-continue')).toBeNull();
   });
 });
 
@@ -219,5 +219,81 @@ describe('RecipientStep cautions', () => {
     await render(setup({ text: ana, state: ready({ canContinue: false }) }).view);
     expect(screen.getByTestId('recipient-unverified')).toBeOnTheScreen();
     expect(screen.getByTestId('send-continue')).toBeDisabled();
+  });
+});
+
+describe('RecipientStep moving on', () => {
+  const known = () => ready({ status: { kind: 'known', name: 'Ana', times: 4 } });
+
+  it('has no Continue button for someone already known', async () => {
+    await render(setup({ text: ana, state: known() }).view);
+    expect(screen.queryByTestId('send-continue')).toBeNull();
+  });
+
+  it('does not move on by itself when the person only arrives on the screen', async () => {
+    const { view, handlers } = setup({ text: ana, state: known() });
+    await render(view);
+    expect(handlers.onContinue).not.toHaveBeenCalled();
+  });
+
+  it('moves on once a picked person has been checked', async () => {
+    const { view, handlers } = setup({
+      recents: [{ address: ana, name: 'Ana', when: 'yesterday' }],
+    });
+    const { rerender } = await render(view);
+    await fireEvent.press(screen.getByText('Ana'));
+    expect(handlers.onContinue).not.toHaveBeenCalled();
+    await rerender(setup({ ...handlers, text: ana, state: known() }).view);
+    expect(handlers.onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves on for a typed address that turns out to be known', async () => {
+    const { view, handlers } = setup();
+    const { rerender } = await render(view);
+    await fireEvent.changeText(screen.getByTestId('send-recipient-input'), ana);
+    await rerender(setup({ ...handlers, text: ana, state: known() }).view);
+    expect(handlers.onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a known state that belongs to the text before the last edit', async () => {
+    const edited = ana.slice(0, -1);
+    const { view, handlers } = setup({ text: edited, state: known() });
+    await render(view);
+    await fireEvent.changeText(screen.getByTestId('send-recipient-input'), edited);
+    expect(handlers.onContinue).not.toHaveBeenCalled();
+  });
+
+  it('keeps a Continue button for a first-time address, because it carries a warning', async () => {
+    await render(setup({ text: ana, state: ready() }).view);
+    expect(screen.getByTestId('send-continue')).toBeEnabled();
+  });
+
+  it('never moves on by itself for a lookalike, even when picked', async () => {
+    const state = ready({
+      status: { kind: 'similar', of: { address: bo, label: 'Ana' } },
+      acknowledgement: true,
+    });
+    const { view, handlers } = setup({
+      recents: [{ address: ana, name: 'Ana', when: 'today' }],
+    });
+    const { rerender } = await render(view);
+    await fireEvent.press(screen.getByText('Ana'));
+    await rerender(setup({ ...handlers, text: ana, state }).view);
+    expect(handlers.onContinue).not.toHaveBeenCalled();
+  });
+
+  it('draws the address book with the number of sends and a chevron', async () => {
+    await render(
+      setup({
+        contacts: [
+          { name: 'Mom', address: bo, sends: 3 },
+          { name: 'Cold storage', address: ana, sends: 0 },
+        ],
+      }).view,
+    );
+    expect(screen.getByText('Address book')).toBeOnTheScreen();
+    expect(screen.getByText('0x3Bd2…19aC · 3 sends')).toBeOnTheScreen();
+    expect(screen.getByText('0x71C9…8a3F')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(2);
   });
 });

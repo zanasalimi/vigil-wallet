@@ -69,6 +69,15 @@ describe('Row content by variant', () => {
     expect(screen.getByText('0x1234…abcd')).toBeOnTheScreen();
   });
 
+  it('contact shows a chevron only when it can be pressed', async () => {
+    const { rerender } = await render(<Row variant="contact" title="Mum" subtitle="0x1234…abcd" />);
+    expect(screen.queryByTestId('row-chevron', { includeHiddenElements: true })).toBeNull();
+    await rerender(
+      <Row variant="contact" title="Mum" subtitle="0x1234…abcd" onPress={jest.fn()} />,
+    );
+    expect(screen.getByTestId('row-chevron', { includeHiddenElements: true })).toBeTruthy();
+  });
+
   it('navigation shows a chevron and is pressable', async () => {
     const onPress = jest.fn();
     await render(<Row variant="navigation" title="Security" onPress={onPress} />);
