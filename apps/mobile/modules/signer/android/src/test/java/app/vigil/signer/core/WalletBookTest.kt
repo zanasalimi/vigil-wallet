@@ -1,6 +1,7 @@
 package app.vigil.signer.core
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -49,7 +50,7 @@ private class FakeStorage(var stored: BookSection.StoredWallets, var bookFails: 
 private class FakeSession : WalletSession {
   var reconciled: (ByteArray) -> WalletReconciledData = { WalletReconciledData(it, emptyList(), 0) }
   var created = WalletReconciledData(list(1), emptyList(), 0)
-  var createdFrom: ByteArray? = null
+  var fallbackList: ByteArray = list(1)
   var refuse: WalletFailureCode? = null
   val calls = mutableListOf<String>()
 
@@ -60,8 +61,12 @@ private class FakeSession : WalletSession {
 
   override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData {
     calls += "create"
-    createdFrom = book
     return created
+  }
+
+  override fun walletListFallback(): ByteArray {
+    calls += "fallback"
+    return fallbackList
   }
 
   override fun walletListReconcile(list: ByteArray, book: ByteArray) = reconciled(list)
@@ -160,9 +165,10 @@ class WalletBookTest {
   }
 
   @Test
-  fun `the fallback list is made from no book at all, so it holds only the first wallet`() {
+  fun `an unreadable stored list is replaced by the core fallback, never by a list made from a book`() {
     opened(BookSection.StoredWallets.Unreadable)
-    assertEquals(0, session.createdFrom?.size)
+    assertTrue("fallback" in session.calls)
+    assertFalse("create" in session.calls)
   }
 
   @Test
@@ -179,7 +185,7 @@ class WalletBookTest {
 
   @Test
   fun `the signing wallet of an unreadable list is the first one the core allows`() {
-    session.created = WalletReconciledData(list(2), emptyList(), 0)
+    session.fallbackList = list(2)
     session.firstIndex = 1u
     opened(BookSection.StoredWallets.Unreadable)
     val result = book.result() as WalletsResult.Unreadable

@@ -131,16 +131,16 @@ final class WalletBook {
 
   private func useFallback() throws {
     loaded = nil
-    // No book: the fallback must hold the first wallet and nothing else, so no other wallet id can sign while the
-    // stored list cannot be trusted.
-    let created = try session.walletListCreate(book: Data(), restored: nil)
-    let entries = try core.view(created.list).entries
+    // The core builds a list of the first wallet and nothing else, so no other wallet id can sign while the stored
+    // list cannot be trusted.
+    let list = try session.walletListFallback()
+    let entries = try core.view(list).entries
     let firstIndex = try session.firstWalletIndex()
     guard let first = entries.first(where: { entry in
       if case let .derived(index) = entry.kind { return index == firstIndex }
       return false
     }) else { throw WalletFailure(code: .internal) }
-    fallback = (created.list, first)
+    fallback = (list, first)
   }
 
   private func notify(_ changes: [ReconciledData]) {

@@ -86,6 +86,9 @@ protocol WalletCore {
 /// The wallet calls of an open session. Each takes the stored list and returns the one to store.
 protocol WalletSession: AnyObject {
   func walletListCreate(book: Data, restored: Data?) throws -> WalletReconciledData
+
+  /// The list that holds only the first wallet, for a stored list that cannot be read. It touches no book.
+  func walletListFallback() throws -> Data
   func walletListReconcile(list: Data, book: Data) throws -> WalletReconciledData
   func walletListAddOwner(list: Data, index: UInt32) throws -> WalletChangeSetData
   /// Always eight addresses.

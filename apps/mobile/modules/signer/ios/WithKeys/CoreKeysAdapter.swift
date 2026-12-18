@@ -185,6 +185,10 @@ private final class AdapterSession: CoreSession {
     try guardKey { try session.guardianAddress(key: ffiGuardianKey(key)) }
   }
 
+  func walletListFallback() throws -> Data {
+    try guardWallet { try session.walletListFallback() }
+  }
+
   func walletListCreate(book: Data, restored: Data?) throws -> WalletReconciledData {
     try guardWallet { reconciled(try session.walletListCreate(book: book, restored: restored)) }
   }

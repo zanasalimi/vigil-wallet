@@ -144,6 +144,8 @@ private class FakeSession(
     return onChange(newPassword, otherSlot)
   }
 
+  override fun walletListFallback(): ByteArray = error("unused")
+
   override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData = error("unused")
   override fun walletListReconcile(list: ByteArray, book: ByteArray): WalletReconciledData = error("unused")
   override fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData = error("unused")

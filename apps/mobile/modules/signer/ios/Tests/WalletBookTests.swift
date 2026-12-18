@@ -64,10 +64,15 @@ private final class FakeSession: WalletSession {
 
   private func guardRefusal() throws { if let refuse { throw WalletFailure(code: refuse) } }
 
-  var createdFrom: Data?
+  var createdCalls = 0
+  var fallbackCalls = 0
   func walletListCreate(book: Data, restored: Data?) throws -> WalletReconciledData {
-    createdFrom = book
+    createdCalls += 1
     return created
+  }
+  func walletListFallback() throws -> Data {
+    fallbackCalls += 1
+    return listOf(1)
   }
   func walletListReconcile(list: Data, book: Data) throws -> WalletReconciledData { reconciled(list) }
   func walletListAddOwner(list: Data, index: UInt32) throws -> WalletChangeSetData {
@@ -166,9 +171,10 @@ final class WalletBookTests: XCTestCase {
     XCTAssertTrue(storage.writes.isEmpty)
   }
 
-  func testTheFallbackListIsMadeFromNoBookSoItHoldsOnlyTheFirstWallet() throws {
+  func testAnUnreadableStoredListIsReplacedByTheCoreFallback() throws {
     _ = try makeBook(.unreadable)
-    XCTAssertEqual(session.createdFrom, Data())
+    XCTAssertEqual(session.fallbackCalls, 1)
+    XCTAssertEqual(session.createdCalls, 0)
   }
 
   func testABackupIsNotMadeFromTheFallbackList() throws {

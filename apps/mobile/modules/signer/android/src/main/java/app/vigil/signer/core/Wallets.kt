@@ -80,6 +80,9 @@ interface WalletCore {
 interface WalletSession {
   fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData
 
+  /** The list that holds only the first wallet, for a stored list that cannot be read. It touches no book. */
+  fun walletListFallback(): ByteArray
+
   fun walletListReconcile(list: ByteArray, book: ByteArray): WalletReconciledData
 
   fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData

@@ -251,6 +251,8 @@ class UniffiKeyCore : KeyCore {
 
     override fun slot(): SlotLetter = if (session.slot() == SlotId.A) SlotLetter.A else SlotLetter.B
 
+    override fun walletListFallback(): ByteArray = guardWallet { session.walletListFallback() }
+
     override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData =
       guardWallet { session.walletListCreate(book, restored).toData() }
 

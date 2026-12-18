@@ -111,12 +111,12 @@ class WalletBook(
 
   private fun useFallback() {
     loaded = null
-    // No book: the fallback must hold the first wallet and nothing else, so no other wallet id can sign while the
-    // stored list cannot be trusted.
-    val created = session.walletListCreate(ByteArray(0), null)
+    // The core builds a list of the first wallet and nothing else, so no other wallet id can sign while the stored
+    // list cannot be trusted.
+    val list = session.walletListFallback()
     val firstIndex = session.firstWalletIndex()
-    val first = core.view(created.list).entries.first { it.kind is WalletKindData.Derived && it.kind.index == firstIndex }
-    fallback = created.list to first
+    val first = core.view(list).entries.first { it.kind is WalletKindData.Derived && it.kind.index == firstIndex }
+    fallback = list to first
   }
 
   private fun notify(changes: List<ReconciledData>) {
