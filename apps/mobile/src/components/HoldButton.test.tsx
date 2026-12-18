@@ -162,6 +162,17 @@ describe('HoldButton labels and progress', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the person hold again after a confirmed hold ends in an error', async () => {
+    const onConfirm = jest.fn();
+    const { rerender } = await render(<HoldButton onConfirm={onConfirm} />);
+    await press(holdMs);
+    expect(screen.getByText('Signing')).toBeOnTheScreen();
+    await rerender(<HoldButton onConfirm={onConfirm} state="error" />);
+    expect(screen.getByText('Hold to sign')).toBeOnTheScreen();
+    await press(holdMs);
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
   it('accepts custom labels', async () => {
     await render(
       <HoldButton

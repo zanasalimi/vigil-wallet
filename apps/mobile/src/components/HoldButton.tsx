@@ -100,7 +100,10 @@ export function HoldButton({
     if (state !== 'error') return;
     shaker.shake();
     haptic('error');
-  }, [state, shaker]);
+    // The action failed after the hold completed, so the person must be able to hold again.
+    setPhase('idle');
+    progress.value = 0;
+  }, [state, shaker, progress]);
 
   const { height, paddingX, type } = dimensions[size];
   const palette = buttonColors[variant];
