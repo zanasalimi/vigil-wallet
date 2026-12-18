@@ -5,8 +5,8 @@
 )]
 
 use vigil_core_ffi::{
-    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, permit2_allowance_reads,
-    permit2_invalidate_call, revoke_call,
+    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, limit_approve_call,
+    permit2_allowance_reads, permit2_invalidate_call, revoke_call,
 };
 
 const TOKEN: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -141,4 +141,40 @@ fn the_reads_a_permit_needs_are_listed_and_garbage_is_refused() {
     assert_eq!(&reads[0].data[..4], &[0x92, 0x7d, 0xa1, 0x05]);
     assert!(permit2_allowance_reads(b"[]".to_vec(), 1, SPENDER.into()).is_err());
     assert!(permit2_allowance_reads(json.to_vec(), 1, "nope".into()).is_err());
+}
+
+#[test]
+fn a_limit_approve_is_built_in_the_revoke_shape() {
+    let call = limit_approve_call(1, TOKEN.into(), SPENDER.into(), "1000000".into(), None).unwrap();
+    assert_eq!(call.to, TOKEN);
+    assert_eq!(&call.data[..4], &[0x09, 0x5e, 0xa7, 0xb3]);
+    assert_eq!(call.data.len(), 68);
+    assert_eq!(call.data[65..], [0x0f, 0x42, 0x40]);
+}
+
+#[test]
+fn a_limit_approve_refuses_what_is_not_a_limit() {
+    let zero_spender = "0x0000000000000000000000000000000000000000";
+    for (spender, amount) in [
+        (zero_spender, "1"),
+        (SPENDER, "0"),
+        (SPENDER, "1000000000000000000"),
+        (
+            SPENDER,
+            "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        ),
+        (SPENDER, "-1"),
+        (SPENDER, "1.5"),
+        (SPENDER, "0x10"),
+        (SPENDER, ""),
+        ("0x1234", "1"),
+    ] {
+        let error =
+            limit_approve_call(1, TOKEN.into(), spender.into(), amount.into(), None).unwrap_err();
+        assert!(
+            matches!(error, SignError::Refused { ref reasons } if reasons == &[ReasonCode::MalformedInput]),
+            "{spender} {amount}"
+        );
+    }
+    assert!(limit_approve_call(1, "nope".into(), SPENDER.into(), "1".into(), None).is_err());
 }

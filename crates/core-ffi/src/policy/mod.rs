@@ -16,8 +16,8 @@ use vigil_core::policy as core;
 use vigil_core::signed_response::TrustAnchor;
 
 pub use approvals::{
-    RevokeCall, RevokeTarget, is_broad_grant, limit_approval, permit2_allowance_reads,
-    permit2_invalidate_call, revoke_call,
+    RevokeCall, RevokeTarget, is_broad_grant, limit_approval, limit_approve_call,
+    permit2_allowance_reads, permit2_invalidate_call, revoke_call,
 };
 pub use reason::ReasonCode;
 pub use request::{

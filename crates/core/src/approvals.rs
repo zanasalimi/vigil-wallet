@@ -234,6 +234,36 @@ fn random_in(low: u64, high: u64) -> Result<u64, Refusal> {
     Ok(low + u64::from_be_bytes(bytes) % span)
 }
 
+/// The call that sets a new, bounded ERC-20 allowance: exactly `approve(spender, amount)`. It is
+/// what the wallet offers when an alert says a spender was just given more than it needs.
+/// `decimals` are the token's, from the server's facts, for a token the core does not list.
+///
+/// # Errors
+///
+/// `malformed_input` for the zero spender, for a zero amount (that is a revoke, which has its own
+/// builder) and for an amount at or above the broad-grant line, because a limit has to limit.
+pub fn limit_approve_call(
+    chain_id: u64,
+    token: Address,
+    spender: Address,
+    amount: U256,
+    decimals: Option<u8>,
+) -> Result<RevokeCall, Refusal> {
+    if spender.is_zero()
+        || amount.is_zero()
+        || is_broad_grant_with_decimals(chain_id, token, amount, decimals)
+    {
+        return Err(Refusal::malformed());
+    }
+    Ok(RevokeCall {
+        to: token,
+        data: words(
+            selectors::APPROVE,
+            &[address_word(spender), amount.to_be_bytes::<32>()],
+        ),
+    })
+}
+
 /// Replaces the amount of an exact ERC-20 `approve(spender, amount)` transaction that carries
 /// no value and asks for a broad amount (see [`is_broad_grant`](crate::grants::is_broad_grant)).
 /// The amount is a whole word at a fixed place in the transaction, so the rest stays byte for
