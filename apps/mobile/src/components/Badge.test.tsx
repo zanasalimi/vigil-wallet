@@ -13,9 +13,9 @@ const expected: Record<BadgeVariant, { bg: string; fg: string }> = {
 describe('Badge', () => {
   it('draws an icon before the label only when given one', async () => {
     const { rerender } = await render(<Badge variant="neutral" label="Hidden" />);
-    expect(screen.queryByTestId('badge-icon')).toBeNull();
+    expect(screen.queryByTestId('badge-icon', { includeHiddenElements: true })).toBeNull();
     await rerender(<Badge variant="neutral" label="Hidden" icon="eyeOff" />);
-    expect(screen.getByTestId('badge-icon')).toBeOnTheScreen();
+    expect(screen.getByTestId('badge-icon', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
   it.each(badgeVariants)('%s has its tint and a text label', async (variant) => {
