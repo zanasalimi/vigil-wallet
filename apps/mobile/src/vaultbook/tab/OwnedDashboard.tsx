@@ -6,6 +6,7 @@ import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { Icon, type IconName } from '../../components/Icon';
 import { Row } from '../../components/Row';
+import { TokenAvatar } from '../../components/TokenAvatar';
 import { SettingsGroup } from '../../components/SettingsGroup';
 import { ProgressLine } from '../../components/ProgressLine';
 import { RoleChip } from '../../components/RoleChip';
@@ -14,8 +15,10 @@ import { Sheet } from '../../components/Sheet';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
-import { formatTokenDetail } from '../../money/amount';
+import { formatTokenDetail, formatTokenFixed } from '../../money/amount';
 import { theme } from '../../theme';
+import { coinLogo, networkLogoOf } from '../../tokens/logos';
+import { vaultChainId } from '../network';
 import { formatCountdown } from '../../vaults/format';
 import type { QueuedWithdrawal, VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
 import { IosDelayNote } from './IosDelayNote';
@@ -58,7 +61,9 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
-  const balance = vault.balance === null ? '' : formatTokenDetail(vault.balance, network.decimals);
+  const balance = vault.balance === null ? '' : formatTokenFixed(vault.balance, network.decimals);
+  const logo = coinLogo(network.symbol);
+  const networkLogo = networkLogoOf(vaultChainId);
   const noGuardian = vault.status === 'no-guardian';
   const mismatch = vault.status === 'mismatch';
   const gasShort = gas.balance !== null && gas.balance < gas.perStop;
@@ -112,14 +117,11 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         </AppText>
         <RoleChip role="owner" />
       </View>
-      <AppText variant="callout" color="secondary">
-        {text.network(network.name)}
-      </AppText>
       <AppText variant="display-md" accessibilityRole="header" style={styles.tabular}>
         {`${balance} ${network.symbol}`.trim()}
       </AppText>
-      <AppText variant="callout" color="secondary">
-        {text.waitsFor(vault.delayHours)}
+      <AppText variant="callout" color="tertiary">
+        {`${text.network(network.name)} · ${text.waitsFor(vault.delayHours)}`}
       </AppText>
       {mismatch ? (
         <Banner
@@ -158,12 +160,22 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
             <Row
               variant="setting"
               surface="card"
+              control="chevron"
               leading={glyph('guardian')}
               title={text.guardianRow}
               value={vault.peerName}
+              onPress={props.onReplace}
               testID="vault-guardian"
             />
           )}
+          <Row
+            variant="setting"
+            surface="card"
+            leading={glyph('timer')}
+            title={text.waitRow}
+            value={text.waitHours(vault.delayHours)}
+            testID="vault-wait"
+          />
           <Row
             variant="setting"
             surface="card"
@@ -188,6 +200,29 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
           {vaultTabCopy.offlineBanner.message(age(now, props.checkedAt))}
         </AppText>
       ) : null}
+
+      {vault.balance === null ? null : (
+        <>
+          <SectionHeader title={text.heldTitle} />
+          <View style={styles.held} testID="vault-held">
+            <TokenAvatar
+              size="md"
+              symbol={network.symbol}
+              {...(logo === undefined ? {} : { logo })}
+              {...(networkLogo === undefined ? {} : { networkLogo })}
+            />
+            <View style={styles.itemMain}>
+              <AppText variant="headline">{text.heldCoin}</AppText>
+              <AppText variant="callout" color="secondary">
+                {network.name}
+              </AppText>
+            </View>
+            <AppText variant="headline" style={styles.tabular}>
+              {`${balance} ${network.symbol}`}
+            </AppText>
+          </View>
+        </>
+      )}
 
       <SectionHeader title={text.queueTitle} />
       {vault.queue.length === 0 ? (
@@ -265,6 +300,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.md,
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    padding: theme.space['4'],
+  },
+  held: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.tile,
     flexDirection: 'row',
     gap: theme.space['3'],
     padding: theme.space['4'],

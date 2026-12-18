@@ -36,7 +36,11 @@ describe('OwnedDashboard', () => {
     await setup();
     expect(screen.getByText('Savings')).toBeOnTheScreen();
     expect(screen.getByText('Owner')).toBeOnTheScreen();
-    expect(screen.getByText('5 ETH')).toBeOnTheScreen();
+    expect(screen.getAllByText('5.0000 ETH')).toHaveLength(2);
+    expect(screen.getByTestId('vault-held')).toBeOnTheScreen();
+    expect(screen.getByText('Held in the vault')).toBeOnTheScreen();
+    expect(screen.getByText('Wait before money leaves')).toBeOnTheScreen();
+    expect(screen.getByText('48 hours')).toBeOnTheScreen();
     expect(screen.getByText('Guardian')).toBeOnTheScreen();
     expect(screen.getByText('Sam')).toBeOnTheScreen();
     expect(screen.getByText('Fees come from this wallet.')).toBeOnTheScreen();
@@ -80,6 +84,12 @@ describe('OwnedDashboard', () => {
     const { props } = await setup({ vault: vaultSummary({ status: 'waiting', queue }) });
     await fireEvent.press(screen.getByText('Release'));
     expect(props.onRelease).toHaveBeenCalledWith(4n);
+  });
+
+  it('opens the guardian change from the Guardian row', async () => {
+    const { props } = await setup();
+    await fireEvent.press(screen.getByTestId('vault-guardian'));
+    expect(props.onReplace).toHaveBeenCalled();
   });
 
   it('disables Withdraw with a reason when there is no guardian', async () => {
