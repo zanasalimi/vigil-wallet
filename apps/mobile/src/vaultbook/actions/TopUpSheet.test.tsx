@@ -44,6 +44,11 @@ describe('TopUpSheet', () => {
     expect(props.onTopUp).toHaveBeenCalledWith(plan.need);
   });
 
+  it('names the wallet that pays', async () => {
+    await setup({ payerName: 'Savings' });
+    expect(screen.getByTestId('topup-payer')).toHaveTextContent('From Savings');
+  });
+
   it('names the vault when topping up a vault', async () => {
     await setup({ target: 'vault', vaultName: 'Savings' });
     expect(screen.getByText('Add funds to Savings')).toBeOnTheScreen();

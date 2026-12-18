@@ -9,6 +9,7 @@ import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { useWallet } from '../../wallet/context';
 import { useVaultsSnapshot } from '../context';
+import { useOwnerNames } from './useOwnerNames';
 import { useNowSeconds } from '../useNowSeconds';
 import { OwnedDashboard } from './OwnedDashboard';
 import { useOwnedActions, type OwnedNav } from './useOwnedActions';
@@ -29,6 +30,7 @@ export function OwnedVaultScreen({
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const vault = snapshot?.owned.find((entry) => entry.id === vaultId);
   const actions = useOwnedActions(vault, nav, reload);
+  const ownerNameOf = useOwnerNames();
 
   return (
     <Screen
@@ -41,6 +43,7 @@ export function OwnedVaultScreen({
           <>
             <OwnedDashboard
               vault={vault}
+              ownerName={ownerNameOf(vault.key.safe)}
               network={snapshot.network}
               gas={snapshot.gas}
               offline={snapshot.offline}

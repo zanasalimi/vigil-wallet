@@ -24,6 +24,8 @@ const text = vaultTabCopy.dashboard;
 
 export interface OwnedDashboardProps {
   vault: VaultSummary;
+  /** The name of the wallet that owns this vault, when it is known. */
+  ownerName?: string | null;
   network: VaultNetwork;
   gas: VaultsSnapshot['gas'];
   offline: boolean;

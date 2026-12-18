@@ -647,6 +647,7 @@ export function HomeScreen({
         <TopUpHost
           target={{ kind: 'vault', vaultId: vault.summary.id }}
           vaultName={vault.summary.name}
+          payerName={listed?.find((entry) => entry.id === chosenVault?.owner)?.name ?? null}
           symbol={vault.snapshot.network.symbol}
           decimals={vault.snapshot.network.decimals}
           onClose={() => {

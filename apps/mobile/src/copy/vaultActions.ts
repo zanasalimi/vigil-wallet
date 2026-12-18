@@ -3,6 +3,7 @@
 export const vaultActionCopy = {
   topUp: {
     guardianTitle: 'Add fees',
+    from: (wallet: string) => `From ${wallet}`,
     vaultTitle: (vault: string) => `Add funds to ${vault}`,
     guardianBody: (have: string, need: string, symbol: string) =>
       `Your wallet pays the network fee. You have ${have} ${symbol}, this needs about ${need} ${symbol} more.`,

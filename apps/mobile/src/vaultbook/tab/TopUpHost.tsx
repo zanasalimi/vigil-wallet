@@ -8,6 +8,7 @@ import { TopUpSheet, type TopUpStatus } from '../actions/TopUpSheet';
 export interface TopUpHostProps {
   target: TopUpTarget;
   vaultName?: string;
+  payerName?: string | null;
   symbol: string;
   decimals: number;
   onClose: () => void;
@@ -18,6 +19,7 @@ export interface TopUpHostProps {
 export function TopUpHost({
   target,
   vaultName,
+  payerName = null,
   symbol,
   decimals,
   onClose,
@@ -52,6 +54,7 @@ export function TopUpHost({
       visible
       target={target.kind}
       {...(vaultName === undefined ? {} : { vaultName })}
+      payerName={payerName}
       symbol={symbol}
       decimals={decimals}
       plan={plan}

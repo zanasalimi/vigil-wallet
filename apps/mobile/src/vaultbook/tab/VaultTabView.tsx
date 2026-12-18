@@ -30,6 +30,8 @@ export type VaultTabStage =
 
 export interface VaultTabViewProps {
   stage: VaultTabStage;
+  /** Names the wallet that owns a vault, found from its safe address. */
+  ownerNameOf?: (safe: string) => string | null;
   /** The slow ladder of the load. */
   phase: SlowOpPhase;
   segment: 'owned' | 'guarded';

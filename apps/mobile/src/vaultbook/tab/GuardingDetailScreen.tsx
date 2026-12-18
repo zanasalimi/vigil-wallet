@@ -8,6 +8,7 @@ import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { StopRequest, StopStep } from '../service';
 import { useNowSeconds } from '../useNowSeconds';
 import { GuardingDetailView, type StopProgress, type VaultCodeState } from './GuardingDetailView';
+import { useWallets } from '../../wallet/useWallets';
 import { WalletChoiceGate } from '../../wallet/WalletChoiceGate';
 import type { WalletId } from '../../signing/signer';
 import { TopUpHost } from './TopUpHost';
@@ -28,6 +29,8 @@ export function GuardingDetailScreen({
   nav: GuardingDetailNav;
 }) {
   const service = useVaultsService();
+  const { state: walletsState } = useWallets();
+  const wallets = walletsState.status === 'ready' ? walletsState.wallets : [];
   const wallet = useWallet();
   useSecureScreen(wallet.vault);
   const { state, reload } = useVaultsSnapshot();
@@ -128,6 +131,7 @@ export function GuardingDetailScreen({
         >
           {(payer) => (
             <TopUpHost
+              payerName={wallets.find((entry) => entry.id === payer)?.name ?? null}
               target={{ kind: 'guardian', vaultId, ...(payer === null ? {} : { payer }) }}
               symbol={snapshot.network.symbol}
               decimals={snapshot.network.decimals}

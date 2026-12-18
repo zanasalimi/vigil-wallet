@@ -46,6 +46,7 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
     <>
       <VaultTabView
         stage={stage}
+        ownerNameOf={ownerNameOf}
         phase={phase}
         segment={segment}
         ios={Platform.OS === 'ios'}

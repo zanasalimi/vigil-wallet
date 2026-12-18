@@ -21,6 +21,8 @@ export interface TopUpSheetProps {
   /** A guardian account's fee reserve, or the vault itself. */
   target: 'guardian' | 'vault';
   vaultName?: string;
+  /** The wallet the money comes from, named so a person with several knows which one pays. */
+  payerName?: string | null;
   symbol: string;
   decimals: number;
   plan: TopUpPlan | null;
@@ -60,6 +62,11 @@ export function TopUpSheet(props: TopUpSheetProps) {
     }
     return (
       <View style={styles.block}>
+        {props.payerName === undefined || props.payerName === null ? null : (
+          <AppText variant="callout" weight="600" testID="topup-payer">
+            {text.from(props.payerName)}
+          </AppText>
+        )}
         <AppText variant="callout" color="secondary">
           {target === 'guardian'
             ? text.guardianBody(money(plan.have), money(plan.need), symbol)
