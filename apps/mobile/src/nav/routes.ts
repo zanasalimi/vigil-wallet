@@ -8,7 +8,6 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/scan': '/',
   '/receive': '/',
   '/token': '/',
-  '/tokens': '/',
   '/history': '/',
   '/alerts': '/',
   '/alert': '/alerts',

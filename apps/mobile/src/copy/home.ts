@@ -135,12 +135,3 @@ export const tokenCopy = {
     offline: 'Connect to the internet to add a token.',
   },
 } as const;
-
-export const tokensCopy = {
-  title: 'Tokens',
-  search: 'Search tokens',
-  searchPlaceholder: 'Search by name or symbol',
-  chipsLabel: 'Network',
-  all: 'All',
-  noMatch: 'No tokens match that.',
-} as const;
