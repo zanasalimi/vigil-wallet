@@ -106,12 +106,12 @@ describe('Home Activity', () => {
     expect(screen.getByTestId(`speed-up-${hash}:local`)).toBeDisabled();
   });
 
-  it('opens the speed up sheet from the row', async () => {
+  it('morphs the card to the hold to speed up in place', async () => {
     await showActivity();
     await fireEvent.press(screen.getByTestId(`speed-up-${hash}:local`));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
-    expect(screen.getByTestId('replace-details')).toBeOnTheScreen();
+    expect(screen.getByTestId(`replace-hold-${hash}:local`)).toBeOnTheScreen();
   });
 });

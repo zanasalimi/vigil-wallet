@@ -4,14 +4,19 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { IconButton } from '../components/IconButton';
+import { TextField } from '../components/TextField';
 import { Row } from '../components/Row';
 import { activityCopy } from '../copy/activity';
-import { filterEntries, type HistoryEntry, type HistoryFilter } from '../history/build';
+import {
+  filterEntries,
+  searchEntries,
+  type HistoryEntry,
+  type HistoryFilter,
+} from '../history/build';
 import { flattenActivity, pendingSeconds, type ActivityItem } from '../history/rows';
-import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
 import { useEntryFiat } from '../history/useEntryFiat';
-import type { ReplaceKind } from '../send/replace';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
@@ -36,20 +41,44 @@ export interface HistoryScreenProps {
 
 const filters: readonly HistoryFilter[] = ['all', 'sent', 'received', 'approvals'];
 
-interface Replacing {
-  entry: HistoryEntry;
-  kind: ReplaceKind;
-}
-
 export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
   return (
-    <Screen title={activityCopy.title} heading="large" onBack={onBack}>
-      <ActivityFeed account={account} />
+    <Screen
+      title={activityCopy.title}
+      heading="large"
+      onBack={onBack}
+      trailing={
+        <IconButton
+          icon="search"
+          label={activityCopy.search.label}
+          onPress={() => {
+            setSearching((value) => !value);
+            setQuery('');
+          }}
+          testID="history-search"
+        />
+      }
+    >
+      <ActivityFeed
+        account={account}
+        query={searching ? query : ''}
+        searching={searching}
+        onQuery={setQuery}
+      />
     </Screen>
   );
 }
 
-function ActivityFeed({ account }: { account: WalletAccount }) {
+interface ActivityFeedProps {
+  account: WalletAccount;
+  searching: boolean;
+  query: string;
+  onQuery: (text: string) => void;
+}
+
+function ActivityFeed({ account, searching, query, onQuery }: ActivityFeedProps) {
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
@@ -57,7 +86,6 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [showHidden, setShowHidden] = useState(false);
   const [selected, setSelected] = useState<HistoryEntry | null>(null);
-  const [replacing, setReplacing] = useState<Replacing | null>(null);
   const [lastReadMs, setLastReadMs] = useState<number | null>(null);
   const now = wallet.nowMs();
   const { refresh } = activity;
@@ -70,25 +98,22 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
   const items = useMemo(
     () =>
       flattenActivity(
-        filterEntries(
-          showHidden ? [...activity.entries, ...activity.hidden] : activity.entries,
-          filter,
+        searchEntries(
+          filterEntries(
+            showHidden ? [...activity.entries, ...activity.hidden] : activity.entries,
+            filter,
+          ),
+          query,
         ),
         now,
         activity.isReplaceable,
       ),
-    [activity.entries, activity.hidden, activity.isReplaceable, filter, now, showHidden],
+    [activity.entries, activity.hidden, activity.isReplaceable, filter, now, query, showHidden],
   );
 
   const fiatOf = useEntryFiat();
   const open = useCallback((entry: HistoryEntry) => {
     setSelected(entry);
-  }, []);
-  const speedUp = useCallback((entry: HistoryEntry) => {
-    setReplacing({ entry, kind: 'speed-up' });
-  }, []);
-  const cancel = useCallback((entry: HistoryEntry) => {
-    setReplacing({ entry, kind: 'cancel' });
   }, []);
   const retry = useCallback(() => {
     setRefreshing(true);
@@ -110,11 +135,11 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
           offline={offline}
           fiat={fiatOf(item.entry)}
           onOpen={open}
-          onSpeedUp={speedUp}
-          onCancel={cancel}
+          account={account}
+          onReplaced={retry}
         />
       ),
-    [cancel, fiatOf, now, offline, open, speedUp],
+    [account, fiatOf, now, offline, open, retry],
   );
 
   // A list that failed to load is still the list on the phone when the cause is no connection.
@@ -128,6 +153,18 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
 
   const header = (
     <View style={styles.header}>
+      {searching ? (
+        <TextField
+          label={activityCopy.search.label}
+          placeholder={activityCopy.search.placeholder}
+          icon="search"
+          value={query}
+          onChangeText={onQuery}
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID="history-search-field"
+        />
+      ) : null}
       {activity.originalConfirmedFirst ? (
         <AppText variant="footnote">{activityCopy.originalConfirmed}</AppText>
       ) : null}
@@ -220,19 +257,6 @@ function ActivityFeed({ account }: { account: WalletAccount }) {
         nowMs={now}
         onDismiss={() => {
           setSelected(null);
-        }}
-      />
-
-      <SpeedUpSheet
-        entry={replacing?.entry ?? null}
-        kind={replacing?.kind ?? 'speed-up'}
-        account={account}
-        offline={offline}
-        onClose={() => {
-          setReplacing(null);
-        }}
-        onSent={() => {
-          void refresh();
         }}
       />
     </>

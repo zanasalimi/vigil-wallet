@@ -44,5 +44,15 @@ export const activityCopy = {
     block: (network: string, block: string) => `${network} · block ${block}`,
   },
   feePaid: (fee: string) => `Network fee paid: ${fee}`,
+  search: { label: 'Search activity', placeholder: 'Name, token or address' },
+  back: 'Back',
+  morph: {
+    speedUpVerb: 'speed up',
+    replacing: 'Replacing with a higher fee…',
+    cancelling: 'Sending a cancel…',
+    spedUp: 'Sped up',
+    cancelled: 'Cancelled · the money stayed',
+    cancelFee: (cost: string) => `Cancel costs about ${cost} more`,
+  },
   detailTitle: (verb: string, symbol: string) => `${verb} ${symbol}`,
 } as const;

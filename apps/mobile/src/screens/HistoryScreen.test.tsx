@@ -289,6 +289,20 @@ describe('HistoryScreen', () => {
     });
   });
 
+  describe('search', () => {
+    it('filters the rows by what is typed and clears when closed', async () => {
+      const { wallet } = build(true);
+      await show(wallet);
+      await fireEvent.press(screen.getByTestId('history-search'));
+      await fireEvent.changeText(screen.getByTestId('history-search-field'), 'zzz');
+      expect(screen.queryByTestId(rowId)).toBeNull();
+      await fireEvent.changeText(screen.getByTestId('history-search-field'), 'ETH');
+      expect(screen.getByTestId(rowId)).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('history-search'));
+      expect(screen.queryByTestId('history-search-field')).toBeNull();
+    });
+  });
+
   describe('speed up and cancel', () => {
     it('shows both actions on a pending send that the chain has not used', async () => {
       await show(build(true).wallet);
@@ -304,13 +318,17 @@ describe('HistoryScreen', () => {
       expect(screen.queryByTestId(`speed-up-0x${'b'.repeat(64)}:local`)).toBeNull();
     });
 
-    it('opens the sheet from the row and sends the replacement for signing', async () => {
+    it('morphs in place, holds to confirm and sends the replacement for signing', async () => {
       const { wallet, signer } = build(true);
       await show(wallet);
       await fireEvent.press(screen.getByTestId(`speed-up-0x${'b'.repeat(64)}:local`));
       await settle();
-      expect(screen.getByText('Speed up this transfer')).toBeOnTheScreen();
-      await fireEvent.press(screen.getByTestId('replace-confirm'));
+      const hold = screen.getByTestId(`replace-hold-0x${'b'.repeat(64)}:local`);
+      const activate = { nativeEvent: { actionName: 'activate' } };
+      await fireEvent(hold, 'accessibilityAction', activate);
+      expect(signer.requests).toHaveLength(0);
+      await settle(400);
+      await fireEvent(hold, 'accessibilityAction', activate);
       await settle();
       expect(signer.requests).toHaveLength(1);
       expect(wallet.persona.get().sent.some((record) => record.kind === 'speed-up')).toBe(true);

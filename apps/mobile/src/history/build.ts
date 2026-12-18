@@ -146,6 +146,21 @@ export function isApproval(entry: HistoryEntry): boolean {
   return entry.local?.kind === 'revoke';
 }
 
+/** Rows whose name, token symbol or address start with what was typed; local history only. */
+export function searchEntries(entries: readonly HistoryEntry[], query: string): HistoryEntry[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return [...entries];
+  const bare = needle.startsWith('0x') ? needle.slice(2) : needle;
+  const startsWith = (address: string) => address.toLowerCase().slice(2).startsWith(bare);
+  return entries.filter(
+    (entry) =>
+      (entry.counterpartyName ?? '').toLowerCase().includes(needle) ||
+      entry.symbol.toLowerCase().includes(needle) ||
+      startsWith(entry.counterparty) ||
+      (entry.token !== null && startsWith(entry.token)),
+  );
+}
+
 export function filterEntries(
   entries: readonly HistoryEntry[],
   filter: HistoryFilter,

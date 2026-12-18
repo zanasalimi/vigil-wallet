@@ -13,7 +13,6 @@ import { useSlowOp } from '../components/useSlowOp';
 import { slowOpTimeouts } from '../components/slowOp';
 import { copy } from '../copy/copy';
 import { homeCopy } from '../copy/home';
-import { SpeedUpSheet } from '../history/SpeedUpSheet';
 import { useActivity } from '../history/useActivity';
 import { useEntryFiat } from '../history/useEntryFiat';
 import type { HistoryEntry } from '../history/build';
@@ -382,10 +381,6 @@ function HomeActivity({
   const activity = useActivity(account.address);
   const fiatOf = useEntryFiat();
   const offline = useStore(wallet.connectivity, (value) => value.offline);
-  const [replacing, setReplacing] = useState<{
-    entry: HistoryEntry;
-    kind: 'speed-up' | 'cancel';
-  } | null>(null);
   return (
     <>
       <ActivityList
@@ -395,26 +390,9 @@ function HomeActivity({
         onRetry={() => {
           void activity.refresh();
         }}
-        onSpeedUp={(entry) => {
-          setReplacing({ entry, kind: 'speed-up' });
-        }}
-        onCancel={(entry) => {
-          setReplacing({ entry, kind: 'cancel' });
-        }}
-        offline={offline}
-        fiatOf={fiatOf}
-      />
-      <SpeedUpSheet
-        entry={replacing?.entry ?? null}
-        kind={replacing?.kind ?? 'speed-up'}
         account={account}
         offline={offline}
-        onClose={() => {
-          setReplacing(null);
-        }}
-        onSent={() => {
-          void activity.refresh();
-        }}
+        fiatOf={fiatOf}
       />
     </>
   );

@@ -1,6 +1,12 @@
 import type { TransferLog } from '../rpc/reader';
 import type { SentRecord } from '../store/persona';
-import { buildHistory, filterEntries, type HistoryInput, type LogObservation } from './build';
+import {
+  buildHistory,
+  filterEntries,
+  searchEntries,
+  type HistoryInput,
+  type LogObservation,
+} from './build';
 
 const me = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const sara = `0x1234${'a'.repeat(32)}5678` as const;
@@ -154,5 +160,35 @@ describe('filterEntries', () => {
     expect(filterEntries(result.visible, 'sent').map((entry) => entry.local?.kind)).toEqual([
       'send',
     ]);
+  });
+});
+
+describe('searchEntries', () => {
+  const result = buildHistory({
+    ...base,
+    sent: [local({ to: sara, recipientName: 'Sara' })],
+    logs: [seen(log())],
+  });
+
+  it('keeps everything for an empty query', () => {
+    expect(searchEntries(result.visible, '  ')).toHaveLength(2);
+  });
+
+  it('finds a row by the name of the person, ignoring case', () => {
+    expect(searchEntries(result.visible, 'sARa')).toHaveLength(1);
+  });
+
+  it('finds a row by token symbol', () => {
+    expect(searchEntries(result.visible, 'usdc')).toHaveLength(1);
+  });
+
+  it('finds a row by the start of an address, with or without 0x', () => {
+    expect(searchEntries(result.visible, '0x1234')).toHaveLength(1);
+    expect(searchEntries(result.visible, '1234aa')).toHaveLength(1);
+    expect(searchEntries(result.visible, '0x2222')).toHaveLength(1);
+  });
+
+  it('finds nothing for words that match no row', () => {
+    expect(searchEntries(result.visible, 'nobody')).toEqual([]);
   });
 });

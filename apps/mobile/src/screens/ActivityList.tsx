@@ -1,10 +1,9 @@
 import { memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
-import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
@@ -16,10 +15,12 @@ import { componentCopy } from '../copy/components';
 import { activityCopy } from '../copy/activity';
 import type { Activity } from '../history/useActivity';
 import type { HistoryEntry } from '../history/build';
-import { counterpartyLabel, entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
+import { entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
 import { chainById, nativeInfo } from '../chains/chains';
 import { formatTokenDetail, formatTokenList, minus } from '../money/amount';
 import { theme } from '../theme';
+import type { WalletAccount } from '../wallet/services';
+import { PendingCard } from './PendingCard';
 import { isApproval } from '../history/build';
 
 export interface ActivityListProps {
@@ -27,9 +28,8 @@ export interface ActivityListProps {
   nowMs: number;
   onOpen: (entry: HistoryEntry) => void;
   onRetry: () => void;
-  /** With both handlers, a pending transfer that can still be replaced shows Speed up and Cancel. */
-  onSpeedUp?: (entry: HistoryEntry) => void;
-  onCancel?: (entry: HistoryEntry) => void;
+  /** With an account, a pending transfer that can still be replaced shows Speed up and Cancel. */
+  account?: WalletAccount;
   /** Cached rows stay readable offline; the actions that need the network rest. */
   offline?: boolean;
   /** The dollar value shown under a row's amount, when there is a price to trust. */
@@ -73,88 +73,16 @@ export interface ActivityRowProps {
   nowMs: number;
   fiat?: string | null;
   onOpen: (entry: HistoryEntry) => void;
-  onSpeedUp?: (entry: HistoryEntry) => void;
-  onCancel?: (entry: HistoryEntry) => void;
+  /** With an account, a pending transfer that can still be replaced shows Speed up and Cancel in place. */
+  account?: WalletAccount;
+  /** A replacement was sent; the list should read the chain again. */
+  onReplaced?: () => void;
 }
 
 /** What the transaction cost the sender, in the network's own coin. */
 export function feeText(entry: HistoryEntry): string {
   const symbol = nativeInfo(chainById(entry.chainId)).symbol;
   return `${formatTokenDetail(entry.feePaid ?? 0n, 18)} ${symbol}`;
-}
-
-interface PendingCardProps {
-  entry: HistoryEntry;
-  seconds: number;
-  disabled: boolean;
-  onOpen: (entry: HistoryEntry) => void;
-  onSpeedUp: (entry: HistoryEntry) => void;
-  onCancel: (entry: HistoryEntry) => void;
-}
-
-/** A send still waiting on the chain, with the two ways to move it along under its own words. */
-function PendingCard({ entry, seconds, disabled, onOpen, onSpeedUp, onCancel }: PendingCardProps) {
-  const state = disabled ? 'disabled' : 'default';
-  const who = counterpartyLabel(entry);
-  const title = isApproval(entry)
-    ? activityCopy.revoking(who)
-    : activityCopy.sendingTo(
-        `${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
-        who,
-      );
-  return (
-    <View style={styles.card} testID={`pending-card-${entry.id}`}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${title}. ${activityCopy.pendingFor(seconds)}`}
-        onPress={() => {
-          onOpen(entry);
-        }}
-        style={styles.cardHead}
-        testID={`activity-${entry.id}`}
-      >
-        <TxIcon direction="sent" status="pending" />
-        <View style={styles.cardText}>
-          <AppText variant="row-title" numberOfLines={1}>
-            {title}
-          </AppText>
-          <AppText variant="sub" style={styles.pendingLine}>
-            {activityCopy.pendingFor(seconds)}
-          </AppText>
-        </View>
-      </Pressable>
-      <View style={styles.buttons}>
-        <Button
-          variant="secondary"
-          size="md"
-          width="fill"
-          state={state}
-          icon={<Icon name="flash" size={theme.size['icon-sm']} color={theme.color.text.primary} />}
-          label={activityCopy.speedUp}
-          onPress={() => {
-            onSpeedUp(entry);
-          }}
-          testID={`speed-up-${entry.id}`}
-        />
-        <Button
-          variant="destructive-soft"
-          size="md"
-          width="fill"
-          state={state}
-          label={activityCopy.cancel}
-          onPress={() => {
-            onCancel(entry);
-          }}
-          testID={`cancel-${entry.id}`}
-        />
-      </View>
-      {disabled ? (
-        <AppText variant="footnote" color="secondary" testID={`needs-connection-${entry.id}`}>
-          {activityCopy.needsConnection}
-        </AppText>
-      ) : null}
-    </View>
-  );
 }
 
 export const ActivityRow = memo(function ActivityRow({
@@ -165,21 +93,21 @@ export const ActivityRow = memo(function ActivityRow({
   nowMs,
   fiat = null,
   onOpen,
-  onSpeedUp,
-  onCancel,
+  account,
+  onReplaced,
 }: ActivityRowProps) {
   const sign = entry.direction === 'sent' ? minus : '+';
-  const actions = replaceable && onSpeedUp !== undefined && onCancel !== undefined;
+  const actions = replaceable && account !== undefined && onReplaced !== undefined;
   const approval = isApproval(entry);
   if (actions) {
     return (
       <PendingCard
         entry={entry}
         seconds={seconds}
-        disabled={offline}
+        offline={offline}
+        account={account}
         onOpen={onOpen}
-        onSpeedUp={onSpeedUp}
-        onCancel={onCancel}
+        onSent={onReplaced}
       />
     );
   }
@@ -290,8 +218,7 @@ export function ActivityList({
   nowMs,
   onOpen,
   onRetry,
-  onSpeedUp,
-  onCancel,
+  account,
   offline = false,
   fiatOf,
 }: ActivityListProps) {
@@ -311,8 +238,7 @@ export function ActivityList({
           nowMs={nowMs}
           fiat={fiatOf?.(entry) ?? null}
           onOpen={onOpen}
-          {...(onSpeedUp === undefined ? {} : { onSpeedUp })}
-          {...(onCancel === undefined ? {} : { onCancel })}
+          {...(account === undefined ? {} : { account, onReplaced: onRetry })}
         />
       ))}
       {activity.canLoadOlder ? (
@@ -335,15 +261,4 @@ const styles = StyleSheet.create({
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
   partial: { paddingVertical: theme.space['2'] },
   older: { paddingVertical: theme.space['4'] },
-  card: {
-    backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
-    gap: theme.space['3'],
-    marginBottom: theme.space['2'],
-    padding: theme.space['3'],
-  },
-  cardHead: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
-  cardText: { flex: 1 },
-  pendingLine: { color: theme.color.status.warning },
-  buttons: { flexDirection: 'row', gap: theme.space['2'] },
 });
