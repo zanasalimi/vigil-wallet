@@ -90,6 +90,8 @@ export interface Onboarding {
   turnOnBiometrics(): Promise<void>;
   skipBiometrics(): void;
   chooseBackup(choice: 'phrase' | 'file'): Promise<void>;
+  /** The backup password is staged natively: seals the file with it and hands it to the system's save screen. */
+  saveBackupFile(): Promise<void>;
   /** The "Do it later" dialog: asks first, then moves on with no backup. */
   askLater(): void;
   confirmLater(): void;
@@ -336,7 +338,9 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
         return;
       }
       patch({ step: 'file-backup', fileResult: 'none' });
-      patch({ busy: 'file-backup' });
+    },
+    async saveBackupFile() {
+      patch({ busy: 'file-backup', fileResult: 'none' });
       try {
         const sealed = await vault.sealBackup();
         if (sealed.status === 'cancelled') return;

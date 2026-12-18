@@ -57,6 +57,18 @@ beforeEach(() => {
   secretFieldHarness.reset();
 });
 
+/** Types a strong backup password (the field reports a score), presses Save and lets the field accept it. */
+async function saveWithPassword(score: 0 | 1 | 2 | 3 | 4 = 4) {
+  await screen.findByTestId('step-file-backup');
+  await act(() => {
+    secretFieldHarness.state(false, score);
+  });
+  await press('file-backup-save');
+  await act(() => {
+    secretFieldHarness.emit({ outcome: 'done' });
+  });
+}
+
 describe('S10 welcome', () => {
   it('shows the kit copy and two ways in, with no guardian entry', async () => {
     await renderFlow(fakeVault({ exists: false }));
@@ -279,6 +291,7 @@ describe('S18 to S21 backup', () => {
     await toBackup(vault);
     await press('backup-option-file');
     await press('backup-continue');
+    await saveWithPassword();
     expect(await screen.findByTestId('step-done')).toBeOnTheScreen();
     expect(screen.queryByTestId('done-reminder')).toBeNull();
     expect(vault.calls).toContain('exportBackup');
@@ -311,8 +324,29 @@ describe('S18 to S21 backup', () => {
     await toBackup(vault);
     await press('backup-option-file');
     await press('backup-continue');
+    await saveWithPassword();
     expect(await screen.findByTestId('file-backup-message')).toBeOnTheScreen();
     expect(screen.getByTestId('file-backup-save')).toBeEnabled();
+  });
+
+  it('keeps Save asleep until the password is strong, and asks the field only then', async () => {
+    const vault = fakeVault({ exists: false });
+    await toBackup(vault);
+    await press('backup-option-file');
+    await press('backup-continue');
+    await screen.findByTestId('step-file-backup');
+    expect(screen.getByTestId('file-backup-save')).toBeDisabled();
+    expect(secretFieldHarness.latest()).toMatchObject({ purpose: 'backup_file', submitSignal: 0 });
+    await act(() => {
+      secretFieldHarness.state(false, 2);
+    });
+    expect(screen.getByTestId('file-backup-save')).toBeDisabled();
+    await act(() => {
+      secretFieldHarness.state(false, 3);
+    });
+    await press('file-backup-save');
+    expect(secretFieldHarness.latest()).toMatchObject({ submitSignal: 1 });
+    expect(vault.calls).not.toContain('sealBackup');
   });
 });
 

@@ -15,6 +15,8 @@ export interface MorphButtonProps {
   /** What the button says in each phase; the label morphs between them. */
   labels: Readonly<Record<MorphPhase, string>>;
   onPress: () => void;
+  /** Dims the button while idle, with the reason a screen reader hears. A running or finished button ignores it. */
+  disabled?: { reason: string };
   variant?: Extract<ButtonVariant, 'primary' | 'secondary'>;
   size?: ButtonSize;
   testID?: string;
@@ -28,6 +30,7 @@ export function MorphButton({
   phase,
   labels,
   onPress,
+  disabled,
   variant = 'primary',
   size = 'lg',
   testID,
@@ -46,13 +49,15 @@ export function MorphButton({
   }, [phase, shaker]);
 
   const finished = phase === 'done';
+  const off = disabled !== undefined && phase === 'idle';
   return (
     <Animated.View style={shaker.style}>
       <Button
         label={labels[phase]}
         variant={variant}
         size={size}
-        state={phase === 'busy' ? 'loading' : 'default'}
+        state={phase === 'busy' ? 'loading' : off ? 'disabled' : 'default'}
+        {...(off ? { reason: disabled.reason } : {})}
         icon={
           finished ? (
             <Icon

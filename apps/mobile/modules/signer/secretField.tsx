@@ -14,7 +14,9 @@ export type SecretPurpose =
   | 'sign_fallback'
   | 'erase'
   /** Checks the open persona's password and answers `done`, for a sensitive action the app guards. */
-  | 'confirm';
+  | 'confirm'
+  /** The password of a backup file, kept natively for the save that follows. */
+  | 'backup_file';
 
 /** The submit button's text by key; the words are compiled into the native side. */
 export type SecretSubmitLabel =
@@ -31,14 +33,22 @@ export type SecretOutcome =
         'wrong' | 'weak' | 'mismatch' | 'different_required' | 'done' | 'cancelled' | 'failed';
     };
 
-/** Sent only on the set, confirm and second-password steps, to enable their Next button. */
+/** The strength of a backup password, 0 to 4, the most the page learns about what was typed. */
+export type BackupScore = 0 | 1 | 2 | 3 | 4;
+
+/** Sent on the set, confirm, second-password and backup steps, to enable their button. */
 export interface SecretFieldState {
   empty: boolean;
+  /** Only on the backup password step. */
+  score?: BackupScore;
 }
 
 export interface VigilSecretFieldProps {
   purpose: SecretPurpose;
-  submitLabel: SecretSubmitLabel;
+  /** Absent on the backup password step, whose own button raises `submitSignal` instead. */
+  submitLabel?: SecretSubmitLabel;
+  /** Raise it (1, 2, ...) to submit what is typed, for a page that draws its own button. */
+  submitSignal?: number;
   /**
    * Asks for the password twice in one native field, with the strength meter and the rule list,
    * and sends both to the signer. The two are compared natively, so only an outcome comes back.
@@ -93,7 +103,11 @@ export function parseSecretOutcome(raw: unknown): SecretOutcome {
 
 /** Only emptiness; a malformed state reads as empty, which keeps a Next button off. */
 export function parseSecretState(raw: unknown): SecretFieldState {
-  return { empty: !isRecord(raw) || raw['empty'] !== false };
+  const empty = !isRecord(raw) || raw['empty'] !== false;
+  const score = isRecord(raw) ? raw['score'] : undefined;
+  return typeof score === 'number' && Number.isInteger(score) && score >= 0 && score <= 4
+    ? { empty, score: score as BackupScore }
+    : { empty };
 }
 
 /** Only whether a submit is running. */
@@ -103,7 +117,8 @@ export function parseSubmitting(raw: unknown): boolean {
 
 interface NativeProps {
   purpose: SecretPurpose;
-  submitLabel: SecretSubmitLabel;
+  submitLabel?: SecretSubmitLabel | undefined;
+  submitSignal: number;
   repeat: boolean;
   different: boolean;
   placeholder: SecretPlaceholder;
@@ -133,6 +148,7 @@ function field(): ComponentType<NativeProps> | null {
 export function VigilSecretField({
   purpose,
   submitLabel,
+  submitSignal = 0,
   repeat = false,
   different = false,
   placeholder = 'new',
@@ -147,6 +163,7 @@ export function VigilSecretField({
     <Field
       purpose={purpose}
       submitLabel={submitLabel}
+      submitSignal={submitSignal}
       repeat={repeat}
       different={different}
       placeholder={placeholder}

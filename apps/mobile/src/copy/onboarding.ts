@@ -105,13 +105,8 @@ export const onboardingCopy = {
   phraseConfirmed: 'Backup confirmed.',
   phraseOpen: 'Show my words',
 
-  filePasswordTitle: 'Make a backup password',
-  filePasswordBody:
-    "You'll need this password to open the file. Vigil can't recover it. Guardian words are kept on paper, never in the file.",
-  fileSave: 'Save backup file',
   fileSaving: 'Saving your backup...',
   fileSavingStuck: 'Saving is taking longer than usual.',
-  fileSaved: 'Backup file saved.',
   fileFailed: "Couldn't save the file. Choose another place and try again.",
 
   doneTitle: "You're protected",

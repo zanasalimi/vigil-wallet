@@ -108,3 +108,24 @@ export const eraseCopy = {
     action: 'Set up Vigil',
   },
 } as const;
+
+/** The backup file's password page. The strength words are the design's, by score 0 to 4. */
+export const backupPasswordCopy = {
+  title: 'Make a backup password',
+  body: "You'll need this password to open the file. Vigil can't recover it. Guardian words are kept on paper, never in the file.",
+  strength: [
+    'Use at least 10 characters',
+    'Too easy to guess',
+    'Getting there',
+    'Strong',
+    'Very strong',
+  ],
+  /** The score from which Save wakes, as in the design: "Strong". */
+  saveFrom: 3,
+  save: {
+    idle: 'Save backup file',
+    busy: 'Saving',
+    done: 'Backup file saved',
+    error: "Couldn't save",
+  },
+} as const;

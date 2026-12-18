@@ -5,6 +5,7 @@ import { parseDeviceIntegrity, UNKNOWN_INTEGRITY, type DeviceIntegrity } from '.
 export type { AppState, DeviceIntegrity, DeviceState, IntegritySignal } from './integrity';
 export { VigilSecretField } from './secretField';
 export type {
+  BackupScore,
   SecretFieldState,
   SecretOutcome,
   SecretPurpose,

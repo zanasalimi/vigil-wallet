@@ -4,7 +4,7 @@ import type { SecretOutcome, VigilSecretFieldProps } from '../../modules/signer/
 export const secretFieldHarness: {
   mounted: VigilSecretFieldProps[];
   emit: (outcome: SecretOutcome) => void;
-  state: (empty: boolean) => void;
+  state: (empty: boolean, score?: 0 | 1 | 2 | 3 | 4) => void;
   latest: () => VigilSecretFieldProps;
   reset: () => void;
 } = {
@@ -12,8 +12,8 @@ export const secretFieldHarness: {
   emit(outcome) {
     secretFieldHarness.latest().onResult?.(outcome);
   },
-  state(empty) {
-    secretFieldHarness.latest().onState?.({ empty });
+  state(empty, score) {
+    secretFieldHarness.latest().onState?.(score === undefined ? { empty } : { empty, score });
   },
   latest() {
     const last = secretFieldHarness.mounted[secretFieldHarness.mounted.length - 1];

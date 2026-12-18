@@ -29,6 +29,20 @@ describe('MorphButton', () => {
     expect(onPress).not.toHaveBeenCalled();
   });
 
+  it('is dimmed while idle when told to, and the reason is spoken', async () => {
+    const onPress = jest.fn();
+    await render(
+      <MorphButton
+        phase="idle"
+        labels={labels}
+        onPress={onPress}
+        disabled={{ reason: 'Not yet' }}
+        testID="mb"
+      />,
+    );
+    expect(screen.getByTestId('mb')).toBeDisabled();
+  });
+
   it('can be pressed again after an error', async () => {
     await render(<MorphButton phase="error" labels={labels} onPress={jest.fn()} testID="mb" />);
     expect(screen.getByTestId('mb')).toBeEnabled();

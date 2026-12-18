@@ -62,10 +62,14 @@ describe('parseSecretState', () => {
   it('passes only whether the field is empty', () => {
     expect(parseSecretState({ empty: true, length: 3 })).toEqual({ empty: true });
     expect(parseSecretState({ empty: false })).toEqual({ empty: false });
+    expect(parseSecretState({ empty: false, score: 3 })).toEqual({ empty: false, score: 3 });
   });
 
   it('reads a malformed state as empty, which keeps Next off', () => {
     expect(parseSecretState({ empty: 'no' })).toEqual({ empty: true });
+    expect(parseSecretState({ empty: false, score: 9 })).toEqual({ empty: false });
+    expect(parseSecretState({ empty: false, score: 1.5 })).toEqual({ empty: false });
+    expect(parseSecretState({ empty: false, score: 'high' })).toEqual({ empty: false });
     expect(parseSecretState(undefined)).toEqual({ empty: true });
   });
 });

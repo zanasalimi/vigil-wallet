@@ -204,6 +204,8 @@ describe('onboarding, backup', () => {
   it('saves a backup file and records when', async () => {
     const { onboarding } = await atBackup();
     await onboarding.chooseBackup('file');
+    expect(state(onboarding).step).toBe('file-backup');
+    await onboarding.saveBackupFile();
     expect(state(onboarding).step).toBe('done');
     expect(onboarding.outcome().fileAtMs).toBe(1234);
   });
@@ -216,6 +218,7 @@ describe('onboarding, backup', () => {
         vault.results.sealBackup = { status: 'failed', reason: 'unknown' } as never;
       else vault.results.exportBackup = 'failed';
       await onboarding.chooseBackup('file');
+      await onboarding.saveBackupFile();
       expect(state(onboarding)).toMatchObject({ step: 'file-backup', fileResult: 'failed' });
     },
   );

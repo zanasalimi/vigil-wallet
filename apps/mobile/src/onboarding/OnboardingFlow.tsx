@@ -270,7 +270,7 @@ export function OnboardingFlow({
             busy={state.busy === 'file-backup'}
             result={state.fileResult}
             onSave={() => {
-              void onboarding.chooseBackup('file');
+              void onboarding.saveBackupFile();
             }}
             onClose={() => {
               onboarding.requestLeave();

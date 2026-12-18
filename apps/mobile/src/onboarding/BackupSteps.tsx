@@ -4,7 +4,11 @@ import { StyleSheet } from 'react-native';
 import { liveRegion } from '../components/a11y';
 import { Announce } from '../components/Announce';
 import { AppText } from '../components/AppText';
+import type { BackupScore } from '../../modules/signer';
+import { BackupPasswordPanel } from '../backup/BackupPasswordPanel';
 import { Button } from '../components/Button';
+import { MorphButton, type MorphPhase } from '../components/MorphButton';
+import { backupPasswordCopy } from '../copy/backup';
 import { GuardianMark } from '../components/GuardianMark';
 import { ProgressLine } from '../components/ProgressLine';
 import { RadioCard } from '../components/RadioCard';
@@ -116,22 +120,35 @@ export function WordsStep({ busy, onOpen }: WordsStepProps) {
 export interface FileBackupStepProps {
   busy: boolean;
   result: 'none' | 'saved' | 'failed';
+  /** The native field kept the password: seal the file with it and hand it to the save screen. */
   onSave: () => void;
   onClose: () => void;
 }
 
-/** The backup password is asked for in a native window; the file picker follows it. */
+/**
+ * The backup password is typed once in the native field with a four-bar meter under it; the save
+ * button wakes at "Strong" and morphs through saving to the result, as the design draws it.
+ */
 export function FileBackupStep({ busy, result, onSave, onClose }: FileBackupStepProps) {
   const text = onboardingCopy;
+  const words = backupPasswordCopy;
   const [attempt, setAttempt] = useState(0);
+  const [signal, setSignal] = useState(0);
+  const [score, setScore] = useState<BackupScore>(0);
   const slow = useSlowOp({ running: busy, attempt });
-  const message =
-    result === 'saved' ? text.fileSaved : result === 'failed' ? text.fileFailed : null;
+  const phase: MorphPhase = busy
+    ? 'busy'
+    : result === 'saved'
+      ? 'done'
+      : result === 'failed'
+        ? 'error'
+        : 'idle';
+  const ready = score >= words.saveFrom;
   return (
     <StepLayout
       testID="step-file-backup"
-      title={text.filePasswordTitle}
-      body={text.filePasswordBody}
+      title={words.title}
+      body={words.body}
       progress={{ step: 3, of: stepsOfSetup }}
       onClose={onClose}
       actions={
@@ -152,26 +169,36 @@ export function FileBackupStep({ busy, result, onSave, onClose }: FileBackupStep
               testID="file-backup-slow"
             />
           ) : null}
-          <Button
-            label={text.fileSave}
+          <MorphButton
+            phase={phase}
+            labels={words.save}
             testID="file-backup-save"
-            state={busy ? 'loading' : 'default'}
-            onPress={onSave}
+            {...(ready ? {} : { disabled: { reason: words.strength[0] } })}
+            onPress={() => {
+              setSignal((count) => count + 1);
+            }}
           />
         </>
       }
     >
-      {message === null ? null : (
+      <BackupPasswordPanel
+        submitSignal={signal}
+        frozen={phase !== 'idle'}
+        onScore={setScore}
+        onAccepted={onSave}
+        onRefused={() => undefined}
+      />
+      {result === 'failed' ? (
         <AppText
-          color={result === 'failed' ? 'primary' : 'secondary'}
-          style={result === 'failed' ? styles.failed : undefined}
+          color="primary"
+          style={styles.failed}
           {...liveRegion('polite')}
           testID="file-backup-message"
         >
-          {message}
+          {text.fileFailed}
         </AppText>
-      )}
-      <Announce message={message} />
+      ) : null}
+      <Announce message={result === 'failed' ? text.fileFailed : null} />
     </StepLayout>
   );
 }
