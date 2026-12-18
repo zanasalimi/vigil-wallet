@@ -59,6 +59,26 @@ class SeedFlowsTest {
   }
 
   @Test
+  fun `typing on past twelve words starts a twenty-four word phrase`() {
+    val picker = PhrasePicker(lookup)
+    picker.fill(IntArray(12) { 1 })
+    assertTrue(picker.extendIfComplete())
+    assertEquals(24, picker.wordCount)
+    assertEquals(12, picker.selected)
+    assertEquals(12, picker.filled)
+  }
+
+  @Test
+  fun `an unfinished or twenty-four word phrase is not extended`() {
+    val picker = PhrasePicker(lookup)
+    picker.choose(1)
+    assertFalse(picker.extendIfComplete())
+    picker.fill(IntArray(24) { 1 })
+    assertFalse(picker.extendIfComplete())
+    assertEquals(24, picker.wordCount)
+  }
+
+  @Test
   fun `backspace deletes the prefix first and then the word`() {
     val picker = PhrasePicker(lookup)
     picker.choose(0)

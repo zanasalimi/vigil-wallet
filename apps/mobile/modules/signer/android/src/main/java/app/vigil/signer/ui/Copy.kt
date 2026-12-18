@@ -123,6 +123,10 @@ internal object Copy {
   fun wrongWord(position: Int) = "That's not word #${position}. Check your paper and try again."
   const val PICKER_TITLE = "Enter your recovery phrase"
   const val PICKER_BODY = "Pick each word from the list. Your keyboard never sees it."
+
+  const val PHRASE_EMPTY = "Your 12 or 24 words, in order"
+  fun phraseCount(filled: Int, size: Int) = "${filled} / ${size} words"
+
   const val WORDS_12 = "12 words"
   const val WORDS_24 = "24 words"
   const val IMPORT = "Import"

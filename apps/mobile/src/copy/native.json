@@ -228,6 +228,8 @@
     "kotlin": "PICKER_BODY",
     "swift": "pickerBody"
   },
+  "phrase.empty": "Your 12 or 24 words, in order",
+  "phrase.count": "{filled:Int} / {size:Int} words",
   "words.12": "12 words",
   "words.24": "24 words",
   "words.import": {

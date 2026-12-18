@@ -132,6 +132,14 @@ class SignerModule : Module() {
       controller.pickSeed()?.let { mapOf("status" to "imported", "handle" to it) } ?: mapOf("status" to "cancelled")
     }
 
+    AsyncFunction("importPhrase") Coroutine { ->
+      when (val outcome = controller.importPhrase()) {
+        is PhraseImport.Imported -> mapOf("status" to "imported", "handle" to outcome.handle)
+        PhraseImport.Invalid -> mapOf("status" to "invalid")
+        PhraseImport.Cancelled -> mapOf("status" to "cancelled")
+      }
+    }
+
     AsyncFunction("discardSeed") { handle: String -> controller.discardSeed(handle) }
 
     AsyncFunction("provision") Coroutine { handle: String ->
@@ -482,6 +490,18 @@ class SignerModule : Module() {
       }
 
       OnViewDestroys { view: SecretFieldView -> view.destroy() }
+    }
+
+    // No props: the field takes nothing from a script, and its event carries only how many words there are.
+    View(PhraseFieldView::class) {
+      Events("onState")
+
+      OnViewDidUpdateProps { view: PhraseFieldView ->
+        view.host = controller
+        view.build()
+      }
+
+      OnViewDestroys { view: PhraseFieldView -> view.destroy() }
     }
 
     // No events and one prop, the mood's key: what the eyes follow is not something a script sees.

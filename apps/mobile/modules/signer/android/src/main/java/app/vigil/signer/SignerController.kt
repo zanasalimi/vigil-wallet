@@ -90,6 +90,7 @@ import app.vigil.signer.logic.StageKind
 import app.vigil.signer.logic.SubmitLabel
 import app.vigil.signer.logic.withWiped
 import app.vigil.signer.logic.SeedWords
+import app.vigil.signer.logic.WordLookup
 import app.vigil.signer.logic.WordCheckFactory
 import app.vigil.signer.logic.wipe
 import app.vigil.signer.ui.ConfirmationSheet
@@ -182,6 +183,17 @@ class SignerUnavailable : Exception("The key functions are not part of this buil
  * outcome back; the screens, the buffers and the Rust session stay in here. One flow runs at a
  * time, and [lock] interrupts whichever is open.
  */
+/** How importing the phrase on the page ended. */
+sealed interface PhraseImport {
+  data class Imported(val handle: String) : PhraseImport
+
+  /** The words do not make a valid phrase; the field has said so. */
+  data object Invalid : PhraseImport
+
+  /** There was nothing to import: no field, or a phrase not yet complete. */
+  data object Cancelled : PhraseImport
+}
+
 class SignerController(
   private val context: Context,
   private val currentActivity: () -> Activity?,
@@ -189,7 +201,7 @@ class SignerController(
   private val documents: Documents,
   /** Marks the system prompts this controller opens, so they start no auto-lock. */
   private val marker: OwnPromptMarker = OwnPromptMarker { SystemClock.elapsedRealtime() },
-) : SecretHost {
+) : SecretHost, PhraseHost {
   private val keys = KeystoreKeys(context)
   private val files = FileBlobs(File(context.noBackupFilesDir, "vigil"))
   private val wrapper by lazy { keys.wrapper() }
@@ -325,6 +337,41 @@ class SignerController(
     } finally {
       unregister()
       onMain { picker.dismiss() }
+    }
+  }
+
+  // The phrase typed on the import page ------------------------------------------------------
+
+  private var phraseSource: PhraseSource? = null
+
+  override val lookup: WordLookup
+    get() = words
+
+  override fun attachPhrase(source: PhraseSource) {
+    phraseSource = source
+  }
+
+  override fun detachPhrase(source: PhraseSource) {
+    if (phraseSource === source) phraseSource = null
+  }
+
+  /**
+   * Takes the words typed on the page as a seed. A phrase whose checksum fails is shown as such in
+   * the field itself; JavaScript only learns that it was not accepted, never which word.
+   */
+  suspend fun importPhrase(): PhraseImport = flow.withLock {
+    val source = phraseSource ?: return@withLock PhraseImport.Cancelled
+    val packed = source.takePacked() ?: return@withLock PhraseImport.Cancelled
+    try {
+      val handle = remember(core.seedFromWordIndices(packed))
+      source.wipe()
+      PhraseImport.Imported(handle)
+    } catch (failure: KeyFailure) {
+      if (failure.code != KeyFailureCode.InvalidChecksum && failure.code != KeyFailureCode.InvalidWordCount) throw failure
+      source.showChecksumError()
+      PhraseImport.Invalid
+    } finally {
+      packed.wipe()
     }
   }
 
