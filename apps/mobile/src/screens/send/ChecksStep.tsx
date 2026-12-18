@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Disclosure } from '../../components/Disclosure';
@@ -11,9 +10,9 @@ import { Enter } from '../../components/Enter';
 import { GuardianMark } from '../../components/GuardianMark';
 import { HoldButton } from '../../components/HoldButton';
 import { haptic } from '../../components/haptics';
-import { Icon } from '../../components/Icon';
+import { Icon, type IconName } from '../../components/Icon';
 import { ProgressLine } from '../../components/ProgressLine';
-import { RiskBadge, type RiskLevel } from '../../components/RiskBadge';
+import type { RiskLevel } from '../../components/RiskBadge';
 import { Row } from '../../components/Row';
 import { tokenLogoSizeSmall } from '../../components/metrics';
 import { TokenAvatar } from '../../components/TokenAvatar';
@@ -42,11 +41,15 @@ export interface ChecksSummary {
   /** The address-book or typed name, shown only because the person gave it. */
   recipientName: string | null;
   address: string;
+  /** The wallet the money leaves from, shown as the kit's first row. */
+  from: { name: string; address: string };
   networkName: string;
   fee: NetworkFeeText;
   /** Everything below sits behind Details. */
   technical: {
     chainId: number;
+    /** Read from the chain by the prepare step, never from app state. */
+    nonce: number;
     gasLimit: string;
     maxPrice: string;
     contract: string | null;
@@ -81,23 +84,23 @@ function levelOf(view: ChecksView): RiskLevel {
   return 'caution';
 }
 
-function badgeLabel(view: ChecksView): string {
-  if (view.kind === 'blocked') return sendCopy.checks.blockedTitle;
-  if (view.kind === 'result' && view.outcome === 'safe') return sendCopy.checks.safe;
-  return sendCopy.checks.caution;
-}
-
-function GasMark() {
+function RowMark({ icon }: { icon: IconName }) {
   return (
     <View
       style={styles.gas}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <Icon name="gas" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+      <Icon name={icon} size={theme.size['icon-sm']} color={theme.color.text.primary} />
     </View>
   );
 }
+
+// Block times of the networks Vigil supports; the kit words the arrival as a rough figure.
+const slowChains: ReadonlySet<number> = new Set([1, 11155111]);
+const arrivalSeconds = (chainId: number): number => (slowChains.has(chainId) ? 12 : 2);
+
+const shorten = (address: string): string => `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -176,13 +179,7 @@ export function ChecksStep({
             {stuck ? sendCopy.checks.stuck : sendCopy.checks.scanning(sources)}
           </AppText>
         </View>
-      ) : (
-        <Enter>
-          <View style={styles.badge}>
-            <RiskBadge level={level} label={badgeLabel(view)} />
-          </View>
-        </Enter>
-      )}
+      ) : null}
       {scanning ? (
         <ProgressLine
           phase={phase}
@@ -196,15 +193,29 @@ export function ChecksStep({
         />
       ) : null}
 
+      {outcome === 'unavailable' ? (
+        <Banner
+          variant="warning"
+          title={sendCopy.checks.unavailableTitle}
+          message={sendCopy.checks.unavailableBody}
+          testID="checks-unavailable"
+        />
+      ) : null}
+
       <Enter index={1}>
         <View style={styles.card} testID="checks-card">
           <Row
             variant="transaction"
             dense
+            title={sendCopy.checks.from}
+            subtitle={`${summary.from.name} \u00b7 ${shorten(summary.from.address)}`}
+            leading={<RowMark icon="wallet" />}
+          />
+          <Row
+            variant="transaction"
+            dense
             title={sendCopy.checks.youSend}
-            {...(summary.recipientName === null
-              ? {}
-              : { subtitle: sendCopy.checks.receives(summary.recipientName) })}
+            subtitle={sendCopy.checks.to(summary.recipientName, shorten(summary.address))}
             leading={
               <TokenAvatar
                 size="sm"
@@ -219,16 +230,11 @@ export function ChecksStep({
             value={`−${summary.amount}`}
             {...(summary.fiat === null ? {} : { subValue: summary.fiat })}
           />
-          <View style={styles.recipient} testID="checks-recipient">
-            <AppText variant="subhead" color="secondary">
-              {sendCopy.checks.recipient}
-            </AppText>
-            <AddressText address={summary.address} />
-          </View>
           <Row
             variant="transaction"
             dense
             title={sendCopy.checks.network}
+            subtitle={sendCopy.checks.arrives(arrivalSeconds(summary.technical.chainId))}
             leading={
               <TokenAvatar
                 size="sm"
@@ -243,7 +249,7 @@ export function ChecksStep({
             dense
             title={sendCopy.checks.fee}
             subtitle={sendCopy.checks.feePaidTo(summary.networkName)}
-            leading={<GasMark />}
+            leading={<RowMark icon="gas" />}
             value={sendCopy.checks.feeValue(summary.fee.headline)}
             subValue={summary.fee.exact}
           />
@@ -252,13 +258,14 @@ export function ChecksStep({
 
       {view.kind === 'blocked' ? null : (
         <Disclosure label={sendCopy.checks.details}>
-          <Fact
-            label={sendCopy.checks.network}
-            value={`${summary.networkName} · ${String(summary.technical.chainId)}`}
-          />
-          <Fact label={sendCopy.checks.fee} value={summary.fee.exact} />
           <Fact label={sendCopy.checks.gasLimit} value={summary.technical.gasLimit} />
           <Fact label={sendCopy.checks.maxPrice} value={summary.technical.maxPrice} />
+          <Fact
+            label={sendCopy.checks.nonce}
+            value={sendCopy.checks.nonceValue(summary.technical.nonce)}
+          />
+          <Fact label={sendCopy.checks.chainId} value={String(summary.technical.chainId)} />
+          <Fact label={sendCopy.checks.recipient} value={summary.address} />
           {summary.technical.contract === null ? null : (
             <Fact label={sendCopy.checks.contract} value={summary.technical.contract} />
           )}
@@ -273,7 +280,7 @@ export function ChecksStep({
             value={
               outcome === 'unavailable'
                 ? sendCopy.checks.checkSimulatedNo
-                : sendCopy.checks.checkSimulatedOk
+                : sendCopy.checks.checkSimulatedOk(summary.symbol)
             }
             mark={marks[0] ?? 'ok'}
             resolved={!scanning}
@@ -295,7 +302,11 @@ export function ChecksStep({
             landed={landed > 1}
           />
           <CheckLine
-            label={sendCopy.checks.checkTransfer}
+            label={
+              summary.plainTransfer
+                ? sendCopy.checks.checkTransfer
+                : sendCopy.checks.checkTransferCalls
+            }
             value={
               summary.plainTransfer
                 ? sendCopy.checks.checkTransferPlain
@@ -308,15 +319,6 @@ export function ChecksStep({
           />
         </View>
       )}
-
-      {outcome === 'unavailable' ? (
-        <Banner
-          variant="warning"
-          title={sendCopy.checks.unavailableTitle}
-          message={sendCopy.checks.unavailableBody}
-          testID="checks-unavailable"
-        />
-      ) : null}
 
       {outcome === 'caution' && reasons.length > 0 ? (
         <View
@@ -334,11 +336,12 @@ export function ChecksStep({
 
       {view.kind === 'blocked' ? (
         <View style={styles.blocked} testID="checks-blocked">
-          <Banner variant="danger" title={sendCopy.checks.blockedTitle} message={view.reason} />
-          <AppText variant="headline">{sendCopy.checks.whatToDo}</AppText>
-          <AppText variant="body" color="secondary">
-            {sendCopy.checks.blockedAdvice}
-          </AppText>
+          <Banner
+            variant="danger"
+            icon="blocked"
+            title={sendCopy.checks.blockedTitle}
+            message={view.reason}
+          />
         </View>
       ) : null}
 
@@ -378,14 +381,12 @@ const styles = StyleSheet.create({
     gap: theme.space['2.5'],
     justifyContent: 'center',
   },
-  badge: { alignItems: 'center' },
   card: {
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.tile,
     paddingHorizontal: theme.space['4'],
     paddingVertical: theme.space['1.5'],
   },
-  recipient: { gap: theme.space['1'], paddingVertical: theme.space['2'] },
   gas: {
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-2'],

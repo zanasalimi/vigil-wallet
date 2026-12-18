@@ -26,6 +26,7 @@ const summary: ChecksSummary = {
   fiat: null,
   recipientName: 'Ana',
   address: '0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F',
+  from: { name: 'Main', address: '0x8F3a91C2d1e07Bb4c2a9F0e11D3c0000004e2B00' },
   networkName: 'Sepolia',
   fee: {
     headline: 'about $0.03',
@@ -34,6 +35,7 @@ const summary: ChecksSummary = {
   },
   technical: {
     chainId: 11155111,
+    nonce: 41,
     gasLimit: '21,000',
     maxPrice: '1.2 gwei',
     contract: null,
@@ -67,13 +69,15 @@ function setup(props: Partial<ChecksStepProps> = {}) {
 }
 
 describe('ChecksStep results', () => {
-  it('says Looks safe, shows what is sent and to whom in full, and signs with a white hold', async () => {
+  it('shows what is sent and to whom in full, and signs with a white hold', async () => {
     const { view, handlers } = setup();
     await render(view);
-    expect(screen.getByText('Looks safe')).toBeOnTheScreen();
+    expect(screen.queryByTestId('risk-badge')).toBeNull();
     expect(screen.getByText('−0.25 ETH')).toBeOnTheScreen();
-    expect(screen.getByText('Ana receives')).toBeOnTheScreen();
-    expect(screen.getByTestId('checks-recipient')).toBeOnTheScreen();
+    expect(screen.getByText('to Ana \u00b7 0x71C9\u20268a3F')).toBeOnTheScreen();
+    expect(screen.getByText('From')).toBeOnTheScreen();
+    expect(screen.getByText('Main \u00b7 0x8F3a\u20262B00')).toBeOnTheScreen();
+    expect(screen.getByText('Arrives in about 12 seconds')).toBeOnTheScreen();
     const card = StyleSheet.flatten(screen.getByTestId('checks-card').props['style']) as {
       borderRadius: number;
     };
@@ -92,8 +96,11 @@ describe('ChecksStep results', () => {
     expect(screen.queryByText(/gwei/)).toBeNull();
     expect(screen.queryByText('0x02f86a')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.getByText('Sepolia · 11155111')).toBeOnTheScreen();
+    expect(screen.getByText('11155111')).toBeOnTheScreen();
+    expect(screen.getByText('Max fee per unit of gas')).toBeOnTheScreen();
+    expect(screen.getByText('41 \u00b7 read from the chain')).toBeOnTheScreen();
     expect(screen.getByText('1.2 gwei')).toBeOnTheScreen();
+    expect(screen.getByText('0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F')).toBeOnTheScreen();
     expect(screen.getByText('0x02f86a')).toBeOnTheScreen();
   });
 
@@ -102,7 +109,6 @@ describe('ChecksStep results', () => {
       setup({ view: { kind: 'result', outcome: 'caution' }, cautions: ['recipient_is_contract'] })
         .view,
     );
-    expect(screen.getByText('Check this')).toBeOnTheScreen();
     expect(screen.getByTestId('checks-reasons')).toBeOnTheScreen();
     expect(screen.getByTestId('checks-hold')).toBeOnTheScreen();
     expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
@@ -117,11 +123,19 @@ describe('ChecksStep results', () => {
     expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
   });
 
-  it('shows Blocked with a reason and what to do, and no way to sign', async () => {
+  it('draws the unavailable state as the design does: banner first, a warn check, no badge', async () => {
+    await render(setup({ view: { kind: 'result', outcome: 'unavailable' } }).view);
+    expect(screen.getByLabelText(/^Simulated, Couldn't simulate/)).toBeOnTheScreen();
+    expect(screen.queryByTestId('risk-badge')).toBeNull();
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('checks-unavailable')).toBeLessThan(tree.indexOf('checks-card'));
+  });
+
+  it('shows the blocked banner with its reason and no way to sign', async () => {
     await render(setup({ view: { kind: 'blocked', reason: 'This looks like a drainer.' } }).view);
-    expect(screen.getAllByText('Blocked').length).toBeGreaterThan(0);
+    expect(screen.getByText('Signing is blocked')).toBeOnTheScreen();
     expect(screen.getByText('This looks like a drainer.')).toBeOnTheScreen();
-    expect(screen.getByText('What to do instead')).toBeOnTheScreen();
+    expect(screen.queryByText('What to do instead')).toBeNull();
     expect(screen.queryByTestId('checks-hold')).toBeNull();
     expect(screen.queryByText(/Hold to sign/)).toBeNull();
   });
@@ -199,17 +213,17 @@ describe('ChecksStep rows and check lines', () => {
     await render(setup({ view: { kind: 'scanning' } }).view);
     expect(screen.getByTestId('checks-list')).toBeOnTheScreen();
     expect(screen.getByLabelText('Simulated, checking')).toBeOnTheScreen();
-    expect(screen.queryByText('Answered')).toBeNull();
+    expect(screen.queryByText('Only this ETH leaves')).toBeNull();
     expect(screen.getAllByTestId('dots-scan', { includeHiddenElements: true })).toHaveLength(3);
   });
 
   it('lands each result in turn once the answer is in', async () => {
     await render(setup().view);
-    expect(screen.queryByText('Answered')).toBeNull();
+    expect(screen.queryByText('Only this ETH leaves')).toBeNull();
     await act(() => {
       jest.advanceTimersByTime(650);
     });
-    expect(screen.getByText('Answered')).toBeOnTheScreen();
+    expect(screen.getByText('Only this ETH leaves')).toBeOnTheScreen();
     expect(screen.queryByText('Sent here before')).toBeNull();
     await act(() => {
       jest.advanceTimersByTime(480);
@@ -225,7 +239,7 @@ describe('ChecksStep rows and check lines', () => {
 
   it('speaks every result as soon as the answer is in, whatever has landed on screen', async () => {
     await render(setup().view);
-    expect(screen.getByLabelText('Simulated, Answered')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Address, Sent here before')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Simulated, Only this ETH leaves')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Known address, Sent here before')).toBeOnTheScreen();
   });
 });

@@ -356,6 +356,7 @@ export function SendScreen({
           ?.name ??
         null,
       address: job.draft.recipient,
+      from: { name: account.name, address: account.address },
       networkName: chain.name,
       fee: networkFee({
         maxFee: prepared.maxTotalFee,
@@ -365,6 +366,7 @@ export function SendScreen({
       }),
       technical: {
         chainId: chain.id,
+        nonce: prepared.nonce,
         gasLimit: groupDigits(prepared.gasLimit.toString()),
         maxPrice: `${formatGwei(prepared.maxFeePerGas)} gwei`,
         contract: job.asset.token,

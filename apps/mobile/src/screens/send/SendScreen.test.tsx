@@ -326,7 +326,7 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await toChecks();
-    expect(screen.getByText('Looks safe')).toBeOnTheScreen();
+    expect(screen.getByText('You send')).toBeOnTheScreen();
     expect(wallet.signer.requests).toHaveLength(0);
     await confirmHold('checks-hold');
     await settle();
