@@ -1,5 +1,6 @@
 package app.vigil.signer.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,5 +19,12 @@ class PasteOnlyTest {
       android.R.id.textAssist, 0x01020041, 12345,
     )
     others.forEach { assertFalse("item $it", PasteOnly.keeps(it)) }
+  }
+
+  @Test
+  fun `items are hidden by position, so a repeated id cannot hide or keep the wrong one`() {
+    val paste = android.R.id.paste
+    assertEquals(listOf(1, 2, 4), PasteOnly.positionsToHide(listOf(paste, 7, 7, paste, 7)))
+    assertEquals(emptyList<Int>(), PasteOnly.positionsToHide(listOf(paste, android.R.id.pasteAsPlainText)))
   }
 }

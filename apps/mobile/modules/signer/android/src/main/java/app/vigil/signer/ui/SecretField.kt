@@ -951,10 +951,16 @@ private class RuleMark(context: Context) : View(context) {
 internal object PasteOnly {
   fun keeps(itemId: Int): Boolean = itemId == android.R.id.paste || itemId == android.R.id.pasteAsPlainText
 
+  /** Positions, not ids: other apps add entries and two of them can share an id. */
+  fun positionsToHide(ids: List<Int>): List<Int> = ids.indices.filter { !keeps(ids[it]) }
+
   fun strip(menu: Menu) {
-    for (index in menu.size() - 1 downTo 0) {
-      val item = menu.getItem(index)
-      if (!keeps(item.itemId)) menu.removeItem(item.itemId)
+    val ids = (0 until menu.size()).map { menu.getItem(it).itemId }
+    positionsToHide(ids).forEach { index ->
+      menu.getItem(index).apply {
+        isVisible = false
+        isEnabled = false
+      }
     }
   }
 }
