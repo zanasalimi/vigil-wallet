@@ -36,7 +36,7 @@ describe('filterTokens', () => {
 
 describe('tokenNetworks', () => {
   it('lists each network once, in the order its first token appears', () => {
-    expect(tokenNetworks([...rows, rows[0] as HomeRow])).toEqual([
+    expect(tokenNetworks([...rows, ...rows.slice(0, 1)])).toEqual([
       { id: 1, name: 'Ethereum' },
       { id: 8453, name: 'Base' },
       { id: 42161, name: 'Arbitrum' },
