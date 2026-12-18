@@ -1,5 +1,6 @@
 import { getAddress } from 'viem';
 
+import { signerAccount } from '../../test/fakes/wallets';
 import {
   adapterDeps,
   bookOf,
@@ -66,7 +67,7 @@ const book = bookOf(
   [pairingOf(), pairingOf({ id: successorId, peer: newGuardian, peerLabel: 'New phone' })],
   [vaultOf()],
 );
-const accounts = [{ signer: { kind: 'derived' as const, index: 1 }, address: testAccount.address }];
+const accounts = [signerAccount(1, testAccount.address)];
 
 function setup() {
   const calls: string[] = [];

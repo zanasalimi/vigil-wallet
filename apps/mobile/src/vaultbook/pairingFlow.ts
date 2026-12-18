@@ -10,7 +10,7 @@ import { receiptPollMs } from '../vaults/chainRead';
 import { checkSetup, startSetup } from '../vaults/setup';
 import type { CooldownHours } from '../vaults/types';
 import { usedOnChain, vaultChain, vaultPair } from './chain';
-import { heldVault, pickOwnerAccount } from './held';
+import { heldVault, ownerSigner, pickOwnerAccount } from './held';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure, signingFailure } from './failures';
 import { vaultChainId } from './network';
@@ -134,7 +134,7 @@ export function createPairingFlow(
       }
       const started = await deps.vault.pairBeginMain(
         sanitizeLabel(input.ownerName),
-        account.index,
+        account.walletId,
         {
           chainId: String(vaultChainId),
           cooldownSecs: input.hours * secondsPerHour,
@@ -308,6 +308,11 @@ export function createPairingFlow(
       stop('unknown');
       return;
     }
+    const owner = ownerSigner(pairing);
+    if (owner === null) {
+      stop('unknown');
+      return;
+    }
     const chain = vaultChain();
     const setupDeps = {
       access: deps.access,
@@ -318,7 +323,7 @@ export function createPairingFlow(
     const started = await startSetup(setupDeps, {
       chain,
       owner: getAddress(pairing.own),
-      signer: { kind: 'derived', index: pairing.key.index },
+      walletId: owner,
       guardian: getAddress(pairing.peer),
       cooldownHours: hours satisfies CooldownHours,
       salt,

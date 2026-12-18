@@ -124,7 +124,8 @@ export interface PairSettings {
 
 /** The key a pairing signs with: a wallet account, or one of the guardian keys (index null for the old one). */
 export type PairingKey =
-  { kind: 'account'; index: number } | { kind: 'guardian'; address: string; index: number | null };
+  | { kind: 'account'; index: number; walletId?: WalletId | null }
+  | { kind: 'guardian'; address: string; index: number | null };
 
 /** One pairing as the signer's book holds it. Public data; labels and names are untrusted text. */
 export interface BookPairing {
@@ -284,6 +285,8 @@ export interface Wallet {
   canSign: boolean;
   /** An owner pairing is keyed by it. */
   ownsVault: boolean;
+  /** The derivation index of a wallet from the recovery phrase; recovering a vault names its owner by it. */
+  accountIndex: number | null;
 }
 
 export type WalletsResult =
@@ -312,12 +315,10 @@ export type WalletFailure =
   | 'failed';
 
 export type CheckWalletNameResult =
-  | { status: 'ok'; name: string }
-  | { status: NameFailure | 'unreadable' | 'locked' | 'failed' };
+  { status: 'ok'; name: string } | { status: NameFailure | 'unreadable' | 'locked' | 'failed' };
 export type AddWalletResult = { status: 'added'; wallet: Wallet } | { status: WalletFailure };
 export type RenameWalletResult =
-  | { status: 'renamed' }
-  | { status: NameFailure | 'unknown' | 'unreadable' | 'locked' | 'failed' };
+  { status: 'renamed' } | { status: NameFailure | 'unknown' | 'unreadable' | 'locked' | 'failed' };
 export type RemoveWalletResult =
   | 'removed'
   | 'owns_vault'
@@ -336,10 +337,11 @@ export type DiscoverWalletsResult =
 export type ImportHandle = string & { readonly __import: unique symbol };
 export type ImportKeyBeginResult =
   | { status: 'ready'; handle: ImportHandle; address: string }
-  | { status: 'cancelled' | 'invalid' | 'key_held' | 'watch_exists' | 'full' | 'locked' | 'failed' };
+  | {
+      status: 'cancelled' | 'invalid' | 'key_held' | 'watch_exists' | 'full' | 'locked' | 'failed';
+    };
 export type ImportKeyCommitResult =
-  | { status: 'added'; wallet: Wallet }
-  | { status: WalletFailure | 'expired' };
+  { status: 'added'; wallet: Wallet } | { status: WalletFailure | 'expired' };
 
 /** Sent after every stored change to the wallet list. `dropped` holds a wallet that became the guardian key. */
 export interface WalletsChanged {
@@ -504,7 +506,10 @@ export type RestoreResult =
 /** The one event the module sends to the app itself; the field's events go to the field. */
 interface NativeEvents {
   addListener(event: 'onDeviceLock', listener: () => void): { remove(): void };
-  addListener(event: 'onWalletsChanged', listener: (event: WalletsChanged) => void): { remove(): void };
+  addListener(
+    event: 'onWalletsChanged',
+    listener: (event: WalletsChanged) => void,
+  ): { remove(): void };
 }
 
 interface SignerModule {
@@ -937,7 +942,10 @@ export function wallets(): Promise<WalletsResult> {
   return signer().wallets();
 }
 
-export function checkWalletName(name: string, renaming: WalletId | null): Promise<CheckWalletNameResult> {
+export function checkWalletName(
+  name: string,
+  renaming: WalletId | null,
+): Promise<CheckWalletNameResult> {
   return signer().checkWalletName(name, renaming);
 }
 
@@ -973,7 +981,10 @@ export function importKeyBegin(): Promise<ImportKeyBeginResult> {
   return signer().importKeyBegin();
 }
 
-export function importKeyCommit(handle: ImportHandle, name: string): Promise<ImportKeyCommitResult> {
+export function importKeyCommit(
+  handle: ImportHandle,
+  name: string,
+): Promise<ImportKeyCommitResult> {
   return signer().importKeyCommit(handle, name);
 }
 

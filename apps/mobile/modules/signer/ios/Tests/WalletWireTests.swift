@@ -12,16 +12,18 @@ final class WalletWireTests: XCTestCase {
   func testAWalletCarriesOnlyWhatTheAppMaySee() {
     let wire = WalletWire.wallet(imported)
 
-    XCTAssertEqual(Set(wire.keys), ["id", "kind", "name", "address", "canSign", "ownsVault"])
+    XCTAssertEqual(Set(wire.keys), ["id", "kind", "name", "address", "canSign", "ownsVault", "accountIndex"])
     XCTAssertEqual(wire["kind"] as? String, "imported")
     XCTAssertEqual(wire["id"] as? Int, 4_000_000_000)
     XCTAssertFalse(wire.values.contains { $0 is Data })
   }
 
-  func testNeitherTheDerivationIndexNorTheKeySlotReachesTheApp() {
+  func testTheKeySlotNeverReachesTheAppAndTheAccountIndexOnlyForAPhraseWallet() {
     XCTAssertNil(WalletWire.wallet(imported)["slot"])
     XCTAssertNil(WalletWire.wallet(derived)["index"])
     XCTAssertEqual(WalletWire.wallet(derived)["ownsVault"] as? Bool, true)
+    XCTAssertEqual(WalletWire.wallet(derived)["accountIndex"] as? Int, 7)
+    XCTAssertNil(WalletWire.wallet(imported)["accountIndex"] as? Int)
   }
 
   func testTheThreeOutcomesOfTheWalletsCallKeepTheirShape() {

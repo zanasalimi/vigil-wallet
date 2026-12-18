@@ -181,7 +181,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const sent = await sendVaultOperation(opDeps(), {
       chain: vaultChain(),
       config: held.config,
-      signer,
+      walletId: signer,
       operation: { kind: 'execute', item },
     });
     const settled = await settle(sent);
@@ -244,7 +244,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const sent = await sendVaultOperation(opDeps(), {
       chain: vaultChain(),
       config: held.config,
-      signer,
+      walletId: signer,
       operation: { kind: 'queue', item },
     });
     if (sent.kind === 'sent' && sent.itemHash !== null) {
@@ -289,7 +289,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       operation: 'call',
       nonce,
     };
-    const signed = await deps.vaultSigner.signSafeTx({ signer, tx });
+    const signed = await deps.vaultSigner.signSafeTx({ walletId: signer, tx });
     if (signed.kind !== 'signed') return fail(signingFailure(signed));
     const request = await deps.vault.pairRelease(
       String(vaultChainId),
@@ -342,7 +342,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const sent = await sendCall(opDeps(), {
       chain: vaultChain(),
       from: config.owner,
-      signer,
+      walletId: signer,
       call,
     });
     const settled = await settle(sent);
@@ -365,7 +365,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       return {
         held,
         from: account.address,
-        signer: { kind: 'derived', index: account.index },
+        signer: account.walletId,
         to: held.config.guardian,
       };
     }
@@ -432,14 +432,14 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
         ? await sendTopUp(opDeps(), {
             chain,
             from: ends.from,
-            signer: ends.signer,
+            walletId: ends.signer,
             guardian: ends.to,
             amount: value,
           })
         : await sendCall(opDeps(), {
             chain,
             from: ends.from,
-            signer: ends.signer,
+            walletId: ends.signer,
             call: { to: ends.to, value, data: '0x' },
           });
     const settled = await settle(sent);

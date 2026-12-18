@@ -15,7 +15,7 @@ import type { RiskSubject, SubjectRequest } from './riskSubjects';
 import { signedRiskVerdicts } from './riskVerdicts';
 import type { DappSigning, MessageOutcome, Permit2Answer } from './native';
 import type { SigningPrompts } from './prompts';
-import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './signer';
+import type { ClientCaution, SigningAsset, SigningVerdict, WalletId } from './signer';
 import { readTokenDecimals } from './tokenDecimals';
 import type {
   ReadRetry,
@@ -151,10 +151,10 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
   const { signing, access, prompts } = deps;
   const assetsOn = (chainId: number): readonly SigningAsset[] => deps.knownAssets?.(chainId) ?? [];
 
-  async function signerFor(account: string): Promise<SignerRef | null> {
+  async function signerFor(account: string): Promise<WalletId | null> {
     if (!isAddress(account, { strict: false })) return null;
     const held = await signing.accounts();
-    return held.find((entry) => isAddressEqual(entry.address, account))?.signer ?? null;
+    return held.find((entry) => isAddressEqual(entry.address, account))?.walletId ?? null;
   }
 
   /** Sends nothing if a proxy the simulation saw now points somewhere else. */
@@ -380,7 +380,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           unsignedTransaction: unsigned,
           cautions: [...cautions],
           requester: input.requester,
-          signer,
+          walletId: signer,
           verdicts,
         });
         break;
@@ -415,7 +415,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       if (withdrawn(input.signal)) return refused;
       input.onSheet?.();
       const outcome = await signing.signMessage({
-        signer,
+        walletId: signer,
         chainId: input.chainId,
         messageHex: input.messageHex,
         requester: input.requester,
@@ -453,7 +453,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       for (;;) {
         if (withdrawn(input.signal)) return refused;
         outcome = await signing.signTypedData({
-          signer,
+          walletId: signer,
           chainId: input.chainId,
           json: input.json,
           requester: input.requester,

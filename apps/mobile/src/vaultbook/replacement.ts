@@ -95,7 +95,7 @@ export function createReplacement(
     // The signer builds the replacement from its book and signs that same transaction, so this phone uses what
     // comes back; building it here too would draw another salt and the signature would not fit.
     const signed = await deps.vaultSigner.signReplaceGuardian({
-      signer,
+      walletId: signer,
       config,
       owners: lists.owners,
       modules: lists.modules,
@@ -190,7 +190,7 @@ export function createReplacement(
         risk: deps.backend.risk,
         riskSubjects: coreRiskSubjects,
       },
-      { chain: vaultChain(), from: config.owner, signer, call },
+      { chain: vaultChain(), from: config.owner, walletId: signer, call },
     );
     if (sent.kind !== 'sent') return fail(sendFailure(sent));
     const look = await awaitReceipt(pair, sent.hash, confirmAttempts, sleep);

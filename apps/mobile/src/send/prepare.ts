@@ -44,7 +44,7 @@ export interface PreparedSend {
   unsignedTransaction: Hex;
   cautions: readonly ClientCaution[];
   /** What the native sheet needs besides the signer, which the caller adds. */
-  request: Omit<TransactionRequest, 'signer'>;
+  request: Omit<TransactionRequest, 'walletId'>;
 }
 
 export type PrepareFailure =

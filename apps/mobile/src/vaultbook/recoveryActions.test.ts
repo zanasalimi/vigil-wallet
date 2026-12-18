@@ -1,4 +1,5 @@
 import { markPhraseChecked, saveVault, type PersonaData } from '../store/persona';
+import { signerAccount } from '../../test/fakes/wallets';
 import {
   adapterDeps,
   adapterReader,
@@ -55,9 +56,7 @@ function setup(extra: Partial<AdapterDeps['vault']> = {}, book = bookOf()) {
     book,
     vault: { guardianKeyAddresses: () => Promise.resolve([guardianKey, ownerKey]), ...extra },
     deps: {
-      signer: fakeSigner({ kind: 'unavailable' }, [
-        { signer: { kind: 'derived', index: 2 }, address: testAccount.address },
-      ]),
+      signer: fakeSigner({ kind: 'unavailable' }, [signerAccount(2, testAccount.address)]),
     },
   });
   return { deps, changed, actions: createRecoveryActions(deps, { changed }) };

@@ -30,7 +30,7 @@ export function approvalsController(
   if (existing !== undefined) return existing;
   const created = createApprovalsController({
     account: account.address,
-    signerRef: account.signer,
+    walletId: account.walletId,
     chains: () => enabledChains(wallet.settings.get()),
     access: wallet.access,
     fetchPage: (query) => wallet.backend.approvals(query),

@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith } from '../../test/fakes/services';
@@ -83,7 +84,7 @@ function deps(options: {
   };
 }
 
-const base = { chain, config, signer: { kind: 'derived', index: 0 } as const };
+const base = { chain, config, walletId: walletIdOf(0) };
 
 describe('sendVaultOperation', () => {
   it('sends the core-built queue call to the delay module and returns the item hash', async () => {
@@ -152,7 +153,7 @@ describe('sendTopUp', () => {
     const result = await sendTopUp(d, {
       chain,
       from: owner,
-      signer: base.signer,
+      walletId: base.walletId,
       guardian,
       amount: 7n,
     });
@@ -168,7 +169,7 @@ describe('sendGuardianCancel', () => {
     const result = await sendGuardianCancel(d, {
       chain,
       from: guardian,
-      signer: base.signer,
+      walletId: base.walletId,
       call: { to: canceller, data: '0xc0de', value: 0n },
     });
     expect(result.kind).toBe('sent');
@@ -189,7 +190,7 @@ describe('sendGuardianCancel', () => {
     await sendGuardianCancel(d, {
       chain,
       from: guardian,
-      signer: base.signer,
+      walletId: base.walletId,
       call: { to: config.canceller, data: '0xc0de', value: 0n },
     });
     expect(queries).toEqual([guardian]);
@@ -204,7 +205,7 @@ describe('sendGuardianCancel', () => {
     const result = await sendGuardianCancel(d, {
       chain,
       from: guardian,
-      signer: base.signer,
+      walletId: base.walletId,
       call: { to: config.canceller, data: '0xc0de', value: 0n },
     });
     expect(result.kind).toBe('sent');

@@ -282,7 +282,7 @@ export function SendScreen({
     const input = {
       draft: job.draft,
       prepared: job.prepared,
-      signer: account.signer,
+      walletId: account.walletId,
       recipientName: job.recipientName,
       symbol: job.asset.symbol,
       decimals: job.asset.decimals,

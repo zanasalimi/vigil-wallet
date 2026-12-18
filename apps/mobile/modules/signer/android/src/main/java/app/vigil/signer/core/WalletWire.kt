@@ -18,6 +18,8 @@ object WalletWire {
       "address" to row.entry.address,
       "canSign" to row.entry.canSign,
       "ownsVault" to row.ownsVault,
+      // The derivation index of a wallet from the recovery phrase, which recovering a vault names its owner by.
+      "accountIndex" to (row.entry.kind as? WalletKindData.Derived)?.index?.toInt(),
     )
 
   fun result(result: WalletsResult): Map<String, Any?> =

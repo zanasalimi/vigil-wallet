@@ -1,5 +1,7 @@
 import { getAddress } from 'viem';
 
+import type { SignerAccount } from '../signing/signer';
+import { signerAccount } from '../../test/fakes/wallets';
 import type { PairFramesResult } from '../../modules/signer';
 import {
   adapterDeps,
@@ -53,7 +55,10 @@ async function untilFrame(flow: PairingFlow, frame: string): Promise<void> {
 
 const hooks = () => ({ changed: jest.fn() });
 
-function ownerVault(extra: Record<string, unknown> = {}) {
+function ownerVault(
+  extra: Record<string, unknown> = {},
+  held: readonly SignerAccount[] = [signerAccount(1, testAccount.address)],
+) {
   const calls: string[] = [];
   // The pairing only enters the book once the digits were compared.
   let paired = false;
@@ -91,10 +96,7 @@ function ownerVault(extra: Record<string, unknown> = {}) {
       ...extra,
     },
     deps: {
-      signer: fakeSigner({ kind: 'unavailable' }, [
-        { signer: { kind: 'derived', index: 0 }, address: testAccount.address },
-        { signer: { kind: 'derived', index: 1 }, address: testAccount.address },
-      ]),
+      signer: fakeSigner({ kind: 'unavailable' }, held),
     },
   });
   return { deps, calls };
@@ -135,7 +137,7 @@ describe('owner pairing', () => {
     );
     const invite = await until(flow, 'show');
     expect(invite).toMatchObject({ step: 'show', frame: 'invite', parts: [part(1, 1)] });
-    // Account 0 is reserved, so the vault takes the next account.
+    // The signer lists no wallet for the reserved account, so the vault takes the next one.
     expect(calls[0]).toBe(
       `begin:1:Ana:Savings:${JSON.stringify({ chainId: '84532', cooldownSecs: 172800, expirationSecs: 604800 })}`,
     );
@@ -178,7 +180,7 @@ describe('owner pairing', () => {
   });
 
   it('stops with "owned-full" when every wallet account is taken', async () => {
-    const { deps } = ownerVault({ reservedAccounts: () => Promise.resolve([0, 1]) });
+    const { deps } = ownerVault({}, [signerAccount(1, testAccount.address, { ownsVault: true })]);
     const flow = createPairingFlow(
       deps,
       { kind: 'owner', ownerName: 'Ana', vaultName: 'Savings', hours: 24 },

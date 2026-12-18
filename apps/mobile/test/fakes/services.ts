@@ -5,7 +5,7 @@ import { emptyPersona } from '../../src/store/persona';
 import { defaultSettings } from '../../src/wallet/settings';
 import type { PriceSnapshot } from '../../src/prices/prices';
 import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
-import type { SignerAccount } from '../../src/signing/signer';
+import type { SignerAccount, WalletId } from '../../src/signing/signer';
 import { createClipboardGuard } from '../../src/address/clipboard';
 import { noPendingNative } from '../../src/wallet/native';
 import { createAlertServices } from '../../src/alerts/services';
@@ -43,8 +43,12 @@ export const unavailableVaultSigner: VaultSigner = {
 };
 
 export const testAccount: SignerAccount = {
-  signer: { kind: 'derived', index: 0 },
+  walletId: 0 as WalletId,
   address: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+  name: 'Main',
+  kind: 'derived',
+  ownsVault: false,
+  accountIndex: 0,
 };
 
 const unavailablePrices: PriceClient = {

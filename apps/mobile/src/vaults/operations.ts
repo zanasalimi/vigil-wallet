@@ -12,7 +12,7 @@ import {
   type RiskLookup,
   type SubjectLookup,
 } from '../signing/riskVerdicts';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import type { VaultCore } from './core';
 import type { ItemFields, VaultConfig } from './types';
 
@@ -49,7 +49,7 @@ export type OperationResult =
 interface SendInput {
   chain: SupportedChain;
   from: Address;
-  signer: SignerRef;
+  walletId: WalletId;
   call: Call;
   plainRecipient: boolean;
 }
@@ -88,7 +88,7 @@ async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> 
   ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
-    signer: input.signer,
+    walletId: input.walletId,
     verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
@@ -107,7 +107,7 @@ export async function sendVaultOperation(
   input: {
     chain: SupportedChain;
     config: VaultConfig;
-    signer: SignerRef;
+    walletId: WalletId;
     operation: VaultOperation;
   },
 ): Promise<OperationResult> {
@@ -123,7 +123,7 @@ export async function sendVaultOperation(
   const result = await send(deps, {
     chain: input.chain,
     from: config.owner,
-    signer: input.signer,
+    walletId: input.walletId,
     call: built,
     plainRecipient: false,
   });
@@ -137,7 +137,7 @@ export async function sendVaultOperation(
  */
 export function sendGuardianCancel(
   deps: SendDeps,
-  input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
+  input: { chain: SupportedChain; from: Address; walletId: WalletId; call: Call },
 ): Promise<OperationResult> {
   return sendCall(deps, input);
 }
@@ -148,7 +148,7 @@ export function sendGuardianCancel(
  */
 export function sendCall(
   deps: SendDeps,
-  input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
+  input: { chain: SupportedChain; from: Address; walletId: WalletId; call: Call },
 ): Promise<OperationResult> {
   return send(deps, { ...input, plainRecipient: false });
 }
@@ -159,7 +159,7 @@ export function sendTopUp(
   input: {
     chain: SupportedChain;
     from: Address;
-    signer: SignerRef;
+    walletId: WalletId;
     guardian: Address;
     amount: bigint;
   },
@@ -167,7 +167,7 @@ export function sendTopUp(
   return send(deps, {
     chain: input.chain,
     from: input.from,
-    signer: input.signer,
+    walletId: input.walletId,
     call: { to: input.guardian, value: input.amount, data: '0x' },
     plainRecipient: true,
   });

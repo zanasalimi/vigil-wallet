@@ -64,7 +64,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -89,7 +89,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -113,7 +113,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -130,7 +130,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -149,7 +149,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -172,7 +172,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -188,7 +188,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -201,7 +201,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -219,7 +219,7 @@ describe('executeRevoke', () => {
       await executeRevoke(deps, {
         chain,
         from: testAccount.address,
-        signer: testAccount.signer,
+        walletId: testAccount.walletId,
         record,
         symbol: 'TKN',
       }),
@@ -235,7 +235,7 @@ describe('executeRevoke', () => {
       await executeRevoke(deps, {
         chain,
         from: testAccount.address,
-        signer: testAccount.signer,
+        walletId: testAccount.walletId,
         record,
         symbol: 'TKN',
       }),
@@ -253,7 +253,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -270,7 +270,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -289,7 +289,7 @@ describe('revoking a Permit2 grant', () => {
   const input = {
     chain,
     from: testAccount.address,
-    signer: testAccount.signer,
+    walletId: testAccount.walletId,
     record: permitRecord,
     symbol: 'TKN',
   };

@@ -1062,6 +1062,8 @@ final class SignerController: SecretHost, PhraseHost {
   /// What the book says this persona is paired with. Public data only.
   func pairings() throws -> BookView { try bookFlow().view() }
 
+  func walletOfAccount(_ index: UInt32) -> UInt32? { walletBook?.walletOfAccount(index) }
+
   /// `[0]` when wallet account 0 is kept as the guardian key of an older guardian install.
   func reservedAccounts() throws -> [Int] { try requireSession().reservesAccountZero() ? [0] : [] }
 

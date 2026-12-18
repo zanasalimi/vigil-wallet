@@ -4,7 +4,7 @@ import type { ScannedAllowance } from '../alerts/coreMatch';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import type { SignerRef } from '../signing/signer';
+import type { WalletId } from '../signing/signer';
 import { balanceKey, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
 import { findListedToken } from '../tokens/lists';
@@ -89,7 +89,7 @@ export interface ApprovalsController {
 
 export interface ApprovalsControllerDeps {
   account: Address;
-  signerRef: SignerRef;
+  walletId: WalletId;
   chains: () => readonly SupportedChain[];
   access: ChainAccess;
   fetchPage: (query: ApprovalsQuery) => Promise<ApprovalsResult>;
@@ -511,7 +511,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     try {
       const result = await executeRevoke(
         { access: deps.access, persona: deps.persona, nowMs: deps.nowMs, ...deps.revoke },
-        { chain, from: deps.account, signer: deps.signerRef, record, symbol: row.symbol },
+        { chain, from: deps.account, walletId: deps.walletId, record, symbol: row.symbol },
       );
       switch (result.kind) {
         case 'sent':

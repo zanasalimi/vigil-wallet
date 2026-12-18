@@ -1,4 +1,5 @@
 import { fakeReader } from '../../test/fakes/reader';
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeSigner } from '../../test/fakes/signer';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
@@ -53,7 +54,7 @@ function setup(broadcast: () => Promise<`0x${string}`>) {
   return { access, persona: createStore(emptyPersona) };
 }
 
-const signer = { kind: 'derived', index: 0 } as const;
+const signer = walletIdOf(0);
 
 describe('executeSend', () => {
   it('signs, broadcasts and records the send with its raw transaction', async () => {
@@ -61,11 +62,11 @@ describe('executeSend', () => {
     const fake = fakeSigner({ kind: 'signed', rawTransaction: raw });
     const result = await executeSend(
       { access, signer: fake, persona, nowMs: () => 5000 },
-      { draft, prepared, signer, recipientName: 'ali.eth', symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: 'ali.eth', symbol: 'ETH', decimals: 18 },
     );
     expect(result.kind).toBe('sent');
     expect(fake.requests[0]).toMatchObject({
-      signer,
+      walletId: signer,
       chainId: 11155111,
       cautions: ['address_lookalike'],
     });
@@ -102,7 +103,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared: { ...prepared, headBlock: 164n },
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -125,7 +126,7 @@ describe('executeSend', () => {
           nowMs: () => 0,
           verdict: () => Promise.resolve({ ok: false, reason: 'timeout' }),
         },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(result.kind).toBe('cancelled');
       expect(fake.requests[0]?.verdicts).toEqual([]);
@@ -142,7 +143,7 @@ describe('executeSend', () => {
           nowMs: () => 0,
           verdict: () => Promise.reject(new Error('boom')),
         },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(fake.requests[0]?.verdicts).toEqual([]);
     });
@@ -152,7 +153,7 @@ describe('executeSend', () => {
       const fake = fakeSigner({ kind: 'cancelled' });
       await executeSend(
         { access, signer: fake, persona, nowMs: () => 0 },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(fake.requests[0]?.verdicts).toEqual([]);
     });
@@ -178,7 +179,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared,
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -208,7 +209,7 @@ describe('executeSend', () => {
           },
           risk: () => Promise.reject(new Error('not asked')),
         },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(result.kind).toBe('cancelled');
       expect(fake.requests[0]?.verdicts).toEqual([]);
@@ -241,7 +242,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared: { ...prepared, headBlock: 164n },
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -277,7 +278,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared: { ...prepared, headBlock: 164n },
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -297,7 +298,7 @@ describe('executeSend', () => {
     const { access, persona } = setup(broadcast);
     const result = await executeSend(
       { access, signer: fakeSigner(outcome), persona, nowMs: () => 0 },
-      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
     );
     expect(result.kind).toBe(kind);
     expect(broadcast).not.toHaveBeenCalled();
@@ -313,7 +314,7 @@ describe('executeSend', () => {
         persona,
         nowMs: () => 0,
       },
-      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
     );
     expect(result).toEqual({ kind: 'broadcast-failed', reason: 'slot-used' });
     expect(persona.get().sent).toHaveLength(0);
@@ -358,7 +359,7 @@ describe('executeSend before broadcast', () => {
             implementations: [{ proxy, implementation: before }],
           }),
       },
-      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
     );
     expect(broadcasts).toEqual([]);
     expect(result.kind).not.toBe('sent');
@@ -366,7 +367,14 @@ describe('executeSend before broadcast', () => {
 });
 
 describe('signSend and broadcastSend', () => {
-  const input = { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 };
+  const input = {
+    draft,
+    prepared,
+    walletId: signer,
+    recipientName: null,
+    symbol: 'ETH',
+    decimals: 18,
+  };
 
   it('signs without broadcasting or recording anything', async () => {
     const { access, persona } = setup(() => Promise.reject(new Error('must not broadcast')));

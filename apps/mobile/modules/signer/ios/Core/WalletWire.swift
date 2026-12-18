@@ -10,10 +10,13 @@ enum WalletWire {
     case .imported: kind = "imported"
     case .watch: kind = "watch"
     }
-    return [
+    var map: [String: Any] = [
       "id": Int(row.entry.id), "kind": kind, "name": row.entry.name, "address": row.entry.address,
       "canSign": row.entry.canSign, "ownsVault": row.ownsVault,
     ]
+    // The derivation index of a wallet from the recovery phrase, which recovering a vault names its owner by.
+    if case let .derived(index) = row.entry.kind { map["accountIndex"] = Int(index) }
+    return map
   }
 
   static func result(_ result: WalletsResult) -> [String: Any] {

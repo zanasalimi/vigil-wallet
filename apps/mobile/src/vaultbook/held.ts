@@ -1,7 +1,7 @@
 import type { Address } from 'viem';
 
 import type { BookPairing } from '../../modules/signer';
-import type { SignerRef } from '../signing/signer';
+import type { WalletId } from '../signing/signer';
 import type { VaultConfig } from '../vaults/types';
 import type { AdapterDeps } from './deps';
 import { vaultAt, vaultConfigOf, type HeldVault } from './signerBook';
@@ -25,53 +25,34 @@ export async function heldVault(
   return { ...found, config: vaultConfigOf(found.vault, found.pairing) };
 }
 
-/** The wallet account that owns the vault, which signs and pays for everything the owner does. */
-export function ownerSigner(pairing: BookPairing): SignerRef | null {
-  return pairing.key.kind === 'account' ? { kind: 'derived', index: pairing.key.index } : null;
+/** The wallet that owns the vault, which signs and pays for everything the owner does. */
+export function ownerSigner(pairing: BookPairing): WalletId | null {
+  return pairing.key.kind === 'account' ? (pairing.key.walletId ?? null) : null;
 }
 
 export interface FreeAccount {
-  index: number;
+  walletId: WalletId;
   address: Address;
 }
 
 /**
- * The first wallet account no owned vault uses and the signer does not hold back, which the next
- * vault is made with. Null when the wallet has none left.
+ * The first wallet from the recovery phrase that owns no vault yet, which the next vault is made
+ * with. The signer lists only wallets it can use, so a reserved account never appears. Null when
+ * none is left.
  */
 export async function pickOwnerAccount(
-  deps: Pick<AdapterDeps, 'vault' | 'signer' | 'book'>,
+  deps: Pick<AdapterDeps, 'signer'>,
 ): Promise<FreeAccount | null> {
-  const [reserved, accounts, state] = await Promise.all([
-    deps.vault.reservedAccounts(),
-    deps.signer.accounts(),
-    deps.book.refresh(),
-  ]);
-  const used = new Set(
-    state.book.pairings.flatMap((pairing) =>
-      pairing.role === 'owner' && pairing.key.kind === 'account' ? [pairing.key.index] : [],
-    ),
-  );
-  for (const account of accounts) {
-    if (account.signer.kind !== 'derived') continue;
-    const { index } = account.signer;
-    if (!used.has(index) && !reserved.includes(index)) return { index, address: account.address };
-  }
-  return null;
+  const accounts = await deps.signer.accounts();
+  const free = accounts.find((account) => account.kind === 'derived' && !account.ownsVault);
+  return free === undefined ? null : { walletId: free.walletId, address: free.address };
 }
 
-/** The wallet account a guardian's fees come from and its leftovers return to: never one held back. */
+/** The wallet a guardian's fees come from and its leftovers return to. */
 export async function pickWalletAccount(
-  deps: Pick<AdapterDeps, 'vault' | 'signer'>,
+  deps: Pick<AdapterDeps, 'signer'>,
 ): Promise<FreeAccount | null> {
-  const [reserved, accounts] = await Promise.all([
-    deps.vault.reservedAccounts(),
-    deps.signer.accounts(),
-  ]);
-  for (const account of accounts) {
-    if (account.signer.kind === 'derived' && !reserved.includes(account.signer.index)) {
-      return { index: account.signer.index, address: account.address };
-    }
-  }
-  return null;
+  const accounts = await deps.signer.accounts();
+  const first = accounts.find((account) => account.kind === 'derived');
+  return first === undefined ? null : { walletId: first.walletId, address: first.address };
 }

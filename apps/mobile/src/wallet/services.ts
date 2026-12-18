@@ -3,7 +3,7 @@ import type { Address } from 'viem';
 
 import type { ChainAccess, ConnectivitySource } from '../rpc/access';
 import type { HistoryRange, HistoryResult, PriceResult, PriceSnapshot } from '../prices/prices';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder } from '../approvals/coreRevoke';
@@ -36,7 +36,7 @@ export interface PlatformServices {
 }
 
 export interface WalletAccount {
-  signer: SignerRef;
+  walletId: WalletId;
   address: Address;
   name: string;
 }

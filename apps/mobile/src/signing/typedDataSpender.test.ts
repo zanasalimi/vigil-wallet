@@ -1,5 +1,6 @@
 import { fakeReader } from '../../test/fakes/reader';
 
+import { signerAccount } from '../../test/fakes/wallets';
 import type { ChainAccess } from '../rpc/access';
 import type { NativeSigning, TypedDataRequest } from './native';
 import { createSigningService } from './service';
@@ -64,7 +65,7 @@ function noCodeAnywhere(): ChainAccess {
 function nativeRecording() {
   const requests: TypedDataRequest[] = [];
   const native: NativeSigning = {
-    accounts: () => Promise.resolve([{ signer: { kind: 'derived', index: 0 }, address: account }]),
+    accounts: () => Promise.resolve([signerAccount(0, account)]),
     requestSignature: () => Promise.resolve({ kind: 'cancelled' }),
     signMessage: () => Promise.resolve({ kind: 'cancelled' }),
     signSafeTx: () => Promise.resolve({ kind: 'cancelled' }),

@@ -180,7 +180,7 @@ class SignerModule : Module() {
     Function("ownPromptAgeMs") { controller.ownPromptAgeMs()?.toDouble() }
 
     // The book: what this persona is paired with and which vaults it pins. Public data only.
-    AsyncFunction("pairings") { pairOutcome { mapOf("status" to "ok", "book" to bookMap(controller.pairings())) } }
+    AsyncFunction("pairings") { pairOutcome { mapOf("status" to "ok", "book" to bookMap(controller.pairings(), controller::walletOfAccount)) } }
 
     AsyncFunction("bookHealth") { pairOutcome { mapOf("status" to controller.bookHealth()) } }
 
@@ -657,11 +657,12 @@ class SignerModule : Module() {
     "owner" to pin.owner,
   )
 
-  private fun pairingMap(pairing: BookPairing) = mapOf(
+  /** [walletOf] names the wallet behind an owner account, so the app can sign for the vault without account indexes. */
+  private fun pairingMap(pairing: BookPairing, walletOf: (UInt) -> UInt?) = mapOf(
     "id" to Encoding.toHex(pairing.id),
     "role" to pairing.role.wire,
     "key" to when (val key = pairing.key) {
-      is PairKeyRef.Account -> mapOf("kind" to "account", "index" to key.index.toInt())
+      is PairKeyRef.Account -> mapOf("kind" to "account", "index" to key.index.toInt(), "walletId" to walletOf(key.index)?.toLong())
       is PairKeyRef.Guardian -> mapOf(
         "kind" to "guardian",
         "address" to key.address,
@@ -679,8 +680,8 @@ class SignerModule : Module() {
     "restored" to pairing.restored,
   )
 
-  private fun bookMap(view: BookView) = mapOf(
-    "pairings" to view.pairings.map(::pairingMap),
+  private fun bookMap(view: BookView, walletOf: (UInt) -> UInt?) = mapOf(
+    "pairings" to view.pairings.map { pairingMap(it, walletOf) },
     "vaults" to view.vaults.map { vault ->
       mapOf(
         "pairingId" to Encoding.toHex(vault.pairing),
@@ -694,7 +695,7 @@ class SignerModule : Module() {
         "legacyKey" to vault.legacyKey,
       )
     },
-    "successors" to view.successors.map { mapOf("chainId" to it.vault.chainId.toString(), "safe" to it.vault.safe, "pairing" to pairingMap(it.pairing)) },
+    "successors" to view.successors.map { mapOf("chainId" to it.vault.chainId.toString(), "safe" to it.vault.safe, "pairing" to pairingMap(it.pairing, walletOf)) },
   )
 
   private fun guardianMap(outcome: GuardianOutcome): Map<String, Any?> =

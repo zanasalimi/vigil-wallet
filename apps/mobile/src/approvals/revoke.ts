@@ -11,7 +11,7 @@ import {
   type RiskLookup,
   type SubjectLookup,
 } from '../signing/riskVerdicts';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import { recordSend, type PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder, RevokeCallData } from './coreRevoke';
@@ -33,7 +33,7 @@ export interface RevokeDeps {
 export interface RevokeInput {
   chain: SupportedChain;
   from: Address;
-  signer: SignerRef;
+  walletId: WalletId;
   record: ApprovalRecord;
   /** The token's symbol, kept so the history can say what was revoked. */
   symbol: string;
@@ -101,7 +101,7 @@ export async function sendCall(
   ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
-    signer: input.signer,
+    walletId: input.walletId,
     verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;

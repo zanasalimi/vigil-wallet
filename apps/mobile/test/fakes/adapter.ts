@@ -1,4 +1,5 @@
 import type { BookPairing, BookVault, PairingBook } from '../../modules/signer';
+import { walletIdOf } from './wallets';
 import type { AdapterDeps } from '../../src/vaultbook/deps';
 import { createBookHandle } from '../../src/vaultbook/bookStore';
 import { emptyPersona } from '../../src/store/persona';
@@ -26,7 +27,7 @@ export function pairingOf(overrides: Partial<BookPairing> = {}): BookPairing {
   return {
     id: pairingA,
     role: 'owner',
-    key: { kind: 'account', index: 1 },
+    key: { kind: 'account', index: 1, walletId: walletIdOf(1) },
     own: ownerKey,
     peer: guardianKey,
     peerLabel: 'Sam phone',

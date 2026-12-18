@@ -6,7 +6,7 @@ import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import type { VaultSigner } from '../signing/native';
-import type { SignerRef } from '../signing/signer';
+import type { WalletId } from '../signing/signer';
 import { lookReceipt, verifyVault, type VaultVerification } from './chainRead';
 import { findCreationBlock } from './creationBlock';
 import type { PlanFailure, VaultCore } from './core';
@@ -23,7 +23,7 @@ export interface SetupDeps {
 export interface SetupInput {
   chain: SupportedChain;
   owner: Address;
-  signer: SignerRef;
+  walletId: WalletId;
   guardian: Address;
   cooldownHours: CooldownHours;
   /** The salt the guardian joined the vault with. A new vault makes its own when this is absent. */
@@ -87,7 +87,7 @@ export async function startSetup(
   if (balance.value < needed) return { kind: 'short-of-funds', shortfall: needed - balance.value };
 
   const outcome = await deps.signer.createVault({
-    signer: input.signer,
+    walletId: input.walletId,
     chainId: input.chain.id,
     owner: input.owner,
     guardian: input.guardian,

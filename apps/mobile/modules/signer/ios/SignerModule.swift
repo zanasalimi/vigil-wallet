@@ -76,11 +76,14 @@ private func safeTxMap(_ tx: SafeTxData) -> [String: Any] {
   ]
 }
 
-private func pairingMap(_ pairing: BookPairing) -> [String: Any] {
+/// `walletOf` names the wallet behind an owner account, so the app can sign for the vault without account indexes.
+private func pairingMap(_ pairing: BookPairing, _ walletOf: (UInt32) -> UInt32?) -> [String: Any] {
   let key: [String: Any]
   switch pairing.key {
   case let .account(index):
-    key = ["kind": "account", "index": Int(index)]
+    var map: [String: Any] = ["kind": "account", "index": Int(index)]
+    if let id = walletOf(index) { map["walletId"] = Int(id) }
+    key = map
   case let .guardian(guardianKey, address):
     var map: [String: Any] = ["kind": "guardian", "address": address]
     if case let .tree(index) = guardianKey { map["index"] = index }
@@ -94,9 +97,9 @@ private func pairingMap(_ pairing: BookPairing) -> [String: Any] {
   ]
 }
 
-private func bookMap(_ view: BookView) -> [String: Any] {
+private func bookMap(_ view: BookView, _ walletOf: (UInt32) -> UInt32?) -> [String: Any] {
   [
-    "pairings": view.pairings.map(pairingMap),
+    "pairings": view.pairings.map { pairingMap($0, walletOf) },
     "vaults": view.vaults.map { held -> [String: Any] in
       let state: [String: Any]
       switch held.state {
@@ -112,7 +115,7 @@ private func bookMap(_ view: BookView) -> [String: Any] {
     "successors": view.successors.map { successor -> [String: Any] in
       [
         "chainId": String(successor.vault.chainId), "safe": successor.vault.safe,
-        "pairing": pairingMap(successor.pairing),
+        "pairing": pairingMap(successor.pairing, walletOf),
       ]
     },
   ]
@@ -392,7 +395,7 @@ public class SignerModule: Module {
 
     // The book: what this persona is paired with and which vaults it pins. Public data only.
     AsyncFunction("pairings") { () -> [String: Any] in
-      try await self.pairCall { ["status": "ok", "book": bookMap(try $0.pairings())] }
+      try await self.pairCall { ["status": "ok", "book": bookMap(try $0.pairings(), $0.walletOfAccount)] }
     }
 
     AsyncFunction("bookHealth") { () -> [String: Any] in

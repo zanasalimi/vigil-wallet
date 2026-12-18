@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { supportedChains } from '../chains/chains';
@@ -90,7 +91,7 @@ function harness(options: {
 const input = {
   chain: baseSepolia,
   owner,
-  signer: { kind: 'derived', index: 0 } as const,
+  walletId: walletIdOf(0),
   guardian,
   cooldownHours: 24 as const,
 };
@@ -109,7 +110,7 @@ describe('startSetup', () => {
     expect(result.kind).toBe('sent');
     expect(created).toEqual([
       {
-        signer: input.signer,
+        walletId: input.walletId,
         chainId: 84532,
         owner,
         guardian,

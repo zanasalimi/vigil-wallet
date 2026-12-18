@@ -3,7 +3,7 @@ import type { Hex } from 'viem';
 import type { ChainAccess } from '../rpc/access';
 import { implementationChanged } from '../signing/implementation';
 import type { RiskLookup, SubjectLookup } from '../signing/riskVerdicts';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
 import { broadcastTransaction, type BroadcastFailure } from './broadcast';
@@ -27,7 +27,7 @@ export interface ExecuteDeps {
 export interface ExecuteInput {
   draft: SendDraft;
   prepared: PreparedSend;
-  signer: SignerRef;
+  walletId: WalletId;
   /** The ENS name the user typed, remembered after a successful send. */
   recipientName: string | null;
   symbol: string;
@@ -82,7 +82,7 @@ export async function signSend(deps: ExecuteDeps, input: ExecuteInput): Promise<
   const verdict = checks.verdict;
   const outcome = await deps.signer.requestSignature({
     ...input.prepared.request,
-    signer: input.signer,
+    walletId: input.walletId,
     verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...checks.riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;

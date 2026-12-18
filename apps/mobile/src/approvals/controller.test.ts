@@ -104,7 +104,7 @@ function build(
   const signer = fakeSigner({ kind: 'signed', rawTransaction: '0x02' }, [testAccount]);
   const deps: ApprovalsControllerDeps = {
     account: testAccount.address,
-    signerRef: testAccount.signer,
+    walletId: testAccount.walletId,
     chains: options.chains ?? (() => [chain]),
     access: accessWith([reader, reader]),
     fetchPage: (query) => {

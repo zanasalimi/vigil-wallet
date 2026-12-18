@@ -115,7 +115,7 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     const signed = await deps.vault.guardianSweep(
       String(vaultChainId),
       held.config.safe,
-      to.index,
+      to.walletId,
       priced.balance.toString(),
       priced.fee,
     );

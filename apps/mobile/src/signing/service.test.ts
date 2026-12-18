@@ -1,5 +1,6 @@
 import { encodeAbiParameters, encodeFunctionData, parseAbi, type Hex } from 'viem';
 
+import { signerAccount, walletIdOf } from '../../test/fakes/wallets';
 import { fakeReader } from '../../test/fakes/reader';
 
 import type { ChainAccess } from '../rpc/access';
@@ -47,7 +48,7 @@ const prepared = {
 function signing(overrides: Partial<DappSigning> = {}) {
   const requests: TransactionRequest[] = [];
   const native: DappSigning = {
-    accounts: () => Promise.resolve([{ signer: { kind: 'derived', index: 0 }, address: account }]),
+    accounts: () => Promise.resolve([signerAccount(0, account)]),
     requestSignature: (request) => {
       requests.push(request);
       return Promise.resolve({ kind: 'signed', rawTransaction: '0x02ab' });
@@ -91,7 +92,7 @@ describe('signing service, transactions', () => {
       }),
     );
     expect(requests[0]?.requester).toEqual(requester);
-    expect(requests[0]?.signer).toEqual({ kind: 'derived', index: 0 });
+    expect(requests[0]?.walletId).toEqual(walletIdOf(0));
   });
 
   it('starts the read before the sheet again when asked, and signs once', async () => {

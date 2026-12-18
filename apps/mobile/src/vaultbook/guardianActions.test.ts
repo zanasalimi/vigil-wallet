@@ -1,5 +1,6 @@
 import { getAddress, type Hex } from 'viem';
 
+import { signerAccount } from '../../test/fakes/wallets';
 import type { GuardianTxResult } from '../../modules/signer';
 import {
   adapterDeps,
@@ -39,10 +40,7 @@ const codeAt = jest.mocked(readHasCode);
 const listsOf = jest.mocked(readSafeLists);
 
 const word = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
-const accounts = [
-  { signer: { kind: 'derived' as const, index: 0 }, address: testAccount.address },
-  { signer: { kind: 'derived' as const, index: 1 }, address: testAccount.address },
-];
+const accounts = [signerAccount(1, testAccount.address)];
 
 function setup(
   options: {
@@ -225,7 +223,7 @@ describe('stopGuarding', () => {
       return Promise.resolve({ status: 'signed', signedTx: 'f8' });
     };
     expect(await actions.stopGuarding(pairingA)).toEqual({ ok: true, value: undefined });
-    // Account 0 is held back while the old guardian key lives there.
+    // The signer lists no wallet for the account held back while the old guardian key lives there.
     expect(sweeps).toEqual([`1:${(10n ** 18n).toString()}`]);
     expect(calls).toEqual(['forget']);
   });

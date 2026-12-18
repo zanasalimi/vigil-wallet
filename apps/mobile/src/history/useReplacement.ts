@@ -133,7 +133,7 @@ export function useReplacement({
       {
         draft,
         prepared,
-        signer: account.signer,
+        walletId: account.walletId,
         recipientName: null,
         symbol: local.symbol,
         decimals: local.decimals,
@@ -163,7 +163,7 @@ export function useReplacement({
           return;
       }
     });
-  }, [account.signer, entry, kind, level, local, onSent, view, wallet]);
+  }, [account.walletId, entry, kind, level, local, onSent, view, wallet]);
 
   return { view, level, setLevel, sending, problem, submit };
 }

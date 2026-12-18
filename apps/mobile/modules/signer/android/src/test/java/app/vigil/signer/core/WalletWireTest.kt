@@ -2,6 +2,7 @@ package app.vigil.signer.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,17 +13,18 @@ class WalletWireTest {
   @Test
   fun `a wallet carries only what the app may see`() {
     val wire = WalletWire.wallet(imported)
-    assertEquals(setOf("id", "kind", "name", "address", "canSign", "ownsVault"), wire.keys)
+    assertEquals(setOf("id", "kind", "name", "address", "canSign", "ownsVault", "accountIndex"), wire.keys)
     assertEquals("imported", wire["kind"])
     assertEquals(4_000_000_000L, wire["id"])
     assertFalse(wire.values.any { it is ByteArray })
   }
 
   @Test
-  fun `neither the derivation index nor the key slot reaches the app`() {
-    assertFalse(WalletWire.wallet(derived).toString().contains("7"))
+  fun `the key slot never reaches the app and the account index only for a phrase wallet`() {
     assertFalse(WalletWire.wallet(imported).containsKey("slot"))
     assertEquals(true, WalletWire.wallet(derived)["ownsVault"])
+    assertEquals(7, WalletWire.wallet(derived)["accountIndex"])
+    assertNull(WalletWire.wallet(imported)["accountIndex"])
   }
 
   @Test

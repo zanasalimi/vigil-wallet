@@ -1,4 +1,5 @@
 import { privateKeyToAccount } from 'viem/accounts';
+import { mainWallets, signerAccount, walletIdOf } from '../../test/fakes/wallets';
 import { getAddress, parseTransaction, type Hex } from 'viem';
 
 import type { SignContextInput, SignRequestInput, SignResult } from '../../modules/signer';
@@ -23,7 +24,7 @@ async function signedHex(source: Hex = unsigned): Promise<string> {
 }
 
 const request: TransactionRequest = {
-  signer: { kind: 'derived', index: 0 },
+  walletId: walletIdOf(0),
   chainId: 11155111,
   unsignedTransaction: unsigned,
   assets: [
@@ -49,7 +50,7 @@ function deps(results: SignResult[], overrides: Partial<NativeSigningDeps> = {})
   const captured: Captured[] = [];
   const queue = [...results];
   const native: NativeSigningDeps = {
-    address: () => Promise.resolve(key.address),
+    wallets: () => Promise.resolve(mainWallets(key.address)),
     isUnlocked: () => true,
     sign: (input, verdicts, context) => {
       captured.push({ request: input, verdicts, context });
@@ -63,13 +64,11 @@ function deps(results: SignResult[], overrides: Partial<NativeSigningDeps> = {})
 describe('native signing', () => {
   it('lists the derived account the native signer reports', async () => {
     const { native } = deps([]);
-    expect(await createNativeSigning(native).accounts()).toEqual([
-      { signer: { kind: 'derived', index: 0 }, address: key.address },
-    ]);
+    expect(await createNativeSigning(native).accounts()).toEqual([signerAccount(0, key.address)]);
   });
 
   it('lists no account when the signer is unavailable', async () => {
-    const { native } = deps([], { address: () => Promise.reject(new Error('locked')) });
+    const { native } = deps([], { wallets: () => Promise.reject(new Error('locked')) });
     expect(await createNativeSigning(native).accounts()).toEqual([]);
   });
 
@@ -80,7 +79,7 @@ describe('native signing', () => {
       {
         request: {
           kind: 'transaction',
-          signer: { kind: 'derived', index: 0 },
+          walletId: walletIdOf(0),
           chainId: '11155111',
           payload: unsigned.slice(2),
         },
@@ -206,7 +205,7 @@ describe('native signing', () => {
 
   describe('personal messages', () => {
     const message = {
-      signer: { kind: 'derived', index: 0 } as const,
+      walletId: walletIdOf(0),
       chainId: 11155111,
       messageHex: '68656c6c6f',
       requester: { kind: 'dapp', domain: 'app.example.org', verified: true } as const,
@@ -218,7 +217,7 @@ describe('native signing', () => {
       expect(outcome).toEqual({ kind: 'signed', signature: `0x${'ab'.repeat(65)}` });
       expect(captured[0]?.request).toEqual({
         kind: 'personal_message',
-        signer: { kind: 'derived', index: 0 },
+        walletId: walletIdOf(0),
         chainId: '11155111',
         payload: '68656c6c6f',
       });
@@ -289,7 +288,7 @@ describe('native typed data', () => {
   const json =
     '{"types":{"EIP712Domain":[]},"primaryType":"EIP712Domain","domain":{},"message":{}}';
   const typed = {
-    signer: { kind: 'derived', index: 0 },
+    walletId: walletIdOf(0),
     chainId: 11155111,
     json,
     requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
@@ -308,7 +307,7 @@ describe('native typed data', () => {
     await createNativeSigning(native).signTypedData(typed);
     expect(captured[0]?.request).toEqual({
       kind: 'typed_data',
-      signer: { kind: 'derived', index: 0 },
+      walletId: walletIdOf(0),
       chainId: '11155111',
       payload: Buffer.from(json, 'utf8').toString('hex'),
     });
@@ -366,7 +365,7 @@ describe('vault signing', () => {
   const guardian = '0x3333333333333333333333333333333333333333';
   const safe = '0x4444444444444444444444444444444444444444';
   const safeTx = {
-    signer: { kind: 'derived', index: 0 },
+    walletId: walletIdOf(0),
     tx: {
       chainId: 84532,
       safe,
@@ -385,7 +384,7 @@ describe('vault signing', () => {
     expect(outcome).toEqual({ kind: 'signed', signature: `0x${signature}` });
     expect(captured[0]?.request).toEqual({
       kind: 'safe_tx',
-      signer: { kind: 'derived', index: 0 },
+      walletId: walletIdOf(0),
       chainId: '84532',
       safeTx: {
         safe,
@@ -418,7 +417,7 @@ describe('vault signing', () => {
   });
 
   const create = {
-    signer: { kind: 'derived', index: 0 },
+    walletId: walletIdOf(0),
     chainId: 84532,
     owner,
     guardian,
@@ -444,7 +443,7 @@ describe('vault signing', () => {
     expect(outcome).toEqual({ kind: 'signed', rawTransaction: `0x${raw}` });
     expect(captured[0]?.request).toEqual({
       kind: 'vault_create',
-      signer: { kind: 'derived', index: 0 },
+      walletId: walletIdOf(0),
       chainId: '84532',
       vaultCreate: {
         owner,
@@ -511,7 +510,7 @@ describe('vault signing', () => {
       expirationSecs: 604_800,
     } as const;
     const request = {
-      signer: { kind: 'derived', index: 0 },
+      walletId: walletIdOf(0),
       config,
       owners: [owner, guardian],
       modules: [config.delay, config.canceller],

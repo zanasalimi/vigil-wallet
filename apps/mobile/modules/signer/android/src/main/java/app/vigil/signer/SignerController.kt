@@ -1158,6 +1158,8 @@ class SignerController(
   /** What the book says this persona is paired with. Public data only. */
   fun pairings(): BookView = bookFlow().view()
 
+  fun walletOfAccount(index: UInt): UInt? = walletBook?.walletOfAccount(index)
+
   /** `[0]` when wallet account 0 is kept as the guardian key of an older guardian install. */
   fun reservedAccounts(): List<Int> {
     val open = session ?: throw KeyFailure(KeyFailureCode.Locked)

@@ -111,7 +111,7 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     if (held) return { kind: 'none' };
     const own = accounts.find(
       (account) =>
-        account.signer.kind === 'derived' &&
+        account.kind === 'derived' &&
         facts.owners.some((owner) => isAddressEqual(owner, account.address)),
     );
     const guardian = guardianKeys.find((key) =>
@@ -137,7 +137,7 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     found.set(idOf(verified.safe), {
       input: {
         role,
-        account: own?.signer.kind === 'derived' ? own.signer.index : 0,
+        account: own?.accountIndex ?? 0,
         config: {
           safe: config.safe,
           delay: config.delay,

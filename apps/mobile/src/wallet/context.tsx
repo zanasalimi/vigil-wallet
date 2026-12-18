@@ -54,12 +54,9 @@ export function useAccounts(): AccountsState {
       .accounts()
       .then((list) => {
         if (!active) return;
-        const accounts = list.map((entry, at) => ({
+        const accounts = list.map((entry) => ({
           ...entry,
-          name:
-            entry.signer.kind === 'derived'
-              ? defaultWalletName(entry.signer.index)
-              : `Imported ${String(at + 1)}`,
+          name: entry.name,
         }));
         const first = accounts[0];
         setState(

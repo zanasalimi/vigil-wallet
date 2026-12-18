@@ -1,5 +1,6 @@
 import { getAddress } from 'viem';
 
+import { walletIdOf } from '../../test/fakes/wallets';
 import type { BookPairing, BookVault, PairingBook } from '../../modules/signer';
 import { toBookView, vaultAt, vaultConfigOf } from './signerBook';
 
@@ -10,7 +11,7 @@ const id = 'AB'.repeat(32);
 const pairing: BookPairing = {
   id,
   role: 'owner',
-  key: { kind: 'account', index: 1 },
+  key: { kind: 'account', index: 1, walletId: walletIdOf(1) },
   own: owner,
   peer: guardian,
   peerLabel: 'Pixel',

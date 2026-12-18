@@ -1,5 +1,6 @@
 import { getAddress } from 'viem';
 
+import { signerAccount, walletIdOf } from '../../test/fakes/wallets';
 import { markPhraseChecked } from '../store/persona';
 import {
   adapterDeps,
@@ -53,9 +54,7 @@ const safeNonce = jest.mocked(readSafeNonce);
 const deployed = jest.mocked(checkDeployed);
 
 const recipient = '0x00000000000000000000000000000000000000f1';
-const evenAccounts = [
-  { signer: { kind: 'derived' as const, index: 1 }, address: testAccount.address },
-];
+const evenAccounts = [signerAccount(1, testAccount.address)];
 
 function setup(extra: Partial<AdapterDeps> = {}, book = ownerBook) {
   const changed = jest.fn();
@@ -285,7 +284,7 @@ describe('withdrawals', () => {
     const result = await actions.startWithdraw(pairingA, 7n, recipient);
     expect(result).toEqual({ ok: true, value: { readyAt: 1_800_000_000 + 172_800 } });
     expect(sent.mock.calls[0]?.[1]).toMatchObject({
-      signer: { kind: 'derived', index: 1 },
+      walletId: walletIdOf(1),
       operation: { kind: 'queue', item: { to: recipient, value: 7n } },
     });
     expect(deps.persona.get().vaults[0]?.queuedHere).toEqual(['0x77']);
