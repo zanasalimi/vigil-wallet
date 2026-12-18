@@ -54,10 +54,9 @@ describe('ReceiveScreen', () => {
     expect(screen.queryByLabelText('Back')).toBeNull();
   });
 
-  it('notes test mode on a test network', async () => {
+  it('draws no test-mode banner on a test network, as the kit has none', async () => {
     await show(testServices());
-    expect(screen.getByText('Test mode')).toBeOnTheScreen();
-    expect(screen.getByText('Test funds have no real value.')).toBeOnTheScreen();
+    expect(screen.queryByText('Test funds have no real value.')).toBeNull();
   });
 
   it('shows the network pill when there are two or more networks', async () => {
@@ -173,18 +172,14 @@ describe('ReceiveScreen', () => {
   });
 
   describe('offline', () => {
-    it('keeps everything working and says the address still works', async () => {
+    it('keeps everything working and draws nothing extra, as the kit does', async () => {
       const services = testServices();
       services.connectivity.set({ offline: true });
       await show(services);
-      expect(screen.getByText("You're offline. Your address still works.")).toBeOnTheScreen();
+      expect(screen.queryByTestId('receive-offline')).toBeNull();
+      expect(screen.queryByText(/offline/i)).toBeNull();
       await fireEvent.press(screen.getByText('Copy'));
       expect(services.copied).toEqual([testAccount.address]);
-    });
-
-    it('stays quiet while online', async () => {
-      await show(testServices());
-      expect(screen.queryByTestId('receive-offline')).toBeNull();
     });
   });
 });

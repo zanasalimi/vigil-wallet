@@ -47,13 +47,11 @@ export function ReceiveScreen({
   const chain = useActiveChain();
   const chains = useEnabledChains();
   const { width } = useWindowDimensions();
-  const offline = useStore(wallet.connectivity, (value) => value.offline);
   const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const seen = useStore(wallet.persona, (data) => data.receiveBackupSheetSeen);
   const [copied, setCopied] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const waiting = useSlowOp({ running: account === null && !failed, attempt });
-  const testnet = chain.mode === 'testnet';
   const qrSide = Math.min(theme.size['qr-code'], width - theme.space['screen-gutter'] * 2);
 
   const markSeen = () => {
@@ -171,24 +169,6 @@ export function ReceiveScreen({
               testID="receive-works-everywhere"
             />
           )}
-          {testnet ? (
-            <Banner
-              variant="warning"
-              title={copy.receive.testModeTitle}
-              message={copy.receive.testModeBody}
-              testID="receive-test-mode"
-            />
-          ) : null}
-          {offline ? (
-            <AppText
-              variant="footnote"
-              color="secondary"
-              style={styles.center}
-              testID="receive-offline"
-            >
-              {copy.receive.offline}
-            </AppText>
-          ) : null}
         </View>
       </ScrollView>
 
@@ -225,7 +205,6 @@ const styles = StyleSheet.create({
   waiting: { alignItems: 'center', alignSelf: 'stretch', gap: theme.space['3'] },
   qr: { alignItems: 'center', justifyContent: 'center' },
   identity: { alignItems: 'center', gap: theme.space['1'] },
-  center: { textAlign: 'center' },
   actions: { flexDirection: 'row', gap: theme.space['2.5'] },
   notes: { alignSelf: 'stretch', gap: theme.space['2.5'], paddingTop: theme.space['2'] },
 });
