@@ -59,6 +59,7 @@ export const sendCopy = {
       sends === 0 ? short : `${short} \u00b7 ${String(sends)} ${sends === 1 ? 'send' : 'sends'}`,
   },
   continue: 'Continue',
+  sentTo: (name: string) => `Sent to ${name}`,
   needsRecipient: 'Enter or pick a recipient first.',
   needsTick: 'Tick the box above first.',
   amount: {

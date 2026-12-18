@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import { fakeReader } from '../../../test/fakes/reader';
 import { confirmHold } from '../../../test/fakes/hold';
@@ -333,6 +333,11 @@ describe('SendScreen', () => {
     expect(wallet.signer.requests).toHaveLength(1);
     expect(wallet.signer.requests[0]?.chainId).toBe(11155111);
     expect(screen.getByText('On its way')).toBeOnTheScreen();
+    // The island (iOS) or snackbar (Android) says who was paid and how much, as the design does.
+    expect(screen.getByTestId('toast')).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('toast')).getByText(/0\.5 ETH/, { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
     expect(onSent).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('sent-done'));
     expect(onSent).toHaveBeenCalledTimes(1);

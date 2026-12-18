@@ -3,6 +3,9 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
 import { IconButton } from '../../components/IconButton';
+import { Toast } from '../../components/Toast';
+import { TokenAvatar } from '../../components/TokenAvatar';
+import { avatarLogos } from '../../tokens/logos';
 import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
 import { copy } from '../../copy/copy';
@@ -104,6 +107,11 @@ export function SendScreen({
   const [stage, setStage] = useState<Stage>({ step: 'recipient' });
   const [broadcastAttempt, setBroadcastAttempt] = useState(0);
   const sending = stage.step === 'done' && stage.view.kind === 'sending';
+  const sentNow = stage.step === 'done' && stage.view.kind === 'sent';
+  const [toastOpen, setToastOpen] = useState(false);
+  useEffect(() => {
+    if (sentNow) setToastOpen(true);
+  }, [sentNow]);
   const broadcastAtRef = useRef(0);
   const receiptReaders = useMemo(() => wallet.access.display(chain, 2), [wallet.access, chain]);
   const confirmation = useConfirmation(
@@ -341,6 +349,11 @@ export function SendScreen({
     after();
   }
 
+  function trailingFiat(job: CheckJob): { trailing?: string } {
+    const fiat = summaryOf(job).fiat;
+    return fiat === null ? {} : { trailing: fiat };
+  }
+
   function summaryOf(job: CheckJob): ChecksSummary {
     const price = priceOf(job.asset.token);
     const known = persona.contacts.some(
@@ -545,6 +558,30 @@ export function SendScreen({
           />
         )}
       </ScrollView>
+      {stage.step === 'done' ? (
+        <Toast
+          visible={toastOpen && stage.view.kind === 'sent'}
+          caption={sendCopy.sentTo(
+            stage.job.recipientName ?? shortAddress(stage.job.draft.recipient),
+          )}
+          message={`${formatTokenDetail(stage.job.value, stage.job.asset.decimals)} ${stage.job.asset.symbol}`}
+          {...trailingFiat(stage.job)}
+          logo={
+            <TokenAvatar
+              symbol={stage.job.asset.symbol}
+              size="md"
+              {...avatarLogos(
+                stage.job.asset.chainId,
+                stage.job.asset.token,
+                stage.job.asset.symbol,
+              )}
+            />
+          }
+          onDismiss={() => {
+            setToastOpen(false);
+          }}
+        />
+      ) : null}
     </Screen>
   );
 }

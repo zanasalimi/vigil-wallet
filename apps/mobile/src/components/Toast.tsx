@@ -361,7 +361,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: island.disc,
   },
-  logo: { height: island.disc, width: island.disc },
+  logo: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: island.disc,
+    minWidth: island.disc,
+  },
   // The ring is the island's own black, so the badge reads as cut out of the tile.
   badge: {
     alignItems: 'center',
