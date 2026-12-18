@@ -44,7 +44,7 @@ export function MoveView({
   const expired = locator !== null && secondsLeft <= 0;
   const groups = locator === null ? [] : locator.code.split(' ');
   return (
-    <Screen padded title={text.title} onBack={onBack}>
+    <Screen title={text.title} onBack={onBack}>
       <ScreenScroll>
         <View style={styles.page}>
           <View style={styles.block}>

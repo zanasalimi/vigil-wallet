@@ -78,7 +78,7 @@ export function AddVaultView(props: AddVaultViewProps) {
           ? text.offline
           : null;
   return (
-    <Screen padded title={text.title} onBack={props.onBack}>
+    <Screen title={text.title} onBack={props.onBack}>
       <ScreenScroll>
         {stage.kind === 'scan' ? (
           props.permission === 'granted' ? (
