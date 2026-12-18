@@ -75,6 +75,9 @@ function meteredReader(url: string, meter: Meter, waiting: bigint): ChainReader 
   });
 }
 
+/** Lets the searches that follow a read finish, as they would while the screen is open. */
+const letSearchesFinish = (): Promise<void> => jest.advanceTimersByTimeAsync(10 * 60_000);
+
 /** Runs `run` on a virtual clock and reports how long it took on the wire. */
 async function timed(run: () => Promise<unknown>): Promise<number> {
   const state = { done: false };
@@ -139,6 +142,7 @@ describe('reading the vaults over a slow public node', () => {
   it('does not search for the start again on the next read', async () => {
     const { meter, snapshotter } = setup(2n, 'checked');
     await timed(() => snapshotter.snapshot());
+    await letSearchesFinish();
     const searched = meter.byMethod['codeAt'] ?? 0;
     snapshotter.forget();
     await timed(() => snapshotter.snapshot());
@@ -148,31 +152,49 @@ describe('reading the vaults over a slow public node', () => {
   it('remembers the start in the persona, so a new launch does not search again', async () => {
     const first = setup(2n, 'checked');
     await timed(() => first.snapshotter.snapshot());
+    await letSearchesFinish();
     expect(Object.keys(first.deps.persona.get().vaultStarts)).toHaveLength(1);
     const second = setup(2n, 'checked', first.deps.persona.get());
     await timed(() => second.snapshotter.snapshot());
     expect(second.meter.byMethod['codeAt'] ?? 0).toBe(0);
   });
 
-  it('reads all four padded slots in the time of one', async () => {
+  const pad = (n: number): string => `0x00000000000000000000000000000000000000f${String(n)}`;
+
+  async function fourSlots(real: boolean) {
     const meter: Meter = { calls: 0, byMethod: {} };
     const access = createChainAccess({
       makeReader: (_chain, url) => meteredReader(url, meter, 0n),
       now: () => 0,
       builtInUrls: { 84532: nodes },
     });
-    const pad = (n: number): string => `0x00000000000000000000000000000000000000f${String(n)}`;
     const slots = [
-      { chainId: '84532', safe: safeA, delay: delayA, real: true },
+      real
+        ? { chainId: '84532', safe: safeA, delay: delayA, real: true }
+        : { chainId: '84532', safe: pad(0), delay: pad(0), real: false },
       ...[1, 2, 3].map((n) => ({ chainId: '84532', safe: pad(n), delay: pad(n), real: false })),
     ];
-    const book = bookOf([pairingOf()], [vaultOf()]);
+    const book = real ? bookOf([pairingOf()], [vaultOf()]) : bookOf();
     const deps = adapterDeps({
       book,
       deps: { access },
       vault: { bookSlotPlan: () => Promise.resolve({ status: 'ok', reserves: [], slots }) },
     });
     const elapsed = await timed(() => createSnapshotter(deps).snapshot());
+    await letSearchesFinish();
+    return { elapsed, meter, deps };
+  }
+
+  it('reads all four padded slots in the time of one', async () => {
+    const { elapsed } = await fourSlots(true);
     expect(elapsed).toBeLessThanOrEqual(20_000);
+  });
+
+  it('looks the same with a vault as without one: same searches, same persona entries', async () => {
+    const normal = await fourSlots(true);
+    const duress = await fourSlots(false);
+    expect(duress.meter.byMethod['codeAt']).toBe(normal.meter.byMethod['codeAt']);
+    expect(Object.keys(duress.deps.persona.get().vaultStarts)).toHaveLength(4);
+    expect(Object.keys(normal.deps.persona.get().vaultStarts)).toHaveLength(4);
   });
 });
