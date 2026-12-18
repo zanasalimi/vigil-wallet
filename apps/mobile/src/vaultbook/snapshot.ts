@@ -69,62 +69,40 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   let stopNews: (() => void) | null = null;
 
   const sleep = sleeper(deps);
-  // Where each vault began. Remembered in the persona once found, because the search is dozens of
-  // reads on public nodes; one the nodes could not name is looked for again after a while.
+  // Where a vault began, for the one case that needs it: a log scan with no start on record. The slot
+  // plan finds the start of every slot at unlock and keeps it in the watch list, so this reads
+  // that first and only searches, once, when it is still missing.
   const failedStarts = new Map<string, number>();
   const searching = new Map<string, Promise<bigint | null>>();
 
-  const startKey = (safe: string): string => `${String(vaultChainId)}:${safe.toLowerCase()}`;
-
   function startOf(safe: string): Promise<bigint | null> {
-    const id = startKey(safe);
-    const stored = deps.persona.get().vaultStarts[id];
-    if (stored !== undefined) return Promise.resolve(BigInt(stored));
-    const failedAt = failedStarts.get(id);
+    const key = `${String(vaultChainId)}|${safe.toLowerCase()}`;
+    const stored = deps.persona
+      .get()
+      .alerts.watches.find((watch) => watch.key === key)?.creationBlock;
+    if (stored !== undefined && /^[1-9]\d*$/.test(stored)) return Promise.resolve(BigInt(stored));
+    const failedAt = failedStarts.get(key);
     if (failedAt !== undefined && deps.nowMs() - failedAt < startRetryMs) {
       return Promise.resolve(null);
     }
-    const running = searching.get(id);
+    const running = searching.get(key);
     if (running !== undefined) return running;
     const pair = vaultPair(deps.access);
     if (pair === null) return Promise.resolve(null);
     const started = findCreationBlock(pair, safe as Address)
       .then((block) => {
-        if (block === null) {
-          failedStarts.set(id, deps.nowMs());
-          return null;
-        }
-        deps.persona.set((persona) => ({
-          ...persona,
-          vaultStarts: { ...persona.vaultStarts, [id]: block.toString() },
-        }));
+        if (block === null) failedStarts.set(key, deps.nowMs());
         return block;
       })
       .finally(() => {
-        searching.delete(id);
+        searching.delete(key);
       });
-    searching.set(id, started);
+    searching.set(key, started);
     return started;
   }
 
   const creationBlockOf = (record: VaultRecord): Promise<bigint | null> =>
     startOf(record.config.safe);
-
-  let remembering = false;
-  /**
-   * Looks up the start of every slot, pads included, after the read has answered. A pad's start is
-   * never used, but the searches and what they leave in the persona must not tell a persona with
-   * vaults from one without, so every slot gets the same one.
-   */
-  async function rememberStarts(safes: readonly string[]): Promise<void> {
-    if (remembering) return;
-    remembering = true;
-    try {
-      for (const safe of shuffled(safes, deps.random)) await startOf(safe);
-    } finally {
-      remembering = false;
-    }
-  }
 
   async function verifyProvisional(held: readonly HeldVault[]): Promise<boolean> {
     const pair = vaultPair(deps.access);
@@ -146,11 +124,11 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       if (confirmed.status !== 'ok') continue;
       mismatched.delete(id);
       moved = true;
-      const createdBlock = deps.persona.get().vaultStarts[startKey(record.config.safe)];
+      const createdBlock = (await startOf(record.config.safe)) ?? 0n;
       deps.persona.set((persona) =>
         saveVault(persona, {
           ...record,
-          createdBlock: createdBlock === undefined ? 0n : BigInt(createdBlock),
+          createdBlock,
           createdAtMs: deps.nowMs(),
         }),
       );
@@ -229,7 +207,6 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       answered = true;
     };
     await Promise.all(shuffled(slots, deps.random).map(readSlot));
-    void rememberStarts(slots.map((slot) => slot.safe));
     return answered;
   }
 

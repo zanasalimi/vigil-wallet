@@ -13,6 +13,9 @@ import {
   vaultOf,
 } from '../../test/fakes/adapter';
 import { emptyPersona, type PersonaData } from '../store/persona';
+import { queueMemoryFor } from '../vaults/queue';
+import { readSlots, recordFor } from '../vaults/slots';
+import { vaultPair } from './chain';
 import { createSnapshotter } from './snapshot';
 
 // A mid-range phone on a public node sees about a second per call.
@@ -139,24 +142,18 @@ describe('reading the vaults over a slow public node', () => {
     expect(elapsed).toBeLessThanOrEqual(20_000);
   });
 
-  it('does not search for the start again on the next read', async () => {
-    const { meter, snapshotter } = setup(2n, 'checked');
+  it('uses the start the slot plan kept and does not search again', async () => {
+    const { meter, deps, snapshotter } = setup(2n, 'checked');
+    deps.persona.set((persona) => ({
+      ...persona,
+      alerts: {
+        ...persona.alerts,
+        watches: [{ key: `84532|${safeA}`, nextAtMs: 0, creationBlock: '15000000' }],
+      },
+    }));
     await timed(() => snapshotter.snapshot());
-    await letSearchesFinish();
-    const searched = meter.byMethod['codeAt'] ?? 0;
-    snapshotter.forget();
-    await timed(() => snapshotter.snapshot());
-    expect(meter.byMethod['codeAt']).toBe(searched);
-  });
-
-  it('remembers the start in the persona, so a new launch does not search again', async () => {
-    const first = setup(2n, 'checked');
-    await timed(() => first.snapshotter.snapshot());
-    await letSearchesFinish();
-    expect(Object.keys(first.deps.persona.get().vaultStarts)).toHaveLength(1);
-    const second = setup(2n, 'checked', first.deps.persona.get());
-    await timed(() => second.snapshotter.snapshot());
-    expect(second.meter.byMethod['codeAt'] ?? 0).toBe(0);
+    expect(meter.byMethod['codeAt'] ?? 0).toBe(0);
+    expect(meter.byMethod['queueLogs'] ?? 0).toBeLessThanOrEqual(2);
   });
 
   const pad = (n: number): string => `0x00000000000000000000000000000000000000f${String(n)}`;
@@ -190,13 +187,11 @@ describe('reading the vaults over a slow public node', () => {
     expect(elapsed).toBeLessThanOrEqual(20_000);
   });
 
-  it('looks the same with a vault as without one: same requests, same persona entries', async () => {
+  it('looks the same with a vault as without one: same requests', async () => {
     const normal = await fourSlots(true);
     const duress = await fourSlots(false);
     expect(duress.meter.byMethod).toEqual(normal.meter.byMethod);
     expect(duress.meter.calls).toBe(normal.meter.calls);
-    expect(Object.keys(duress.deps.persona.get().vaultStarts)).toHaveLength(4);
-    expect(Object.keys(normal.deps.persona.get().vaultStarts)).toHaveLength(4);
   });
 
   it('keeps one queue request per vault in flight and a bounded count under a slow server', async () => {
@@ -251,5 +246,53 @@ describe('reading the vaults over a slow public node', () => {
     expect(mostOpen).toBe(1);
     // Four slots, and a new read only after the last one ended: 0 s, 30 s, 60 s and 90 s.
     expect(asked.length).toBeLessThanOrEqual(16);
+  });
+
+  it('joins the alert prefetch to a running vault read through the shared memory', async () => {
+    const meter: Meter = { calls: 0, byMethod: {} };
+    const access = createChainAccess({
+      makeReader: (_chain, url) => meteredReader(url, meter, 0n),
+      now: () => 0,
+      builtInUrls: { 84532: nodes },
+    });
+    const open = new Map<string, number>();
+    let mostOpen = 0;
+    const deps = adapterDeps({
+      book: bookOf([pairingOf()], [vaultOf()]),
+      deps: {
+        access,
+        backend: {
+          ...adapterDeps().backend,
+          vaultQueue: async (query) => {
+            const now = (open.get(query.delay) ?? 0) + 1;
+            open.set(query.delay, now);
+            mostOpen = Math.max(mostOpen, now);
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            open.set(query.delay, (open.get(query.delay) ?? 1) - 1);
+            return { ok: false, reason: 'unavailable' };
+          },
+        },
+      },
+    });
+    const pair = vaultPair(access);
+    if (pair === null) throw new Error('no pair');
+    const record = recordFor({ chainId: 84532, safe: safeA, delay: delayA });
+    await timed(() =>
+      Promise.all([
+        createSnapshotter(deps).snapshot(),
+        readSlots(
+          {
+            pair,
+            core: deps.vaultCore,
+            vaultQueue: deps.backend.vaultQueue,
+            memory: queueMemoryFor(deps.book),
+          },
+          pair,
+          84532,
+          [record],
+        ),
+      ]),
+    );
+    expect(mostOpen).toBe(1);
   });
 });

@@ -145,11 +145,6 @@ export interface PersonaData {
   vaults: readonly VaultRecord[];
   /** Creations sent but not yet verified; one at most per vault, so a restart can pick them up. */
   pendingVaults: readonly PendingVault[];
-  /**
-   * The block each vault's Safe first had code in, as decimal text by chain id and lowercase Safe,
-   * so the search over public nodes runs once per install. Public chain data.
-   */
-  vaultStarts: Readonly<Record<string, string>>;
   /** Alerts matched from the shared flag cache, with this persona's own watermark. */
   alerts: AlertsData;
   /** When each wake was handled; a wake that led to nothing is still a row, so the list tells nothing. */
@@ -202,7 +197,6 @@ export const emptyPersona: PersonaData = {
   walletConnect: {},
   vaults: [],
   pendingVaults: [],
-  vaultStarts: {},
   alerts: emptyAlerts,
   pushHistory: [],
   filterKey: '',
