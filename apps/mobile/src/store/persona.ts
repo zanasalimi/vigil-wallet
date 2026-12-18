@@ -132,8 +132,6 @@ export interface PersonaData {
   stack: readonly string[];
   /** Whether the iPhone note about late alerts was closed on Home. */
   delayNoteDismissed: boolean;
-  /** Set once the first-open line on the Approvals tab has been dismissed. */
-  approvalsExplainerSeen: boolean;
   /** The list the Vault tab opens on. Kept per persona so the other persona never sees the choice. */
   vaultSegment: 'owned' | 'guarded';
   /** The person's own node address per network, by chain id. Kept per persona like every other choice. */
@@ -173,7 +171,6 @@ export const emptyPersona: PersonaData = {
   approvalBannerDismissed: '',
   stack: [],
   delayNoteDismissed: false,
-  approvalsExplainerSeen: false,
   vaultSegment: 'owned',
   rpcUrls: {},
 };

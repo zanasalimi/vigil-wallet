@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 
 import { ApprovalsView } from './ApprovalsView';
 import { revokedItems } from '../approvals/revoked';
@@ -22,25 +22,18 @@ export function ApprovalsScreen({ account, focused }: ApprovalsScreenProps) {
   const { state, controller } = useApprovals(account);
   const clearance = useTabBarClearance();
   const sent = useStore(wallet.persona, (data) => data.sent);
-  const explainerSeen = useStore(wallet.persona, (data) => data.approvalsExplainerSeen);
   const revoked = useMemo(() => revokedItems(sent), [sent]);
   const all = useRevokeAll(controller);
   const refreshing = state.chains.some((chain) => chain.status === 'loading');
   useRefreshOnFocus(() => {
     void controller.load();
   }, focused);
-  const dismissExplainer = useCallback(() => {
-    if (wallet.persona.get().approvalsExplainerSeen) return;
-    wallet.persona.set((data) => ({ ...data, approvalsExplainerSeen: true }));
-  }, [wallet.persona]);
   return (
     <ApprovalsView
       state={state}
       nowMs={wallet.nowMs()}
       watchOnly={false}
       bottomClearance={clearance}
-      explainerSeen={explainerSeen}
-      onDismissExplainer={dismissExplainer}
       revoked={revoked}
       refreshing={refreshing}
       onRefresh={() => {

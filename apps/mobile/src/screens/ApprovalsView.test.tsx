@@ -68,8 +68,6 @@ function props(
     onRevoke: jest.fn(),
     onRetry: jest.fn(),
     onDismissNotice: jest.fn(),
-    explainerSeen: true,
-    onDismissExplainer: jest.fn(),
     revoked: [],
     refreshing: false,
     onRefresh: jest.fn(),
@@ -201,30 +199,7 @@ describe('ApprovalsView list', () => {
 });
 
 describe('ApprovalsView first open', () => {
-  it('shows the one calm line, and Got it dismisses it for good', async () => {
-    const onDismissExplainer = jest.fn();
-    await render(
-      <ApprovalsView
-        {...props([chain({ rows: [row()] })], { explainerSeen: false, onDismissExplainer })}
-      />,
-    );
-    expect(screen.getByText(approvalsCopy.explainer.line)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('approvals-explainer-dismiss'));
-    expect(onDismissExplainer).toHaveBeenCalledTimes(1);
-  });
-
-  it('is dismissed by use: opening an approval counts', async () => {
-    const onDismissExplainer = jest.fn();
-    await render(
-      <ApprovalsView
-        {...props([chain({ rows: [row()] })], { explainerSeen: false, onDismissExplainer })}
-      />,
-    );
-    await fireEvent.press(screen.getByTestId('approval-' + row().key));
-    expect(onDismissExplainer).toHaveBeenCalled();
-  });
-
-  it('does not come back once it was seen', async () => {
+  it('has no explainer line, as the kit has none', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
     expect(screen.queryByTestId('approvals-explainer')).toBeNull();
   });
@@ -324,6 +299,28 @@ describe('ApprovalsView empty, loading and error', () => {
     expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
     await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
     expect((onRetry.mock.calls as [number][]).map(([id]) => id)).toEqual([84532, 421614]);
+  });
+
+  it('merges older cached data and a failed network into one banner with one retry', async () => {
+    const onRetry = jest.fn();
+    const cached = chain({
+      status: 'unavailable',
+      cached: true,
+      rows: [row()],
+      updatedAtMs: now - 2 * 3600_000,
+    });
+    const failed = chain({
+      chainId: 84532,
+      name: 'Base Sepolia',
+      status: 'unavailable',
+      updatedAtMs: null,
+    });
+    await render(<ApprovalsView {...props([cached, failed], { onRetry })} />);
+    expect(screen.getAllByText(approvalsCopy.tryAgain)).toHaveLength(1);
+    expect(screen.queryByText(approvalsCopy.staleTitle)).toBeNull();
+    expect(screen.getByText(approvalsCopy.partial.title)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
+    expect((onRetry.mock.calls as [number][]).map(([id]) => id)).toEqual([84532, 11155111]);
   });
 
   it('never says there are no approvals when a network could not be checked', async () => {

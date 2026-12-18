@@ -14,15 +14,12 @@ export const approvalsCopy = {
   },
   partial: {
     title: "Some networks weren't checked",
-    body: (names: string) =>
-      `Couldn't check ${names}. What you see for the other networks is up to date.`,
+    body: (names: string) => `Couldn't check ${names}. The rest is up to date.`,
+    bodyWithOlder: (names: string, when: string) =>
+      `Couldn't check ${names}. Other networks show what we saw ${when}.`,
   },
   loadingMany: (count: number) => `Looking for approvals on ${String(count)} networks`,
   filter: { label: 'Filter by network', title: 'Show approvals on' },
-  explainer: {
-    line: "An approval lets an app spend your tokens. Review them now and then, and remove the ones you don't use.",
-    gotIt: 'Got it',
-  },
   empty: {
     title: 'No approvals yet',
     body: 'When you let an app use your tokens, it shows up here.',
@@ -50,6 +47,7 @@ export const approvalsCopy = {
     skipped: (count: number) =>
       `${String(count)} on ${plural(count, 'a network', 'networks')} that can't be reached ${plural(count, 'is', 'are')} left for next time.`,
     cancel: 'Cancel',
+    done: 'Got it',
     progress: (done: number, total: number) => `Revoking ${String(done)} of ${String(total)}`,
     keepWaiting: 'Keep waiting',
     stop: 'Stop here',

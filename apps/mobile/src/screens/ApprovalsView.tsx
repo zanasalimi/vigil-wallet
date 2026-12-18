@@ -64,9 +64,6 @@ export interface ApprovalsViewProps {
   onRevoke: (row: ApprovalRow) => void;
   onRetry: (chainId: number) => void;
   onDismissNotice: () => void;
-  /** The first-open line has been dismissed, here or on an earlier visit. */
-  explainerSeen: boolean;
-  onDismissExplainer: () => void;
   /** Revokes that went through, newest first. */
   revoked: readonly RevokedItem[];
   refreshing: boolean;
@@ -121,6 +118,12 @@ function nameOf(row: Pick<ApprovalRow, 'spender'>): string {
 
 function chainOf(state: ApprovalsState, row: ApprovalRow): ChainView | undefined {
   return state.chains.find((chain) => chain.chainId === row.chainId);
+}
+
+function namesOf(chains: readonly ChainView[]): string {
+  return chains.length > 2
+    ? `${String(chains.length)} networks`
+    : joinNames(chains.map((chain) => chain.name));
 }
 
 function joinNames(names: readonly string[]): string {
@@ -204,8 +207,6 @@ export function ApprovalsView({
   onRevoke,
   onRetry,
   onDismissNotice,
-  explainerSeen,
-  onDismissExplainer,
   revoked,
   refreshing,
   onRefresh,
@@ -296,14 +297,10 @@ export function ApprovalsView({
     attempt: revokeAll.state.place * 1000 + revokeAll.state.keeps,
   });
 
-  const openRow = useCallback(
-    (key: string) => {
-      onDismissExplainer();
-      setSelected(key);
-      setHelpOpen(false);
-    },
-    [onDismissExplainer],
-  );
+  const openRow = useCallback((key: string) => {
+    setSelected(key);
+    setHelpOpen(false);
+  }, []);
 
   const retryAll = (ids: readonly number[]) => {
     ids.forEach((id) => {
@@ -320,22 +317,6 @@ export function ApprovalsView({
 
   const header = (
     <View style={styles.header}>
-      {explainerSeen ? null : (
-        <View style={styles.explainer} testID="approvals-explainer">
-          <AppText variant="callout" color="secondary">
-            {approvalsCopy.explainer.line}
-          </AppText>
-          <Button
-            label={approvalsCopy.explainer.gotIt}
-            variant="ghost"
-            size="sm"
-            width="auto"
-            onPress={onDismissExplainer}
-            testID="approvals-explainer-dismiss"
-          />
-        </View>
-      )}
-
       <SegmentedControl
         options={filterOptions}
         value={filter}
@@ -354,14 +335,18 @@ export function ApprovalsView({
         />
       )}
 
-      {degraded.length === 0 ? null : (
+      {degraded.length > 0 && failed.length === 0 ? (
         <Banner
           variant="info"
           title={approvalsCopy.staleTitle}
           message={approvalsCopy.stale(oldest === null ? '' : staleWhen(oldest, nowMs))}
+          actionLabel={approvalsCopy.tryAgain}
+          onAction={() => {
+            retryAll(degraded.map((chain) => chain.chainId));
+          }}
           testID="approvals-stale"
         />
-      )}
+      ) : null}
       {state.chains.some((chain) => !chain.riskComplete) ? (
         <AppText variant="footnote" color="secondary" testID="approvals-partial-risk">
           {copy.approvals.partialRisk}
@@ -423,14 +408,17 @@ export function ApprovalsView({
         <Banner
           variant="info"
           title={approvalsCopy.partial.title}
-          message={approvalsCopy.partial.body(
-            failed.length > 2
-              ? `${String(failed.length)} networks`
-              : joinNames(failed.map((chain) => chain.name)),
-          )}
+          message={
+            degraded.length === 0
+              ? approvalsCopy.partial.body(namesOf(failed))
+              : approvalsCopy.partial.bodyWithOlder(
+                  namesOf(failed),
+                  oldest === null ? '' : staleWhen(oldest, nowMs),
+                )
+          }
           actionLabel={approvalsCopy.tryAgain}
           onAction={() => {
-            retryAll(failed.map((chain) => chain.chainId));
+            retryAll([...failed, ...degraded].map((chain) => chain.chainId));
           }}
           testID="approvals-partial"
         />
@@ -501,7 +489,7 @@ export function ApprovalsView({
                   : approvalsCopy.revokeAll.stopped(revokeAll.state.revoked)}
               </AppText>
               <Button
-                label={approvalsCopy.explainer.gotIt}
+                label={approvalsCopy.revokeAll.done}
                 variant="ghost"
                 size="sm"
                 width="auto"
@@ -672,7 +660,6 @@ export function ApprovalsView({
           label: approvalsCopy.revokeAll.action,
           onPress: () => {
             setConfirming(false);
-            onDismissExplainer();
             revokeAll.onStart(revocable);
           },
         }}
@@ -815,7 +802,6 @@ function Field({
 
 const styles = StyleSheet.create({
   header: { gap: theme.space['4'], paddingBottom: theme.space['4'] },
-  explainer: { alignItems: 'flex-start', gap: theme.space['1'] },
   chips: { flexWrap: 'wrap', flexDirection: 'row', gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },
   item: { paddingBottom: theme.space['2'] },
