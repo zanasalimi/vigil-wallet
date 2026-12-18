@@ -13,6 +13,8 @@ export interface BalanceTextProps {
   label?: string;
   /** Rolls the digits when the value changes. Off where a number is only ever replaced. */
   animated?: boolean;
+  /** Colours and arrows a change. Off when the value is another wallet's, which is not a gain or a loss. */
+  flash?: boolean;
   testID?: string;
 }
 
@@ -40,7 +42,13 @@ function cellStyleFor(char: string, index: number, text: string): CellStyle {
 }
 
 /** The big balance: the sign is small and the cents are quiet so the whole amount leads. */
-export function BalanceText({ text, label = text, animated = false, testID }: BalanceTextProps) {
+export function BalanceText({
+  text,
+  label = text,
+  animated = false,
+  flash = true,
+  testID,
+}: BalanceTextProps) {
   if (animated) {
     return (
       <View
@@ -49,7 +57,13 @@ export function BalanceText({ text, label = text, animated = false, testID }: Ba
         accessibilityLabel={label}
         {...(testID === undefined ? {} : { testID })}
       >
-        <Odometer text={text} variant="display-lg" styleFor={cellStyleFor} tracking={tracking} />
+        <Odometer
+          text={text}
+          variant="display-lg"
+          styleFor={cellStyleFor}
+          tracking={tracking}
+          flash={flash}
+        />
       </View>
     );
   }

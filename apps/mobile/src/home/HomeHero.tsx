@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from 'react';
+import { memo, useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -23,6 +23,8 @@ export interface HomeHeroProps {
   compact: boolean;
   /** The protection pill, when it sits under the balance. */
   pill: ReactNode;
+  /** Names the wallet shown. When it changes, the new total rolls in without a gain or loss flash. */
+  walletKey?: string;
 }
 
 function spokenChange(hero: Extract<Hero, { kind: 'usd' }>): string | null {
@@ -39,7 +41,15 @@ export const HomeHero = memo(function HomeHero({
   onTryAgain,
   compact,
   pill,
+  walletKey = '',
 }: HomeHeroProps) {
+  // A different wallet's total is not a gain or a loss. The key is compared during this render, so the
+  // change that arrives with it is not flashed, and later refreshes of the same wallet are.
+  const shownKey = useRef(walletKey);
+  const flash = shownKey.current === walletKey;
+  useEffect(() => {
+    shownKey.current = walletKey;
+  }, [walletKey]);
   const progress = (
     <ProgressLine
       phase={phase}
@@ -68,7 +78,7 @@ export const HomeHero = memo(function HomeHero({
     return (
       <View style={styles.hero} testID="home-balance">
         {/* The kit sets the unit tight against the figures; the spoken label keeps the space. */}
-        <BalanceText text={hero.text.replace(' ', '')} label={hero.text} animated />
+        <BalanceText text={hero.text.replace(' ', '')} label={hero.text} animated flash={flash} />
         <View style={styles.meta}>
           <AppText variant="callout" color="secondary">
             {homeCopy.testFunds}
@@ -100,7 +110,7 @@ export const HomeHero = memo(function HomeHero({
           accessibilityRole="header"
           accessibilityLabel={homeCopy.heroLabel(hero.total, change)}
         >
-          <BalanceText text={hero.total} animated />
+          <BalanceText text={hero.total} animated flash={flash} />
         </View>
       )}
       <View style={styles.meta}>

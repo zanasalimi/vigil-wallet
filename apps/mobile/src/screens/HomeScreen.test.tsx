@@ -20,11 +20,16 @@ import { WalletProvider } from '../wallet/context';
 import type { HomeWallets } from '../wallet/useHomeWallets';
 import type { Wallet } from '../../modules/signer';
 import { walletCopy } from '../copy/wallets';
+import { announce } from '../components/a11y';
 import { stubMeasureInWindow } from '../../test/fakes/measure';
 import { walletIdOf } from '../../test/fakes/wallets';
 import type { WalletServices } from '../wallet/services';
 import { HomeScreen } from './HomeScreen';
 
+jest.mock('../components/a11y', () => ({
+  ...jest.requireActual<typeof import('../components/a11y')>('../components/a11y'),
+  announce: jest.fn(),
+}));
 let mockCompact = false;
 let mockPhase = 'idle';
 jest.mock('../components/useSlowOp', () => ({ useSlowOp: () => mockPhase }));
@@ -623,6 +628,7 @@ describe('HomeScreen wallet pill', () => {
       kind: 'wallet',
       id: walletIdOf(2),
     });
+    expect(announce).toHaveBeenCalledWith('Switched to Savings');
   });
 
   it('opens the add sheet from Add or import', async () => {

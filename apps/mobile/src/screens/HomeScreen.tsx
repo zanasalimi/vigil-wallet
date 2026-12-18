@@ -4,6 +4,7 @@ import { FlatList, Platform, StyleSheet, View } from 'react-native';
 import { useAlerts } from '../alerts/useAlerts';
 import { ActionTile } from '../components/ActionTile';
 import { Banner } from '../components/Banner';
+import { announce } from '../components/a11y';
 import { haptic } from '../components/haptics';
 import { IconButton } from '../components/IconButton';
 import { PullToRefresh } from '../components/PullToRefresh';
@@ -273,6 +274,10 @@ export function HomeScreen({
           }}
           onPick={(next) => {
             view?.selection?.select(next);
+            const picked = menuWallets.find(
+              (entry) => next.kind === 'wallet' && entry.id === next.id,
+            );
+            if (picked !== undefined) announce(walletCopy.menu.switchedTo(picked.name));
           }}
           onOpenVault={onOpenVaultEntry}
           onAdd={() => {
@@ -321,6 +326,7 @@ export function HomeScreen({
         onTryAgain={retry}
         compact={compact}
         pill={pill}
+        walletKey={account.address}
       />
 
       {settled ? (

@@ -67,4 +67,13 @@ describe('HomeHero', () => {
     await rerender(<HomeHero {...handlers} hero={usd} compact={false} pill={pill} />);
     expect(screen.getByTestId('home-balance')).toBeOnTheScreen();
   });
+
+  it('flashes when the same wallet gains, but not when another wallet is picked', async () => {
+    const props = { ...handlers, compact: false, pill } as const;
+    const { rerender } = await render(<HomeHero {...props} hero={usd} walletKey="1" />);
+    await rerender(<HomeHero {...props} hero={{ ...usd, total: '$99,000.00' }} walletKey="2" />);
+    expect(screen.queryByTestId('odometer-arrow')).toBeNull();
+    await rerender(<HomeHero {...props} hero={{ ...usd, total: '$99,500.00' }} walletKey="2" />);
+    expect(screen.getByTestId('odometer-arrow')).toBeOnTheScreen();
+  });
 });
