@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import type { ApprovalsState, ChainView } from '../approvals/controller';
@@ -518,13 +519,26 @@ describe('ApprovalsView revoke', () => {
     expect(screen.queryByTestId('toast')).toBeNull();
   });
 
-  it('toasts a finished revoke with the spender and token', async () => {
+  it('toasts a finished revoke on iPhone as the kit capsule: caption, app and token, Safe', async () => {
+    Platform.OS = 'ios';
+    const view = props([chain()]);
+    view.state.notice = { kind: 'revoked', spender, symbol: 'USDC' };
+    await render(<ApprovalsView {...view} />);
+    expect(screen.getByText('0x3bFA…e48E · USDC')).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.revokedCaption)).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.revokedSafe)).toBeOnTheScreen();
+    expect(screen.getByTestId('toast-logo')).toBeOnTheScreen();
+  });
+
+  it('keeps the whole sentence in the Android snackbar', async () => {
+    Platform.OS = 'android';
     const view = props([chain()]);
     view.state.notice = { kind: 'revoked', spender, symbol: 'USDC' };
     await render(<ApprovalsView {...view} />);
     expect(
       screen.getByText('Revoked. 0x3bFA…e48E can no longer move your USDC.'),
     ).toBeOnTheScreen();
+    Platform.OS = 'ios';
   });
 
   it('says on a Permit2 approval that revoking also cancels permits already signed', async () => {

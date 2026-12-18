@@ -43,7 +43,15 @@ export interface ChainView {
 }
 
 export type Notice =
-  | { kind: 'revoked'; spender: Address; symbol: string; permits?: 'cancelled' | 'not-cancelled' }
+  | {
+      kind: 'revoked';
+      spender: Address;
+      symbol: string;
+      /** Which token it was, so the toast can show its logo. */
+      chainId?: number;
+      token?: Address;
+      permits?: 'cancelled' | 'not-cancelled';
+    }
   | { kind: 'revoke-failed' }
   | { kind: 'not-revocable' }
   | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
@@ -427,6 +435,8 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           kind: 'revoked',
           spender: record.spender,
           symbol,
+          chainId: chain.id,
+          token: record.token,
           ...(permits === undefined ? {} : { permits }),
         });
       } else {

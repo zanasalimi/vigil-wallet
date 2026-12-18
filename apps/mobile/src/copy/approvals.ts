@@ -3,6 +3,8 @@
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const approvalsCopy = {
+  revokedCaption: 'Approval revoked',
+  revokedSafe: 'Safe',
   pill: {
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,

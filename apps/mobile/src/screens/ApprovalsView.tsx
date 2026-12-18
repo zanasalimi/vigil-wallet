@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import type { ApprovalsState, ChainView, Notice } from '../approvals/controller';
 import type { RevokedItem } from '../approvals/revoked';
@@ -35,6 +35,7 @@ import { Sheet } from '../components/Sheet';
 import { Skeleton } from '../components/Skeleton';
 import { Spinner } from '../components/Spinner';
 import { Toast } from '../components/Toast';
+import { avatarLogos } from '../tokens/logos';
 import { TokenAvatar } from '../components/TokenAvatar';
 import { useSlowOp } from '../components/useSlowOp';
 import { chainById, nativeInfo } from '../chains/chains';
@@ -220,6 +221,8 @@ export function ApprovalsView({
   const [filtering, setFiltering] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [tried, setTried] = useState<ApprovalRow | null>(null);
+  // The kit's capsule names the app and token with a logo; Android's snackbar keeps the sentence.
+  const islandShape = Platform.OS !== 'android';
 
   const chains = state.chains.filter((chain) => network === null || chain.chainId === network);
   const allRows = chains.flatMap((chain) => chain.rows);
@@ -670,7 +673,28 @@ export function ApprovalsView({
       <Toast
         visible={state.notice?.kind === 'revoked'}
         bottomOffset={bottomClearance > 0 ? theme.size['nav-bar'] : 0}
-        message={state.notice?.kind === 'revoked' ? noticeText(state.notice) : ''}
+        message={
+          state.notice?.kind !== 'revoked'
+            ? ''
+            : islandShape && state.notice.permits === undefined
+              ? `${spenderName(state.notice.spender) ?? shortAddress(state.notice.spender)} · ${state.notice.symbol}`
+              : noticeText(state.notice)
+        }
+        {...(islandShape && state.notice?.kind === 'revoked' && state.notice.permits === undefined
+          ? {
+              caption: approvalsCopy.revokedCaption,
+              trailing: approvalsCopy.revokedSafe,
+              logo: (
+                <TokenAvatar
+                  size="sm"
+                  symbol={state.notice.symbol}
+                  {...(state.notice.chainId === undefined || state.notice.token === undefined
+                    ? {}
+                    : avatarLogos(state.notice.chainId, state.notice.token, state.notice.symbol))}
+                />
+              ),
+            }
+          : {})}
         onDismiss={onDismissNotice}
       />
     </Screen>
