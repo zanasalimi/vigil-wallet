@@ -524,6 +524,7 @@ export function SendScreen({
               confirmation === null
                 ? null
                 : {
+                    kind: confirmation.kind,
                     blockNumber: confirmation.blockNumber,
                     tookSeconds: confirmation.tookSeconds,
                     feeExact: `${formatFeeCeiling(confirmation.feePaid, 18)} ${native.symbol}`,

@@ -37,20 +37,31 @@ describe('useConfirmation', () => {
       await jest.advanceTimersByTimeAsync(3000);
     });
     expect(result.current).toEqual({
+      kind: 'confirmed',
       blockNumber: 24_881_302n,
       feePaid: 3_100_000_000_000n,
       tookSeconds: 3,
     });
   });
 
-  it('never confirms a reverted transaction', async () => {
+  it('reports a reverted transaction as failed, never confirmed, and stops asking', async () => {
     const receipt = jest.fn(() => Promise.resolve({ ...landed, status: 'reverted' as const }));
     const readers = readerOf(receipt);
-    const { result } = await renderHook(() => useConfirmation(readers, hash, 0, () => 1000));
+    const { result } = await renderHook(() => useConfirmation(readers, hash, 0, () => 4000));
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(6000);
+      await jest.advanceTimersByTimeAsync(0);
     });
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual({
+      kind: 'reverted',
+      blockNumber: 24_881_302n,
+      feePaid: 3_100_000_000_000n,
+      tookSeconds: 4,
+    });
+    const calls = receipt.mock.calls.length;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(receipt.mock.calls.length).toBe(calls);
   });
 
   it('treats a failing read as not confirmed and keeps trying', async () => {

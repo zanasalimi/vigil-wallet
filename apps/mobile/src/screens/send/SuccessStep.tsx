@@ -27,6 +27,8 @@ export type SuccessView =
 
 /** What the chain reported once the transaction landed; absent until it has. */
 export interface SentConfirmation {
+  /** A transaction that ran and failed is in a block and still costs its fee. */
+  kind: 'confirmed' | 'reverted';
   blockNumber: bigint;
   tookSeconds: number;
   /** The fee actually paid, "0.0000031 ETH". */
@@ -77,9 +79,11 @@ export function SuccessStep({
 }: SuccessStepProps) {
   const [copied, setCopied] = useState(false);
   const sent = view.kind === 'sent';
+  const reverted = sent && confirmation?.kind === 'reverted';
   useEffect(() => {
-    if (sent) haptic('success');
-  }, [sent]);
+    if (!sent) return;
+    haptic(reverted ? 'error' : 'success');
+  }, [sent, reverted]);
 
   // The ladder has a step between 'Sending' and 'Still trying' that the shared one has no mark for.
   const [late, setLate] = useState(false);
@@ -143,8 +147,16 @@ export function SuccessStep({
   const networkLogo = networkLogoOf(chainId);
   return (
     <View style={styles.step}>
-      <Announce message={sendCopy.sent.body(amount, to)} />
-      <GuardianMark mood="happy" size="lg" decorative />
+      <Announce message={reverted ? sendCopy.sent.failed : sendCopy.sent.body(amount, to)} />
+      <GuardianMark mood={reverted ? 'warn' : 'happy'} size="lg" decorative />
+      {reverted ? (
+        <Banner
+          variant="danger"
+          title={sendCopy.sent.failed}
+          message={sendCopy.sent.failedHint}
+          testID="sent-failed"
+        />
+      ) : null}
       <View style={styles.summary}>
         <AppText variant="display" style={styles.centre} testID="sent-amount">
           {amount}
@@ -165,6 +177,27 @@ export function SuccessStep({
                 <View style={styles.plate}>
                   <Spinner size={theme.size['icon-sm']} />
                 </View>
+              }
+            />
+          </View>
+        ) : confirmation.kind === 'reverted' ? (
+          <View testID="sent-reverted">
+            <Row
+              variant="transaction"
+              dense
+              title={sendCopy.sent.failedRow}
+              subtitle={sendCopy.sent.block(
+                groupDigits(confirmation.blockNumber.toString()),
+                confirmation.tookSeconds,
+              )}
+              leading={
+                <Animated.View entering={stampIn} style={[styles.plate, styles.dangerPlate]}>
+                  <Icon
+                    name="alert"
+                    size={theme.size['icon-sm']}
+                    color={theme.color.status.danger}
+                  />
+                </Animated.View>
               }
             />
           </View>
@@ -261,6 +294,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: tokenLogoSizeSmall,
   },
+  dangerPlate: { backgroundColor: theme.color.status['danger-bg'] },
   safePlate: { backgroundColor: theme.color.status['safe-bg'] },
   actions: { alignSelf: 'stretch', gap: theme.space['2'], marginTop: theme.space['2'] },
 });

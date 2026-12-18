@@ -4,6 +4,8 @@ import type { Hex } from 'viem';
 import type { ReceiptInfo } from '../rpc/reader';
 
 export interface Confirmation {
+  /** A transaction that ran and failed is still in a block, and still costs its fee. */
+  kind: 'confirmed' | 'reverted';
   blockNumber: bigint;
   /** Fee actually paid, in wei. */
   feePaid: bigint;
@@ -19,9 +21,8 @@ interface ReceiptReader {
 }
 
 /**
- * Watches for the receipt of a transaction we just sent. Only a successful receipt counts: a
- * failed read, a missing receipt, a revert or running out of time all leave it null, so the
- * screen never claims a confirmation it did not see.
+ * Watches for the receipt of a transaction we just sent. A failed read, a missing receipt or
+ * running out of time leave it null, so the screen never claims an outcome it did not see.
  */
 export function useConfirmation(
   readers: readonly ReceiptReader[] | null,
@@ -48,10 +49,11 @@ export function useConfirmation(
       );
       if (!live) return;
       const receipt = answers.flatMap((answer) =>
-        answer.status === 'fulfilled' && answer.value?.status === 'success' ? [answer.value] : [],
+        answer.status === 'fulfilled' && answer.value !== null ? [answer.value] : [],
       )[0];
       if (receipt !== undefined) {
         setFound({
+          kind: receipt.status === 'success' ? 'confirmed' : 'reverted',
           blockNumber: receipt.blockNumber,
           feePaid: receipt.feePaid,
           tookSeconds: Math.max(1, Math.round((clock.current() - sentAtMs) / 1000)),

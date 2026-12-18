@@ -155,6 +155,9 @@ export const sendCopy = {
     copyLink: 'Copy explorer link',
     copied: 'Copied',
     confirmed: 'Confirmed',
+    failed: "It didn't go through",
+    failedRow: 'Failed',
+    failedHint: 'The network stopped it. Your funds did not move, but the fee was still used.',
     block: (block: string, seconds: number) =>
       `Block ${block} \u00b7 took ${String(seconds)} second${seconds === 1 ? '' : 's'}`,
   },

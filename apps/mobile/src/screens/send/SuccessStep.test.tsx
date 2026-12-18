@@ -110,7 +110,12 @@ describe('SuccessStep', () => {
   it('turns the pending row into Confirmed with the block and the seconds it took', async () => {
     await render(
       setup({
-        confirmation: { blockNumber: 24_881_302n, tookSeconds: 3, feeExact: '0.0000031 ETH' },
+        confirmation: {
+          kind: 'confirmed',
+          blockNumber: 24_881_302n,
+          tookSeconds: 3,
+          feeExact: '0.0000031 ETH',
+        },
       }).view,
     );
     expect(screen.getByText('Confirmed')).toBeOnTheScreen();
@@ -123,9 +128,38 @@ describe('SuccessStep', () => {
 
   it('says 1 second, not 1 seconds', async () => {
     await render(
-      setup({ confirmation: { blockNumber: 5n, tookSeconds: 1, feeExact: '0.0000031 ETH' } }).view,
+      setup({
+        confirmation: {
+          kind: 'confirmed',
+          blockNumber: 5n,
+          tookSeconds: 1,
+          feeExact: '0.0000031 ETH',
+        },
+      }).view,
     );
     expect(screen.getByText('Block 5 \u00b7 took 1 second')).toBeOnTheScreen();
+  });
+
+  it('a reverted transaction says it failed, names the fee it still cost and never says Confirmed', async () => {
+    await render(
+      setup({
+        confirmation: {
+          kind: 'reverted',
+          blockNumber: 24_881_302n,
+          tookSeconds: 3,
+          feeExact: '0.0000031 ETH',
+        },
+      }).view,
+    );
+    expect(screen.getByTestId('sent-failed')).toBeOnTheScreen();
+    expect(screen.getByText("It didn't go through")).toBeOnTheScreen();
+    expect(screen.getByText('Failed')).toBeOnTheScreen();
+    expect(screen.getByText('Block 24,881,302 \u00b7 took 3 seconds')).toBeOnTheScreen();
+    expect(screen.getByText('0.0000031 ETH')).toBeOnTheScreen();
+    expect(screen.queryByText('Confirmed')).toBeNull();
+    expect(screen.queryByText('On its way')).toBeNull();
+    expect(haptic).toHaveBeenCalledWith('error');
+    expect(screen.getByTestId('sent-done')).toBeOnTheScreen();
   });
 
   it('says nothing left the wallet and offers Try again', async () => {
