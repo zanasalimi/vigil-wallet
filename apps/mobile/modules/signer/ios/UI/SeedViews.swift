@@ -318,7 +318,7 @@ struct WordCheckView: View {
         .accessibilityLabel(filled[slot].map { "#\(position + 1), \(lookup.word($0))" } ?? "#\(position + 1)")
       }
     }
-    .modifier(ShakeEffect(shakes: shakes))
+    .modifier(KickShake(shakes: shakes))
   }
 
   private func chip(_ candidate: Int) -> some View {
@@ -351,7 +351,7 @@ struct WordCheckView: View {
     message = Copy.wrongWord(position + 1)
     Announce.say(Copy.wrongWord(position + 1))
     wrongChip = candidate
-    if !reduceMotion { withAnimation(.linear(duration: ShakeEffect.seconds)) { shakes += 1 } }
+    if !reduceMotion { withAnimation(.linear(duration: KickShake.seconds)) { shakes += 1 } }
     Haptics.error()
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.wrongFlashSeconds) { wrongChip = nil }
     if wrongTaps >= 3 { finish(.failed) }
@@ -368,7 +368,7 @@ private struct PopEffect: ViewModifier {
 /// "No": a sideways kick that rings and comes to rest where it started, as the kit plays it. The
 /// kick is a velocity on a spring, so the offset is that spring's own response over time. Each
 /// whole step of `shakes` is one kick.
-private struct ShakeEffect: GeometryEffect {
+private struct KickShake: GeometryEffect {
   var shakes: CGFloat
 
   var animatableData: CGFloat {

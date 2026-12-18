@@ -23,3 +23,19 @@ enum AttemptSchedule {
       : String(format: "%d:%02d", minutes, rest)
   }
 }
+
+/// What the password entry says after an attempt failed.
+enum EntryVerdict: Equatable {
+  case lockedOut(remainingMillis: Int64)
+  /// `triesLeft` is set only when the first wait is close.
+  case wrong(triesLeft: Int?)
+  case failed
+}
+
+/// A wait that has just started outranks every message, whatever the failure was, because the
+/// entry must close the moment the attempts stop being free.
+func entryVerdict(_ gate: AttemptGate, wrongPassword: Bool, failedAttempts: Int) -> EntryVerdict {
+  if case let .lockedOut(remaining) = gate { return .lockedOut(remainingMillis: remaining) }
+  guard wrongPassword else { return .failed }
+  return .wrong(triesLeft: AttemptSchedule.triesLeftBeforeWait(failedAttempts))
+}

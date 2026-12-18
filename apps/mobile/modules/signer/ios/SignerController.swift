@@ -1149,7 +1149,7 @@ final class SignerController: SecretHost {
         let after = try open.replacement(chainId: vault.chainId, rebuilt).after
         try bookFlow().stageReplacement(
           VaultPin(
-            chainId: vault.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
+            role: .guardian, chainId: vault.chainId, safe: after.safe, delay: after.delay, canceller: after.canceller,
             guardian: after.guardian, owner: after.owner),
           safeNonce: rebuilt.safeNonce)
       } catch let refused as PairFailure {
