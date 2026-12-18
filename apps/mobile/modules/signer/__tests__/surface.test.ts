@@ -63,6 +63,7 @@ describe('signer JavaScript surface', () => {
         'guardianKeyAddresses',
         'guardianSweep',
         'guardianWordsChecked',
+        'importPhrase',
         'installFlagsLoad',
         'installFlagsSave',
         'isUnlocked',
@@ -115,6 +116,7 @@ describe('signer JavaScript surface', () => {
         'vaultLimits',
         'wakeMatches',
         'walletExists',
+        'VigilPhraseField',
         'VigilSecretField',
       ].sort(),
     );

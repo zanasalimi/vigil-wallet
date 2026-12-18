@@ -244,8 +244,9 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
     async enterPhrase() {
       patch({ busy: 'phrase' });
       try {
-        const picked = await vault.pickSeed();
-        if (picked.status === 'cancelled') return;
+        const picked = await vault.importPhrase();
+        // An invalid phrase is explained by the field itself, which keeps what was typed.
+        if (picked.status !== 'imported') return;
         seed = picked.handle;
         source = 'imported';
         phrase = 'imported';

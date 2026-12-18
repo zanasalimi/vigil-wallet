@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { BackHandler } from 'react-native';
 
+import { phraseFieldHarness } from '../../test/fakes/phraseField';
 import { secretFieldHarness } from '../../test/fakes/secretField';
 import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { copy } from '../copy/copy';
@@ -10,6 +11,14 @@ import type { BackupOutcome } from './controller';
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../../modules/signer/phraseField', () => ({
+  ...jest.requireActual<typeof import('../../modules/signer/phraseField')>(
+    '../../modules/signer/phraseField',
+  ),
+  VigilPhraseField: jest.requireActual<typeof import('../../test/fakes/phraseField')>(
+    '../../test/fakes/phraseField',
+  ).FakePhraseField,
 }));
 jest.mock('../../modules/signer/secretField', () => ({
   VigilSecretField: jest.requireActual<typeof import('../../test/fakes/secretField')>(
@@ -55,6 +64,7 @@ async function throughPassword() {
 
 beforeEach(() => {
   secretFieldHarness.reset();
+  phraseFieldHarness.reset();
 });
 
 /** Types a strong backup password (the field reports a score), presses Save and lets the field accept it. */
@@ -115,24 +125,35 @@ describe('S11 to S13 import', () => {
     expect(screen.getByTestId('source-continue')).toBeEnabled();
   });
 
-  it('opens the native phrase window and goes on to the password', async () => {
+  it('keeps Import off until every word is in, then goes on to the password', async () => {
     const vault = fakeVault({ exists: false });
     await renderFlow(vault);
     await press('have-wallet');
     await press('source-phrase');
     await press('source-continue');
+    expect(screen.getByTestId('phrase-enter')).toBeDisabled();
+    await act(() => {
+      phraseFieldHarness.state({ count: 11, size: 12, complete: false });
+    });
+    expect(screen.getByTestId('phrase-enter')).toBeDisabled();
+    await act(() => {
+      phraseFieldHarness.state({ count: 12, size: 12, complete: true });
+    });
     await press('phrase-enter');
     expect(await screen.findByTestId('step-password')).toBeOnTheScreen();
-    expect(vault.calls).toContain('pickSeed');
+    expect(vault.calls).toContain('importPhrase');
   });
 
-  it('stays on the phrase step when the window is cancelled', async () => {
+  it('stays on the phrase step when the phrase is refused', async () => {
     const vault = fakeVault({ exists: false });
-    vault.results.pick = { status: 'cancelled' };
+    vault.results.importedPhrase = { status: 'invalid' };
     await renderFlow(vault);
     await press('have-wallet');
     await press('source-phrase');
     await press('source-continue');
+    await act(() => {
+      phraseFieldHarness.state({ count: 12, size: 12, complete: true });
+    });
     await press('phrase-enter');
     expect(await screen.findByTestId('step-phrase')).toBeOnTheScreen();
   });

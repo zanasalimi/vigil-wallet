@@ -256,11 +256,21 @@ describe('onboarding, import', () => {
 
   it('stays put when the phrase window is cancelled', async () => {
     const parts = setup();
-    parts.vault.results.pick = { status: 'cancelled' };
+    parts.vault.results.importedPhrase = { status: 'cancelled' };
     parts.onboarding.begin('welcome');
     parts.onboarding.chooseSource('phrase');
     await parts.onboarding.enterPhrase();
     expect(state(parts.onboarding)).toMatchObject({ step: 'phrase', busy: null });
+  });
+
+  it('stays put, with the words kept, when the phrase is not valid', async () => {
+    const parts = setup();
+    parts.vault.results.importedPhrase = { status: 'invalid' };
+    parts.onboarding.begin('welcome');
+    parts.onboarding.chooseSource('phrase');
+    await parts.onboarding.enterPhrase();
+    expect(state(parts.onboarding)).toMatchObject({ step: 'phrase', busy: null });
+    expect(parts.vault.calls).toContain('importPhrase');
   });
 
   it('restores a file and goes straight on', async () => {

@@ -17,6 +17,7 @@ export type Vault = Pick<
   | 'revealSeed'
   | 'checkSeed'
   | 'pickSeed'
+  | 'importPhrase'
   | 'discardSeed'
   | 'provision'
   | 'setSecondPassword'

@@ -1,0 +1,63 @@
+import { requireNativeView, requireOptionalNativeModule } from 'expo';
+import type { ComponentType } from 'react';
+import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
+
+/** All the page learns about the recovery phrase: how many words are in, and whether it can be sent. */
+export interface PhraseFieldState {
+  count: number;
+  size: 12 | 24;
+  complete: boolean;
+}
+
+export interface VigilPhraseFieldProps {
+  onState?: (state: PhraseFieldState) => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Only whole counts and a flag; anything else reads as an empty 12-word phrase. */
+export function parsePhraseState(raw: unknown): PhraseFieldState {
+  const empty: PhraseFieldState = { count: 0, size: 12, complete: false };
+  if (!isRecord(raw)) return empty;
+  const { count, size, complete } = raw;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 24)
+    return empty;
+  if (size !== 12 && size !== 24) return empty;
+  return { count, size, complete: complete === true && count === size };
+}
+
+interface NativeProps {
+  onState: (event: NativeSyntheticEvent<unknown>) => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+let nativeField: ComponentType<NativeProps> | null | undefined;
+
+function field(): ComponentType<NativeProps> | null {
+  if (nativeField === undefined) {
+    nativeField =
+      requireOptionalNativeModule('VigilSigner') === null
+        ? null
+        : requireNativeView<NativeProps>('VigilSigner', 'PhraseFieldView');
+  }
+  return nativeField;
+}
+
+/**
+ * `VigilPhraseField`: the native recovery-phrase field. It owns the words, the suggestions, the
+ * paste and the clipboard wipe; the signer's `importPhrase` takes the words from it. This
+ * component only places it and hears counts.
+ */
+export function VigilPhraseField({
+  onState,
+  style,
+}: VigilPhraseFieldProps): React.JSX.Element | null {
+  const Field = field();
+  if (Field === null) return null;
+  return (
+    <Field style={style} onState={(event) => onState?.(parsePhraseState(event.nativeEvent))} />
+  );
+}

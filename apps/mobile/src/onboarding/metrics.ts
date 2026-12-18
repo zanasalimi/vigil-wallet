@@ -21,4 +21,6 @@ export const onboardingMetrics = {
   /** The kit's biometrics plate sits 60 below the page top area and 40 above the heading. */
   biometricPlateTop: 60,
   biometricPlateBottom: 40,
+  /** Room for the native phrase field: the chip box, the paste row, the suggestions and the letters. */
+  phraseFieldHeight: 460,
 } as const;

@@ -15,6 +15,7 @@ import type {
   PairingBook,
   PairRecoverResult,
   RecoveredVaultInput,
+  ImportPhraseResult,
   PickSeedResult,
   ProvisionResult,
   RecoveryPhraseResult,
@@ -82,6 +83,7 @@ export type FakeVault = Vault & {
     reveal: RevealResult;
     check: SeedCheckResult;
     pick: PickSeedResult;
+    importedPhrase: ImportPhraseResult;
     duress: SecondPasswordResult;
     removeSecond: SecondPasswordResult;
     sealBackup: BackupSealResult;
@@ -136,6 +138,7 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
       reveal: 'done',
       check: 'passed',
       pick: { status: 'imported', handle },
+      importedPhrase: { status: 'imported', handle },
       duress: 'set',
       removeSecond: 'removed',
       sealBackup: { status: 'sealed' },
@@ -189,6 +192,10 @@ export function fakeVault(options: FakeVaultOptions = {}): FakeVault {
     pickSeed: () => {
       calls.push('pickSeed');
       return Promise.resolve(fake.results.pick);
+    },
+    importPhrase: () => {
+      calls.push('importPhrase');
+      return Promise.resolve(fake.results.importedPhrase);
     },
     discardSeed: () => {
       calls.push('discardSeed');

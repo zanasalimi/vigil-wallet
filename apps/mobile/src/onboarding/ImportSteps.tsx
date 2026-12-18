@@ -1,10 +1,15 @@
 import { useState } from 'react';
+import { StyleSheet } from 'react-native';
 
+import { VigilPhraseField } from '../../modules/signer';
+
+import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { ProgressLine } from '../components/ProgressLine';
 import { RadioCard } from '../components/RadioCard';
 import { useSlowOp } from '../components/useSlowOp';
 import { onboardingCopy } from '../copy/onboarding';
+import { onboardingMetrics } from './metrics';
 import { StepLayout } from './StepLayout';
 
 export interface SourceStepProps {
@@ -64,11 +69,12 @@ export interface PhraseStepProps {
 }
 
 /**
- * The words are typed in a native window that checks each one against the list and the checksum;
- * this screen only opens it. Nothing the person types reaches JavaScript.
+ * The words go into a native field on this page that checks each one against the list and the
+ * checksum; this screen only hears how many are in. Nothing the person types reaches JavaScript.
  */
 export function PhraseStep({ busy, onEnter, onBack }: PhraseStepProps) {
   const text = onboardingCopy;
+  const [complete, setComplete] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const slow = useSlowOp({ running: busy, attempt });
   return (
@@ -79,6 +85,9 @@ export function PhraseStep({ busy, onEnter, onBack }: PhraseStepProps) {
       onBack={onBack}
       actions={
         <>
+          <AppText variant="footnote" color="tertiary" testID="phrase-note">
+            {text.phraseNote}
+          </AppText>
           {busy ? (
             <ProgressLine
               phase={slow}
@@ -98,14 +107,26 @@ export function PhraseStep({ busy, onEnter, onBack }: PhraseStepProps) {
           <Button
             label={text.phraseAction}
             testID="phrase-enter"
-            state={busy ? 'loading' : 'default'}
+            state={busy ? 'loading' : complete ? 'default' : 'disabled'}
+            {...(complete || busy ? {} : { reason: text.phraseIncomplete })}
             onPress={onEnter}
           />
         </>
       }
-    />
+    >
+      <VigilPhraseField
+        style={styles.field}
+        onState={(state) => {
+          setComplete(state.complete);
+        }}
+      />
+    </StepLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  field: { height: onboardingMetrics.phraseFieldHeight },
+});
 
 export interface FileStepProps {
   busy: boolean;

@@ -4,6 +4,8 @@ import { parseDeviceIntegrity, UNKNOWN_INTEGRITY, type DeviceIntegrity } from '.
 
 export type { AppState, DeviceIntegrity, DeviceState, IntegritySignal } from './integrity';
 export { VigilSecretField } from './secretField';
+export { VigilPhraseField } from './phraseField';
+export type { PhraseFieldState, VigilPhraseFieldProps } from './phraseField';
 export type {
   BackupScore,
   SecretFieldState,
@@ -42,6 +44,10 @@ export interface SignerCapabilities {
 export type RevealResult = 'done' | 'dismissed';
 export type SeedCheckResult = 'passed' | 'failed' | 'dismissed';
 export type PickSeedResult = { status: 'imported'; handle: SeedHandle } | { status: 'cancelled' };
+
+/** `invalid` is a phrase whose words are all listed but whose checksum is wrong; the field says so itself. */
+export type ImportPhraseResult =
+  { status: 'imported'; handle: SeedHandle } | { status: 'invalid' } | { status: 'cancelled' };
 
 export type ProvisionResult =
   | { status: 'provisioned'; presenceKeys: boolean }
@@ -472,6 +478,8 @@ interface SignerModule {
   revealSeed(handle: SeedHandle): Promise<RevealResult>;
   checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
   pickSeed(): Promise<PickSeedResult>;
+  /** Takes the words from the on-page phrase field; they never pass through the app. */
+  importPhrase(): Promise<ImportPhraseResult>;
   discardSeed(handle: SeedHandle): Promise<void>;
   provision(handle: SeedHandle): Promise<ProvisionResult>;
   /** Biometric only; resolves `cancelled` without a prompt while the password is required. */
@@ -779,6 +787,10 @@ export function checkSeed(handle: SeedHandle): Promise<SeedCheckResult> {
 
 export function pickSeed(): Promise<PickSeedResult> {
   return signer().pickSeed();
+}
+
+export function importPhrase(): Promise<ImportPhraseResult> {
+  return signer().importPhrase();
 }
 
 export function discardSeed(handle: SeedHandle): Promise<void> {

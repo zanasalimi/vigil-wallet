@@ -34,10 +34,11 @@ export const onboardingCopy = {
   sourceFileBody: 'A file you saved from Vigil, with its password.',
   sourceChoose: 'Choose one to continue.',
 
-  phraseTitle: 'Enter your wallet recovery phrase',
-  phraseBody:
-    'These are your wallet words, not guardian words. Type each word, or pick it from the suggestions. Nothing leaves your phone.',
-  phraseAction: 'Enter phrase',
+  phraseTitle: 'Import a wallet',
+  phraseBody: 'Paste or type your recovery phrase.',
+  phraseNote: 'After restoring, Vigil looks for the first 16 wallets made from these words.',
+  phraseAction: 'Import',
+  phraseIncomplete: 'Enter all the words to continue.',
   phraseRestore: 'Restore wallet',
   phraseBadWord: "That word isn't in the list. Check the spelling.",
   phraseInvalid:
