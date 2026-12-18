@@ -1039,6 +1039,44 @@ describe('sessions', () => {
     ]);
   });
 
+  it('carries the name a dapp gives itself, cleaned, apart from the verified domain', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: 'topic-new',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+          peerName: 'Example\u202E App',
+        },
+      ];
+    }
+    expect(manager.sessions()[0]?.claimedName).toBe('Example App');
+  });
+
+  it('leaves the name out when it is empty or only repeats the domain', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    const base = {
+      topic: 'topic-new',
+      expiry: 9_999_999_999,
+      chains: [11155111],
+      account,
+      peerUrl: 'https://app.example.org',
+    };
+    if (kits[0] !== undefined) kits[0].sessions = [{ ...base, peerName: 'APP.example.org' }];
+    expect(manager.sessions()[0]).not.toHaveProperty('claimedName');
+    if (kits[0] !== undefined) kits[0].sessions = [{ ...base, peerName: '\u200B' }];
+    expect(manager.sessions()[0]).not.toHaveProperty('claimedName');
+  });
+
   it('never shows the URL the dapp gave when no record of the session survived', async () => {
     const { manager, kits, section } = setup();
     await manager.start(section);

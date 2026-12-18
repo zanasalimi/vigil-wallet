@@ -16,8 +16,8 @@ import { riseOut } from '../../motion/rise';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
-import { chainName } from '../chains';
-import { appsCopy } from '../copy';
+import { chainName, knownChainName } from '../chains';
+import { appsCopy, connectCopy } from '../copy';
 import { agoWords } from '../format';
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
@@ -268,19 +268,27 @@ function AppRow({
   onDecline,
 }: AppRowProps) {
   const subtitle = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
+  const label = [
+    session.domain,
+    session.claimedName === undefined ? null : connectCopy.callsItself(session.claimedName),
+    subtitle,
+  ]
+    .filter((part) => part !== null)
+    .join('. ');
   return (
     <Animated.View exiting={riseOut} layout={LinearTransition.springify()}>
       <View style={styles.row}>
-        <View
-          accessible
-          accessibilityLabel={`${session.domain}. ${subtitle}`}
-          style={styles.rowMain}
-        >
+        <View accessible accessibilityLabel={label} style={styles.rowMain}>
           <DappLogo host={session.domain} />
           <View style={styles.text}>
             <AppText variant="body" weight="600" numberOfLines={1}>
               {session.domain}
             </AppText>
+            {session.claimedName === undefined ? null : (
+              <AppText variant="footnote" color="secondary" numberOfLines={1}>
+                {connectCopy.callsItself(session.claimedName)}
+              </AppText>
+            )}
             <AppText variant="footnote" color="secondary" numberOfLines={1}>
               {subtitle}
             </AppText>
@@ -334,10 +342,12 @@ function WaitingLine({
 }) {
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({ running: true, attempt });
+  const network = read.chainId === undefined ? null : knownChainName(read.chainId);
   return (
     <ProgressLine
       phase={phase}
-      words={appsCopy.waiting}
+      words={appsCopy.waiting(network)}
+      stuckTitle={appsCopy.waitingSlow(network)}
       stuckWords={appsCopy.waitingStuck}
       actions={[
         {

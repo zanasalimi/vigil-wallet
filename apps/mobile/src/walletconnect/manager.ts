@@ -3,6 +3,7 @@ import type { SigningService } from '../signing/types';
 import type { NetworkContext } from './chains';
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
 import type { PhishingList } from './phishing';
+import { sanitizeDappText } from './sanitize';
 import {
   assessProposal,
   buildApproval,
@@ -29,6 +30,8 @@ export interface ActiveSession {
   account: string;
   /** What the dapp called its own URL. Untrusted: never shown or used to name the session. */
   peerUrl: string;
+  /** What the dapp calls itself. Untrusted: shown only as a self-declared name, never as identity. */
+  peerName?: string;
 }
 
 export interface ProposalEvent {
@@ -123,6 +126,8 @@ export interface SessionSummary {
   connectedAt: number;
   lastUsedAt: number;
 }
+  /** The dapp's own name for itself, cleaned for display. Not verified. */
+  claimedName?: string;
 
 interface SessionRecord {
   domain: string;
@@ -135,6 +140,18 @@ interface SessionRecord {
 }
 
 // Not a client key: the app's own record of when sessions began and were last used.
+const claimedNameLimit = 60;
+
+/** The name a dapp gives itself, or nothing when it is empty or only repeats the verified domain. */
+function claimedNameOf(
+  peerName: string | undefined,
+  domain: string | undefined,
+): { claimedName?: string } {
+  if (peerName === undefined) return {};
+  const name = sanitizeDappText(peerName, claimedNameLimit);
+  return name === '' || name.toLowerCase() === domain?.toLowerCase() ? {} : { claimedName: name };
+}
+
 const recordsKey = 'vigil@1:sessions';
 
 /** How long the declines sent on lock get to leave before the client is destroyed regardless. */
@@ -422,6 +439,7 @@ export class WalletConnectManager {
         lastUsedAt: record?.lastUsedAt ?? record?.connectedAt ?? 0,
       };
     });
+        ...claimedNameOf(session.peerName, record?.domain),
   }
 
   /** Requests still reading the network, which the connected apps list shows as waiting. */

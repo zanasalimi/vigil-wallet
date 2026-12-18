@@ -109,6 +109,18 @@ describe('Connected apps list', () => {
     expect(screen.getByTestId('disconnect-all')).toBeOnTheScreen();
   });
 
+  it('shows the name an app gives itself under its domain, marked as not verified', async () => {
+    const [first, second] = sessions;
+    if (first === undefined || second === undefined) throw new Error('fixture');
+    const { view } = setup({ sessions: [{ ...first, claimedName: 'Uniswap Interface' }, second] });
+    await render(view);
+    expect(
+      screen.getByText('Calls itself \u201cUniswap Interface\u201d \u00b7 not verified'),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByText('app.uniswap.org')).toHaveLength(1);
+    expect(screen.queryByText(/Calls itself .*aave/)).toBeNull();
+  });
+
   it('draws each app with its logo tile', async () => {
     const { view } = setup();
     await render(view);
@@ -196,26 +208,46 @@ describe('Connected apps states', () => {
 });
 
 describe('a request waiting for the network', () => {
-  const read: WaitingRead = { topic: 'a', id: 7, domain: 'app.uniswap.org', startedAtMs: 0 };
+  const read: WaitingRead = {
+    topic: 'a',
+    id: 7,
+    domain: 'app.uniswap.org',
+    chainId: 8453,
+    startedAtMs: 0,
+  };
 
   it('says nothing for the first 2 seconds, then that it is waiting for the network', async () => {
     const { view } = setup({ waiting: [read] });
     await render(view);
-    expect(screen.queryByText('Waiting for the network...')).toBeNull();
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
     await act(() => {
       jest.advanceTimersByTime(2_000);
     });
-    expect(screen.getByText('Waiting for the network...')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Waiting for Base to answer. Nothing has been signed.'),
+    ).toBeOnTheScreen();
   });
 
-  it('offers Keep waiting and Decline at 10 seconds, and Decline answers that request', async () => {
+  it('names who is slow after 10 seconds, in the kit words', async () => {
+    const { view } = setup({ waiting: [read] });
+    await render(view);
+    await act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText('Base is taking longer than usual')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Nothing has been signed. Keep waiting, try again, or cancel.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('offers Keep waiting and Cancel at 10 seconds, and Cancel answers that request', async () => {
     const { view, handlers } = setup({ waiting: [read] });
     await render(view);
     await act(() => {
       jest.advanceTimersByTime(10_000);
     });
     expect(screen.getByText('Keep waiting')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Decline'));
+    await fireEvent.press(screen.getByText('Cancel'));
     expect(handlers.onDecline).toHaveBeenCalledWith('a', 7);
   });
 
@@ -225,7 +257,9 @@ describe('a request waiting for the network', () => {
     await act(() => {
       jest.advanceTimersByTime(2_000);
     });
-    expect(screen.getAllByText('Waiting for the network...')).toHaveLength(1);
+    expect(
+      screen.getAllByText('Waiting for Base to answer. Nothing has been signed.'),
+    ).toHaveLength(1);
   });
 });
 
