@@ -14,6 +14,8 @@ function summary(over: Partial<VaultSummary> = {}): VaultSummary {
     role: 'owner',
     name: 'My vault',
     peerName: 'Sam',
+    peerAddress: safe,
+    tokens: [],
     status: 'quiet',
     queue: [],
     delayHours: 24,

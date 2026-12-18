@@ -28,6 +28,7 @@ async function setup(service: Partial<VaultsService>) {
           readText={() => Promise.resolve('')}
           onFinish={jest.fn()}
           onBack={jest.fn()}
+          onOpenWallet={jest.fn()}
         />
       </VaultsProvider>
     </WalletProvider>,

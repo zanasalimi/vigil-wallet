@@ -11,6 +11,8 @@ function vault(over: Partial<VaultSummary>): VaultSummary {
     role: 'owner',
     name: 'My vault',
     peerName: 'Sam',
+    peerAddress: '0x4Ec9F2a3B1c5D6e7F8091a2B3c4D5e6F70819203',
+    tokens: [],
     status: 'quiet',
     queue: [],
     delayHours: 24,

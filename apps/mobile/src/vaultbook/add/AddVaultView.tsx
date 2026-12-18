@@ -35,6 +35,8 @@ export interface AddVaultViewProps {
   readText: () => Promise<string>;
   onScanAgain: () => void;
   onVerify: (id: string) => void;
+  /** Opens the list of wallets to remove one when the list is full. */
+  onChooseRemove: () => void;
   onNotMine: (id: string) => void;
   onFinish: () => void;
   onKeepWaiting: () => void;
@@ -51,6 +53,7 @@ export function AddVaultView(props: AddVaultViewProps) {
         phase={props.phase}
         onVerify={props.onVerify}
         onNotMine={props.onNotMine}
+        onChooseRemove={props.onChooseRemove}
         onDone={props.onFinish}
         onLater={props.onFinish}
         onRetry={props.onScanAgain}

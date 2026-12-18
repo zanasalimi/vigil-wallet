@@ -13,6 +13,7 @@ async function setup(stage: AddVaultStage, overrides: object = {}) {
     readText: jest.fn(() => Promise.resolve('pasted')),
     onScanAgain: jest.fn(),
     onVerify: jest.fn(),
+    onChooseRemove: jest.fn(),
     onNotMine: jest.fn(),
     onFinish: jest.fn(),
     onKeepWaiting: jest.fn(),
