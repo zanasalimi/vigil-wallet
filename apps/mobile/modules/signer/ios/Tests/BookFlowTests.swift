@@ -398,7 +398,7 @@ final class BookFlowTests: XCTestCase {
 
   func testAnOwnerHasNoVaultCode() {
     let flow = BookFlow(core: FakeBookCore(bookView([held(.owner)])), session: FakeSession(), store: MemoryBook(stored))
-    XCTAssertThrowsError(try flow.vaultCode(vault)) { XCTAssertEqual((e as? PairFailure)?.code, .notAvailable) }
+    XCTAssertThrowsError(try flow.vaultCode(vault)) { e in XCTAssertEqual((e as? PairFailure)?.code, .notAvailable) }
   }
 
   func testAnOwnerStagesAReplacementWithTheRecordOfThePairingWithTheNewGuardian() throws {
