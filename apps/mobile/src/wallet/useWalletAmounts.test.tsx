@@ -42,7 +42,7 @@ describe('useWalletAmounts', () => {
       <WalletProvider services={services}>{children}</WalletProvider>
     );
     const { result } = await renderHook(() => useWalletAmounts(), { wrapper });
-    expect(result.current(wallet)).toEqual({ kind: 'ready', text: '1 ETH' });
+    expect(result.current(wallet)).toEqual({ kind: 'ready', text: '1.0000 ETH' });
     expect(
       result.current({ ...wallet, address: '0x1111111111111111111111111111111111111111' }),
     ).toEqual({

@@ -150,4 +150,26 @@ describe('WalletMenu', () => {
     expect(screen.getByRole('button', { name: 'My vault, switch wallet' })).toBeOnTheScreen();
     expect(screen.queryByTestId('identicon', { includeHiddenElements: true })).toBeNull();
   });
+
+  it("waits on a skeleton, says Updating... at 2 s and Couldn't load at 10 s", async () => {
+    jest.useFakeTimers();
+    await render(<WalletMenu {...setup({ amountOf: () => ({ kind: 'none' }) })} />);
+    await open();
+    expect(screen.queryByText('Updating...')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+    });
+    expect(
+      screen.getAllByText('Updating...', { includeHiddenElements: true }).length,
+    ).toBeGreaterThan(0);
+    await act(async () => {
+      jest.advanceTimersByTime(8000);
+      await Promise.resolve();
+    });
+    expect(
+      screen.getAllByText("Couldn't load", { includeHiddenElements: true }).length,
+    ).toBeGreaterThan(0);
+    jest.useRealTimers();
+  });
 });

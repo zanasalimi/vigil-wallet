@@ -48,7 +48,7 @@ describe('walletAmount', () => {
 
   it('shows the native total on a test network', () => {
     const out = walletAmount({ ...base, snapshots: { '84532': snapshot(84532, e18 * 2n) } });
-    expect(out).toEqual({ kind: 'ready', text: '2 ETH' });
+    expect(out).toEqual({ kind: 'ready', text: '2.0000 ETH' });
   });
 
   it('shows the fiat total on mainnet', () => {
@@ -77,7 +77,7 @@ describe('walletAmount', () => {
   it('says how old a read is once it is older than 15 minutes', () => {
     const atMs = now - 20 * 60_000;
     const out = walletAmount({ ...base, snapshots: { '84532': snapshot(84532, e18, atMs) } });
-    expect(out).toEqual({ kind: 'stale', text: '1 ETH', minutes: 20 });
+    expect(out).toEqual({ kind: 'stale', text: '1.0000 ETH', minutes: 20 });
     expect(staleAfterMs).toBe(15 * 60_000);
   });
 });

@@ -133,6 +133,25 @@ describe('menuRowsOf', () => {
   });
 });
 
+describe('the wait for a total nothing cached', () => {
+  const asked = (waited: 'quick' | 'updating' | 'failed') =>
+    menuRowsOf({
+      wallets: [wallet(1)],
+      vaults: [],
+      selection: { kind: 'wallet', id: walletIdOf(1) },
+      amountOf: () => ({ kind: 'none' }),
+      offline: false,
+      waited,
+    })[0];
+
+  it("draws a skeleton line first, then Updating..., then Couldn't load", () => {
+    expect(asked('quick')?.loading).toBe(true);
+    expect(asked('updating')).toMatchObject({ subtitle: 'Updating...' });
+    expect(asked('updating')?.loading).toBeUndefined();
+    expect(asked('failed')?.subtitle).toBe("Couldn't load");
+  });
+});
+
 describe('row ids', () => {
   it('round-trip to a selection', () => {
     const entry = vault();

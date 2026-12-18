@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, type HostInstance } from 'react-native';
 
 import { AccountPill } from '../components/AccountPill';
@@ -6,7 +6,13 @@ import { haptic } from '../components/haptics';
 import { Menu, type MenuAnchor } from '../components/Menu';
 import { walletCopy } from '../copy/wallets';
 import type { Wallet } from '../../modules/signer';
-import { menuRowsOf, selectionOfRow, type AmountView } from '../wallet/menuRows';
+import {
+  menuRowsOf,
+  rowWaitSteps,
+  selectionOfRow,
+  type AmountView,
+  type RowWait,
+} from '../wallet/menuRows';
 import type { HomeSelection } from '../wallet/selection';
 import type { VaultEntry } from '../wallet/vaultEntries';
 
@@ -61,7 +67,27 @@ export function WalletMenu({
     setExplaining(false);
   };
 
-  const rows = menuRowsOf({ wallets, vaults, selection, amountOf, offline });
+  // Rows are not actions, so they have no ladder of their own: a skeleton, then words, then a failure.
+  const [waited, setWaited] = useState<RowWait>('quick');
+  const opened = anchor !== null;
+  useEffect(() => {
+    if (!opened) {
+      setWaited('quick');
+      return;
+    }
+    const updating = setTimeout(() => {
+      setWaited('updating');
+    }, rowWaitSteps.updatingAfterMs);
+    const failed = setTimeout(() => {
+      setWaited('failed');
+    }, rowWaitSteps.failedAfterMs);
+    return () => {
+      clearTimeout(updating);
+      clearTimeout(failed);
+    };
+  }, [opened]);
+
+  const rows = menuRowsOf({ wallets, vaults, selection, amountOf, offline, waited });
 
   const pick = (id: string) => {
     const next = selectionOfRow(id);

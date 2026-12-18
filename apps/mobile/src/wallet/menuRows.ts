@@ -17,11 +17,18 @@ export interface MenuRowsInput {
   selection: HomeSelection;
   amountOf: (entry: Wallet | VaultEntry) => AmountView;
   offline: boolean;
+  /** How long the menu has waited for a total that was never read: a skeleton, then "Updating...", then "Couldn't load". */
+  waited?: RowWait;
 }
+
+export type RowWait = 'quick' | 'updating' | 'failed';
+
+/** The kit's ladder for a row with nothing cached: a skeleton line, the words at 2 s, a failure at 10 s. */
+export const rowWaitSteps = { updatingAfterMs: 2000, failedAfterMs: 10_000 } as const;
 
 const dot = ' \u00b7 ';
 
-function amountWords(amount: AmountView, offline: boolean): string {
+function amountWords(amount: AmountView, offline: boolean, waited: RowWait): string {
   switch (amount.kind) {
     case 'ready':
       return amount.text;
@@ -30,8 +37,14 @@ function amountWords(amount: AmountView, offline: boolean): string {
     case 'failed':
       return walletCopy.amount.couldNotLoad;
     case 'none':
-      return offline ? walletCopy.amount.notLoaded : walletCopy.amount.updating;
+      if (offline) return walletCopy.amount.notLoaded;
+      return waited === 'failed' ? walletCopy.amount.couldNotLoad : walletCopy.amount.updating;
   }
+}
+
+/** A row with nothing to show yet and no word to say yet draws a skeleton line under its name. */
+function waiting(amount: AmountView, offline: boolean, waited: RowWait): boolean {
+  return amount.kind === 'none' && !offline && waited === 'quick';
 }
 
 export function menuRowId(entry: Wallet | VaultEntry): string {
@@ -63,9 +76,10 @@ function kindWords(wallet: Wallet): string | null {
 /** The rows of the wallet menu: every wallet in list order, then the vaults this phone owns. */
 export function menuRowsOf(input: MenuRowsInput): MenuRowData[] {
   const { selection, offline } = input;
+  const waited = input.waited ?? 'updating';
   const out: MenuRowData[] = [];
   for (const wallet of input.wallets) {
-    const amount = amountWords(input.amountOf(wallet), offline);
+    const amount = amountWords(input.amountOf(wallet), offline, waited);
     const kind = kindWords(wallet);
     const selected = selection.kind === 'wallet' && selection.id === wallet.id;
     out.push({
@@ -73,6 +87,7 @@ export function menuRowsOf(input: MenuRowsInput): MenuRowData[] {
       kind: 'wallet',
       title: wallet.name,
       subtitle: kind === null ? amount : `${amount}${dot}${kind}`,
+      ...(waiting(input.amountOf(wallet), offline, waited) ? { loading: true } : {}),
       address: wallet.address,
       selected,
       label: walletCopy.row.wallet(wallet.name, kind, amount, selected),
@@ -90,13 +105,16 @@ export function menuRowsOf(input: MenuRowsInput): MenuRowData[] {
         : entry.state === 'mismatch'
           ? walletCopy.vault.mismatch
           : null;
-    const amount = state ?? amountWords(input.amountOf(entry), offline);
+    const amount = state ?? amountWords(input.amountOf(entry), offline, waited);
     const subtitle = state ?? `${amount}${dot}${delay}`;
     out.push({
       id: menuRowId(entry),
       kind: 'vault',
       title: entry.name,
       subtitle,
+      ...(state === null && waiting(input.amountOf(entry), offline, waited)
+        ? { loading: true }
+        : {}),
       selected,
       label: walletCopy.row.vault(entry.name, delay, amount, selected),
     });

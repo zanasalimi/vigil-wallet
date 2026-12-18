@@ -21,6 +21,7 @@ import { Icon } from './Icon';
 import { Identicon } from './Identicon';
 import { identiconSizes } from './metrics';
 import { settle } from './motion';
+import { Skeleton } from './Skeleton';
 
 export const menuRowKinds = ['wallet', 'vault'] as const;
 export type MenuRowKind = (typeof menuRowKinds)[number];
@@ -34,6 +35,8 @@ export interface MenuRowData {
   subtitle: string;
   /** A wallet row draws its identicon from this; a vault row draws the vault icon and needs none. */
   address?: string;
+  /** The second line is not known yet: a skeleton stands in for it, at the line's own height. */
+  loading?: boolean;
   selected: boolean;
   /** The whole row as a screen reader reads it. */
   label: string;
@@ -179,9 +182,13 @@ function RowView({ row, index, platform, onPress }: RowViewProps) {
           >
             {row.title}
           </AppText>
-          <AppText variant="footnote" color="secondary" numberOfLines={1} style={styles.tabular}>
-            {row.subtitle}
-          </AppText>
+          {row.loading === true ? (
+            <Skeleton text="footnote" ratio={0.5} radius="sm" />
+          ) : (
+            <AppText variant="footnote" color="secondary" numberOfLines={1} style={styles.tabular}>
+              {row.subtitle}
+            </AppText>
+          )}
         </View>
         <Check selected={row.selected} />
       </Pressable>
