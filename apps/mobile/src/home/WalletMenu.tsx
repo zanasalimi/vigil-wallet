@@ -28,6 +28,7 @@ export interface WalletMenuProps {
   explained: boolean;
   onExplained: () => void;
   onPick: (selection: HomeSelection) => void;
+  /** A vault whose setup is not finished or that does not match: the menu closes and its screen opens. */
   onOpenVault: (entry: VaultEntry) => void;
   onAdd: () => void;
 }
@@ -96,12 +97,15 @@ export function WalletMenu({
       onPick(next);
       return;
     }
+    // A vault that is ready becomes the picked one; one that is not goes where it can be finished or checked.
     const entry = vaults.find(
       (candidate) =>
         candidate.vault.chainId === next.vault.chainId &&
         candidate.vault.safe.toLowerCase() === next.vault.safe.toLowerCase(),
     );
-    if (entry !== undefined) onOpenVault(entry);
+    if (entry === undefined) return;
+    if (entry.state === 'ready') onPick(next);
+    else onOpenVault(entry);
   };
 
   return (

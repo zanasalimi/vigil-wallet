@@ -189,4 +189,17 @@ describe('ReceiveScreen', () => {
     expect(screen.queryByTestId('receive-qr')).toBeNull();
     expect(screen.queryByTestId('receive-copy')).toBeNull();
   });
+
+  it('says a vault address holds what is sent to it before it can leave', async () => {
+    await show(testServices(), true, undefined, {
+      vaultNote: {
+        title: "This is your vault's address",
+        message: 'Anything sent here waits 24 h to leave.',
+      },
+    });
+    expect(screen.getByTestId('receive-vault-note')).toBeOnTheScreen();
+    expect(screen.getByText('Anything sent here waits 24 h to leave.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('receive-works-everywhere')).toBeNull();
+    expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
+  });
 });

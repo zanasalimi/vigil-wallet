@@ -658,14 +658,14 @@ describe('HomeScreen wallet pill', () => {
     expect(services.persona.get().walletMenuExplained).toBe(true);
   });
 
-  it('shows a selected vault in the pill and opens the vault tab from its row', async () => {
+  it('hands a vault that is not ready to the vault tab from its row', async () => {
     const onOpenVaultEntry = jest.fn();
     const vault = {
       kind: 'vault' as const,
       vault: { chainId: 84532, safe: '0x1111111111111111111111111111111111111111' as const },
       name: 'My vault',
       delay: '24h' as const,
-      state: 'ready' as const,
+      state: 'setup_not_finished' as const,
       owner: walletIdOf(1),
     };
     await show(testServices(), {

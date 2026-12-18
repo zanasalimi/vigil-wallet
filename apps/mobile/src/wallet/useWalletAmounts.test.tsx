@@ -49,4 +49,40 @@ describe('useWalletAmounts', () => {
       kind: 'none',
     });
   });
+
+  it('shows a vault from its cached read, with the same four places', async () => {
+    const services = testServices();
+    const safe = '0x4Ec9F2a3B1c5D6e7F8091a2B3c4D5e6F70819203';
+    services.persona.set((data) => ({
+      ...data,
+      balances: {
+        ...data.balances,
+        [balanceKey(11155111, safe)]: {
+          chainId: 11155111,
+          account: safe,
+          native: 25n * 10n ** 16n,
+          nativeAgreement: 'single',
+          tokens: [],
+          blockNumber: 0n,
+          atMs: services.nowMs(),
+        },
+      },
+    }));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WalletProvider services={services}>{children}</WalletProvider>
+    );
+    const { result } = await renderHook(() => useWalletAmounts(), { wrapper });
+    const entry = {
+      kind: 'vault' as const,
+      vault: { chainId: 11155111, safe: safe as `0x${string}` },
+      name: 'My vault',
+      delay: '24h' as const,
+      state: 'ready' as const,
+      owner: null,
+    };
+    expect(result.current(entry)).toEqual({ kind: 'ready', text: '0.2500 ETH' });
+    expect(result.current({ ...entry, vault: { ...entry.vault, chainId: 1 } })).toEqual({
+      kind: 'none',
+    });
+  });
 });

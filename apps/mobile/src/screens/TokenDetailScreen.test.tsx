@@ -386,3 +386,35 @@ describe('TokenDetailScreen missing token', () => {
     expect(onHome).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('TokenDetailScreen when it cannot send', () => {
+  it('turns Send and Receive off and gives the reason once under them', async () => {
+    const onSend = jest.fn();
+    const onReceive = jest.fn();
+    await render(
+      <WalletProvider services={testServices()}>
+        <TokenDetailScreen
+          row={row}
+          blocked="This is a vault. Start a withdrawal from the Vault tab."
+          onBack={() => undefined}
+          onSend={onSend}
+          onReceive={onReceive}
+          onHome={() => undefined}
+        />
+      </WalletProvider>,
+    );
+    await settle();
+    expect(screen.getByTestId('token-blocked')).toHaveTextContent(
+      'This is a vault. Start a withdrawal from the Vault tab.',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: words.send }));
+    await fireEvent.press(screen.getByRole('button', { name: words.receive }));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onReceive).not.toHaveBeenCalled();
+  });
+
+  it('leaves both on and says nothing when nothing blocks it', async () => {
+    await show(testServices(), row);
+    expect(screen.queryByTestId('token-blocked')).toBeNull();
+  });
+});

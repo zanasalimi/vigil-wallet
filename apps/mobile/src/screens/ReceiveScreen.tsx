@@ -34,6 +34,8 @@ export interface ReceiveScreenProps {
   failed?: boolean;
   /** A watched address has no key on this phone, so there is nothing to receive for. */
   watchOnly?: boolean;
+  /** Set when the address is a vault's: the note says that money sent there waits before it can leave. */
+  vaultNote?: { title: string; message: string };
   onRetry?: () => void;
   onBackUp: () => void;
   onBack: () => void;
@@ -43,6 +45,7 @@ export function ReceiveScreen({
   account,
   failed = false,
   watchOnly = false,
+  vaultNote,
   onRetry,
   onBackUp,
   onBack,
@@ -169,7 +172,14 @@ export function ReceiveScreen({
         )}
 
         <View style={styles.notes}>
-          {account === null ? null : (
+          {account === null ? null : vaultNote !== undefined ? (
+            <Banner
+              variant="info"
+              title={vaultNote.title}
+              message={vaultNote.message}
+              testID="receive-vault-note"
+            />
+          ) : (
             <Banner
               variant="info"
               title={copy.receive.worksEverywhereTitle}

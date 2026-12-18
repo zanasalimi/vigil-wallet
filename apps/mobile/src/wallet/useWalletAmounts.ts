@@ -22,8 +22,24 @@ export function useWalletAmounts(): (entry: Wallet | VaultEntry) => AmountView {
   const nowMs = wallet.nowMs();
   return useCallback(
     (entry) => {
-      // A vault's total is read on its own screen; the menu has no cached figure for it yet.
-      if (!('canSign' in entry)) return { kind: 'none' };
+      if (!('canSign' in entry)) {
+        // A vault lives on one network, and its last read is cached under its own address.
+        const chain = chains.find((candidate) => candidate.id === entry.vault.chainId);
+        if (chain === undefined) return { kind: 'none' };
+        return walletAmount({
+          mode: settings.mode,
+          chains: [chain],
+          activeChainId: chain.id,
+          snapshots: {
+            [String(chain.id)]: persona.balances[balanceKey(chain.id, entry.vault.safe)],
+          },
+          discovered: [],
+          choices: persona.tokenChoices,
+          prices,
+          nowMs,
+          unreachable: [],
+        });
+      }
       return walletAmount({
         mode: settings.mode,
         chains,

@@ -25,6 +25,8 @@ export interface HomeHeroProps {
   pill: ReactNode;
   /** Names the wallet shown. When it changes, the new total rolls in without a gain or loss flash. */
   walletKey?: string;
+  /** Reads the total aloud with the name of what it belongs to, as a vault does. */
+  spoken?: (amount: string) => string;
 }
 
 function spokenChange(hero: Extract<Hero, { kind: 'usd' }>): string | null {
@@ -42,6 +44,7 @@ export const HomeHero = memo(function HomeHero({
   compact,
   pill,
   walletKey = '',
+  spoken,
 }: HomeHeroProps) {
   // A different wallet's total is not a gain or a loss. The key is compared during this render, so the
   // change that arrives with it is not flashed, and later refreshes of the same wallet are.
@@ -78,7 +81,12 @@ export const HomeHero = memo(function HomeHero({
     return (
       <View style={styles.hero} testID="home-balance">
         {/* The kit sets the unit tight against the figures; the spoken label keeps the space. */}
-        <BalanceText text={hero.text.replace(' ', '')} label={hero.text} animated flash={flash} />
+        <BalanceText
+          text={hero.text.replace(' ', '')}
+          label={spoken === undefined ? hero.text : spoken(hero.text)}
+          animated
+          flash={flash}
+        />
         <View style={styles.meta}>
           <AppText variant="callout" color="secondary">
             {homeCopy.testFunds}
@@ -108,7 +116,9 @@ export const HomeHero = memo(function HomeHero({
         <View
           accessible
           accessibilityRole="header"
-          accessibilityLabel={homeCopy.heroLabel(hero.total, change)}
+          accessibilityLabel={
+            spoken === undefined ? homeCopy.heroLabel(hero.total, change) : spoken(hero.total)
+          }
         >
           <BalanceText text={hero.total} animated flash={flash} />
         </View>

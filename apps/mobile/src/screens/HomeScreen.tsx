@@ -3,6 +3,7 @@ import { FlatList, Platform, StyleSheet, View } from 'react-native';
 
 import { useAlerts } from '../alerts/useAlerts';
 import { ActionTile } from '../components/ActionTile';
+import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { announce } from '../components/a11y';
 import { haptic } from '../components/haptics';
@@ -24,11 +25,14 @@ import { useEntryFiat } from '../history/useEntryFiat';
 import type { HistoryEntry } from '../history/build';
 import { WalletMenu } from '../home/WalletMenu';
 import { HomeBanners } from '../home/HomeBanners';
+import { HomeChip } from '../home/HomeChip';
+import { VaultActivity } from '../home/VaultActivity';
 import { HomeHero } from '../home/HomeHero';
 import { HomeTokenRow } from '../home/HomeTokenRow';
 import type { HomeRow } from '../home/model';
 import { useAfterFirstFrame } from '../home/useAfterFirstFrame';
 import { useHomeData } from '../home/useHomeData';
+import { useVaultHome } from '../home/useVaultHome';
 import { useLayout } from '../layout/useLayout';
 import { ProtectionPill } from '../protection/ProtectionPill';
 import { useProtectionStatus } from '../protection/source';
@@ -51,6 +55,7 @@ import { useStore } from '../store/store';
 import { useSettings, useWallet } from '../wallet/context';
 import { AddWalletSheet } from '../wallet/add/AddWalletSheet';
 import type { HomeWallets } from '../wallet/useHomeWallets';
+import { TopUpHost } from '../vaultbook/tab/TopUpHost';
 import { useWalletAmounts } from '../wallet/useWalletAmounts';
 import type { VaultEntry } from '../wallet/vaultEntries';
 import type { Wallet } from '../../modules/signer';
@@ -77,7 +82,23 @@ export interface HomeScreenProps {
   wallets?: HomeWallets;
   /** A vault row of the wallet menu was picked. */
   onOpenVaultEntry?: (entry: VaultEntry) => void;
+  /** What the tiles of a vault on Home open. The ids are the vault screens' own. */
+  vaultNav?: VaultNav;
 }
+
+export interface VaultNav {
+  withdraw: (id: string) => void;
+  receive: (id: string) => void;
+  details: (id: string) => void;
+  openToken: (row: HomeRow, safe: string) => void;
+}
+
+const noVaultNav: VaultNav = {
+  withdraw: () => undefined,
+  receive: () => undefined,
+  details: () => undefined,
+  openToken: () => undefined,
+};
 
 type Tab = 'tokens' | 'activity';
 
@@ -98,13 +119,32 @@ export function HomeScreen({
   showActivity = false,
   wallets: view,
   onOpenVaultEntry = onVault,
+  vaultNav = noVaultNav,
 }: HomeScreenProps) {
   const wallet = useWallet();
   const settings = useSettings();
   const layout = useLayout();
   const clearance = useTabBarClearance();
   const settled = useAfterFirstFrame();
-  const { model, status, refreshing, refresh } = useHomeData(account.address);
+  const own = useHomeData(account.address);
+  const picked = view?.selection?.selection;
+  const chosenVault =
+    picked?.kind === 'vault'
+      ? view?.vaults.find(
+          (entry) =>
+            entry.vault.chainId === picked.vault.chainId &&
+            entry.vault.safe.toLowerCase() === picked.vault.safe.toLowerCase(),
+        )
+      : undefined;
+  const vault = useVaultHome(chosenVault);
+  const vaultOn = chosenVault !== undefined;
+  const model = vaultOn ? vault.model : own.model;
+  const status = vaultOn ? vault.status : own.status;
+  const refreshing = vaultOn ? false : own.refreshing;
+  const refresh = useCallback(async () => {
+    if (vaultOn) vault.reload();
+    else await own.refresh();
+  }, [vaultOn, vault, own]);
   const protection = useProtectionStatus();
   const { state: alertState } = useAlerts();
 
@@ -159,9 +199,10 @@ export function HomeScreen({
   }, []);
   const openRow = useCallback(
     (row: HomeRow) => {
-      onOpenToken(row);
+      if (chosenVault !== undefined) vaultNav.openToken(row, chosenVault.vault.safe);
+      else onOpenToken(row);
     },
-    [onOpenToken],
+    [onOpenToken, vaultNav, chosenVault],
   );
   const askToShow = useCallback((row: HomeRow) => {
     setConfirming({ row, mode: 'show' });
@@ -188,16 +229,7 @@ export function HomeScreen({
   };
   const menuWallets: readonly Wallet[] =
     listed ?? (view?.state.status === 'unreadable' ? [view.state.first] : [stand]);
-  const picked = view?.selection?.selection;
   const menuSelection = picked ?? { kind: 'wallet' as const, id: account.walletId };
-  const chosenVault =
-    picked?.kind === 'vault'
-      ? view?.vaults.find(
-          (entry) =>
-            entry.vault.chainId === picked.vault.chainId &&
-            entry.vault.safe.toLowerCase() === picked.vault.safe.toLowerCase(),
-        )
-      : undefined;
   const current =
     chosenVault === undefined
       ? { name: account.name, address: account.address }
@@ -206,8 +238,10 @@ export function HomeScreen({
   const rows = model.rows;
   const age = model.oldestAtMs === null ? null : formatUpdated(model.oldestAtMs, now);
   const openCount = alertState.openCount;
+  const watching =
+    !vaultOn && listed?.find((entry) => entry.id === account.walletId)?.kind === 'watch';
   // Open alerts take the pill, as the design draws it: it is the one place a red alert shows on Home.
-  const pill =
+  const protectionPill =
     openCount > 0 ? (
       <GuardPill
         tone="danger"
@@ -219,44 +253,124 @@ export function HomeScreen({
     ) : (
       <ProtectionPill level={level} onPress={onProtection} />
     );
+  const pill =
+    vaultOn || watching ? (
+      <View style={styles.pillRow}>
+        {protectionPill}
+        {vaultOn ? (
+          <HomeChip label={walletCopy.vaultHome.chip} icon="vault" testID="vault-chip" />
+        ) : (
+          <HomeChip label={walletCopy.chip.watch} testID="watch-chip" />
+        )}
+      </View>
+    ) : (
+      protectionPill
+    );
+  const vaultId = vault.summary?.id;
+  const [toppingUp, setToppingUp] = useState(false);
 
-  const tiles = (above: boolean) => (
-    <View
-      testID="home-tiles"
-      style={[
-        styles.tiles,
-        // The kit's test-mode frame leaves 22 above the tiles and its dollar frame leaves 26; a
-        // banner above them already sets the gap.
-        above
-          ? { marginTop: 0 }
-          : model.loaded && model.hero.kind === 'native'
-            ? { marginTop: homeSectionGap }
-            : null,
-      ]}
-    >
-      <ActionTile
-        label={copy.home.send}
-        icon="send"
-        variant="primary"
-        state={offline ? 'disabled' : 'default'}
-        onPress={onSend}
-        testID="tile-send"
-      />
-      <ActionTile
-        label={copy.home.receive}
-        icon="receive"
-        onPress={onReceive}
-        testID="tile-receive"
-      />
-      <ActionTile
-        label={copy.home.approvals}
-        icon="approvals"
-        onPress={onApprovals}
-        testID="tile-approvals"
-      />
-      <ActionTile label={copy.vault.tile} icon="vault" onPress={onVault} testID="tile-vault" />
-    </View>
-  );
+  const vaultTiles = (above: boolean) => {
+    const states = vault.tiles;
+    if (states === null || chosenVault === undefined) return null;
+    const off = (key: 'withdraw' | 'receive' | 'topUp' | 'details', needsId: boolean) =>
+      states.disabled[key] || (needsId && vaultId === undefined) ? 'disabled' : 'default';
+    const names = walletCopy.vaultHome.tiles;
+    return (
+      <View>
+        <View testID="home-tiles" style={[styles.tiles, above ? { marginTop: 0 } : null]}>
+          <ActionTile
+            label={names.withdraw}
+            icon="send"
+            variant="primary"
+            state={off('withdraw', true)}
+            onPress={() => {
+              if (vaultId !== undefined) vaultNav.withdraw(vaultId);
+            }}
+            testID="tile-withdraw"
+          />
+          <ActionTile
+            label={names.receive}
+            icon="receive"
+            state={off('receive', false)}
+            onPress={() => {
+              vaultNav.receive(chosenVault.vault.safe);
+            }}
+            testID="tile-receive"
+          />
+          <ActionTile
+            label={names.topUp}
+            icon="plus"
+            state={off('topUp', true)}
+            onPress={() => {
+              setToppingUp(true);
+            }}
+            testID="tile-top-up"
+          />
+          <ActionTile
+            label={names.details}
+            icon="info"
+            state={off('details', true)}
+            onPress={() => {
+              if (vaultId !== undefined) vaultNav.details(vaultId);
+            }}
+            testID="tile-details"
+          />
+        </View>
+        {states.withdrawReason === null ? null : (
+          <AppText
+            variant="footnote"
+            color="secondary"
+            style={styles.reason}
+            testID="withdraw-reason"
+          >
+            {states.withdrawReason}
+          </AppText>
+        )}
+      </View>
+    );
+  };
+
+  const tiles = (above: boolean) =>
+    vaultOn ? (
+      vaultTiles(above)
+    ) : (
+      <View
+        testID="home-tiles"
+        style={[
+          styles.tiles,
+          // The kit's test-mode frame leaves 22 above the tiles and its dollar frame leaves 26; a
+          // banner above them already sets the gap.
+          above
+            ? { marginTop: 0 }
+            : model.loaded && model.hero.kind === 'native'
+              ? { marginTop: homeSectionGap }
+              : null,
+        ]}
+      >
+        <ActionTile
+          label={copy.home.send}
+          icon="send"
+          variant="primary"
+          state={offline || watching ? 'disabled' : 'default'}
+          onPress={onSend}
+          testID="tile-send"
+        />
+        <ActionTile
+          label={copy.home.receive}
+          icon="receive"
+          state={watching ? 'disabled' : 'default'}
+          onPress={onReceive}
+          testID="tile-receive"
+        />
+        <ActionTile
+          label={copy.home.approvals}
+          icon="approvals"
+          onPress={onApprovals}
+          testID="tile-approvals"
+        />
+        <ActionTile label={copy.vault.tile} icon="vault" onPress={onVault} testID="tile-vault" />
+      </View>
+    );
 
   const header = (
     <View style={styles.header}>
@@ -274,12 +388,17 @@ export function HomeScreen({
           }}
           onPick={(next) => {
             view?.selection?.select(next);
-            const picked = menuWallets.find(
-              (entry) => next.kind === 'wallet' && entry.id === next.id,
-            );
-            if (picked !== undefined) announce(walletCopy.menu.switchedTo(picked.name));
+            const name =
+              next.kind === 'wallet'
+                ? menuWallets.find((entry) => entry.id === next.id)?.name
+                : view?.vaults.find((entry) => entry.vault.safe === next.vault.safe)?.name;
+            if (name !== undefined) announce(walletCopy.menu.switchedTo(name));
           }}
-          onOpenVault={onOpenVaultEntry}
+          onOpenVault={(entry) => {
+            const id = vault.idOf(entry);
+            if (entry.state === 'mismatch' && id !== undefined) vaultNav.details(id);
+            else onOpenVaultEntry(entry);
+          }}
           onAdd={() => {
             if (view?.state.status === 'ready') setAdding(true);
           }}
@@ -326,7 +445,12 @@ export function HomeScreen({
         onTryAgain={retry}
         compact={compact}
         pill={pill}
-        walletKey={account.address}
+        walletKey={chosenVault === undefined ? account.address : chosenVault.vault.safe}
+        {...(chosenVault === undefined
+          ? {}
+          : {
+              spoken: (amount: string) => walletCopy.vaultHome.heroLabel(chosenVault.name, amount),
+            })}
       />
 
       {settled ? (
@@ -341,12 +465,31 @@ export function HomeScreen({
           onAlerts={onAlerts}
           onProtection={onProtection}
           onRetry={retry}
+          {...(vaultOn
+            ? {
+                vaultNotices: vault.notices,
+                onOpenVault: () => {
+                  if (vaultId !== undefined) vaultNav.details(vaultId);
+                },
+              }
+            : {})}
         >
           {tiles}
         </HomeBanners>
       ) : (
         tiles(false)
       )}
+
+      {watching ? (
+        <AppText
+          variant="footnote"
+          color="secondary"
+          style={styles.reason}
+          testID="watch-only-note"
+        >
+          {walletCopy.watchOnlyLine}
+        </AppText>
+      ) : null}
 
       <UnderlineTabs
         label={homeCopy.tabs.label}
@@ -361,7 +504,14 @@ export function HomeScreen({
   );
 
   const footer =
-    tab === 'activity' ? (
+    tab === 'activity' && vaultOn ? (
+      <VaultActivity
+        summary={vault.summary}
+        symbol={vault.snapshot?.network.symbol ?? ''}
+        decimals={vault.snapshot?.network.decimals ?? 18}
+        nowSeconds={vault.nowSeconds}
+      />
+    ) : tab === 'activity' ? (
       <HomeActivity account={account} nowMs={now} onOpen={onOpenActivity} />
     ) : !model.loaded ? (
       <View
@@ -428,7 +578,7 @@ export function HomeScreen({
               stagger={staggering}
               priceNote={mainnet}
               onOpen={openRow}
-              onHold={askToHide}
+              {...(vaultOn ? {} : { onHold: askToHide })}
             />
           )}
           ListHeaderComponent={header}
@@ -456,6 +606,23 @@ export function HomeScreen({
             setAdding(false);
             setToast(message);
             view.chooseWhenListed(added.id);
+          }}
+        />
+      ) : null}
+
+      {toppingUp && vault.summary !== undefined && vault.snapshot !== null ? (
+        <TopUpHost
+          target={{ kind: 'vault', vaultId: vault.summary.id }}
+          vaultName={vault.summary.name}
+          symbol={vault.snapshot.network.symbol}
+          decimals={vault.snapshot.network.decimals}
+          onClose={() => {
+            setToppingUp(false);
+            vault.reload();
+          }}
+          onReceive={() => {
+            setToppingUp(false);
+            if (chosenVault !== undefined) vaultNav.receive(chosenVault.vault.safe);
           }}
         />
       ) : null}
@@ -553,4 +720,6 @@ const styles = StyleSheet.create({
     marginTop: homeTilesTop,
   },
   skeletons: { gap: theme.space['3'] },
+  pillRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
+  reason: { marginBottom: theme.space['3'] },
 });

@@ -58,6 +58,8 @@ export interface TokenDetailScreenProps {
   onApprovals: () => void;
   onHistory: () => void;
   onHome: () => void;
+  /** Why this screen cannot send or receive, for a vault or a watched wallet. The buttons are off while it is set. */
+  blocked?: string;
 }
 
 const ranges: readonly HistoryRange[] = ['hour', 'day', 'week', 'month', 'year'];

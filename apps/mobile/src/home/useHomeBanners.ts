@@ -32,6 +32,7 @@ export function useHomeBanners(
   unreachable: readonly string[],
   offline: boolean,
   offlineSince: string | null,
+  vaultNotices?: readonly HomeBannerSpec[],
 ): HomeBanners {
   const wallet = useWallet();
   const settings = useSettings();
@@ -98,6 +99,7 @@ export function useHomeBanners(
       offline,
       offlineSince,
       walletNotices,
+      ...(vaultNotices === undefined ? {} : { vaultNotices }),
     });
   }, [
     alertState,
@@ -114,6 +116,7 @@ export function useHomeBanners(
     offline,
     offlineSince,
     walletNotices,
+    vaultNotices,
   ]);
 
   const dismiss: HomeBanners['dismiss'] = (kind) => {

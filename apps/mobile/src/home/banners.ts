@@ -8,6 +8,7 @@ export type HomeBannerAction =
   | 'back-up'
   | 'choose-remove'
   | 'details'
+  | 'open-vault'
   | 'open-alerts'
   | 'retry'
   | 'review-approvals'
@@ -54,6 +55,8 @@ export interface ComposeInput {
   offlineSince: string | null;
   /** Notices about the wallet list: unlisted keys, a discovery that waits, the restore note. */
   walletNotices?: readonly HomeBannerSpec[];
+  /** Notices of the vault on screen. They come first, and a vault has no approvals or phrase to back up. */
+  vaultNotices?: readonly HomeBannerSpec[];
 }
 
 /**
@@ -63,6 +66,8 @@ export interface ComposeInput {
 export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
   const specs: HomeBannerSpec[] = [];
   const { protection } = input;
+  const forVault = input.vaultNotices !== undefined;
+  specs.push(...(input.vaultNotices ?? []));
 
   for (const banner of input.alerts) {
     // The protection banner already covers a limited feed and denied notifications.
@@ -89,7 +94,7 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
     });
   }
 
-  if (input.approvals !== null) {
+  if (input.approvals !== null && !forVault) {
     const words = homeCopy.banners.approvals(input.approvals.count);
     specs.push({
       id: 'approvals',
@@ -101,9 +106,9 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
     });
   }
 
-  specs.push(...(input.walletNotices ?? []));
+  if (!forVault) specs.push(...(input.walletNotices ?? []));
 
-  if (!input.backedUp) {
+  if (!input.backedUp && !forVault) {
     specs.push({
       id: 'backup',
       variant: 'backup',

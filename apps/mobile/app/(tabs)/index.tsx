@@ -47,6 +47,26 @@ export default function HomeRoute() {
           onOpenVaultEntry={() => {
             nav.goTo('/vault');
           }}
+          vaultNav={{
+            withdraw: (id) => {
+              nav.open(withParams('/withdraw', { vault: id }));
+            },
+            receive: (safe) => {
+              nav.open(withParams('/receive', { vault: safe }));
+            },
+            details: (id) => {
+              nav.open(`/vault/${encodeURIComponent(id)}`);
+            },
+            openToken: (row, safe) => {
+              nav.open(
+                withParams('/token', {
+                  chainId: String(row.chainId),
+                  token: row.token ?? 'native',
+                  vault: safe,
+                }),
+              );
+            },
+          }}
           showActivity={sent}
           onSend={() => {
             nav.openFlow('send', '/send');

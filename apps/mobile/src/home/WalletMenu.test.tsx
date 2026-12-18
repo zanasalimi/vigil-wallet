@@ -122,7 +122,7 @@ describe('WalletMenu', () => {
     expect(screen.queryByText(walletCopy.menu.explainer)).toBeNull();
   });
 
-  it('hands a vault row to the vault handler instead of switching', async () => {
+  it('selects a ready vault like a wallet', async () => {
     jest.useFakeTimers();
     const props = setup({ vaults: [vault] });
     await render(<WalletMenu {...props} />);
@@ -132,10 +132,24 @@ describe('WalletMenu', () => {
         name: 'My vault, vault, 24h delay, $96,000.00, not selected',
       }),
     );
-    expect(props.onOpenVault).toHaveBeenCalledWith(vault);
-    expect(props.onPick).not.toHaveBeenCalled();
+    expect(props.onPick).toHaveBeenCalledWith({ kind: 'vault', vault: vault.vault });
+    expect(props.onOpenVault).not.toHaveBeenCalled();
     jest.useRealTimers();
   });
+
+  it.each(['setup_not_finished', 'mismatch'] as const)(
+    'does not switch to a vault that is %s, and hands it to its screen',
+    async (state) => {
+      jest.useFakeTimers();
+      const props = setup({ vaults: [{ ...vault, state }] });
+      await render(<WalletMenu {...props} />);
+      await open();
+      await fireEvent.press(screen.getByRole('menuitem', { name: /^My vault, vault/ }));
+      expect(props.onOpenVault).toHaveBeenCalledWith({ ...vault, state });
+      expect(props.onPick).not.toHaveBeenCalled();
+      jest.useRealTimers();
+    },
+  );
 
   it('draws a vault selection in the pill with the vault icon', async () => {
     await render(
