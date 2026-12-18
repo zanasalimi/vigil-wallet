@@ -6,12 +6,13 @@ import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
 import { useBackendStatus } from '../api/useBackendStatus';
 import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
-import { Monogram } from '../components/Monogram';
+import { Identicon } from '../components/Identicon';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
 import { Toast } from '../components/Toast';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
+import { chainsForMode } from '../chains/chains';
 import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
 import { guardsAVault } from '../vaultbook/bookStore';
@@ -62,6 +63,7 @@ export function SettingsScreen({
   const protectedNow = useStore(wallet.backend.status, (status) => status.available);
   const backendLabel = settingsCopy.backendStatus[useBackendStatus()];
   const backupValue = useBackupValue();
+  const backupDone = backupValue === settingsCopy.backupValue.done;
   const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
@@ -72,13 +74,13 @@ export function SettingsScreen({
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
         {accounts.status === 'ready' ? (
           <SettingsGroup>
-            <View>
+            <View style={styles.account}>
               <Row
                 variant="contact"
                 surface="card"
                 title={accounts.active.name}
                 subtitle={`${accounts.active.address.slice(0, 6)}…${accounts.active.address.slice(-4)}`}
-                leading={<Monogram name={accounts.active.name} />}
+                leading={<Identicon address={accounts.active.address} />}
                 testID="settings-account"
               />
               <View style={styles.copy}>
@@ -108,6 +110,7 @@ export function SettingsScreen({
             title={settingsCopy.backupRow}
             subtitle={settingsCopy.backupSubtitle}
             value={backupValue}
+            valueTone={backupDone ? 'positive' : 'default'}
             onPress={onBackup}
             testID="settings-backup"
           />
@@ -117,7 +120,10 @@ export function SettingsScreen({
             control="chevron"
             leading={glyph('globe')}
             title={settingsCopy.networksRow}
-            value={mode === 'mainnet' ? 'Real money' : 'Test mode'}
+            subtitle={settingsCopy.networksSubtitle(
+              mode === 'mainnet' ? 'Real money' : 'Test mode',
+              chainsForMode(mode).length,
+            )}
             onPress={onNetworks}
             testID="settings-networks"
           />
@@ -192,6 +198,12 @@ export function SettingsScreen({
               : { control: 'chevron' as const, onPress: onProtection })}
             leading={glyph('shieldCheck')}
             title={settingsCopy.protectionRow}
+            subtitle={
+              protectedNow
+                ? settingsCopy.protectionSubtitle.safe
+                : settingsCopy.protectionSubtitle.limited
+            }
+            valueTone={protectedNow ? 'positive' : 'default'}
             value={protectedNow ? settingsCopy.protection.safe : settingsCopy.protection.limited}
             testID="settings-protection"
           />
@@ -300,6 +312,7 @@ export function SettingsScreen({
                 />
               }
               title={settingsCopy.erase}
+              destructive
               onPress={onReset}
               testID="settings-erase"
             />
@@ -343,6 +356,14 @@ function useBackupValue(): string {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.space['screen-gutter'] },
-  copy: { position: 'absolute', right: theme.space['2'], top: theme.space['2'] },
+  account: { justifyContent: 'center' },
+  // Centred on the row and inset 16, as the kit sets the copy button inside its card.
+  copy: {
+    position: 'absolute',
+    right: theme.space['4'],
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
   reset: { paddingTop: theme.space['6'] },
 });

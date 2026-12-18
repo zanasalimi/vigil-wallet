@@ -53,9 +53,11 @@ const handlers = (): SettingsScreenProps => ({
   onReset: jest.fn(),
 });
 
-// Gesture handler numbers its handlers per process, which says nothing about the screen.
+// Gesture handler and React number their handlers and ids per process, which says nothing about the screen.
 const stable = (node: unknown) =>
-  JSON.stringify(node).replace(/"handlerTags":\[\d+\]/g, '"handlerTags":[]');
+  JSON.stringify(node)
+    .replace(/"handlerTags":\[\d+\]/g, '"handlerTags":[]')
+    .replace(/_r_\d+_/g, '_r_');
 
 function tree(props: SettingsScreenProps, services: ReturnType<typeof testServices>) {
   return (
@@ -192,6 +194,21 @@ describe('SettingsScreen groups', () => {
     expect(screen.getByTestId('settings-networks')).toHaveTextContent('Test mode', {
       exact: false,
     });
+  });
+});
+
+describe('SettingsScreen kit details', () => {
+  it('words the Networks row as a title with the mode and count beneath', async () => {
+    await mount();
+    expect(screen.getByTestId('settings-networks')).toHaveTextContent(/Test mode · \d+ networks/);
+  });
+
+  it('shows the account as an identicon, not a letter', async () => {
+    await mount();
+    expect(
+      await screen.findByTestId('identicon', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('monogram', { includeHiddenElements: true })).toBeNull();
   });
 });
 

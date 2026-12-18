@@ -155,6 +155,12 @@ describe('Row content by variant', () => {
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 68 });
   });
 
+  it.each(rowVariants)('%s centres its content when taller than it', async (variant) => {
+    // With wrapping on, lines pack at the top of a tall row unless the cross axis is centred.
+    await render(<Row variant={variant} title="Title" control="chevron" surface="card" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ alignContent: 'center' });
+  });
+
   it('is 60 high when dense, as the rows of the review card are', async () => {
     await render(<Row variant="transaction" title="Title" dense />);
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 60 });

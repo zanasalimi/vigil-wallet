@@ -78,6 +78,8 @@ export interface RowProps {
   onRevoke?: () => void;
   /** `card` for rows inside a grouped surface, where a press has to lift past the card itself. */
   surface?: 'canvas' | 'card';
+  /** Reads the title and the leading icon in the danger colour, for a row that destroys something. */
+  destructive?: boolean;
   /** A 60 point row for a short list inside a card, where 68 would look loose. */
   dense?: boolean;
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
@@ -146,6 +148,7 @@ export function Row({
   expanded,
   surface = 'canvas',
   dense = false,
+  destructive = false,
   testID = 'row',
 }: RowProps) {
   const [livePressed, setLivePressed] = useState(false);
@@ -309,7 +312,11 @@ export function Row({
           </View>
         )}
         <View style={styles.text}>
-          <AppText variant={grouped ? 'body' : 'row-title'} weight={grouped ? '500' : '600'}>
+          <AppText
+            variant={grouped ? 'body' : 'row-title'}
+            weight={grouped ? '500' : '600'}
+            style={destructive ? { color: theme.color.status.danger } : undefined}
+          >
             {title}
           </AppText>
           {subtitle === undefined ? null : (
@@ -331,7 +338,13 @@ export function Row({
                 weight={grouped ? '500' : '600'}
                 style={[
                   styles.money,
-                  { color: grouped ? theme.color.text.secondary : toneColors[valueTone] },
+                  {
+                    color: grouped
+                      ? valueTone === 'positive'
+                        ? theme.color.status.safe
+                        : theme.color.text.secondary
+                      : toneColors[valueTone],
+                  },
                 ]}
               >
                 {value}
@@ -482,6 +495,9 @@ const styles = StyleSheet.create({
     // moves under the title instead of squeezing it.
     flexWrap: 'wrap',
     alignItems: 'center',
+    // A wrapped row packs its lines at the top unless told otherwise, which pins a one-line
+    // title to the top edge of a row taller than its text.
+    alignContent: 'center',
     columnGap: theme.space['3.5'],
     rowGap: theme.space['1'],
   },
