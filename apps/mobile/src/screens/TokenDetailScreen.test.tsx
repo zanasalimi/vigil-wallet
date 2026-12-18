@@ -399,6 +399,8 @@ describe('TokenDetailScreen when it cannot send', () => {
           onBack={() => undefined}
           onSend={onSend}
           onReceive={onReceive}
+          onApprovals={() => undefined}
+          onHistory={() => undefined}
           onHome={() => undefined}
         />
       </WalletProvider>,

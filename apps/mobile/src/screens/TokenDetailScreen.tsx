@@ -177,6 +177,7 @@ interface TokenDetailProps {
   onReceive: () => void;
   onApprovals: () => void;
   onHistory: () => void;
+  blocked?: string;
 }
 
 function TokenDetail({
@@ -187,6 +188,7 @@ function TokenDetail({
   onReceive,
   onApprovals,
   onHistory,
+  blocked,
 }: TokenDetailProps) {
   const wallet = useWallet();
   const settings = useSettings();
@@ -376,10 +378,21 @@ function TokenDetail({
               choose('shown');
             }}
           />
-          <PageButton label={kit.send} icon="send" onPress={onSend} />
+          <PageButton
+            label={kit.send}
+            icon="send"
+            disabled={blocked !== undefined}
+            onPress={onSend}
+          />
         </>
       ) : none && !offline ? (
-        <PageButton label={kit.receive} icon="receive" variant="primary" onPress={onReceive} />
+        <PageButton
+          label={kit.receive}
+          icon="receive"
+          variant="primary"
+          disabled={blocked !== undefined}
+          onPress={onReceive}
+        />
       ) : (
         <>
           {unlisted ? (
@@ -395,10 +408,17 @@ function TokenDetail({
             label={kit.send}
             icon="send"
             variant={unlisted || offline ? 'secondary' : 'primary'}
-            disabled={none || offline}
+            disabled={none || offline || blocked !== undefined}
             onPress={onSend}
           />
-          {unlisted ? null : <PageButton label={kit.receive} icon="receive" onPress={onReceive} />}
+          {unlisted ? null : (
+            <PageButton
+              label={kit.receive}
+              icon="receive"
+              disabled={blocked !== undefined}
+              onPress={onReceive}
+            />
+          )}
         </>
       );
     return (
@@ -436,6 +456,11 @@ function TokenDetail({
             </View>
           ) : null}
           <View style={styles.buttons}>{buttons}</View>
+          {blocked === undefined ? null : (
+            <AppText variant="footnote" color="secondary" testID="token-blocked">
+              {blocked}
+            </AppText>
+          )}
           {details}
         </ScrollView>
       </Screen>
@@ -551,10 +576,17 @@ function TokenDetail({
         </View>
 
         <View style={styles.tiles}>
-          <ActionTile label={kit.send} icon="send" onPress={onSend} testID="tile-send" />
+          <ActionTile
+            label={kit.send}
+            icon="send"
+            state={blocked === undefined ? 'default' : 'disabled'}
+            onPress={onSend}
+            testID="tile-send"
+          />
           <ActionTile
             label={kit.receive}
             icon="receive"
+            state={blocked === undefined ? 'default' : 'disabled'}
             onPress={onReceive}
             testID="tile-receive"
           />
@@ -572,6 +604,11 @@ function TokenDetail({
             testID="tile-history"
           />
         </View>
+        {blocked === undefined ? null : (
+          <AppText variant="footnote" color="secondary" testID="token-blocked">
+            {blocked}
+          </AppText>
+        )}
 
         <View>
           <SectionHeader title={kit.statsHeading} />
