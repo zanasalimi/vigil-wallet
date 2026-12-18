@@ -20,9 +20,14 @@ between phones, by QR or any other channel.
 **No on-chain call and no delay.** The owner address does not change, so the Safe, the delay
 module and the guardian stay as they are and the guardian sees nothing.
 
-**The old phone is asked to erase.** After the new phone has confirmed the vault, the old phone
-offers "Erase this wallet". Until it does, the old phone can still sign as owner, so the screen
-says so in plain words. Erasing is the user's choice; the app never erases on its own.
+**The old phone erases through Settings.** The Move screen has no erase button. Until the old
+wallet is erased from Settings, that phone can still sign as owner, and the screen's warning says
+the code is only for the person's own new phone. Erasing is the user's choice; the app never
+erases on its own.
+
+**The code is a pointer.** The QR carries the chain, the vault's public address and a ten minute
+expiry, with a check that catches a changed field. The new phone reads it, then finds the vault on
+the chain with its own keys and asks for the native confirmation, so a forged code adds nothing.
 
 ## Consequences
 
