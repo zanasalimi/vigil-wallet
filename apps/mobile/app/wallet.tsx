@@ -8,7 +8,9 @@ import { withParams } from '../src/nav/routes';
 import { useNav } from '../src/nav/useNav';
 import { WalletDetailScreen } from '../src/screens/WalletDetailScreen';
 import { useConnectedApps } from '../src/walletconnect/useConnectedApps';
+import { useStore } from '../src/store/store';
 import { useWallet } from '../src/wallet/context';
+import { hasPendingSend } from '../src/wallet/removal';
 import { RemoveWalletDialog } from '../src/wallet/RemoveWalletDialog';
 import { RenameWalletSheet } from '../src/wallet/RenameWalletSheet';
 import { useWalletAmounts } from '../src/wallet/useWalletAmounts';
@@ -23,6 +25,7 @@ export default function WalletRoute() {
   const vaults = useVaultEntries();
   const amountOf = useWalletAmounts();
   const { sessions } = useConnectedApps();
+  const sent = useStore(services.persona, (data) => data.sent);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -87,7 +90,7 @@ export default function WalletRoute() {
         wallet={wallet}
         balance={balance}
         vaultName={vaultName}
-        pendingTransfer={false}
+        pendingTransfer={hasPendingSend(sent, wallet.address)}
         sessions={apps}
         onEndSessions={() => services.walletConnect.endSessionsFor(wallet.id)}
         onClose={() => {

@@ -1,6 +1,7 @@
 import type { Wallet } from '../../modules/signer';
 import { walletIdOf } from '../../test/fakes/wallets';
-import { removalBlock, removalFailureMessage } from './removal';
+import type { SentRecord } from '../store/persona';
+import { hasPendingSend, removalBlock, removalFailureMessage } from './removal';
 
 const wallet = (serial: number, overrides: Partial<Wallet> = {}): Wallet => ({
   id: walletIdOf(serial),
@@ -45,5 +46,19 @@ describe('removalFailureMessage', () => {
     expect(removalFailureMessage('failed', wallet(2), null)).toContain("Couldn't remove");
     expect(removalFailureMessage('cancelled', wallet(2), null)).toBeNull();
     expect(removalFailureMessage('locked', wallet(2), null)).toBeNull();
+  });
+});
+
+describe('hasPendingSend', () => {
+  const sent = (from: string, status: SentRecord['status']) => ({ from, status }) as SentRecord;
+
+  it('is true while a send from that address is still pending, whatever the letter case', () => {
+    expect(hasPendingSend([sent('0xABc', 'pending')], '0xabc')).toBe(true);
+  });
+
+  it('is false once it was mined, dropped or replaced, or when it is from another wallet', () => {
+    expect(hasPendingSend([sent('0xabc', 'confirmed')], '0xabc')).toBe(false);
+    expect(hasPendingSend([sent('0xabc', 'not-sent')], '0xabc')).toBe(false);
+    expect(hasPendingSend([sent('0xdef', 'pending')], '0xabc')).toBe(false);
   });
 });

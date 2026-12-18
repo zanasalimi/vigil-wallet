@@ -1,5 +1,13 @@
 import type { RemoveWalletResult, Wallet } from '../../modules/signer';
+import type { SentRecord } from '../store/persona';
 import { removeCopy } from '../copy/addWallet';
+
+/** True while a send from this address has not been mined, replaced or dropped, which the signer refuses to remove under. */
+export function hasPendingSend(sent: readonly SentRecord[], address: string): boolean {
+  return sent.some(
+    (record) => record.from.toLowerCase() === address.toLowerCase() && record.status === 'pending',
+  );
+}
 
 /** The core decides; this is the advisory check that lets a screen explain before the person asks. */
 export function removalBlock(
