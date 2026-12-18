@@ -581,28 +581,12 @@ pub fn book_joined(
     })
 }
 
-/// A vault found again from the seed alone. `candidates` are every guardian key this wallet
-/// could hold; `vouched` is the user's own answer for a vault no pairing vouches for. Native
-/// code calls [`Session::recover_vault`] instead, which also checks the owner account.
-#[uniffi::export]
-pub fn book_recovered(
-    book: Vec<u8>,
-    candidates: Vec<GuardianCandidate>,
-    vault: RecoveredVault,
-    reads: VaultSnapshot,
-    vouched: bool,
-) -> Result<Recovered, BookError> {
-    guarded(|| {
-        let (candidates, vault) = recovered_inputs(&candidates, &vault)?;
-        let found = decode(&book)?.recovered(&candidates, &vault, &snapshot(reads), vouched)?;
-        Ok(recovered(&found))
-    })
-}
-
 #[uniffi::export]
 impl Session {
-    /// [`book_recovered`] for this persona: an owned vault is pinned only when its account
-    /// derives the vault's owner, else `Mismatch`. `Internal` while locked.
+    /// A vault found again from the seed alone. `candidates` are every guardian key this
+    /// persona could hold; `vouched` is the user's own answer for a vault no pairing vouches
+    /// for. An owned vault is pinned only when its account derives the vault's owner, else
+    /// `Mismatch`. `Internal` while locked.
     pub fn recover_vault(
         &self,
         book: Vec<u8>,

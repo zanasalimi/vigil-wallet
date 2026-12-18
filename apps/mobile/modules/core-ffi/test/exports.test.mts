@@ -59,6 +59,8 @@ const signerOnly = [
   'owner_account_addresses',
   'first_wallet_index',
   'recover_vault',
+  'book_recovered',
+  'wallet_list_fallback',
   'KeyError',
   'UnlockError',
   'BackupError',

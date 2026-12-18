@@ -315,7 +315,7 @@ impl Session {
         self.with(|session| Ok(session.reserves_account_zero()))
     }
 
-    /// Reserves wallet account 0 as the legacy guardian key after `book_recovered` found a
+    /// Reserves wallet account 0 as the legacy guardian key after `recover_vault` found a
     /// vault it guards. `guardian` is that vault's guardian; anything but this persona's
     /// account 0 is `NotAvailable`, so account 0 is never taken from the wallet for a vault it
     /// does not guard. Returns the resealed slot, or `None` when it was reserved already.

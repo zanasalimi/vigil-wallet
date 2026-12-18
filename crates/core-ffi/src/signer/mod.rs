@@ -29,8 +29,8 @@ pub use book::{
     PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView, VaultKey,
     VaultSlot, VaultView, book_abandon, book_cosigned, book_delay_nonce_reads, book_empty,
     book_forget, book_from_record_json, book_handing_over, book_joined, book_paired, book_planned,
-    book_provisional, book_record, book_recovered, book_renamed, book_replaced, book_slot_plan,
-    book_staged, book_verified, book_view,
+    book_provisional, book_record, book_renamed, book_replaced, book_slot_plan, book_staged,
+    book_verified, book_view,
 };
 pub use errors::{BackupError, KeyError, UnlockError};
 pub use guardian::{FeeInput, GuardianError, GuardianRequest};

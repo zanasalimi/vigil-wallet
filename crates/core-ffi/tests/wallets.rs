@@ -17,9 +17,9 @@ use sha2::Sha256;
 use vigil_core_ffi::{
     BookError, FeeInput, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams,
     PairError, PairParams, Pairing, Reconciled, RecoveredVault, Seed, Session, SlotId, VaultConfig,
-    VaultKey, VaultRole, VaultSnapshot, WalletError, WalletKind, book_empty, book_recovered,
-    max_wallets, pad_wallet_address, provision, unlock, wallet_list_mark_backed_up,
-    wallet_list_rename, wallet_list_view, wallet_name_check,
+    VaultKey, VaultRole, VaultSnapshot, WalletError, WalletKind, book_empty, max_wallets,
+    pad_wallet_address, provision, unlock, wallet_list_mark_backed_up, wallet_list_rename,
+    wallet_list_view, wallet_name_check,
 };
 use wallets_support::{MAIN, wallets};
 
@@ -452,13 +452,7 @@ fn a_recovered_vault_is_pinned_only_to_the_account_that_derives_its_owner() {
             .err(),
         Some(BookError::Mismatch)
     );
-    // The right account goes on to the book, which refuses these empty reads.
-    assert_eq!(
-        session
-            .recover_vault(book_empty(), vec![], vault(9, &owners[9]), reads(), true)
-            .err(),
-        book_recovered(book_empty(), vec![], vault(9, &owners[9]), reads(), true).err()
-    );
+    // The right account going on to the book is covered where the core reads are built.
     session.lock();
     assert_eq!(
         session
