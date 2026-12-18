@@ -64,7 +64,11 @@ private final class FakeSession: WalletSession {
 
   private func guardRefusal() throws { if let refuse { throw WalletFailure(code: refuse) } }
 
-  func walletListCreate(book: Data, restored: Data?) throws -> WalletReconciledData { created }
+  var createdFrom: Data?
+  func walletListCreate(book: Data, restored: Data?) throws -> WalletReconciledData {
+    createdFrom = book
+    return created
+  }
   func walletListReconcile(list: Data, book: Data) throws -> WalletReconciledData { reconciled(list) }
   func walletListAddOwner(list: Data, index: UInt32) throws -> WalletChangeSetData {
     WalletChangeSetData(list: listOf(4), added: [])
@@ -160,6 +164,17 @@ final class WalletBookTests: XCTestCase {
     XCTAssertThrowsError(try book.rename(0, name: "x"))
     XCTAssertEqual(try book.addressesForRefresh(), (0..<8).map { "pad\($0)" })
     XCTAssertTrue(storage.writes.isEmpty)
+  }
+
+  func testTheFallbackListIsMadeFromNoBookSoItHoldsOnlyTheFirstWallet() throws {
+    _ = try makeBook(.unreadable)
+    XCTAssertEqual(session.createdFrom, Data())
+  }
+
+  func testABackupIsNotMadeFromTheFallbackList() throws {
+    let book = try makeBook(.unreadable)
+    XCTAssertThrowsError(try book.backupList()) { XCTAssertEqual($0 as? WalletFailure, WalletFailure(code: .unreadable)) }
+    XCTAssertEqual(try makeBook().backupList(), listOf(1))
   }
 
   func testBytesThatDecodeToNothingAreTreatedAsAnUnreadableList() throws {

@@ -106,7 +106,6 @@ final class WalletBook {
     }
   }
 
-  private func bookOrEmpty() -> Data { (try? storage.book()) ?? Data() }
 
   private func reconcile(_ stored: Data) throws {
     do {
@@ -132,7 +131,9 @@ final class WalletBook {
 
   private func useFallback() throws {
     loaded = nil
-    let created = try session.walletListCreate(book: bookOrEmpty(), restored: nil)
+    // No book: the fallback must hold the first wallet and nothing else, so no other wallet id can sign while the
+    // stored list cannot be trusted.
+    let created = try session.walletListCreate(book: Data(), restored: nil)
     let entries = try core.view(created.list).entries
     let firstIndex = try session.firstWalletIndex()
     guard let first = entries.first(where: { entry in
@@ -178,6 +179,9 @@ final class WalletBook {
       return list
     }
   }
+
+  /// What a backup file is made from. Never the in-memory list: a file made from it would drop every other wallet.
+  func backupList() throws -> Data { try storedList() }
 
   /// The stored list for a call that must not run on the in-memory one: everything that changes the list.
   func storedList() throws -> Data {

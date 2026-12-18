@@ -49,6 +49,7 @@ private class FakeStorage(var stored: BookSection.StoredWallets, var bookFails: 
 private class FakeSession : WalletSession {
   var reconciled: (ByteArray) -> WalletReconciledData = { WalletReconciledData(it, emptyList(), 0) }
   var created = WalletReconciledData(list(1), emptyList(), 0)
+  var createdFrom: ByteArray? = null
   var refuse: WalletFailureCode? = null
   val calls = mutableListOf<String>()
 
@@ -59,6 +60,7 @@ private class FakeSession : WalletSession {
 
   override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData {
     calls += "create"
+    createdFrom = book
     return created
   }
 
@@ -155,6 +157,24 @@ class WalletBookTest {
     assertEquals(WalletFailureCode.Unreadable, assertThrows(WalletFailure::class.java) { book.rename(0u, "x") }.code)
     assertEquals(List(8) { "pad$it" }, book.addressesForRefresh())
     assertTrue(storage.writes.isEmpty())
+  }
+
+  @Test
+  fun `the fallback list is made from no book at all, so it holds only the first wallet`() {
+    opened(BookSection.StoredWallets.Unreadable)
+    assertEquals(0, session.createdFrom?.size)
+  }
+
+  @Test
+  fun `a backup is not made from the fallback list`() {
+    opened(BookSection.StoredWallets.Unreadable)
+    assertEquals(WalletFailureCode.Unreadable, assertThrows(WalletFailure::class.java) { book.backupList() }.code)
+  }
+
+  @Test
+  fun `a backup is made from the stored list when it can be read`() {
+    opened()
+    assertTrue(book.backupList().isNotEmpty())
   }
 
   @Test

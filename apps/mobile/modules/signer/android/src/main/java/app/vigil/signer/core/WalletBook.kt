@@ -86,12 +86,6 @@ class WalletBook(
     fallback = null
   }
 
-  private fun bookOrEmpty(): ByteArray = try {
-    storage.book()
-  } catch (unreadable: WalletFailure) {
-    ByteArray(0)
-  }
-
   private fun reconcile(stored: ByteArray) {
     try {
       core.view(stored)
@@ -117,7 +111,9 @@ class WalletBook(
 
   private fun useFallback() {
     loaded = null
-    val created = session.walletListCreate(bookOrEmpty(), null)
+    // No book: the fallback must hold the first wallet and nothing else, so no other wallet id can sign while the
+    // stored list cannot be trusted.
+    val created = session.walletListCreate(ByteArray(0), null)
     val firstIndex = session.firstWalletIndex()
     val first = core.view(created.list).entries.first { it.kind is WalletKindData.Derived && it.kind.index == firstIndex }
     fallback = created.list to first
@@ -154,6 +150,10 @@ class WalletBook(
     if (!open) throw WalletFailure(WalletFailureCode.Locked)
     return loaded?.list ?: fallback?.first ?: throw WalletFailure(WalletFailureCode.Locked)
   }
+
+  /** What a backup file is made from. Never the in-memory list: a file made from it would drop every other wallet. */
+  @Synchronized
+  fun backupList(): ByteArray = storedList()
 
   /** The stored list for a call that must not run on the in-memory one: everything that changes the list. */
   @Synchronized
