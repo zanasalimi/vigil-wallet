@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Linking, ScrollView, StyleSheet } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
 import { IconButton } from '../../components/IconButton';
@@ -11,14 +11,14 @@ import { priceFor } from '../../prices/prices';
 import { recentRecipients } from '../../send/recents';
 import { checkOutcome, checkSend, sourceCount, type SendChecks } from '../../send/checks';
 import { networkFee } from '../../send/feeText';
+import { useConfirmation } from '../../send/useConfirmation';
 import { reasonSummary } from '../../signing/reasons';
-import { withSystemUi } from '../../shell/systemUi';
 import { explorerTxUrl } from '../../chains/explorer';
 import { findListedToken } from '../../tokens/lists';
 import { useHomeData } from '../../home/useHomeData';
 import { nativeInfo } from '../../chains/chains';
 import { balanceKey, type PersonaData } from '../../store/persona';
-import { fiatValueE18, formatFiat, formatTokenDetail } from '../../money/amount';
+import { fiatValueE18, formatFeeCeiling, formatFiat, formatTokenDetail } from '../../money/amount';
 import { broadcastSend, signSend } from '../../send/execute';
 import {
   prepareSend,
@@ -104,6 +104,14 @@ export function SendScreen({
   const [stage, setStage] = useState<Stage>({ step: 'recipient' });
   const [broadcastAttempt, setBroadcastAttempt] = useState(0);
   const sending = stage.step === 'done' && stage.view.kind === 'sending';
+  const broadcastAtRef = useRef(0);
+  const receiptReaders = useMemo(() => wallet.access.display(chain, 2), [wallet.access, chain]);
+  const confirmation = useConfirmation(
+    receiptReaders,
+    stage.step === 'done' ? (stage.job.sent?.hash ?? null) : null,
+    broadcastAtRef.current,
+    wallet.nowMs,
+  );
   const broadcastPhase = useSlowOp({ running: sending, attempt: broadcastAttempt });
   const [text, setText] = useState(prefill?.recipient ?? '');
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
@@ -287,6 +295,7 @@ export function SendScreen({
     // From here the wait is the network's, so the slow ladder starts and the sheet is behind us.
     setStage({ step: 'done', view: { kind: 'sending' }, job: idle });
     setBroadcastAttempt(1);
+    broadcastAtRef.current = wallet.nowMs();
     const result = await broadcastSend(deps, input, signed.signed);
     if (result.kind === 'sent') {
       setStage({
@@ -304,12 +313,12 @@ export function SendScreen({
     }
   }
 
-  function explorer(job: CheckJob): { onExplorer?: () => void } {
+  function explorer(job: CheckJob): { onCopyLink?: () => void } {
     const url = job.sent === null ? null : explorerTxUrl(job.draft.chain.id, job.sent.hash);
     if (url === null) return {};
     return {
-      onExplorer: () => {
-        void withSystemUi(() => Linking.openURL(url));
+      onCopyLink: () => {
+        void wallet.platform.copyText(url);
       },
     };
   }
@@ -508,13 +517,19 @@ export function SendScreen({
             onDone={() => {
               finish(stage.job, () => undefined);
             }}
-            onActivity={() => {
-              finish(stage.job, () => onActivity?.());
-            }}
             onRetry={() => {
               setStage({ step: 'checks', job: stage.job });
             }}
             {...explorer(stage.job)}
+            confirmation={
+              confirmation === null
+                ? null
+                : {
+                    blockNumber: confirmation.blockNumber,
+                    tookSeconds: confirmation.tookSeconds,
+                    feeExact: `${formatFeeCeiling(confirmation.feePaid, 18)} ${native.symbol}`,
+                  }
+            }
             phase={broadcastPhase}
             onKeepWaiting={() => {
               setBroadcastAttempt((n) => n + 1);

@@ -10,7 +10,7 @@ jest.mock('../../components/useReducedMotion', () => ({
 }));
 
 function setup(props: Partial<SuccessStepProps> = {}) {
-  const handlers = { onDone: jest.fn(), onActivity: jest.fn(), onRetry: jest.fn() };
+  const handlers = { onDone: jest.fn(), onRetry: jest.fn() };
   return {
     handlers,
     view: (
@@ -75,14 +75,13 @@ describe('SuccessStep', () => {
     expect(haptic).toHaveBeenCalledWith('success');
   });
 
-  it('has one primary action and a quiet way to activity, and no cancel once sent', async () => {
+  it('has one primary action, no cancel once sent and no way to activity', async () => {
     const { view, handlers } = setup();
     await render(view);
     await fireEvent.press(screen.getByTestId('sent-done'));
-    await fireEvent.press(screen.getByTestId('sent-activity'));
     expect(handlers.onDone).toHaveBeenCalled();
-    expect(handlers.onActivity).toHaveBeenCalled();
     expect(screen.queryByText('Cancel')).toBeNull();
+    expect(screen.queryByTestId('sent-activity')).toBeNull();
   });
 
   it('lists the network and the fee in a card, as the review did', async () => {
@@ -94,16 +93,38 @@ describe('SuccessStep', () => {
     expect(screen.getByText('up to 0.0000252 ETH')).toBeOnTheScreen();
   });
 
-  it('offers the explorer as a secondary button above Done when the network has one', async () => {
-    const onExplorer = jest.fn();
-    await render(setup({ onExplorer }).view);
-    await fireEvent.press(screen.getByTestId('sent-explorer'));
-    expect(onExplorer).toHaveBeenCalled();
+  it('offers to copy the explorer link above Done and says Copied after the press', async () => {
+    const onCopyLink = jest.fn();
+    await render(setup({ onCopyLink }).view);
+    await fireEvent.press(screen.getByTestId('sent-copy-link'));
+    expect(onCopyLink).toHaveBeenCalled();
+    expect(screen.getByText('Copied')).toBeOnTheScreen();
   });
 
-  it('shows no explorer button when the network has none', async () => {
+  it('shows no link button when the network has no explorer', async () => {
     await render(setup().view);
-    expect(screen.queryByTestId('sent-explorer')).toBeNull();
+    expect(screen.queryByTestId('sent-copy-link')).toBeNull();
+  });
+
+  it('turns the pending row into Confirmed with the block and the seconds it took', async () => {
+    await render(
+      setup({
+        confirmation: { blockNumber: 24_881_302n, tookSeconds: 3, feeExact: '0.0000031 ETH' },
+      }).view,
+    );
+    expect(screen.getByText('Confirmed')).toBeOnTheScreen();
+    expect(screen.getByText('Block 24,881,302 \u00b7 took 3 seconds')).toBeOnTheScreen();
+    expect(screen.queryByText('On its way')).toBeNull();
+    expect(screen.queryByTestId('sent-pending')).toBeNull();
+    expect(screen.getByTestId('sent-confirmed')).toBeOnTheScreen();
+    expect(screen.getByText('0.0000031 ETH')).toBeOnTheScreen();
+  });
+
+  it('says 1 second, not 1 seconds', async () => {
+    await render(
+      setup({ confirmation: { blockNumber: 5n, tookSeconds: 1, feeExact: '0.0000031 ETH' } }).view,
+    );
+    expect(screen.getByText('Block 5 \u00b7 took 1 second')).toBeOnTheScreen();
   });
 
   it('says nothing left the wallet and offers Try again', async () => {

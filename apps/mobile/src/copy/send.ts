@@ -139,7 +139,6 @@ export const sendCopy = {
     fee: 'Fee',
     pendingHint: 'It can take about 15 seconds to confirm.',
     done: 'Done',
-    viewActivity: 'View in activity',
     sending: 'Sending…',
     explain: 'Waiting for the network…',
     stuck: "Still trying. Your funds haven't moved yet.",
@@ -148,6 +147,10 @@ export const sendCopy = {
     error: "Couldn't send. Nothing left your wallet. Try again.",
     errorOffline: 'Connect to the internet and try again.',
     tryAgain: 'Try again',
-    explorer: 'Open in explorer',
+    copyLink: 'Copy explorer link',
+    copied: 'Copied',
+    confirmed: 'Confirmed',
+    block: (block: string, seconds: number) =>
+      `Block ${block} \u00b7 took ${String(seconds)} second${seconds === 1 ? '' : 's'}`,
   },
 } as const;

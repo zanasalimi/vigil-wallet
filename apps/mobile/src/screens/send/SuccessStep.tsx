@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { Announce } from '../../components/Announce';
 import { AppText } from '../../components/AppText';
@@ -15,12 +16,22 @@ import { Row } from '../../components/Row';
 import { Spinner } from '../../components/Spinner';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { sendCopy } from '../../copy/send';
+import { groupDigits } from '../../money/amount';
+import { stampIn } from '../../motion/rise';
 import type { NetworkFeeText } from '../../send/feeText';
 import { theme } from '../../theme';
 import { networkLogoOf } from '../../tokens/logos';
 
 export type SuccessView =
   { kind: 'sending' } | { kind: 'sent' } | { kind: 'error'; offline: boolean };
+
+/** What the chain reported once the transaction landed; absent until it has. */
+export interface SentConfirmation {
+  blockNumber: bigint;
+  tookSeconds: number;
+  /** The fee actually paid, "0.0000031 ETH". */
+  feeExact: string;
+}
 
 export interface SuccessStepProps {
   view: SuccessView;
@@ -32,15 +43,15 @@ export interface SuccessStepProps {
   chainId: number;
   fee: NetworkFeeText;
   onDone: () => void;
-  onActivity: () => void;
   onRetry: () => void;
   /** Where the broadcast is on the slow ladder, while the view is `sending`. */
   phase?: SlowOpPhase;
   onKeepWaiting?: () => void;
   /** Leaves for Activity while the broadcast is still going; the send is recorded when it lands. */
   onCheckLater?: () => void;
-  /** Opens the explorer through the system browser; absent when the network has none. */
-  onExplorer?: () => void;
+  /** Copies the explorer link for the transaction; absent when the network has none. */
+  onCopyLink?: () => void;
+  confirmation?: SentConfirmation | null;
 }
 
 /** Between the two marks of the shared ladder, the words change once more at five seconds. */
@@ -54,13 +65,14 @@ export function SuccessStep({
   chainId,
   fee,
   onDone,
-  onActivity,
   onRetry,
   phase = 'idle',
   onKeepWaiting,
   onCheckLater,
-  onExplorer,
+  onCopyLink,
+  confirmation = null,
 }: SuccessStepProps) {
+  const [copied, setCopied] = useState(false);
   const sent = view.kind === 'sent';
   useEffect(() => {
     if (sent) haptic('success');
@@ -139,19 +151,38 @@ export function SuccessStep({
         </AppText>
       </View>
       <View style={styles.card} testID="sent-card">
-        <View testID="sent-pending">
-          <Row
-            variant="transaction"
-            dense
-            title={sendCopy.sent.status}
-            subtitle={sendCopy.sent.pendingHint}
-            leading={
-              <View style={styles.plate}>
-                <Spinner size={theme.size['icon-sm']} />
-              </View>
-            }
-          />
-        </View>
+        {confirmation === null ? (
+          <View testID="sent-pending">
+            <Row
+              variant="transaction"
+              dense
+              title={sendCopy.sent.status}
+              subtitle={sendCopy.sent.pendingHint}
+              leading={
+                <View style={styles.plate}>
+                  <Spinner size={theme.size['icon-sm']} />
+                </View>
+              }
+            />
+          </View>
+        ) : (
+          <View testID="sent-confirmed">
+            <Row
+              variant="transaction"
+              dense
+              title={sendCopy.sent.confirmed}
+              subtitle={sendCopy.sent.block(
+                groupDigits(confirmation.blockNumber.toString()),
+                confirmation.tookSeconds,
+              )}
+              leading={
+                <Animated.View entering={stampIn} style={[styles.plate, styles.safePlate]}>
+                  <Icon name="check" size={theme.size['icon-sm']} color={theme.color.status.safe} />
+                </Animated.View>
+              }
+            />
+          </View>
+        )}
         <Row
           variant="transaction"
           dense
@@ -175,26 +206,32 @@ export function SuccessStep({
             </View>
           }
           value={sendCopy.checks.feeValue(fee.headline)}
-          subValue={fee.exact}
+          subValue={confirmation === null ? fee.exact : confirmation.feeExact}
         />
       </View>
       <View style={styles.actions}>
-        {onExplorer === undefined ? null : (
+        {onCopyLink === undefined ? null : (
           <Button
             variant="secondary"
             size="md"
-            label={sendCopy.sent.explorer}
-            onPress={onExplorer}
-            testID="sent-explorer"
+            label={copied ? sendCopy.sent.copied : sendCopy.sent.copyLink}
+            icon={
+              <Animated.View key={copied ? 'done' : 'ready'} entering={stampIn}>
+                <Icon
+                  name={copied ? 'check' : 'copy'}
+                  size={theme.size['icon-sm']}
+                  color={theme.color.text.primary}
+                />
+              </Animated.View>
+            }
+            onPress={() => {
+              onCopyLink();
+              setCopied(true);
+            }}
+            testID="sent-copy-link"
           />
         )}
         <Button label={sendCopy.sent.done} size="lg" onPress={onDone} testID="sent-done" />
-        <Button
-          variant="ghost"
-          label={sendCopy.sent.viewActivity}
-          onPress={onActivity}
-          testID="sent-activity"
-        />
       </View>
     </View>
   );
@@ -221,5 +258,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: tokenLogoSizeSmall,
   },
+  safePlate: { backgroundColor: theme.color.status['safe-bg'] },
   actions: { alignSelf: 'stretch', gap: theme.space['2'], marginTop: theme.space['2'] },
 });

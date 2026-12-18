@@ -1,9 +1,9 @@
-import { Linking } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { fakeReader } from '../../../test/fakes/reader';
 import { confirmHold } from '../../../test/fakes/hold';
 import { fakeSigner } from '../../../test/fakes/signer';
+import type { ReceiptInfo } from '../../rpc/reader';
 import { accessWith, testAccount, testServices } from '../../../test/fakes/services';
 import { balanceKey } from '../../store/persona';
 import { WalletProvider } from '../../wallet/context';
@@ -19,8 +19,9 @@ const other = '0x1111111111111111111111111111111111111111';
 const ether = 10n ** 18n;
 const head = { number: 100n, timestamp: 1000n, baseFeePerGas: 10n };
 
-const node = (url: string) =>
+const node = (url: string, receipt?: ReceiptInfo) =>
   fakeReader(url, {
+    ...(receipt === undefined ? {} : { receipt: () => Promise.resolve(receipt) }),
     head: () => Promise.resolve(head),
     balance: () => Promise.resolve(ether),
     tokenBalances: (_owner, tokens) => Promise.resolve(tokens.map(() => 0n)),
@@ -34,8 +35,9 @@ const node = (url: string) =>
 
 function services(
   outcome: Parameters<typeof fakeSigner>[0],
+  receipt?: ReceiptInfo,
 ): WalletServices & { signer: ReturnType<typeof fakeSigner> } {
-  const base = testServices({ access: accessWith([node('a'), node('b')]) });
+  const base = testServices({ access: accessWith([node('a', receipt), node('b')]) });
   const signer = fakeSigner(outcome, [testAccount]);
   base.persona.set((data) => ({
     ...data,
@@ -340,18 +342,36 @@ describe('SendScreen', () => {
     expect(wallet.persona.get().sent).toHaveLength(1);
   });
 
-  it('opens the sent transaction in the explorer through the system browser', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue();
+  it('copies the explorer link of the sent transaction', async () => {
     const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+    const copyText = jest.spyOn(wallet.platform, 'copyText').mockResolvedValue();
     await show(wallet);
     await toAmountStep();
     await settle();
     await toChecks();
     await confirmHold('checks-hold');
     await settle();
-    await fireEvent.press(screen.getByTestId('sent-explorer'));
-    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/.+\/tx\/0x[0-9a-f]{64}$/));
-    open.mockRestore();
+    await fireEvent.press(screen.getByTestId('sent-copy-link'));
+    expect(copyText).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:\/\/.+\/tx\/0x[0-9a-f]{64}$/),
+    );
+  });
+
+  it('turns On its way into Confirmed with the block once the receipt shows', async () => {
+    const wallet = services(
+      { kind: 'signed', rawTransaction: '0x02' },
+      { status: 'success', blockNumber: 24_881_302n, feePaid: 3_100_000_000_000n },
+    );
+    await show(wallet);
+    await toAmountStep();
+    await settle();
+    await toChecks();
+    await confirmHold('checks-hold');
+    await settle();
+    expect(
+      await screen.findByText(/^Block 24,881,302 \u00b7 took \d+ seconds?$/),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('0.0000031 ETH')).toBeOnTheScreen();
   });
 
   it('asks for a hold, never a tap, when the simulation could not answer', async () => {
