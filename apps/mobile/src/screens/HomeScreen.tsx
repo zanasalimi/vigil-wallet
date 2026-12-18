@@ -610,7 +610,7 @@ export function HomeScreen({
       >
         <FlatList
           data={tab === 'tokens' && model.loaded ? rows : []}
-          keyExtractor={(row) => `${switchKey}:${row.key}`}
+          keyExtractor={(row) => `${String(switchKey)}:${row.key}`}
           renderItem={({ item, index }) => (
             <HomeTokenRow
               row={item}
