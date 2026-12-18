@@ -43,8 +43,6 @@ export interface SignerCapabilities {
 
 export type RevealResult = 'done' | 'dismissed';
 export type SeedCheckResult = 'passed' | 'failed' | 'dismissed';
-export type PickSeedResult = { status: 'imported'; handle: SeedHandle } | { status: 'cancelled' };
-
 /** `invalid` is a phrase whose words are all listed but whose checksum is wrong; the field says so itself. */
 export type ImportPhraseResult =
   { status: 'imported'; handle: SeedHandle } | { status: 'invalid' } | { status: 'cancelled' };
@@ -477,7 +475,6 @@ interface SignerModule {
   generateSeed(wordCount: 12 | 24): Promise<SeedHandle>;
   revealSeed(handle: SeedHandle): Promise<RevealResult>;
   checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
-  pickSeed(): Promise<PickSeedResult>;
   /** Takes the words from the on-page phrase field; they never pass through the app. */
   importPhrase(): Promise<ImportPhraseResult>;
   discardSeed(handle: SeedHandle): Promise<void>;
@@ -783,10 +780,6 @@ export function revealSeed(handle: SeedHandle): Promise<RevealResult> {
 
 export function checkSeed(handle: SeedHandle): Promise<SeedCheckResult> {
   return signer().checkSeed(handle);
-}
-
-export function pickSeed(): Promise<PickSeedResult> {
-  return signer().pickSeed();
 }
 
 export function importPhrase(): Promise<ImportPhraseResult> {

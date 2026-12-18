@@ -40,6 +40,7 @@ import app.vigil.signer.ui.text
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import kotlin.math.roundToInt
 
 /** What the in-page phrase field needs from the signer: the word list and a place to hand the words to. */
 internal interface PhraseHost {
@@ -83,7 +84,9 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   private val keyboard = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
   private val boxFrame = FrameLayout(context)
   private var secured: Activity? = null
-  private var reported = -1 to -1
+  private var reported = Triple(-1, -1, -1)
+  private var latest = 0 to 12
+  private val column = LinearLayout(context)
   private var tapped = false
 
   override val shouldUseAndroidLayout = true
@@ -117,7 +120,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
       addView(count)
     }
-    val column = LinearLayout(context).apply {
+    column.apply {
       orientation = LinearLayout.VERTICAL
       addView(boxFrame)
       addView(row.spaced(top = Space.S3))
@@ -293,9 +296,29 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   }
 
   private fun report(filled: Int, size: Int) {
-    if (reported == filled to size) return
-    reported = filled to size
-    onState(mapOf("count" to filled, "size" to size, "complete" to (filled == size)))
+    latest = filled to size
+    emit()
+  }
+
+  /** The height the page must give the field, in points, measured at the width it was given. */
+  private fun contentHeight(): Int {
+    if (width <= 0) return 0
+    column.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+    return (column.measuredHeight / resources.displayMetrics.density).roundToInt()
+  }
+
+  private fun emit() {
+    val (filled, size) = latest
+    val height = contentHeight()
+    val state = Triple(filled, size, height)
+    if (reported == state) return
+    reported = state
+    onState(mapOf("count" to filled, "size" to size, "complete" to (filled == size), "height" to height))
+  }
+
+  override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+    super.onSizeChanged(width, height, oldWidth, oldHeight)
+    if (picker != null) emit()
   }
 
   override fun takePacked(): ByteArray? = picker?.packed()
@@ -313,7 +336,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     post {
       picker?.wipe()
       box.removeAllViews()
-      reported = -1 to -1
+      reported = Triple(-1, -1, -1)
       refresh()
     }
   }

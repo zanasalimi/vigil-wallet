@@ -21,5 +21,5 @@ export const phraseFieldHarness: {
 export function FakePhraseField(props: VigilPhraseFieldProps) {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   phraseFieldHarness.mounted.push(props);
-  return <View testID="phrase-field" />;
+  return <View testID="phrase-field" style={props.style} />;
 }

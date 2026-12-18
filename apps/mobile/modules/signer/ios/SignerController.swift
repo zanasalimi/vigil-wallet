@@ -129,35 +129,6 @@ final class SignerController: SecretHost, PhraseHost {
     }
   }
 
-  func pickSeed() async throws -> [String: Any] {
-    let core = try requireCore()
-    let words = try lookup()
-    var imported: CoreSeed?
-    let accepted = await presenter.run(cancelValue: false) { finish in
-      WordPickerView(
-        model: WordPickerModel(
-          lookup: words,
-          importPhrase: { phrase in
-            guard var packed = try? SeedWords.pack(phrase) else { return .badChecksum }
-            defer { wipe(&packed) }
-            do {
-              imported = try core.seedFromWordIndices(packed)
-              return .accepted
-            } catch {
-              return .badChecksum
-            }
-          },
-          finish: finish))
-    }
-    guard accepted, let seed = imported else {
-      imported?.close()
-      return ["status": "cancelled"]
-    }
-    let handle = UUID().uuidString
-    seeds[handle] = seed
-    return ["status": "imported", "handle": handle]
-  }
-
   /// Takes the words typed on the import page as a seed. A phrase whose checksum fails is shown as
   /// such in the field itself; JavaScript only learns that it was not accepted, never which word.
   func importPhrase() async throws -> [String: Any] {

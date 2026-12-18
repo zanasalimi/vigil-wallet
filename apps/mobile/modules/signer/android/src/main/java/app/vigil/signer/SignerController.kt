@@ -312,34 +312,6 @@ class SignerController(
     }
   }
 
-  /** Returns a handle for the imported phrase, or null if the user backed out. */
-  suspend fun pickSeed(): String? = flow.withLock { pickSeedLocked() }
-
-  private suspend fun pickSeedLocked(): String? {
-    val picker = onMain { WordPickerView(requireActivity(), words).also { it.show() } }
-    val unregister = register { picker.events.trySend(PickerEvent.Cancel) }
-    try {
-      while (true) {
-        when (val event = picker.events.receive()) {
-          PickerEvent.Cancel -> return null
-          is PickerEvent.Submit -> {
-            try {
-              return remember(core.seedFromWordIndices(event.packed))
-            } catch (failure: KeyFailure) {
-              if (failure.code != KeyFailureCode.InvalidChecksum && failure.code != KeyFailureCode.InvalidWordCount) throw failure
-              onMain { picker.showChecksumError() }
-            } finally {
-              event.packed.wipe()
-            }
-          }
-        }
-      }
-    } finally {
-      unregister()
-      onMain { picker.dismiss() }
-    }
-  }
-
   // The phrase typed on the import page ------------------------------------------------------
 
   private var phraseSource: PhraseSource? = null

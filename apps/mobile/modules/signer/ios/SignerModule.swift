@@ -317,10 +317,6 @@ public class SignerModule: Module {
       try await self.call { try await $0.checkSeed(handle: handle) }
     }
 
-    AsyncFunction("pickSeed") { () -> [String: Any] in
-      try await self.call { try await $0.pickSeed() }
-    }
-
     AsyncFunction("importPhrase") { () -> [String: Any] in
       try await self.call { try await $0.importPhrase() }
     }

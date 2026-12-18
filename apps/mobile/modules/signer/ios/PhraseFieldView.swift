@@ -32,7 +32,7 @@ final class PhraseFieldView: ExpoView, PhraseSource {
   private var model: WordPickerModel?
   private var changes: AnyCancellable?
   private var observer: NSObjectProtocol?
-  private var reported = (-1, -1)
+  private var reported = (-1, -1, -1)
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -72,10 +72,22 @@ final class PhraseFieldView: ExpoView, PhraseSource {
 
   private func report() {
     guard let model else { return }
-    let state = (model.filledCount, model.wordCount)
+    let state = (model.filledCount, model.wordCount, contentHeight())
     if state == reported { return }
     reported = state
-    onState(["count": state.0, "size": state.1, "complete": model.complete])
+    onState(["count": state.0, "size": state.1, "complete": model.complete, "height": state.2])
+  }
+
+  /// The height the page must give the field, in points, at the width it was given.
+  private func contentHeight() -> Int {
+    guard let hosting, bounds.width > 0 else { return 0 }
+    let fitted = hosting.sizeThatFits(in: CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
+    return Int(fitted.height.rounded(.up))
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    MainActor.assumeIsolated { report() }
   }
 
   func takeWords() -> [Int]? { model?.takeWords() }

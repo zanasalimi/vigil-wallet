@@ -128,10 +128,6 @@ class SignerModule : Module() {
 
     AsyncFunction("checkSeed") Coroutine { handle: String -> controller.checkSeed(handle) }
 
-    AsyncFunction("pickSeed") Coroutine { ->
-      controller.pickSeed()?.let { mapOf("status" to "imported", "handle" to it) } ?: mapOf("status" to "cancelled")
-    }
-
     AsyncFunction("importPhrase") Coroutine { ->
       when (val outcome = controller.importPhrase()) {
         is PhraseImport.Imported -> mapOf("status" to "imported", "handle" to outcome.handle)

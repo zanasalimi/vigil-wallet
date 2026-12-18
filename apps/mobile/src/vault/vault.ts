@@ -16,7 +16,6 @@ export type Vault = Pick<
   | 'generateSeed'
   | 'revealSeed'
   | 'checkSeed'
-  | 'pickSeed'
   | 'importPhrase'
   | 'discardSeed'
   | 'provision'

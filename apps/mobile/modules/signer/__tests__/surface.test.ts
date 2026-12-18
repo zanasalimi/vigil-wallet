@@ -96,7 +96,6 @@ describe('signer JavaScript surface', () => {
         'pairVerified',
         'pairings',
         'passwordRequired',
-        'pickSeed',
         'provision',
         'removeSecondPassword',
         'reservedAccounts',

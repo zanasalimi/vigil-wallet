@@ -7,6 +7,8 @@ export interface PhraseFieldState {
   count: number;
   size: 12 | 24;
   complete: boolean;
+  /** What the field needs to show everything, in points; 0 until it has been laid out. */
+  height: number;
 }
 
 export interface VigilPhraseFieldProps {
@@ -14,19 +16,24 @@ export interface VigilPhraseFieldProps {
   style?: StyleProp<ViewStyle>;
 }
 
+/** A bound on what a script can make the page lay out; the real field is well under it. */
+const maxHeight = 4000;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
 /** Only whole counts and a flag; anything else reads as an empty 12-word phrase. */
 export function parsePhraseState(raw: unknown): PhraseFieldState {
-  const empty: PhraseFieldState = { count: 0, size: 12, complete: false };
+  const empty: PhraseFieldState = { count: 0, size: 12, complete: false, height: 0 };
   if (!isRecord(raw)) return empty;
-  const { count, size, complete } = raw;
+  const { count, size, complete, height } = raw;
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 24)
     return empty;
   if (size !== 12 && size !== 24) return empty;
-  return { count, size, complete: complete === true && count === size };
+  const tall =
+    typeof height === 'number' && Number.isInteger(height) && height >= 0 && height <= maxHeight;
+  return { count, size, complete: complete === true && count === size, height: tall ? height : 0 };
 }
 
 interface NativeProps {
