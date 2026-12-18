@@ -419,9 +419,9 @@ describe('TokenDetailScreen when it cannot send', () => {
     const onApprovals = jest.fn();
     const onHistory = jest.fn();
     await render(
-      <WalletProvider services={testServices()}>
+      <WalletProvider services={mainnet(jest.fn().mockResolvedValue(chartAnswer))}>
         <TokenDetailScreen
-          row={row}
+          row={mainnetRow}
           blocked="This is a vault. Start a withdrawal from the Vault tab."
           noApprovals
           onBack={() => undefined}
@@ -434,8 +434,8 @@ describe('TokenDetailScreen when it cannot send', () => {
       </WalletProvider>,
     );
     await settle();
-    await fireEvent.press(screen.getByRole('button', { name: kit.approvals }));
-    await fireEvent.press(screen.getByRole('button', { name: kit.history }));
+    await fireEvent.press(screen.getByTestId('tile-approvals'));
+    await fireEvent.press(screen.getByTestId('tile-history'));
     expect(onApprovals).not.toHaveBeenCalled();
     expect(onHistory).toHaveBeenCalledTimes(1);
   });
@@ -443,9 +443,9 @@ describe('TokenDetailScreen when it cannot send', () => {
   it('keeps Approvals and History on for a watched wallet, which can still read them', async () => {
     const onApprovals = jest.fn();
     await render(
-      <WalletProvider services={testServices()}>
+      <WalletProvider services={mainnet(jest.fn().mockResolvedValue(chartAnswer))}>
         <TokenDetailScreen
-          row={row}
+          row={mainnetRow}
           blocked="This wallet is watch only. Vigil can't send or receive for it."
           onBack={() => undefined}
           onSend={() => undefined}
@@ -457,7 +457,7 @@ describe('TokenDetailScreen when it cannot send', () => {
       </WalletProvider>,
     );
     await settle();
-    await fireEvent.press(screen.getByRole('button', { name: kit.approvals }));
+    await fireEvent.press(screen.getByTestId('tile-approvals'));
     expect(onApprovals).toHaveBeenCalledTimes(1);
   });
 

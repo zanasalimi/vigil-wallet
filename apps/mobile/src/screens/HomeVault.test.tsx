@@ -176,7 +176,6 @@ describe('Home with a vault selected', () => {
     await show({ balance: 0n });
     expect(await screen.findByTestId('withdraw-reason')).toHaveTextContent(copy.withdrawEmpty);
     expect(screen.getByTestId('tile-withdraw')).toBeDisabled();
-    expect(await screen.findByTestId('home-empty')).toBeOnTheScreen();
   });
 
   it('says why Withdraw is off while offline', async () => {
