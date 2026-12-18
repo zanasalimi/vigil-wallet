@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
 import { liveRegion } from '../components/a11y';
 import { Announce } from '../components/Announce';
 import { AppText } from '../components/AppText';
+import { BiometricPlate } from '../components/BiometricPlate';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
@@ -26,6 +21,7 @@ import { useSecureScreen } from '../shell/useSecureScreen';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import type { PasswordProblem } from './controller';
+import { onboardingMetrics } from './metrics';
 import { StepLayout } from './StepLayout';
 
 export interface MakingStepProps {
@@ -193,21 +189,8 @@ export interface BiometricsStepProps {
 /** The plate sweeps a scan line while the system asks, then turns green. A refusal is said in words. */
 export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsStepProps) {
   const text = onboardingCopy;
-  const reduced = useReducedMotion();
+  const ios = Platform.OS === 'ios';
   const [pending, setPending] = useState(false);
-  const line = useSharedValue(0);
-  const lineStyle = useAnimatedStyle(() => ({
-    opacity: line.value,
-    top: `${String(22 + 56 * line.value)}%`,
-  }));
-  useEffect(() => {
-    if (!pending || reduced) {
-      cancelAnimation(line);
-      line.value = 0;
-      return;
-    }
-    line.value = withRepeat(withTiming(1, { duration: scanMs }), -1, true);
-  }, [pending, reduced]);
   useEffect(() => {
     if (status !== 'idle') setPending(false);
   }, [status]);
@@ -215,40 +198,41 @@ export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsSte
   const on = status === 'on';
   const note =
     status === 'denied'
-      ? text.biometricsDenied
+      ? text.biometricsDenied(kind, ios)
       : status === 'failed'
         ? text.biometricsFailed
         : null;
   return (
     <StepLayout
       align="center"
+      anchor="top"
       testID="step-biometrics"
       progress={{ step: 2, of: stepsOfSetup }}
       mark={
-        <View style={[styles.plate, on ? styles.plateOn : undefined]} testID="biometrics-plate">
-          <Animated.View style={[styles.scan, lineStyle]} />
-          <Icon
-            name={on ? 'checkCircle' : kind === 'face' ? 'faceid' : 'finger'}
-            size={theme.size['guardian-md'] / 2}
-            color={on ? theme.color.status.safe : theme.color.text.primary}
-          />
-        </View>
+        <BiometricPlate
+          size="page"
+          sensor={kind === 'face' ? 'face' : 'finger'}
+          phase={on ? 'on' : pending ? 'scanning' : 'idle'}
+          testID="biometrics-plate"
+        />
       }
-      title={text.biometricsTitle}
-      body={text.biometricsBody(kind)}
+      markTop={onboardingMetrics.biometricPlateTop}
+      markGap={onboardingMetrics.biometricPlateBottom}
+      title={text.biometricsTitle(kind, ios)}
+      body={status === 'denied' ? text.biometricsDenied(kind, ios) : text.biometricsBody(ios)}
       actions={
         <>
-          {note === null ? null : (
+          {status === 'failed' && note !== null ? (
             <AppText color="secondary" style={styles.centerText} testID="biometrics-note">
               {note}
             </AppText>
-          )}
+          ) : null}
           <Announce message={note} />
           <Button
             label={on ? text.biometricsDone : text.biometricsOn}
             testID="biometrics-on"
-            state={pending && !on ? 'loading' : 'default'}
             onPress={() => {
+              if (pending || on) return;
               setPending(true);
               onTurnOn();
             }}
@@ -260,30 +244,9 @@ export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsSte
   );
 }
 
-const scanMs = 620;
-const plateSize = 132;
-
 const styles = StyleSheet.create({
   centerText: { textAlign: 'center' },
   field: { minHeight: theme.size['button-lg'] * 4, width: '100%' },
   problem: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   problemText: { color: theme.color.status.danger, flex: 1 },
-  plate: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.plate,
-    height: plateSize,
-    justifyContent: 'center',
-    overflow: 'hidden',
-    width: plateSize,
-  },
-  plateOn: { backgroundColor: theme.color.status['safe-bg'] },
-  scan: {
-    backgroundColor: theme.color.text.primary,
-    borderRadius: 1,
-    height: 2,
-    left: theme.space['5'] + 2,
-    position: 'absolute',
-    right: theme.space['5'] + 2,
-  },
 });

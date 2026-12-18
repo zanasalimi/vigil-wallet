@@ -3,6 +3,8 @@
  * leaves out follow the product spec. The password field and the recovery-phrase windows are native
  * and carry their own text (native.json).
  */
+export type BiometricsKind = 'face' | 'touch' | 'fingerprint' | 'generic';
+
 export type FailureCode = 'keys' | 'memory' | 'upload' | 'no-file' | 'unreadable';
 
 export const onboardingCopy = {
@@ -74,12 +76,14 @@ export const onboardingCopy = {
   passwordSecuringStuck: 'Securing is taking longer than usual.',
   passwordPasteOff: 'Paste is turned off for passwords. Type it in.',
 
-  biometricsTitle: 'Unlock faster',
-  biometricsBody: (kind: 'face' | 'touch' | 'fingerprint' | 'generic') =>
-    `Use ${{ face: 'Face ID', touch: 'Touch ID', fingerprint: 'your fingerprint', generic: 'biometrics' }[kind]} to open Vigil. Your password always works too.`,
+  biometricsTitle: (kind: BiometricsKind, ios: boolean) =>
+    `Unlock with ${{ face: ios ? 'Face ID' : 'your face', touch: 'Touch ID', fingerprint: 'fingerprint', generic: 'biometrics' }[kind]}`,
+  biometricsBody: (ios: boolean) =>
+    `Faster than typing your password. The key stays locked in this phone's ${ios ? 'Secure Enclave' : 'Keystore'}.`,
   biometricsOn: 'Turn on',
   biometricsDone: 'Turned on',
-  biometricsDenied: 'Biometrics are off for Vigil. You can turn them on in Settings later.',
+  biometricsDenied: (kind: BiometricsKind, ios: boolean) =>
+    `${{ face: ios ? 'Face ID is' : 'Face unlock is', touch: 'Touch ID is', fingerprint: 'Fingerprint unlock is', generic: 'Biometric unlock is' }[kind]} off for Vigil. You can turn it on in Settings later. Your password always works.`,
   biometricsFailed: "Couldn't turn this on. You can try again in Settings.",
 
   backupTitle: 'Back up your wallet',

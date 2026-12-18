@@ -218,7 +218,9 @@ describe('S14 to S16 create', () => {
     await renderFlow(vault);
     await throughPassword();
     await press('biometrics-on');
-    expect(await screen.findByTestId('biometrics-note')).toBeOnTheScreen();
+    expect(
+      await screen.findByText(copy.onboarding.biometricsDenied('face', true)),
+    ).toBeOnTheScreen();
     await press('biometrics-skip');
     expect(await screen.findByTestId('step-backup')).toBeOnTheScreen();
   });
@@ -229,6 +231,21 @@ describe('S14 to S16 create', () => {
     await renderFlow(vault);
     await throughPassword();
     expect(await screen.findByText(copy.onboarding.failed.memory.title)).toBeOnTheScreen();
+  });
+});
+
+describe('S16 biometrics page', () => {
+  it('names the sensor and where the key stays, as the design words it', async () => {
+    const vault = fakeVault({ exists: false });
+    await renderFlow(vault);
+    await throughPassword();
+    expect(
+      await screen.findByText(copy.onboarding.biometricsTitle('face', true)),
+    ).toBeOnTheScreen();
+    expect(screen.getByText(copy.onboarding.biometricsBody(true))).toBeOnTheScreen();
+    expect(copy.onboarding.biometricsBody(false)).toContain('Keystore');
+    expect(copy.onboarding.biometricsBody(true)).toContain('Secure Enclave');
+    expect(copy.onboarding.biometricsTitle('fingerprint', false)).toBe('Unlock with fingerprint');
   });
 });
 

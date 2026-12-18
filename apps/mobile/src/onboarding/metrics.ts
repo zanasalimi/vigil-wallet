@@ -18,4 +18,7 @@ export const onboardingMetrics = {
   /** The kit's eyes on a centred page: 34 above and 22 below. */
   eyesTop: 34,
   eyesBottom: 22,
+  /** The kit's biometrics plate sits 60 below the page top area and 40 above the heading. */
+  biometricPlateTop: 60,
+  biometricPlateBottom: 40,
 } as const;
