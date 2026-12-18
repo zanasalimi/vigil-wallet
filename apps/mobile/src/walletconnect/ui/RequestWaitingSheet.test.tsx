@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { haptic } from '../../components/haptics';
 import type { WaitingRead } from '../requests';
 import { RequestWaitingSheet } from './RequestWaitingSheet';
 
@@ -10,6 +11,8 @@ jest.mock('../../components/useReducedMotion', () => ({
   useReducedMotion: () => false,
   useScreenReaderEnabled: () => false,
 }));
+
+jest.mock('../../components/haptics', () => ({ haptic: jest.fn() }));
 
 // The sheet and its springs render slowly on a busy machine.
 jest.setTimeout(30_000);
@@ -40,12 +43,31 @@ afterEach(() => {
 });
 
 describe('RequestWaitingSheet', () => {
-  it('opens by saying whose request it is checking, with Cancel and nothing else', async () => {
+  it('opens by saying whose request it is opening, with Cancel and nothing else', async () => {
     const { view } = setup();
     await render(view);
-    expect(screen.getByText('Checking app.uniswap.org\u2019s request')).toBeOnTheScreen();
+    expect(screen.getByText('Opening app.uniswap.org\u2019s request')).toBeOnTheScreen();
     expect(screen.getByText('Cancel')).toBeOnTheScreen();
     expect(screen.queryByText('Try again')).toBeNull();
+  });
+
+  it('moves to Checking once 2 seconds have passed', async () => {
+    const { view } = setup();
+    await render(view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2100);
+    });
+    expect(screen.getByText('Checking app.uniswap.org\u2019s request')).toBeOnTheScreen();
+  });
+
+  it('shows the check and Ready to review with a success tap, and no buttons', async () => {
+    const { onCancel, onRetry } = setup();
+    await render(<RequestWaitingSheet read={read} onCancel={onCancel} onRetry={onRetry} ready />);
+    expect(screen.getByText('Ready to review')).toBeOnTheScreen();
+    expect(screen.getByText('The request is open. Check it before you sign.')).toBeOnTheScreen();
+    expect(screen.getByTestId('request-ready-check')).toBeOnTheScreen();
+    expect(screen.queryByText('Cancel')).toBeNull();
+    expect(haptic).toHaveBeenCalledWith('success');
   });
 
   it('says what it waits for after 2 seconds, and that nothing was signed', async () => {

@@ -1,12 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import Animated from 'react-native-reanimated';
+
 import { Button, ButtonRow } from '../../components/Button';
+import { haptic } from '../../components/haptics';
 import { Icon } from '../../components/Icon';
 import { MorphText } from '../../components/MorphText';
 import { Sheet } from '../../components/Sheet';
 import { Spinner } from '../../components/Spinner';
+import { useReducedMotion } from '../../components/useReducedMotion';
 import { useSlowOp } from '../../components/useSlowOp';
+import { popIn } from '../../motion/rise';
 import { theme } from '../../theme';
 import { knownChainName } from '../chains';
 import { appsCopy } from '../copy';
@@ -18,6 +23,8 @@ export interface RequestWaitingSheetProps {
   onCancel: (topic: string, id: number) => void;
   /** Runs the chain read again. It never repeats a signing request. */
   onRetry: (topic: string, id: number) => void;
+  /** The read finished before the words appeared: the review is opening, so say so briefly. */
+  ready?: boolean;
 }
 
 /**
@@ -25,19 +32,38 @@ export interface RequestWaitingSheetProps {
  * seconds, and at 10 seconds who is slow with Keep waiting, Try again and Cancel, as the kit's
  * waiting sheet does. Nothing here signs anything.
  */
-export function RequestWaitingSheet({ read, onCancel, onRetry }: RequestWaitingSheetProps) {
+export function RequestWaitingSheet({
+  read,
+  onCancel,
+  onRetry,
+  ready = false,
+}: RequestWaitingSheetProps) {
+  const reduced = useReducedMotion();
   const [attempt, setAttempt] = useState(0);
   const [kept, setKept] = useState(false);
   const phase = useSlowOp({ running: true, attempt });
   const network = read.chainId === undefined ? null : knownChainName(read.chainId);
   const stuck = phase === 'stuck';
   const explained = phase === 'explain' || kept;
-  const title = stuck
-    ? appsCopy.waitingSlow(network)
-    : kept
-      ? appsCopy.stillWaiting
-      : appsCopy.checking(read.domain);
-  const body = stuck ? appsCopy.waitingStuck : explained ? appsCopy.waiting(network) : '\u00a0';
+  useEffect(() => {
+    if (ready) haptic('success');
+  }, [ready]);
+  const title = ready
+    ? appsCopy.readyToReview
+    : stuck
+      ? appsCopy.waitingSlow(network)
+      : kept
+        ? appsCopy.stillWaiting
+        : explained
+          ? appsCopy.checking(read.domain)
+          : appsCopy.opening(read.domain);
+  const body = ready
+    ? appsCopy.readyBody
+    : stuck
+      ? appsCopy.waitingStuck
+      : explained
+        ? appsCopy.waiting(network)
+        : '\u00a0';
 
   const cancel = () => {
     onCancel(read.topic, read.id);
@@ -53,13 +79,17 @@ export function RequestWaitingSheet({ read, onCancel, onRetry }: RequestWaitingS
           {body}
         </MorphText>
         <View style={styles.indicator}>
-          {stuck ? (
+          {ready ? (
+            <Animated.View {...(reduced ? {} : { entering: popIn })} testID="request-ready-check">
+              <Icon name="check" size={theme.size['icon-lg']} color={theme.color.status.safe} />
+            </Animated.View>
+          ) : stuck ? (
             <Icon name="alert" size={theme.size['icon-lg']} color={theme.color.status.warning} />
           ) : (
             <Spinner />
           )}
         </View>
-        {stuck ? (
+        {ready ? null : stuck ? (
           <View style={styles.actions}>
             <ButtonRow>
               <Button

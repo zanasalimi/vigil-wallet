@@ -222,7 +222,41 @@ describe('a request waiting for the network', () => {
   it('opens the waiting sheet for the request, naming whose it is', async () => {
     const { view } = setup({ waiting: [read] });
     await render(view);
+    expect(screen.getByText('Opening app.uniswap.org\u2019s request')).toBeOnTheScreen();
+  });
+
+  it('says Ready to review when the read ends before 2 seconds, then lets go', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    await rendered.rerender(setup({ waiting: [] }).view);
+    expect(screen.getByText('Ready to review')).toBeOnTheScreen();
+    expect(screen.queryByText('Cancel')).toBeNull();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1400);
+    });
+    expect(screen.queryByText('Ready to review')).toBeNull();
+    expect(screen.queryByTestId('request-waiting-sheet')).toBeNull();
+  });
+
+  it('just closes when a slow read ends after the words have appeared', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2500);
+    });
     expect(screen.getByText('Checking app.uniswap.org\u2019s request')).toBeOnTheScreen();
+    await rendered.rerender(setup({ waiting: [] }).view);
+    expect(screen.queryByText('Ready to review')).toBeNull();
+  });
+
+  it('does not claim Ready to review for a read the user cancelled', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Cancel'));
+    });
+    await rendered.rerender(setup({ waiting: [] }).view);
+    expect(screen.queryByText('Ready to review')).toBeNull();
   });
 
   it('cancels that request from the sheet, and retries only the read', async () => {

@@ -11,6 +11,7 @@ import { PermissionState } from '../../components/PermissionState';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Spinner } from '../../components/Spinner';
 import { Toast } from '../../components/Toast';
+import { explainAfterMs } from '../../components/slowOp';
 import { useSlowOp } from '../../components/useSlowOp';
 import { riseOut } from '../../motion/rise';
 import { Screen } from '../../screens/Screen';
@@ -48,6 +49,15 @@ export interface ConnectedAppsProps {
   onRetryRead: (topic: string, id: number) => void;
 }
 
+/** How long "Ready to review" stays before the review sheet takes over, as in the kit. */
+const readyHoldMs = 1300;
+
+interface Shown {
+  read: WaitingRead;
+  at: number;
+  ready: boolean;
+}
+
 interface Removed {
   topic: string;
   domain: string;
@@ -75,6 +85,38 @@ export function ConnectedApps({
 }: ConnectedAppsProps) {
   const [confirmingAll, setConfirmingAll] = useState(false);
   const [removed, setRemoved] = useState<Removed | null>(null);
+  const [sheet, setSheet] = useState<Shown | null>(null);
+  // The request the user cancelled, so a list that still holds it for a moment does not bring the sheet back.
+  const cancelled = useRef<string | null>(null);
+  const first = waiting[0];
+  const firstKey = first === undefined ? null : `${first.topic}:${String(first.id)}`;
+  const sheetKey = sheet === null ? null : `${sheet.read.topic}:${String(sheet.read.id)}`;
+  // A read that ends before the words appear is a fast request: say the review is ready for a
+  // moment instead of flashing the sheet away. Any later end just closes it.
+  useEffect(() => {
+    if (first !== undefined) {
+      if (firstKey === cancelled.current) return;
+      if (sheetKey !== firstKey) setSheet({ read: first, at: Date.now(), ready: false });
+      return;
+    }
+    if (sheet === null || sheet.ready) return;
+    if (Date.now() - sheet.at < explainAfterMs) setSheet({ ...sheet, ready: true });
+    else setSheet(null);
+  }, [first, firstKey, sheet, sheetKey]);
+  useEffect(() => {
+    if (sheet?.ready !== true) return;
+    const timer = setTimeout(() => {
+      setSheet(null);
+    }, readyHoldMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [sheet?.ready]);
+  const cancelRead = (topic: string, id: number) => {
+    cancelled.current = `${topic}:${String(id)}`;
+    setSheet(null);
+    onDecline(topic, id);
+  };
   // The latest disconnect and removal, for the cleanup that must not miss a pending one.
   const latest = useRef({ removed, onDisconnect });
   latest.current = { removed, onDisconnect };
@@ -228,11 +270,12 @@ export function ConnectedApps({
           setRemoved(null);
         }}
       />
-      {waiting[0] === undefined ? null : (
+      {sheet === null ? null : (
         <RequestWaitingSheet
-          key={`${waiting[0].topic}:${String(waiting[0].id)}`}
-          read={waiting[0]}
-          onCancel={onDecline}
+          key={`${sheet.read.topic}:${String(sheet.read.id)}`}
+          read={sheet.read}
+          ready={sheet.ready}
+          onCancel={cancelRead}
           onRetry={onRetryRead}
         />
       )}

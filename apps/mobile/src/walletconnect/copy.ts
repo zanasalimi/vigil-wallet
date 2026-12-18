@@ -292,7 +292,10 @@ export const appsCopy = {
   keepWaiting: 'Keep waiting',
   tryAgain: 'Try again',
   stillWaiting: 'Still waiting',
+  opening: (domain: string) => `Opening ${domain}\u2019s request`,
   checking: (domain: string) => `Checking ${domain}\u2019s request`,
+  readyToReview: 'Ready to review',
+  readyBody: 'The request is open. Check it before you sign.',
   decline: 'Cancel',
   waiting: (network: string | null) =>
     `Waiting for ${network ?? 'the network'} to answer. Nothing has been signed.`,
