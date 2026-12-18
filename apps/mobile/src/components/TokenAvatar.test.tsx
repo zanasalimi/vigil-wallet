@@ -37,6 +37,11 @@ describe('TokenAvatar', () => {
     expect(screen.getByTestId('token-avatar-network', hidden)).toHaveStyle({ width: 14 + 2 * 2 });
   });
 
+  it('draws the 40 point toast tile', async () => {
+    await render(<TokenAvatar symbol="ETH" size="toast" />);
+    expect(screen.getByTestId('token-avatar', hidden)).toHaveStyle({ height: 40, width: 40 });
+  });
+
   it('draws the 24 point bar logo and the 56 point page logo', async () => {
     const { rerender } = await render(<TokenAvatar symbol="ETH" size="bar" />);
     expect(screen.getByTestId('token-avatar', hidden)).toHaveStyle({ height: 24, width: 24 });

@@ -19,6 +19,10 @@ import {
   tokenLogoSizeBar,
   tokenLogoSizeHero,
   tokenLogoSizeSmall,
+  tokenLogoSizeToast,
+  tokenBadgeSizeToast,
+  tokenBadgeOverhangToast,
+  tokenBadgeRingToast,
 } from './metrics';
 
 export interface TokenAvatarProps {
@@ -28,7 +32,7 @@ export interface TokenAvatarProps {
   /** The network's own logo, drawn in the corner badge. */
   networkLogo?: ImageSourcePropType;
   /** `bar` (24) sits beside a title, `sm` (32) beside a label, `md` (44) is a list row and `hero` (56) heads a token's page. */
-  size?: 'bar' | 'sm' | 'md' | 'hero';
+  size?: 'bar' | 'sm' | 'toast' | 'md' | 'hero';
   testID?: string;
 }
 
@@ -84,6 +88,12 @@ const dimensions = {
     overhang: tokenBadgeOverhangHero,
     ring: tokenBadgeRingHero,
   },
+  toast: {
+    logo: tokenLogoSizeToast,
+    badge: tokenBadgeSizeToast,
+    overhang: tokenBadgeOverhangToast,
+    ring: tokenBadgeRingToast,
+  },
   md: {
     logo: tokenLogoSize,
     badge: tokenBadgeSize,
@@ -131,6 +141,7 @@ function build({ logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof
 const stylesBySize = {
   bar: build(dimensions.bar),
   sm: build(dimensions.sm),
+  toast: build(dimensions.toast),
   md: build(dimensions.md),
   hero: build(dimensions.hero),
 };

@@ -686,7 +686,7 @@ export function ApprovalsView({
               trailing: approvalsCopy.revokedSafe,
               logo: (
                 <TokenAvatar
-                  size="sm"
+                  size="toast"
                   symbol={state.notice.symbol}
                   {...(state.notice.chainId === undefined || state.notice.token === undefined
                     ? {}
