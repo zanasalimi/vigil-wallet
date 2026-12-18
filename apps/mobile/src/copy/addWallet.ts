@@ -153,3 +153,32 @@ export const detailCopy = {
   stopWatching: 'Stop watching',
   unreadable: "Couldn't read your wallet list. Your keys are safe. Try again.",
 } as const;
+
+export const chooseCopy = {
+  line: 'Choose the wallet to use.',
+  removeLine: "Choose one you don't use. Its money stays where it is.",
+  titles: {
+    send: 'Send from which wallet?',
+    connect: 'Connect which wallet?',
+    owner: 'Which wallet owns this vault?',
+    payer: 'Pay fees from',
+    remove: 'Remove which wallet?',
+  },
+  notes: {
+    watch: "Watch-only wallets can't be used here.",
+    owner: 'Only wallets made from your recovery phrase can own a vault, and each owns one.',
+    remove:
+      "Wallets that own a vault, and your first wallet from your recovery phrase, can't be removed.",
+  },
+  cancel: 'Cancel',
+  empty: {
+    title: 'No wallet is free for a vault',
+    room: 'Each wallet made from your recovery phrase already owns a vault. Add a new wallet, then set up the vault with it.',
+    full: (max: number) =>
+      `Each wallet made from your recovery phrase already owns a vault, and you have ${String(max)} wallets. Remove one you don't use to make room.`,
+    exhausted:
+      "This phone can't make more wallets from your recovery phrase, and each one it has already owns a vault.",
+    add: 'Add a wallet',
+    chooseRemove: 'Choose a wallet to remove',
+  },
+} as const;

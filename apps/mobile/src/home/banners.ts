@@ -5,7 +5,14 @@ import { homeCopy } from '../copy/home';
 import type { ProtectionBanner } from '../protection/banner';
 
 export type HomeBannerAction =
-  'back-up' | 'details' | 'open-alerts' | 'retry' | 'review-approvals' | 'settings' | 'turn-on';
+  | 'back-up'
+  | 'choose-remove'
+  | 'details'
+  | 'open-alerts'
+  | 'retry'
+  | 'review-approvals'
+  | 'settings'
+  | 'turn-on';
 
 export interface HomeBannerSpec {
   id: string;
@@ -16,7 +23,7 @@ export interface HomeBannerSpec {
   icon?: IconName;
   action?: { label: string; kind: HomeBannerAction };
   /** Present only for banners the person may close; the stack never offers it on the rest. */
-  dismiss?: 'approvals' | 'delay-note';
+  dismiss?: 'approvals' | 'delay-note' | 'restore-note';
 }
 
 /**
@@ -45,6 +52,8 @@ export interface ComposeInput {
   offline: boolean;
   /** When the balances on screen were read, as words ("4 min ago"); null before any read. */
   offlineSince: string | null;
+  /** Notices about the wallet list: unlisted keys, a discovery that waits, the restore note. */
+  walletNotices?: readonly HomeBannerSpec[];
 }
 
 /**
@@ -91,6 +100,8 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
       dismiss: 'approvals',
     });
   }
+
+  specs.push(...(input.walletNotices ?? []));
 
   if (!input.backedUp) {
     specs.push({

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { bannersFor } from '../alerts/banners';
@@ -8,16 +8,21 @@ import { useApprovals } from '../approvals/useApprovals';
 import { protectionBanner } from '../protection/banner';
 import { useProtectionStatus } from '../protection/source';
 import { useNotificationPermission } from '../push/usePermission';
-import { isBackedUp } from '../store/persona';
+import { isBackedUp, setRestoreNote } from '../store/persona';
 import { useStore } from '../store/store';
 import { useActiveChain, useEnabledChains, useSettings, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
+import { useWallets } from '../wallet/useWallets';
+import { walletNoticeSpecs } from '../wallet/walletNotices';
 import { composeHomeBanners, type HomeBannerSpec } from './banners';
+
+/** Discovery is not worth a notice until it has been pending for this long. */
+export const discoveryNoticeAfterMs = 10_000;
 
 export interface HomeBanners {
   banners: readonly HomeBannerSpec[];
   /** Closes a dismissible banner and remembers it for this persona. */
-  dismiss: (kind: 'approvals' | 'delay-note') => void;
+  dismiss: (kind: 'approvals' | 'delay-note' | 'restore-note') => void;
   permission: ReturnType<typeof useNotificationPermission>;
 }
 
@@ -40,6 +45,37 @@ export function useHomeBanners(
   const dismissedSet = useStore(wallet.persona, (data) => data.approvalBannerDismissed);
   const delayDismissed = useStore(wallet.persona, (data) => data.delayNoteDismissed);
 
+  const { state: walletsState } = useWallets();
+  const restoreNote = useStore(wallet.persona, (data) => data.restoreNote);
+  const pending = walletsState.status === 'ready' && walletsState.discoveryPending;
+  const [discoveryWaited, setDiscoveryWaited] = useState(false);
+  useEffect(() => {
+    if (!pending) {
+      setDiscoveryWaited(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDiscoveryWaited(true);
+    }, discoveryNoticeAfterMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [pending]);
+  const walletNotices = useMemo(
+    () =>
+      walletsState.status === 'ready'
+        ? walletNoticeSpecs({
+            unlisted: walletsState.unlisted,
+            limit: walletsState.limit,
+            discoveryPending: walletsState.discoveryPending,
+            discoveryWaited,
+            offline,
+            restoreNote,
+          })
+        : [],
+    [walletsState, discoveryWaited, offline, restoreNote],
+  );
+
   const flagged = useMemo(() => {
     const rows = approvalState.chains.flatMap((chain) => chain.rows);
     return { count: flaggedRows(rows).length, signature: flaggedSignature(rows) };
@@ -61,6 +97,7 @@ export function useHomeBanners(
       unreachable,
       offline,
       offlineSince,
+      walletNotices,
     });
   }, [
     alertState,
@@ -76,13 +113,16 @@ export function useHomeBanners(
     unreachable,
     offline,
     offlineSince,
+    walletNotices,
   ]);
 
   const dismiss: HomeBanners['dismiss'] = (kind) => {
     wallet.persona.set((data) =>
       kind === 'approvals'
         ? { ...data, approvalBannerDismissed: flagged.signature }
-        : { ...data, delayNoteDismissed: true },
+        : kind === 'restore-note'
+          ? setRestoreNote(data, 'seen')
+          : { ...data, delayNoteDismissed: true },
     );
   };
 

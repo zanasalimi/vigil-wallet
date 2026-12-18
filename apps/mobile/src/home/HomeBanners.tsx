@@ -21,6 +21,8 @@ export interface HomeBannersProps {
   onAlerts: () => void;
   onProtection: () => void;
   onRetry: () => void;
+  /** Opens the picker for a wallet to remove, from the unlisted-keys notice. */
+  onChooseRemove?: () => void;
   /**
    * The tiles. They sit between the two places a banner can go, and learn whether one is above
    * them so the gap is not counted twice.
@@ -32,6 +34,7 @@ export interface HomeBannersProps {
 // The ones that act in place keep their own button, and so does a banner that can also be closed,
 // because a link banner has no room for the close button.
 const opens: ReadonlySet<HomeBannerAction> = new Set([
+  'choose-remove',
   'back-up',
   'open-alerts',
   'review-approvals',
@@ -102,6 +105,7 @@ export const HomeBanners = memo(function HomeBanners({
   onAlerts,
   onProtection,
   onRetry,
+  onChooseRemove,
   children,
 }: HomeBannersProps) {
   const [asking, setAsking] = useState(false);
@@ -115,6 +119,7 @@ export const HomeBanners = memo(function HomeBanners({
       else if (kind === 'review-approvals') onApprovals();
       else if (kind === 'open-alerts') onAlerts();
       else if (kind === 'retry') onRetry();
+      else if (kind === 'choose-remove') onChooseRemove?.();
       else if (kind === 'turn-on') setAsking(true);
       else if (kind === 'settings' && id.includes('alerts_off')) openSettings();
       else onProtection();
@@ -129,6 +134,7 @@ export const HomeBanners = memo(function HomeBanners({
     onAlerts,
     onProtection,
     onRetry,
+    onChooseRemove,
     openSettings,
   ]);
 
