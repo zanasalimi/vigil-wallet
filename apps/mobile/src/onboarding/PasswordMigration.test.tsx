@@ -4,7 +4,6 @@ import { BackHandler } from 'react-native';
 import { secretFieldHarness } from '../../test/fakes/secretField';
 import { fakeVault } from '../../test/fakes/vault';
 import { migrationCopy } from '../copy/migration';
-import { theme } from '../theme';
 import { PasswordMigration } from './PasswordMigration';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -55,23 +54,18 @@ describe('S79 password after the update', () => {
     async (outcome) => {
       await setup();
       await answer(outcome);
-      expect(screen.queryByText(migrationCopy.failed)).toBeNull();
+      expect(screen.queryByText(migrationCopy.failed.body)).toBeNull();
       expect(screen.queryByTestId('migration-problem')).toBeNull();
       expect(secretFieldHarness.latest().purpose).toBe('change');
     },
   );
 
-  it('says a save failure once, in a toast that goes by itself', async () => {
-    jest.useFakeTimers();
+  it('says a save failure once, in a banner that keeps the old PIN promise', async () => {
     await setup();
     await answer('failed');
-    expect(screen.getByText(migrationCopy.failed)).toBeOnTheScreen();
-    expect(screen.getAllByText(migrationCopy.failed)).toHaveLength(1);
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(theme.motion.duration['toast-snackbar'] + 1000);
-    });
-    expect(screen.queryByText(migrationCopy.failed)).toBeNull();
-    jest.useRealTimers();
+    expect(screen.getByText(migrationCopy.failed.title)).toBeOnTheScreen();
+    expect(screen.getAllByText(migrationCopy.failed.body)).toHaveLength(1);
+    expect(screen.getByTestId('migration-problem')).toBeOnTheScreen();
   });
 
   it('clears the failure when the person tries again', async () => {
@@ -80,7 +74,7 @@ describe('S79 password after the update', () => {
     await act(() => {
       secretFieldHarness.latest().onSubmitting?.(true);
     });
-    expect(screen.queryByText(migrationCopy.failed)).toBeNull();
+    expect(screen.queryByTestId('migration-problem')).toBeNull();
   });
 
   it('finishes without a second password on "I do not use one"', async () => {
@@ -150,7 +144,7 @@ describe('S79 password after the update', () => {
     await answer('done');
     await holdToSetSecond();
     await answer('done');
-    expect(screen.getByText(migrationCopy.secondFailed)).toBeOnTheScreen();
+    expect(screen.getByText(migrationCopy.secondFailed.body)).toBeOnTheScreen();
     expect(shell.finishMigration).not.toHaveBeenCalled();
     jest.useRealTimers();
   });
@@ -162,7 +156,7 @@ describe('S79 password after the update', () => {
     await answer('done');
     await holdToSetSecond();
     await answer('done');
-    expect(screen.queryByText(migrationCopy.secondFailed)).toBeNull();
+    expect(screen.queryByText(migrationCopy.secondFailed.body)).toBeNull();
     expect(screen.getByTestId('migration-pick')).toBeOnTheScreen();
     jest.useRealTimers();
   });
@@ -174,7 +168,7 @@ describe('S79 password after the update', () => {
     await holdToSetSecond();
     await answer('weak');
     expect(vault.calls).not.toContain('setSecondPassword');
-    expect(screen.queryByText(migrationCopy.secondFailed)).toBeNull();
+    expect(screen.queryByText(migrationCopy.secondFailed.body)).toBeNull();
     jest.useRealTimers();
   });
 

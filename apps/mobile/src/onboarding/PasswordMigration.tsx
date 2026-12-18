@@ -11,7 +11,7 @@ import { HoldButton } from '../components/HoldButton';
 import { IconPlate } from '../components/IconPlate';
 import { ProgressLine } from '../components/ProgressLine';
 import { secretPairDifferentHeight } from '../components/secretFieldSizes';
-import { Toast } from '../components/Toast';
+import { Banner } from '../components/Banner';
 import { useSlowOp } from '../components/useSlowOp';
 import { componentCopy } from '../copy/components';
 import { migrationCopy } from '../copy/migration';
@@ -111,7 +111,7 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
   const stepNumber = part === 'second' ? 2 : 1;
   const stepLine = copy.step(stepNumber, total);
   const centred = part === 'done';
-  const message =
+  const notice =
     problem === 'failed' ? copy.failed : problem === 'second' ? copy.secondFailed : null;
 
   if (part === 'pick') {
@@ -128,6 +128,16 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
           keyboardShouldPersistTaps="handled"
         >
           <Announce message={copy.pickTitle} />
+          {notice === null ? null : (
+            <View style={styles.banner}>
+              <Banner
+                variant="danger"
+                title={notice.title}
+                message={notice.body}
+                testID="migration-problem"
+              />
+            </View>
+          )}
           <AppText variant="sub" color="secondary" style={styles.pickBody}>
             {copy.pickBody}
           </AppText>
@@ -162,14 +172,6 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
             />
           ) : null}
         </ScrollView>
-        <Toast
-          visible={message !== null}
-          kind="error"
-          message={message ?? ''}
-          onDismiss={() => {
-            setProblem(null);
-          }}
-        />
       </Screen>
     );
   }
@@ -230,6 +232,14 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
             : `${stepLine}. ${part === 'second' ? copy.secondTitle : copy.title}`
         }
       />
+      {notice !== null ? (
+        <Banner
+          variant="danger"
+          title={notice.title}
+          message={notice.body}
+          testID="migration-problem"
+        />
+      ) : null}
       {part === 'choose' ? (
         <VigilSecretField
           purpose="change"
@@ -242,14 +252,6 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
           }}
         />
       ) : null}
-      <Toast
-        visible={message !== null}
-        kind="error"
-        message={message ?? ''}
-        onDismiss={() => {
-          setProblem(null);
-        }}
-      />
     </StepLayout>
   );
 }
@@ -258,6 +260,7 @@ const styles = StyleSheet.create({
   field: { height: pairHeight, width: '100%' },
   differentField: { height: secretPairDifferentHeight, width: '100%' },
   pick: { paddingBottom: theme.space['8'], paddingHorizontal: theme.space['screen-gutter'] },
+  banner: { marginBottom: theme.space['3'] },
   pickBody: { marginHorizontal: theme.space['1'], marginTop: theme.space['0.5'] },
   pickField: { marginTop: theme.space['4'] },
 });
