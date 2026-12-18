@@ -17,10 +17,10 @@ use sha2::Sha256;
 use vigil_core::keys::filter::{FILTER_LEN, entry_hash, insert};
 use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
-    AlertKind, AlertRole, ApprovalRef, FilterEntry, FlagFacts, FlagKind, FlagSeverity,
+    AlertKind, AlertRole, Allowance, ApprovalRef, FilterEntry, FlagFacts, FlagKind, FlagSeverity,
     HardwareBinding, HardwareError, HardwareKind, KdfParams, KeyError, OwnCancel, Seed, SlotId,
     TokenRef, TrustAnchor, VaultChange, VerifyError, WatchView, WatchedVault, install_trust_anchor,
-    match_flags, parse_flags, provision, unlock, wake_matches,
+    match_flags, new_unlimited_approvals, parse_flags, provision, unlock, wake_matches,
 };
 
 const SAFE: &str = "0x52908400098527886E0F7030069857D2E4169EE7";
@@ -441,4 +441,44 @@ fn a_session_updates_its_share_of_the_filter_and_names_its_decoy() {
     );
     session.lock();
     assert_eq!(session.decoy_address(0), Err(KeyError::Locked));
+}
+
+fn allowance(spender: &str, amount: &str, block: &str) -> Allowance {
+    Allowance {
+        chain_id: "1".to_owned(),
+        token: "0xdAC17F958D2ee523a2206206994597C13D831ec7".to_owned(),
+        spender: spender.to_owned(),
+        amount: amount.to_owned(),
+        block_number: block.to_owned(),
+    }
+}
+
+#[test]
+fn a_new_unlimited_approval_comes_back_as_a_draft_the_app_can_show() {
+    let max = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+    let previous = vec![allowance(SPENDER, "500000000", "20")];
+    let current = vec![
+        allowance(SPENDER, max, "21"),
+        // An entry the app could not have stored is ignored, not fatal.
+        allowance("0x12", max, "21"),
+    ];
+    let drafts = new_unlimited_approvals(Some(previous), current.clone()).unwrap();
+    assert_eq!(drafts.len(), 1);
+    let draft = &drafts[0];
+    assert_eq!(draft.kind, AlertKind::UnlimitedApproval);
+    assert_eq!(draft.level, FlagSeverity::Caution);
+    assert_eq!(draft.role, AlertRole::Spender);
+    assert_eq!(draft.chain_id, "1");
+    assert_eq!(draft.address, SPENDER);
+    assert_eq!(
+        draft.token.as_deref(),
+        Some("0xdAC17F958D2ee523a2206206994597C13D831ec7")
+    );
+    assert_eq!(draft.block_number, "21");
+    assert_eq!(
+        draft.key,
+        "unlimited_approval|1|0x1111111111111111111111111111111111111111|\
+         0xdac17f958d2ee523a2206206994597c13d831ec7"
+    );
+    assert!(new_unlimited_approvals(None, current).unwrap().is_empty());
 }

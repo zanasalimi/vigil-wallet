@@ -11,7 +11,8 @@ pub use flags::{
     MAX_WATCHER_HEADS, VaultChange, WatcherHead, parse_flags_body,
 };
 pub use matching::{
-    AlertDraft, AlertKind, AlertRole, ChainAddress, OwnCancel, WatchView, WatchedVault, match_flags,
+    AlertDraft, AlertKind, AlertRole, Allowance, ChainAddress, OwnCancel, WatchView, WatchedVault,
+    match_flags, new_unlimited_approvals,
 };
 #[cfg(feature = "signer")]
 pub use wake::{WakeError, wake_matches_page};
