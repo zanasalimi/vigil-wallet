@@ -170,6 +170,14 @@ export function HomeScreen({
   const [attempt, setAttempt] = useState(0);
   // Rows trail in on the first load only; once they have, a refresh or a tab change shows them at once.
   const [staggering, setStaggering] = useState(true);
+  // Another wallet's list trails in again over the old one fading out, as the kit swaps its tabs.
+  const switchKey =
+    chosenVault === undefined ? account.walletId : `vault:${chosenVault.vault.safe}`;
+  const [shownKey, setShownKey] = useState(switchKey);
+  const switched = shownKey !== switchKey;
+  useEffect(() => {
+    if (switched) setShownKey(switchKey);
+  }, [switched, switchKey]);
 
   const offline = status === 'offline';
   const loading = status === 'loading';
@@ -602,12 +610,12 @@ export function HomeScreen({
       >
         <FlatList
           data={tab === 'tokens' && model.loaded ? rows : []}
-          keyExtractor={(row) => row.key}
+          keyExtractor={(row) => `${switchKey}:${row.key}`}
           renderItem={({ item, index }) => (
             <HomeTokenRow
               row={item}
               index={index}
-              stagger={staggering}
+              stagger={staggering || switched}
               priceNote={mainnet}
               onOpen={openRow}
               {...(vaultOn ? {} : { onHold: askToHide })}

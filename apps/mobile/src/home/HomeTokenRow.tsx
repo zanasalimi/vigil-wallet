@@ -7,7 +7,7 @@ import { homeCopy } from '../copy/home';
 import { theme } from '../theme';
 import { avatarLogos } from '../tokens/logos';
 import type { HomeRow } from './model';
-import { rowEntering } from './stagger';
+import { rowEntering, rowLeaving } from './stagger';
 
 export interface HomeTokenRowProps {
   row: HomeRow;
@@ -53,6 +53,7 @@ export const HomeTokenRow = memo(function HomeTokenRow({
     <Animated.View
       testID={`${dimmed ? 'hidden' : 'token'}-${row.key}-wrap`}
       {...(stagger ? { entering: rowEntering(index) } : {})}
+      {...(dimmed ? {} : { exiting: rowLeaving })}
       // Hidden rows read as secondary: present, but quieter than what the user chose to show.
       style={dimmed ? { opacity: theme.opacity.dimmed } : undefined}
     >

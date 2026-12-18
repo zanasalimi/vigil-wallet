@@ -1,6 +1,12 @@
-import { FadeInDown, ReduceMotion } from 'react-native-reanimated';
+import {
+  FadeInDown,
+  ReduceMotion,
+  withTiming,
+  type LayoutAnimation,
+} from 'react-native-reanimated';
 
-import { spring } from '../theme';
+import { reduceMotion } from '../motion/reduceMotion';
+import { reducedMotionDuration, spring } from '../theme';
 
 export const staggerMs = 45;
 // Only the rows on the first screen need to trail in; the rest are below the fold.
@@ -20,4 +26,18 @@ export function rowEntering(index: number) {
     .damping(gentle.damping)
     .mass(gentle.mass)
     .reduceMotion(ReduceMotion.System);
+}
+
+/** The kit fades a list out in 220 ms while the next one trails in over it. */
+const leaveMs = 220;
+
+/** A row that leaves because the list changed to another wallet's: it fades where it stands. */
+export function rowLeaving(): LayoutAnimation {
+  'worklet';
+  return {
+    initialValues: { opacity: 1 },
+    animations: {
+      opacity: withTiming(0, { duration: reduceMotion.value ? reducedMotionDuration : leaveMs }),
+    },
+  };
 }
