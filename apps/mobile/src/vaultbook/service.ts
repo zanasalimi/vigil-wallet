@@ -199,6 +199,8 @@ export interface VaultsService {
   migrationBackups(): Promise<{ wallet: boolean; guardian: boolean }>;
 
   discoverVaults(): Promise<Outcome<readonly RecoveryCandidate[]>>;
+  /** Looks for one vault by its public address; keeps it only if this wallet's keys are on it. */
+  addVaultByAddress(safe: string): Promise<Outcome<readonly RecoveryCandidate[]>>;
   /** Opens the native confirmation window; a tap in the app never confirms a vault. */
   verifyCandidate(id: string): Promise<Outcome<void>>;
   dismissCandidate(id: string): void;

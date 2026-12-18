@@ -109,6 +109,7 @@ export function fakeVaultsService(overrides: Partial<VaultsService> = {}): Vault
     runMigration: () => Promise.resolve(refused),
     migrationBackups: () => Promise.resolve({ wallet: true, guardian: true }),
     discoverVaults: () => Promise.resolve({ ok: true, value: [] }),
+    addVaultByAddress: () => Promise.resolve({ ok: true, value: [] }),
     verifyCandidate: () => Promise.resolve(refused),
     dismissCandidate: () => undefined,
     selectedSegment: () => segment,

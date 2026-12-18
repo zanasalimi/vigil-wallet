@@ -1,4 +1,4 @@
-import { getAddress, hexToBytes, isAddressEqual, type Address, type Hex } from 'viem';
+import { getAddress, hexToBytes, isAddress, isAddressEqual, type Address, type Hex } from 'viem';
 
 import type { RecoveredVaultInput } from '../../modules/signer';
 import { guardsAVault } from './bookStore';
@@ -80,9 +80,15 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     };
   }
 
-  async function discoverVaults(): Promise<Outcome<readonly RecoveryCandidate[]>> {
-    const pair = vaultPair(deps.access);
-    if (pair === null) return fail('offline');
+  type Checked =
+    { kind: 'listed'; entry: RecoveryCandidate } | { kind: 'unreadable' } | { kind: 'none' };
+
+  /** Reads one vault from the chain and keeps it only if this wallet's own keys are on it. */
+  async function checkCandidate(
+    pair: NonNullable<ReturnType<typeof vaultPair>>,
+    candidate: { chainId: number; safe: Address },
+    decoy = false,
+  ): Promise<Checked> {
     const { book } = await deps.book.refresh();
     const [accounts, guardianKeys] = await Promise.all([
       deps.signer.accounts(),
@@ -93,6 +99,75 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
       vaultCore: deps.vaultCore,
       chainFor: (id: number) => supportedChains.find((chain) => chain.id === id) ?? null,
     };
+    const facts = await readSafeLists(pair, candidate.safe);
+    // A pad is read like a real vault so the number of calls is the same, then dropped unseen.
+    if (decoy) return { kind: 'none' };
+    if (facts === null) return { kind: 'unreadable' };
+    const held = book.vaults.some(
+      (entry) =>
+        entry.state.kind !== 'inactive' &&
+        entry.vault.safe.toLowerCase() === candidate.safe.toLowerCase(),
+    );
+    if (held) return { kind: 'none' };
+    const own = accounts.find(
+      (account) =>
+        account.signer.kind === 'derived' &&
+        facts.owners.some((owner) => isAddressEqual(owner, account.address)),
+    );
+    const guardian = guardianKeys.find((key) =>
+      facts.owners.some((owner) => isAddressEqual(owner, key as Address)),
+    );
+    const role = own !== undefined ? 'owner' : guardian !== undefined ? 'guardian' : null;
+    const key = own?.address ?? guardian;
+    if (role === null || key === undefined) return { kind: 'none' };
+    const verified = await verifyRecoveryCandidate(recoveryDeps, candidate, getAddress(key), role);
+    if (verified.kind === 'unreadable') return { kind: 'unreadable' };
+    if (verified.kind !== 'verified') return { kind: 'none' };
+    const foundAt = (await findCreationBlock(pair, candidate.safe)) ?? 0n;
+    const config = {
+      chainId: vaultChainId,
+      safe: verified.safe,
+      delay: verified.delay,
+      canceller: verified.canceller,
+      owner: verified.owner,
+      guardian: verified.guardian,
+      cooldownSecs: verified.cooldownSecs,
+      expirationSecs: 604_800,
+    };
+    found.set(idOf(verified.safe), {
+      input: {
+        role,
+        account: own?.signer.kind === 'derived' ? own.signer.index : 0,
+        config: {
+          safe: config.safe,
+          delay: config.delay,
+          canceller: config.canceller,
+          owner: config.owner,
+          guardian: config.guardian,
+          cooldownSecs: config.cooldownSecs,
+          expirationSecs: config.expirationSecs,
+        },
+        chainId: String(vaultChainId),
+        foundAt: foundAt.toString(),
+      },
+      evidence: verified.evidence,
+      config,
+      foundAt,
+    });
+    return {
+      kind: 'listed',
+      entry: {
+        id: idOf(verified.safe),
+        role,
+        name: `Vault ${shortSafe(verified.safe)}`,
+        network: 'Base Sepolia',
+      },
+    };
+  }
+
+  async function discoverVaults(): Promise<Outcome<readonly RecoveryCandidate[]>> {
+    const pair = vaultPair(deps.access);
+    if (pair === null) return fail('offline');
     const stored = storedCandidates(deps.persona.get()).filter(
       (candidate) => candidate.chainId === vaultChainId,
     );
@@ -101,76 +176,25 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     const listed: RecoveryCandidate[] = [];
     let unreadable = false;
     for (const [at, candidate] of checked.entries()) {
-      const facts = await readSafeLists(pair, candidate.safe);
-      if (at >= real) continue;
-      if (facts === null) {
-        unreadable = true;
-        continue;
-      }
-      const held = book.vaults.some(
-        (entry) =>
-          entry.state.kind !== 'inactive' &&
-          entry.vault.safe.toLowerCase() === candidate.safe.toLowerCase(),
-      );
-      if (held) continue;
-      const own = accounts.find(
-        (account) =>
-          account.signer.kind === 'derived' &&
-          facts.owners.some((owner) => isAddressEqual(owner, account.address)),
-      );
-      const guardian = guardianKeys.find((key) =>
-        facts.owners.some((owner) => isAddressEqual(owner, key as Address)),
-      );
-      const role = own !== undefined ? 'owner' : guardian !== undefined ? 'guardian' : null;
-      const key = own?.address ?? guardian;
-      if (role === null || key === undefined) continue;
-      const verified = await verifyRecoveryCandidate(
-        recoveryDeps,
-        candidate,
-        getAddress(key),
-        role,
-      );
-      if (verified.kind === 'unreadable') unreadable = true;
-      if (verified.kind !== 'verified') continue;
-      const foundAt = (await findCreationBlock(pair, candidate.safe)) ?? 0n;
-      const config = {
-        chainId: vaultChainId,
-        safe: verified.safe,
-        delay: verified.delay,
-        canceller: verified.canceller,
-        owner: verified.owner,
-        guardian: verified.guardian,
-        cooldownSecs: verified.cooldownSecs,
-        expirationSecs: 604_800,
-      };
-      found.set(idOf(verified.safe), {
-        input: {
-          role,
-          account: own?.signer.kind === 'derived' ? own.signer.index : 0,
-          config: {
-            safe: config.safe,
-            delay: config.delay,
-            canceller: config.canceller,
-            owner: config.owner,
-            guardian: config.guardian,
-            cooldownSecs: config.cooldownSecs,
-            expirationSecs: config.expirationSecs,
-          },
-          chainId: String(vaultChainId),
-          foundAt: foundAt.toString(),
-        },
-        evidence: verified.evidence,
-        config,
-        foundAt,
-      });
-      listed.push({
-        id: idOf(verified.safe),
-        role,
-        name: `Vault ${shortSafe(verified.safe)}`,
-        network: 'Base Sepolia',
-      });
+      const result = await checkCandidate(pair, candidate, at >= real);
+      if (result.kind === 'unreadable') unreadable = true;
+      if (result.kind === 'listed') listed.push(result.entry);
     }
     return listed.length === 0 && unreadable ? fail('offline') : ok(listed);
+  }
+
+  /**
+   * A vault address from a scanned locator. The address only says where to look: the vault is
+   * kept only if this wallet's own owner or guardian key is on it on the chain, so a made-up or
+   * someone else's address adds nothing.
+   */
+  async function addVaultByAddress(safe: string): Promise<Outcome<readonly RecoveryCandidate[]>> {
+    const pair = vaultPair(deps.access);
+    if (pair === null) return fail('offline');
+    if (!isAddress(safe)) return fail('unknown');
+    const result = await checkCandidate(pair, { chainId: vaultChainId, safe: getAddress(safe) });
+    if (result.kind === 'unreadable') return fail('offline');
+    return ok(result.kind === 'listed' ? [result.entry] : []);
   }
 
   async function verifyCandidate(id: string): Promise<Outcome<void>> {
@@ -239,6 +263,7 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     runMigration,
     migrationBackups,
     discoverVaults,
+    addVaultByAddress,
     restoreVault,
     verifyCandidate,
     dismissCandidate: (id: string) => {

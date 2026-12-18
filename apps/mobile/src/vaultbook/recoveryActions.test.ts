@@ -248,6 +248,43 @@ describe('discovery', () => {
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
+  it('finds one vault by its scanned address when this wallet owns it', async () => {
+    const { deps, actions } = setup();
+    stage(deps);
+    stored.mockReturnValue([]);
+    const result = await actions.addVaultByAddress(safeB);
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        { id: `84532:${safeB}`, role: 'owner', name: 'Vault 0x0000…00b2', network: 'Base Sepolia' },
+      ],
+    });
+  });
+
+  it('adds nothing for an address this wallet has no key on', async () => {
+    const { deps, actions } = setup();
+    stage(deps);
+    lists.mockResolvedValue({ owners: [safeA], modules: [] });
+    expect(await actions.addVaultByAddress(safeB)).toEqual({ ok: true, value: [] });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('adds nothing when the chain does not confirm the vault', async () => {
+    const { deps, actions } = setup();
+    stage(deps);
+    verify.mockResolvedValue({ kind: 'not-a-vault' });
+    expect(await actions.addVaultByAddress(safeB)).toEqual({ ok: true, value: [] });
+  });
+
+  it('refuses text that is not an address', async () => {
+    const { deps, actions } = setup();
+    stage(deps);
+    expect(await actions.addVaultByAddress('not an address')).toEqual({
+      ok: false,
+      reason: 'unknown',
+    });
+  });
+
   it('is offline when nothing could be read', async () => {
     const { deps, actions } = setup();
     stage(deps);
