@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -43,6 +43,10 @@ export interface ToastProps {
   message: string;
   /** A small line above the message in the capsule, as the island's label above its bold line. */
   caption?: string;
+  /** A 40 pt logo tile for the capsule; it takes a green check badge in place of the status disc. */
+  logo?: ReactNode;
+  /** A short figure at the capsule's trailing edge, such as an amount. */
+  trailing?: string;
   /** Replaces the platform default, for previews. */
   appearance?: ToastAppearance;
   /** A snackbar action such as Undo. Capsules on iOS stay passive. */
@@ -84,6 +88,8 @@ export function Toast({
   bottomOffset = 0,
   message,
   caption,
+  logo,
+  trailing,
   appearance = defaultAppearance(),
   actionLabel,
   onAction,
@@ -240,9 +246,22 @@ export function Toast({
             testID="toast-content"
             style={[styles.capsuleContent, { width: openWidth }, contentStyle]}
           >
-            <View style={[styles.disc, { backgroundColor: look.fill }]}>
-              <Icon name={look.icon} size={theme.size['icon-field']} color={look.ink} />
-            </View>
+            {logo === undefined ? (
+              <View style={[styles.disc, { backgroundColor: look.fill }]}>
+                <Icon name={look.icon} size={theme.size['icon-field']} color={look.ink} />
+              </View>
+            ) : (
+              <View testID="toast-logo" style={styles.logo}>
+                {logo}
+                <View style={styles.badge}>
+                  <Icon
+                    name="check"
+                    size={island.badge.glyph}
+                    color={theme.color.background.island}
+                  />
+                </View>
+              </View>
+            )}
             <View style={styles.capsuleText}>
               {caption === undefined ? null : (
                 <AppText
@@ -258,6 +277,18 @@ export function Toast({
                 {message}
               </AppText>
             </View>
+            {trailing === undefined ? null : (
+              <AppText
+                variant="callout"
+                weight="600"
+                color="secondary"
+                numberOfLines={1}
+                testID="toast-trailing"
+                style={styles.trailing}
+              >
+                {trailing}
+              </AppText>
+            )}
           </Animated.View>
         </Animated.View>
       ) : (
@@ -330,6 +361,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: island.disc,
   },
+  logo: { height: island.disc, width: island.disc },
+  // The ring is the island's own black, so the badge reads as cut out of the tile.
+  badge: {
+    alignItems: 'center',
+    backgroundColor: theme.color.status.safe,
+    borderColor: theme.color.background.island,
+    borderRadius: (island.badge.size + island.badge.ring * 2) / 2,
+    borderWidth: island.badge.ring,
+    bottom: -(island.badge.offset + island.badge.ring),
+    height: island.badge.size + island.badge.ring * 2,
+    justifyContent: 'center',
+    position: 'absolute',
+    right: -(island.badge.offset + island.badge.ring),
+    width: island.badge.size + island.badge.ring * 2,
+  },
+  trailing: { flexShrink: 0, fontVariant: ['tabular-nums'], paddingRight: theme.space['1'] },
   capsuleText: { flex: 1, minWidth: 0 },
   snackbar: {
     alignItems: 'center',

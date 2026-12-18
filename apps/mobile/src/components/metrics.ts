@@ -101,6 +101,8 @@ export const island = {
   padding: 10,
   /** The status disc inside the open capsule. */
   disc: 40,
+  /** The green check badge on the logo tile's corner, with the black ring that cuts it out. */
+  badge: { size: 20, ring: 2.5, offset: 3, glyph: 14 },
   /** The capsule never gets closer than this to the side of the screen. */
   margin: 16,
 } as const;

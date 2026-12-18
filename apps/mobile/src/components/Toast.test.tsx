@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Platform, View } from 'react-native';
 
+import { setReduceMotion } from '../motion/reduceMotion';
 import { theme } from '../theme';
 import { island, snackbar, toastExtendedDurationMs, toastResumeMs } from './metrics';
 import { haptic } from './haptics';
@@ -349,5 +350,55 @@ describe('Toast leaving', () => {
   it('draws no caption line when none is given', async () => {
     await render(<Toast visible appearance="capsule" message="Hi" onDismiss={jest.fn()} />);
     expect(screen.queryByTestId('toast-caption')).toBeNull();
+  });
+});
+
+describe('Toast logo and trailing text', () => {
+  it('shows a logo tile with a check badge in place of the status disc', async () => {
+    await render(
+      <Toast
+        visible
+        appearance="capsule"
+        logo={<View testID="tile" />}
+        message="Sent"
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('toast-logo')).toBeOnTheScreen();
+    expect(screen.getByTestId('tile')).toBeOnTheScreen();
+  });
+
+  it('draws a trailing figure at the end of the capsule', async () => {
+    await render(
+      <Toast visible appearance="capsule" message="Sent" trailing="$40.00" onDismiss={jest.fn()} />,
+    );
+    expect(screen.getByTestId('toast-trailing')).toHaveTextContent('$40.00');
+  });
+
+  it('draws neither when none are given', async () => {
+    await render(<Toast visible appearance="capsule" message="Sent" onDismiss={jest.fn()} />);
+    expect(screen.queryByTestId('toast-logo')).toBeNull();
+    expect(screen.queryByTestId('toast-trailing')).toBeNull();
+  });
+
+  it('shows the logo and trailing figure under reduced motion', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
+    await render(
+      <Toast
+        visible
+        appearance="capsule"
+        logo={<View testID="tile" />}
+        message="Sent"
+        trailing="$40.00"
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('toast-logo', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByTestId('toast-trailing', { includeHiddenElements: true })).toBeOnTheScreen();
+    await act(() => {
+      setReduceMotion(false);
+    });
   });
 });
