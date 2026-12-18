@@ -183,10 +183,15 @@ pub fn solve_pow(request_hash: &[u8; 32], difficulty: u8) -> Result<[u8; POW_LEN
     if difficulty > MAX_DIFFICULTY {
         return Err(RequestError::DifficultyTooHigh);
     }
+    // The tag and request hash are the same for every attempt, so absorb them once.
+    let prefix = Sha256::new()
+        .chain_update(POW_TAG)
+        .chain_update(request_hash);
     let mut counter: u64 = 0;
     loop {
         let pow = counter.to_be_bytes();
-        if leading_zero_bits(&pow_digest(request_hash, &pow)) >= difficulty {
+        let digest: [u8; 32] = prefix.clone().chain_update(pow).finalize().into();
+        if leading_zero_bits(&digest) >= difficulty {
             return Ok(pow);
         }
         counter = counter.wrapping_add(1);
