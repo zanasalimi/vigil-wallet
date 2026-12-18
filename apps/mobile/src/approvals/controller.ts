@@ -95,6 +95,8 @@ interface TokenInfo {
 }
 
 const maxConcurrentChains = 2;
+// Two refusals with no answer in between say the backend itself is down, not one network.
+const backendDownAfter = 2;
 const maxPages = 200;
 const receiptPollMs = 4000;
 const receiptPolls = 60;
@@ -105,6 +107,8 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
   const data = new Map<number, ChainData>();
   const inflight = new Map<number, Promise<void>>();
   const infos = new Map<string, TokenInfo>();
+  // What the backend has done since the last full load, so one dead server is learned once.
+  const backend = { answered: 0, failed: 0 };
   const state = createStore<ApprovalsState>({ chains: [], revoking: new Set(), notice: null });
 
   const chainOf = (chainId: number): SupportedChain | undefined =>
@@ -313,9 +317,13 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
         headBlock: head,
       });
       if (!result.ok) {
-        entry.status = result.reason === 'offline' ? 'offline' : 'unavailable';
+        backend.failed += 1;
+        // The chain head was just read, so the phone is online: a server that cannot be reached
+        // is unavailable, and calling it offline would blame the user's connection.
+        entry.status = 'unavailable';
         break;
       }
+      backend.answered += 1;
       const { page } = result;
       await resolveTokens(chain, page.approvals);
       await confirm(chain, page.approvals);
@@ -353,12 +361,20 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
   }
 
   async function load(): Promise<void> {
+    backend.answered = 0;
+    backend.failed = 0;
     publish();
     const queue = deps.chains().map((chain) => chain.id);
     const workers = Array.from(
       { length: Math.min(maxConcurrentChains, queue.length) },
       async () => {
         for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          if (backend.answered === 0 && backend.failed >= backendDownAfter) {
+            // Cached rows stay; the network is marked as not checked without another wait.
+            dataFor(next).status = 'unavailable';
+            publish();
+            continue;
+          }
           await scanOnce(next);
         }
       },

@@ -91,6 +91,7 @@ function build(
     allowances?: Record<string, bigint>;
     reader?: ChainReader;
     persona?: PersonaData;
+    chains?: () => ReturnType<ApprovalsControllerDeps['chains']>;
   } = {},
 ) {
   const queue = [...(options.pages ?? [Promise.resolve({ ok: true as const, page: page() })])];
@@ -102,7 +103,7 @@ function build(
   const deps: ApprovalsControllerDeps = {
     account: testAccount.address,
     signerRef: testAccount.signer,
-    chains: () => [chain],
+    chains: options.chains ?? (() => [chain]),
     access: accessWith([reader, reader]),
     fetchPage: (query) => {
       queries.push(query);
@@ -269,6 +270,44 @@ describe('approvals controller', () => {
     });
     await controller.load();
     expect(view(controller)).toMatchObject({ status: 'unavailable', rows: [] });
+  });
+
+  it('stops asking a backend that has failed twice with nothing answered, and marks the rest unavailable', async () => {
+    const networks = [11155111, 84532, 421614, 11155420, 80002].map((id) => chainById(id));
+    const { controller, queries } = build({
+      chains: () => networks,
+      pages: [],
+    });
+    await controller.load();
+    expect(queries.length).toBeLessThanOrEqual(2);
+    const states = controller.state.get().chains;
+    expect(states).toHaveLength(5);
+    expect(states.every((entry) => entry.status === 'unavailable')).toBe(true);
+  });
+
+  it('keeps scanning the other networks when only one of them fails', async () => {
+    const networks = [11155111, 84532, 421614].map((id) => chainById(id));
+    const { controller, queries } = build({
+      chains: () => networks,
+      pages: [
+        Promise.resolve({ ok: false, reason: 'unavailable' }),
+        Promise.resolve({ ok: true, page: page() }),
+        Promise.resolve({ ok: true, page: page() }),
+      ],
+    });
+    await controller.load();
+    expect(queries).toHaveLength(3);
+    expect(controller.state.get().chains.map((entry) => entry.status)).toEqual([
+      'unavailable',
+      'ready',
+      'ready',
+    ]);
+  });
+
+  it('calls an unreachable backend unavailable, not offline, when the chain answered', async () => {
+    const { controller } = build({ pages: [Promise.resolve({ ok: false, reason: 'offline' })] });
+    await controller.load();
+    expect(view(controller)?.status).toBe('unavailable');
   });
 
   it('reports offline when the chain cannot be reached', async () => {
