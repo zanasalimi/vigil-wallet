@@ -29,7 +29,7 @@ env:
     env:
       LABEL: New password
       PASSWORD: 'password'
-      SUBMIT: Next
+      SUBMIT: Continue
 - takeScreenshot: password-weak
 - tapOn: New password
 - inputText: ${PASSWORD}

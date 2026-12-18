@@ -26,7 +26,7 @@ env:
     env:
       LABEL: New password
       PASSWORD: 'password'
-      SUBMIT: Next
+      SUBMIT: Continue
 - assertVisible:
     id: step-password
 
