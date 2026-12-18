@@ -12,12 +12,12 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { Skeleton } from '../../components/Skeleton';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { TokenAvatar } from '../../components/TokenAvatar';
-import { TextField } from '../../components/TextField';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
-import { formatTokenDetail, parseUnits } from '../../money/amount';
+import { formatTokenDetail, formatTokenFixed, parseUnits } from '../../money/amount';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
-import { coinLogo } from '../../tokens/logos';
+import { shortAddress } from '../../walletconnect/format';
+import { coinLogo, networkLogoOf } from '../../tokens/logos';
 import type { WithdrawQuote } from '../service';
 import type { FailReason } from '../types';
 
@@ -46,8 +46,9 @@ export interface WithdrawViewProps {
   /** Wei this wallet holds to pay the fee, null while unknown. */
   feeBalance: bigint | null;
   offline: boolean;
-  /** This wallet's own address, offered as the destination until the owner types another. */
-  ownAddress?: string;
+  /** This wallet's own address. Money leaves the vault only to it, so there is nothing to type. */
+  ownAddress: string;
+  chainId: number;
   quote: QuoteStatus;
   start: StartStatus;
   phase: SlowOpPhase;
@@ -80,19 +81,22 @@ function Line(props: { label: string; value: string; note?: string }) {
   );
 }
 
-/** Amount, destination, then a review that spells out the wait before anything starts. */
+/** Amount, then a review that spells out the wait before anything starts. */
 export function WithdrawView(props: WithdrawViewProps) {
   const { symbol, decimals } = props;
   const [amountText, setAmountText] = useState('');
-  const [to, setTo] = useState(props.ownAddress ?? '');
+  const to = props.ownAddress;
   const [reviewing, setReviewing] = useState(false);
   const logo = coinLogo(symbol);
-  const avatarLogo = logo === undefined ? {} : { logo };
+  const networkLogo = networkLogoOf(props.chainId);
+  const avatarLogo = {
+    ...(logo === undefined ? {} : { logo }),
+    ...(networkLogo === undefined ? {} : { networkLogo }),
+  };
 
   const parsed = parseUnits(amountText, decimals);
   const value = parsed.ok ? parsed.value : null;
   const over = value !== null && props.held !== null && value > props.held;
-  const addressError = to !== '' && !isAddress(to) ? text.badAddress : undefined;
   const formReady =
     value !== null &&
     value > 0n &&
@@ -182,29 +186,33 @@ export function WithdrawView(props: WithdrawViewProps) {
           ) : null}
           {quote === null ? null : (
             <>
-              <Line
-                label={text.youWithdraw}
-                value={`${formatTokenDetail(value, decimals)} ${symbol}`}
-                note={to}
-              />
-              {early ? (
-                <Line label={text.arrives} value={text.arrivesNow} note={text.arrivesNowNote} />
-              ) : (
-                <>
-                  <Line
-                    label={text.arrives}
-                    value={text.takes(quote.hours)}
-                    note={text.afterWait(`${String(quote.hours)} h`)}
-                  />
-                  <Line
-                    label={text.fee}
-                    value={`${formatTokenDetail(quote.feeWei, decimals)} ${symbol}`}
-                    note={text.feeNote(symbol)}
-                  />
-                  <AppText color="secondary">
-                    {text.canStop(props.guardianName ?? props.vaultName)}
-                  </AppText>
-                </>
+              <View style={styles.card} testID="withdraw-lines">
+                <Line
+                  label={text.youWithdraw}
+                  value={`${formatTokenDetail(value, decimals)} ${symbol}`}
+                  note={text.toWallet(shortAddress(to))}
+                />
+                {early ? (
+                  <Line label={text.arrives} value={text.arrivesNow} note={text.arrivesNowNote} />
+                ) : (
+                  <>
+                    <Line
+                      label={text.arrives}
+                      value={text.takes(quote.hours)}
+                      note={text.afterWait(`${String(quote.hours)} h`)}
+                    />
+                    <Line
+                      label={text.fee}
+                      value={`${formatTokenDetail(quote.feeWei, decimals)} ${symbol}`}
+                      note={text.feeNote(symbol)}
+                    />
+                  </>
+                )}
+              </View>
+              {early ? null : (
+                <AppText color="secondary">
+                  {text.canStop(props.guardianName ?? props.vaultName)}
+                </AppText>
               )}
               {short > 0n ? (
                 <View style={styles.content} testID="withdraw-low-fee">
@@ -311,7 +319,7 @@ export function WithdrawView(props: WithdrawViewProps) {
           </AppText>
           {props.held === null ? null : (
             <AppText variant="footnote" color="tertiary">
-              {`· ${formatTokenDetail(props.held, decimals)}`}
+              {`· ${formatTokenFixed(props.held, decimals)}`}
             </AppText>
           )}
         </View>
@@ -322,7 +330,7 @@ export function WithdrawView(props: WithdrawViewProps) {
           symbol={symbol}
           over={over}
           available={
-            props.held === null ? null : `${formatTokenDetail(props.held, decimals)} ${symbol}`
+            props.held === null ? null : `${formatTokenFixed(props.held, decimals)} ${symbol}`
           }
           onPreset={(kind) => {
             const base = props.held ?? 0n;
@@ -336,15 +344,6 @@ export function WithdrawView(props: WithdrawViewProps) {
             {text.overBalance}
           </AppText>
         ) : null}
-        <TextField
-          label={text.toLabel}
-          helper={text.toHelper}
-          value={to}
-          onChangeText={setTo}
-          autoCapitalize="none"
-          autoCorrect={false}
-          {...(addressError === undefined ? {} : { error: addressError })}
-        />
         <Button
           label={text.review}
           width="full"
@@ -372,6 +371,12 @@ const styles = StyleSheet.create({
     height: theme.size['touch-min-ios'],
     paddingLeft: theme.space['1.5'],
     paddingRight: theme.space['3'],
+  },
+  card: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.tile,
+    gap: theme.space['4'],
+    padding: theme.space['4'],
   },
   done: { alignItems: 'center', gap: theme.space['4'], paddingTop: theme.space['8'] },
   centerText: { textAlign: 'center' },

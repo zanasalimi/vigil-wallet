@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { useSlowOp } from '../../components/useSlowOp';
 import type { CameraPermission } from '../../pairing/camera';
 import { useWallet } from '../../wallet/context';
+import { vaultChainId } from '../network';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { WithdrawQuote } from '../service';
 import { EarlyReleaseStep } from './EarlyReleaseStep';
@@ -15,7 +16,7 @@ export interface WithdrawScreenProps {
   renderCamera: (onCode: (data: string) => void) => ReactNode;
   readText: () => Promise<string>;
   onShare: (text: string) => void;
-  ownAddress?: string;
+  ownAddress: string;
   onReceive: () => void;
   onClose: () => void;
 }
@@ -60,7 +61,8 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
       quote={quote}
       start={start}
       phase={phase}
-      {...(props.ownAddress === undefined ? {} : { ownAddress: props.ownAddress })}
+      ownAddress={props.ownAddress}
+      chainId={vaultChainId}
       renderEarly={(value, to) => (
         <EarlyReleaseStep
           vaultId={vaultId}

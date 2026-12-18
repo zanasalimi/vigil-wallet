@@ -9,7 +9,6 @@ tags:
   - alerts
 env:
   PASSWORD: 'vigil e2e password 1'
-  RECIPIENT: '0x0000000000000000000000000000000000000B0b'
 ---
 # A fresh start, so the screen an earlier run left open is not where this one begins.
 - stopApp
@@ -46,31 +45,16 @@ env:
     text: Review
     enabled: false
 
-# An amount of zero, a wrong address and a good pair, in that order.
-- tapOn:
-    id: text-field-box
-    index: 0
-- inputText: '0'
-- tapOn:
-    id: text-field-box
-    index: 1
-- inputText: not an address
-- assertVisible: That isn't a valid address.
+# Review stays off at zero and turns on once an amount is keyed in on the pad.
+- tapOn: '0'
 - assertVisible:
     text: Review
     enabled: false
-- tapOn:
-    id: text-field-box
-    index: 1
-- eraseText: 100
-- inputText: ${RECIPIENT}
-- tapOn:
-    id: text-field-box
-    index: 0
-- eraseText: 100
-- inputText: '0.0001'
-# Back would leave the screen, so the keyboard is put away by tapping the balance line.
-- tapOn: Available.*
+- tapOn: Decimal point
+- tapOn: '0'
+- tapOn: '0'
+- tapOn: '0'
+- tapOn: '1'
 - assertVisible:
     text: Review
     enabled: true
@@ -86,7 +70,7 @@ env:
 - assertVisible: Arrives
 - assertVisible: Network fee
 - assertVisible: .* can stop it until then
-- assertVisible: .*0x0000.*0B0b.*
+- assertVisible: to your wallet.*
 - longPressOn: Hold to start the wait
 
 # Starting is Caution where the core asks this phone to sign: the sheet takes a hold.

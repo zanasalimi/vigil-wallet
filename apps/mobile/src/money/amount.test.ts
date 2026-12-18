@@ -5,6 +5,7 @@ import {
   formatPercent,
   formatPrice,
   formatTokenDetail,
+  formatTokenFixed,
   formatTokenList,
   fiatValueE18,
   groupDigits,
@@ -56,6 +57,20 @@ describe('groupDigits', () => {
     expect(groupDigits('999')).toBe('999');
     expect(groupDigits('1000')).toBe('1,000');
     expect(groupDigits('1234567')).toBe('1,234,567');
+  });
+});
+
+describe('formatTokenFixed', () => {
+  it('always shows four places and rounds down', () => {
+    expect(formatTokenFixed(9200000000000000000n, 18)).toBe('9.2000');
+    expect(formatTokenFixed(1999999999999999999n, 18)).toBe('1.9999');
+    expect(formatTokenFixed(0n, 18)).toBe('0.0000');
+    expect(formatTokenFixed(1234567n * 10n ** 18n, 18)).toBe('1,234,567.0000');
+  });
+
+  it('pads a token with fewer places', () => {
+    expect(formatTokenFixed(1500000n, 6)).toBe('1.5000');
+    expect(formatTokenFixed(7n, 0)).toBe('7.0000');
   });
 });
 

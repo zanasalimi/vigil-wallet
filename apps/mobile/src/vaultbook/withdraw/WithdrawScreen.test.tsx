@@ -38,6 +38,7 @@ function setup(over: Partial<VaultsService> = {}) {
         <VaultsProvider service={service}>
           <WithdrawScreen
             vaultId="aa"
+            ownAddress={to}
             permission="granted"
             onRequestPermission={jest.fn()}
             renderCamera={() => <Text>camera</Text>}
@@ -60,7 +61,6 @@ describe('WithdrawScreen', () => {
     const { ui } = setup({ startWithdraw });
     await render(ui);
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await waitFor(() => {
       expect(screen.getByText('Takes 48 h')).toBeOnTheScreen();
@@ -74,7 +74,6 @@ describe('WithdrawScreen', () => {
     });
     await render(ui);
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     expect(await screen.findByTestId('withdraw-quote-error')).toBeOnTheScreen();
   });
@@ -92,7 +91,6 @@ describe('WithdrawScreen', () => {
     const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
     await render(ui);
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await fireEvent.press(await screen.findByText('Release now with your guardian'));
     expect(await screen.findByTestId('early-show')).toBeOnTheScreen();
@@ -117,7 +115,6 @@ describe('WithdrawScreen', () => {
     const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
     await render(ui);
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await fireEvent.press(await screen.findByText('Release now with your guardian'));
     await fireEvent.press(await screen.findByTestId('early-next'));
@@ -139,7 +136,6 @@ describe('WithdrawScreen', () => {
     const { ui } = setup({ startEarlyRelease });
     await render(ui);
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.changeText(screen.getByLabelText('Send to'), to);
     await fireEvent.press(screen.getByText('Review'));
     await fireEvent.press(await screen.findByText('Release now with your guardian'));
     expect(await screen.findByTestId('early-failed')).toBeOnTheScreen();

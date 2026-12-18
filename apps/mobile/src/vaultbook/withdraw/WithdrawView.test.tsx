@@ -33,6 +33,8 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
       decimals={18}
       feeBalance={eth}
       offline={false}
+      ownAddress={to}
+      chainId={84532}
       quote={{ status: 'idle' }}
       start={{ status: 'idle' }}
       phase="idle"
@@ -50,55 +52,51 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
   return { calls, ui };
 }
 
-async function fill(amount: string, address: string) {
+async function fill(amount: string) {
   for (const key of amount) {
     await fireEvent.press(
       screen.getByRole('button', { name: key === '.' ? 'Decimal point' : key }),
     );
   }
-  await fireEvent.changeText(screen.getByLabelText('Send to'), address);
 }
 
 describe('WithdrawView destination', () => {
-  const own = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
-
-  it("starts at this wallet's own address and lets it be changed", async () => {
-    const { calls, ui } = setup({ ownAddress: own });
-    await render(ui);
-    expect(screen.getByLabelText('Send to')).toHaveDisplayValue(own);
-    await fireEvent.changeText(screen.getByLabelText('Send to'), 'nope');
-    expect(screen.getByLabelText('Send to')).toHaveDisplayValue('nope');
-    expect(calls.quote).not.toHaveBeenCalled();
+  it('has no address field: money leaves only to this wallet', async () => {
+    await render(setup().ui);
+    expect(screen.queryByLabelText('Send to')).toBeNull();
   });
 
-  it('leaves the field empty when the wallet address is not known', async () => {
-    await render(setup().ui);
-    expect(screen.getByLabelText('Send to')).toHaveDisplayValue('');
+  it('quotes to the wallet address and names it in the review', async () => {
+    const { calls } = await toReview({ quote: { status: 'ready', quote } });
+    expect(calls.quote).toHaveBeenCalledWith(eth, to, false);
+    expect(screen.getByText('to your wallet · 0xd8dA…6045')).toBeOnTheScreen();
   });
 });
 
 describe('WithdrawView form', () => {
+  it('shows the balance with four places beside the coin', async () => {
+    await render(setup({ held: 9_200_000_000_000_000_000n }).ui);
+    expect(screen.getByText('· 9.2000')).toBeOnTheScreen();
+    expect(screen.getByText('Available 9.2000 ETH')).toBeOnTheScreen();
+  });
+
   it('names the vault the money comes from and what it holds', async () => {
     await render(setup().ui);
     expect(screen.getByText(/ETH in /)).toBeOnTheScreen();
     expect(screen.getByTestId('withdraw-asset')).toBeOnTheScreen();
-    expect(screen.getByText('Available 5 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Available 5.0000 ETH')).toBeOnTheScreen();
   });
 
-  it('disabled: Review waits for a valid amount and address', async () => {
+  it('disabled: Review waits for a valid amount', async () => {
     const { calls, ui } = setup();
     await render(ui);
-    await fireEvent.press(screen.getByText('Review'));
-    expect(calls.quote).not.toHaveBeenCalled();
-    await fill('1', 'nope');
-    expect(screen.getByText("That isn't a valid address.")).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Review'));
     expect(calls.quote).not.toHaveBeenCalled();
   });
 
   it('error: refuses more than the vault holds', async () => {
     await render(setup().ui);
-    await fill('6', to);
+    await fill('6');
     expect(screen.getByText("That's more than the vault holds.")).toBeOnTheScreen();
   });
 
@@ -113,7 +111,7 @@ describe('WithdrawView form', () => {
   it('asks for a quote with bigint wei and moves to the review', async () => {
     const { calls, ui } = setup();
     await render(ui);
-    await fill('1.5', to);
+    await fill('1.5');
     await fireEvent.press(screen.getByText('Review'));
     expect(calls.quote).toHaveBeenCalledWith(1_500_000_000_000_000_000n, to, false);
     expect(screen.getByTestId('withdraw-review')).toBeOnTheScreen();
@@ -122,7 +120,7 @@ describe('WithdrawView form', () => {
   it('disabled: no guardian means no withdrawal', async () => {
     await render(setup({ guardianName: null }).ui);
     expect(screen.getByTestId('withdraw-no-guardian')).toBeOnTheScreen();
-    await fill('1', to);
+    await fill('1');
     expect(screen.getByText('Review')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Review'));
     expect(screen.queryByTestId('withdraw-review')).toBeNull();
@@ -132,7 +130,7 @@ describe('WithdrawView form', () => {
     const { calls, ui } = setup({ offline: true });
     await render(ui);
     expect(screen.getByText('Connect to the internet to start a withdrawal.')).toBeOnTheScreen();
-    await fill('1', to);
+    await fill('1');
     await fireEvent.press(screen.getByText('Review'));
     expect(calls.quote).not.toHaveBeenCalled();
   });
@@ -141,7 +139,7 @@ describe('WithdrawView form', () => {
 async function toReview(over: Partial<WithdrawViewProps>) {
   const made = setup(over);
   const view = await render(made.ui);
-  await fill('1', to);
+  await fill('1');
   await fireEvent.press(screen.getByText('Review'));
   return { ...made, view };
 }

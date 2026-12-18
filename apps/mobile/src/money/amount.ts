@@ -58,6 +58,17 @@ export function formatTokenDetail(value: bigint, decimals: number): string {
   return withSign(negative, tail === '' ? head : `${head}.${tail}`);
 }
 
+/** Always four decimal places, rounded down, for a balance shown beside an amount pad. */
+export function formatTokenFixed(value: bigint, decimals: number): string {
+  const { negative, magnitude } = magnitudeOf(value);
+  const kept = Math.min(decimals, listDecimalPlaces);
+  const shown = magnitude / 10n ** BigInt(decimals - kept);
+  const scale = 10n ** BigInt(kept);
+  const head = groupDigits((shown / scale).toString());
+  const tail = (shown % scale).toString().padStart(kept, '0').padEnd(listDecimalPlaces, '0');
+  return withSign(negative, `${head}.${tail}`);
+}
+
 /** Lists: four decimal places rounded down, so a balance is never shown above what is owned. */
 export function formatTokenList(value: bigint, decimals: number): string {
   const { negative, magnitude } = magnitudeOf(value);
