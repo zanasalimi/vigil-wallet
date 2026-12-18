@@ -47,7 +47,6 @@ final class SignerController: SecretHost, PhraseHost {
   private var walletBook: WalletBook?
 
   /// The list a restored backup carried, kept until the restored persona's first open creates its list.
-  private var restoredWalletList: Data?
 
   /// Called after every stored change to the wallet list; set by the module.
   var onWalletsChanged: ([DroppedWallet]) -> Void = { _ in }
@@ -278,7 +277,6 @@ final class SignerController: SecretHost, PhraseHost {
     }
     guard var password = await newPassword() else { return ["status": "cancelled"] }
     defer { wipe(&password) }
-    restoredWalletList = restoring.walletList()
 
     do {
       let params = try core.calibrateKdf()
@@ -854,9 +852,21 @@ final class SignerController: SecretHost, PhraseHost {
         presenceA = crypto.publicKey(.presence(.a))
         presenceB = crypto.publicKey(.presence(.b))
       }
-      let blobs = try core.restore(
+      var blobs = try core.restore(
         backup: restoring, password: password, params: params, presenceKeyA: presenceA, presenceKeyB: presenceB,
         hardware: hardware)
+      // The restored names go into the store written with the keys, or the restore fails: they never wait in memory.
+      if let list = restoring.walletList() {
+        let open = try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware)
+        guard open.slot() == .a else { throw SignerError.invalid }
+        let sealed = try RestoredWallets.seal(
+          sealedStore: blobs.storeA, restored: list, emptyBook: core.book.empty(),
+          open: open.storeOpen, createList: { book, restored in try open.walletListCreate(book: book, restored: restored).list },
+          seal: open.storeSeal)
+        blobs = Provisioned(
+          slotA: blobs.slotA, slotB: blobs.slotB, storeA: sealed, storeB: blobs.storeB, installSalt: blobs.installSalt,
+          filter: blobs.filter)
+      }
       try storage.saveProvisioned(blobs, backupFile: file)
       try attempts.initialize()
       adopt(try core.unlock(password: password, slotA: blobs.slotA, slotB: blobs.slotB, hardware: hardware))
@@ -1022,15 +1032,12 @@ final class SignerController: SecretHost, PhraseHost {
     } else {
       try storage.update([.store(of: slot): store])
     }
-    // The restored names stay in memory until the sealed write has happened, so a failed write is tried again.
-    if slot == .a, case .list = BookSection.wallets(next ?? document) { restoredWalletList = nil }
   }
 
   /// `document` with a fresh wallet list when it has a readable book and no list yet; nil when nothing is to be added.
   private func withNewWalletList(_ open: CoreSession, _ document: Data) throws -> Data? {
     guard BookSection.wallets(document) == .absent, case let .book(book) = BookSection.read(document) else { return nil }
-    let restored = open.slot() == .a ? restoredWalletList : nil
-    guard let created = try? open.walletListCreate(book: book, restored: restored) else { return nil }
+    guard let created = try? open.walletListCreate(book: book, restored: nil) else { return nil }
     return try BookSection.write(document, book: book, inserts: BookSection.inserts(document), wallets: created.list)
   }
 

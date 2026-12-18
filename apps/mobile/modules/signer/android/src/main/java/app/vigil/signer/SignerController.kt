@@ -21,6 +21,7 @@ import app.vigil.signer.core.GuardianKeyRef
 import app.vigil.signer.core.GuardianRequest
 import app.vigil.signer.core.PairingSettings
 import app.vigil.signer.core.RecoveredVaultData
+import app.vigil.signer.core.RestoredWallets
 import app.vigil.signer.core.ReleaseTicket
 import app.vigil.signer.core.RequesterData
 import app.vigil.signer.core.SlotPlanData
@@ -233,7 +234,6 @@ class SignerController(
   private var walletBook: WalletBook? = null
 
   /** The list a restored backup carried, kept until the restored persona's first open creates its list. */
-  private var restoredWalletList: ByteArray? = null
 
   private val wallets: WalletBook
     get() = walletBook ?: throw WalletFailure(WalletFailureCode.Locked)
@@ -413,6 +413,7 @@ class SignerController(
   private suspend fun installKeys(
     password: ByteArray,
     backupFile: ByteArray?,
+    restoredList: ByteArray? = null,
     derive: (KdfParams, ByteArray?, ByteArray?) -> Provisioned,
   ): ProvisionOutcome {
     return try {
@@ -428,7 +429,9 @@ class SignerController(
       } else {
         null
       }
-      val provisioned = withContext(Dispatchers.Default) { derive(params, presence?.get(0), presence?.get(1)) }
+      val derived = withContext(Dispatchers.Default) { derive(params, presence?.get(0), presence?.get(1)) }
+      // The restored names go into the store that is written with the keys, or the restore fails: they never wait in memory.
+      val provisioned = if (restoredList == null) derived else withContext(Dispatchers.Default) { withRestoredList(derived, password, restoredList) }
       vault.writeProvisioned(provisioned, ByteArray(BioBlob.SIZE).also(random::nextBytes), backupFile)
       vault.writeFlags(Vault.Flags())
       counter.initialize()
@@ -444,6 +447,12 @@ class SignerController(
           else -> "internal"
         },
       )
+    } catch (failure: WalletFailure) {
+      cleanUpProvisioning()
+      ProvisionOutcome.Failed("internal")
+    } catch (failure: BookFailure) {
+      cleanUpProvisioning()
+      ProvisionOutcome.Failed("internal")
     } catch (failure: UnlockFailure) {
       cleanUpProvisioning()
       ProvisionOutcome.Failed(if (failure.code == UnlockFailureCode.Hardware) "hardware" else "internal")
@@ -539,6 +548,21 @@ class SignerController(
     val (slotA, slotB) = vault.slots()
     return withContext(Dispatchers.Default) { core.unlock(password, slotA, slotB, keys) }
   }
+
+  /** [provisioned] with the real persona's store holding [restored] as its wallet list. The session lives only in here. */
+  private fun withRestoredList(provisioned: Provisioned, password: ByteArray, restored: ByteArray): Provisioned =
+    core.unlock(password, provisioned.slotA, provisioned.slotB, keys).use { open ->
+      if (open.slot() != SlotLetter.A) throw KeyFailure(KeyFailureCode.Internal)
+      val sealed = RestoredWallets.seal(
+        sealedStore = provisioned.storeA,
+        restored = restored,
+        emptyBook = core.book.empty(),
+        open = open::storeOpen,
+        createList = { book, list -> open.walletListCreate(book, list).list },
+        seal = open::storeSeal,
+      )
+      Provisioned(provisioned.slotA, provisioned.slotB, sealed, provisioned.storeB, provisioned.installSalt, provisioned.filter)
+    }
 
   /** One biometric prompt, bound to the cipher that opens both slots' keys. */
   private suspend fun tryBiometricUnlock(): Boolean {
@@ -1098,8 +1122,6 @@ class SignerController(
       } else {
         vault.writePersona(open.slot(), migrated, store)
       }
-      // The restored names stay in memory until the sealed write has happened, so a failed write is tried again.
-      if (open.slot() == SlotLetter.A && BookSection.wallets(next ?: document) is BookSection.StoredWallets.List) restoredWalletList = null
       next?.wipe()
     } finally {
       document.wipe()
@@ -1110,9 +1132,8 @@ class SignerController(
   private fun withNewWalletList(open: CoreSession, document: ByteArray): ByteArray? {
     if (BookSection.wallets(document) != BookSection.StoredWallets.Absent) return null
     val book = (BookSection.read(document) as? BookSection.Stored.Book)?.book ?: return null
-    val restored = if (open.slot() == SlotLetter.A) restoredWalletList else null
     val created = try {
-      open.walletListCreate(book, restored)
+      open.walletListCreate(book, null)
     } catch (failure: WalletFailure) {
       return null
     }
@@ -2005,10 +2026,9 @@ class SignerController(
       } ?: return RestoreOutcome.Cancelled
       opened.wipe()
       val restoring = backup ?: return RestoreOutcome.Failed("internal")
-      restoredWalletList = restoring.walletList()
       val entered = newPassword() ?: return RestoreOutcome.Cancelled
       password = entered
-      return when (val outcome = installKeys(entered, backupFile = file) { params, presenceA, presenceB ->
+      return when (val outcome = installKeys(entered, backupFile = file, restoredList = restoring.walletList()) { params, presenceA, presenceB ->
         core.restore(restoring, entered, params, presenceA, presenceB, keys)
       }) {
         is ProvisionOutcome.Provisioned -> RestoreOutcome.Restored
