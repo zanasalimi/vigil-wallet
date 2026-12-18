@@ -39,6 +39,9 @@ export default function VaultRoute() {
           cooldownHandoff.put(hours === 24 ? 24 : 48);
           nav.open(withParams('/pair', { role: 'main' }));
         },
+        addExisting: () => {
+          nav.open('/add-vault');
+        },
         move: (vault) => {
           nav.open(withParams('/move-vault', { vault }));
         },

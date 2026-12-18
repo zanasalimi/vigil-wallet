@@ -17,6 +17,7 @@ export interface VaultTabNav extends OwnedNav {
   openGuarded: (id: string) => void;
   join: () => void;
   guardAgain: () => void;
+  addExisting: () => void;
   openNetworks: () => void;
 }
 
@@ -64,6 +65,7 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
         onOpenGuarded={nav.openGuarded}
         onJoin={nav.join}
         onGuardAgain={nav.guardAgain}
+        onAddExisting={nav.addExisting}
         onOpenNetworks={nav.openNetworks}
       />
     </>

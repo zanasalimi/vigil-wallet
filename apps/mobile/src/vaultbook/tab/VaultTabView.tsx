@@ -43,6 +43,7 @@ export interface VaultTabViewProps {
   onOpenGuarded: (id: string) => void;
   onJoin: () => void;
   onGuardAgain: () => void;
+  onAddExisting: () => void;
   onOpenNetworks: () => void;
 }
 
@@ -242,6 +243,9 @@ export function VaultTabView(props: VaultTabViewProps) {
           />
           {banners}
           {body}
+          {snapshot !== null && segment === 'owned' ? (
+            <Button label={text.addExisting} variant="ghost" onPress={props.onAddExisting} />
+          ) : null}
           {props.ios && snapshot !== null ? <IosDelayNote /> : null}
           {test && snapshot !== null && segment === 'owned' ? (
             <View style={styles.note} testID="vault-test-note">

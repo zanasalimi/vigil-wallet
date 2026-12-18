@@ -77,6 +77,7 @@ export const vaultActionCopy = {
     none: 'This wallet is not on that vault, so nothing was added.',
     offline: "Couldn't reach the network. Check your connection and scan again.",
     again: 'Scan again',
+    paste: 'Paste code',
     refused: {
       malformed: "That isn't a vault code.",
       forged: "That code doesn't add up. Ask for a new one.",

@@ -27,6 +27,7 @@ async function setup(
     onOpenGuarded: jest.fn(),
     onJoin: jest.fn(),
     onGuardAgain: jest.fn(),
+    onAddExisting: jest.fn(),
     onOpenNetworks: jest.fn(),
     ...overrides,
   };
@@ -56,6 +57,12 @@ describe('VaultTabView', () => {
     expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
     expect(props.onCreate).toHaveBeenCalled();
+  });
+
+  it('offers Add an existing vault under the owned list', async () => {
+    const { props } = await setup();
+    await fireEvent.press(screen.getByText('Add an existing vault'));
+    expect(props.onAddExisting).toHaveBeenCalledTimes(1);
   });
 
   it('tells the segment change to the parent', async () => {

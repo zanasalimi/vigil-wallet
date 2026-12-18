@@ -15,7 +15,9 @@ describe('bookSlots', () => {
       delay: `0x${(index + 101).toString(16).padStart(40, '0')}`,
       real: index === 0,
     }));
-    const vault = { bookSlotPlan: () => Promise.resolve({ status: 'ok' as const, slots, reserves: [] }) };
+    const vault = {
+      bookSlotPlan: () => Promise.resolve({ status: 'ok' as const, slots, reserves: [] }),
+    };
     const result = await bookSlots(vault, [real], 84532);
     expect(result).toHaveLength(12);
     expect(result.filter((slot) => slot.real)).toHaveLength(1);
@@ -23,7 +25,9 @@ describe('bookSlots', () => {
   });
 
   it('falls back to the fixed slot count when the plan cannot be read', async () => {
-    const vault = { bookSlotPlan: () => Promise.resolve({ status: 'failed' as const, reason: 'locked' as const }) };
+    const vault = {
+      bookSlotPlan: () => Promise.resolve({ status: 'failed' as const, reason: 'locked' as const }),
+    };
     const result = await bookSlots(vault, [real], 84532);
     expect(result.filter((slot) => slot.real)).toHaveLength(1);
     expect(result.length).toBeGreaterThanOrEqual(1);

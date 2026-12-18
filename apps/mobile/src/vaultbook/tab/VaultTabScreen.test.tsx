@@ -21,6 +21,7 @@ function navMock(): VaultTabNav {
     addGuardian: jest.fn(),
     receive: jest.fn(),
     move: jest.fn(),
+    addExisting: jest.fn(),
   };
 }
 

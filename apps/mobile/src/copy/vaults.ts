@@ -29,6 +29,7 @@ export const vaultTabCopy = {
     title: 'Guarding needs attention',
     message: "Vigil couldn't finish updating your vaults. Stopping a withdrawal still works.",
   },
+  addExisting: 'Add an existing vault',
   testNote: "Vaults run on test networks while they're audited. Test money has no real value.",
   heroTest: 'Test mode. Test funds have no real value.',
   intro: {
