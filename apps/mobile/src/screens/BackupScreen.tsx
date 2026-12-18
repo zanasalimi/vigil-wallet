@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { Announce } from '../components/Announce';
@@ -7,20 +7,13 @@ import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { HeroCard, type HeroLead } from '../components/HeroCard';
 import { Icon, type IconName } from '../components/Icon';
-import { MorphButton } from '../components/MorphButton';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingsGroup } from '../components/SettingsGroup';
 import { useAsyncAction } from '../components/useAsyncAction';
-import { useMorphAction } from '../components/useMorphAction';
 import { useSlowOp } from '../components/useSlowOp';
 import { backupCopy } from '../copy/backup';
-import {
-  isBackedUp,
-  markFileExported,
-  markPhraseChecked,
-  type BackupStatus,
-} from '../store/persona';
+import { isBackedUp, markPhraseChecked, type BackupStatus } from '../store/persona';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { fullDate } from '../wallet/backupSummary';
@@ -32,12 +25,11 @@ import { Screen } from './Screen';
 export interface BackupScreenProps {
   onBack: () => void;
   onShowGuardianWords: () => void;
+  /** Opens the page where the file's password is typed and the file is saved. */
+  onSaveFile: () => void;
+  /** The last save did not finish: the page opens with the banner and the warning hero. */
+  failed?: boolean;
 }
-
-// The file button stays on "Saved" for a moment, then offers the save again.
-const savedShowsMs = 1500;
-// "Saving" shows for at least this long so a quick save still reads as one.
-const savingFloorMs = 1000;
 
 function heroFor(
   status: BackupStatus,
@@ -75,7 +67,12 @@ function heroFor(
 }
 
 /** Two backups, each with its own words and its own status, so the two sets are never confused. */
-export function BackupScreen({ onBack, onShowGuardianWords }: BackupScreenProps) {
+export function BackupScreen({
+  onBack,
+  onShowGuardianWords,
+  onSaveFile,
+  failed = false,
+}: BackupScreenProps) {
   const { vault, persona, nowMs, book, connectivity } = useWallet();
   const status = useStore(persona, (data) => data.backup);
   const guardianWords = useStore(persona, (data) => data.guardianWords);
@@ -83,19 +80,10 @@ export function BackupScreen({ onBack, onShowGuardianWords }: BackupScreenProps)
   const pairings = useStore(book.store, (state) => state.book);
   const { running, run } = useAsyncAction();
   const [attempt, setAttempt] = useState(0);
-  const [failedAt, setFailedAt] = useState<number | null>(null);
+  const [failedAt] = useState<number | null>(failed ? nowMs() : null);
   const phase = useSlowOp({ running, attempt });
-  const file = useMorphAction(savingFloorMs);
   const owners = guardianOwnerNames(pairings);
   const guarding = guardsAVault(pairings);
-
-  useEffect(() => {
-    if (file.phase !== 'done') return undefined;
-    const timer = setTimeout(file.reset, savedShowsMs);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [file.phase, file.reset]);
 
   function reveal(): void {
     void run(async () => {
@@ -106,28 +94,7 @@ export function BackupScreen({ onBack, onShowGuardianWords }: BackupScreenProps)
     });
   }
 
-  function save(): void {
-    void file.run(async () => {
-      const sealed = await vault.sealBackup();
-      if (sealed.status === 'cancelled') return 'cancelled';
-      if (sealed.status === 'failed') {
-        setFailedAt(nowMs());
-        return false;
-      }
-      const exported = await vault.exportBackup();
-      if (exported === 'cancelled') return 'cancelled';
-      if (exported === 'failed') {
-        setFailedAt(nowMs());
-        return false;
-      }
-      persona.set((data) => ({ ...data, backup: markFileExported(data.backup, nowMs()) }));
-      setFailedAt(null);
-      return true;
-    });
-  }
-
-  const failed = failedAt !== null;
-  const hero = heroFor(status, failed);
+  const hero = heroFor(status, failedAt !== null);
   const explain = phase === 'explain' || phase === 'stuck' || phase === 'timeout';
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
@@ -151,7 +118,7 @@ export function BackupScreen({ onBack, onShowGuardianWords }: BackupScreenProps)
   return (
     <Screen title={backupCopy.title} onBack={onBack}>
       <ScrollView contentContainerStyle={styles.content}>
-        {failed ? (
+        {failedAt !== null ? (
           <View style={styles.banner}>
             <Banner
               variant="danger"
@@ -235,17 +202,12 @@ export function BackupScreen({ onBack, onShowGuardianWords }: BackupScreenProps)
                 {fileLine}
               </AppText>
             </View>
-            <MorphButton
+            <Button
               size="sm"
               variant="secondary"
-              phase={file.phase}
-              labels={{
-                idle: backupCopy.file.button.idle,
-                busy: backupCopy.file.button.busy,
-                done: backupCopy.file.button.done,
-                error: backupCopy.file.button.error,
-              }}
-              onPress={save}
+              width="auto"
+              label={backupCopy.file.button.idle}
+              onPress={onSaveFile}
               testID="backup-file"
             />
           </View>

@@ -13,6 +13,7 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/alerts': '/',
   '/alert': '/alerts',
   '/backup': '/settings',
+  '/backup-file': '/backup',
   '/networks': '/settings',
   '/network': '/networks',
   '/verification': '/networks',
@@ -41,6 +42,7 @@ export const routeParents: Readonly<Record<string, string | null>> = {
  * stack: after an unlock the origin simply shows, with no message that something was closed.
  */
 const secretRoutes: ReadonlySet<string> = new Set([
+  '/backup-file',
   '/pair',
   '/handover',
   '/release',

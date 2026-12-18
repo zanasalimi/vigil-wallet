@@ -52,6 +52,7 @@ async function mount(
   const handlers = {
     onBack: jest.fn(),
     onShowGuardianWords: jest.fn(),
+    onSaveFile: jest.fn(),
     ...props,
   };
   await render(
@@ -122,7 +123,7 @@ describe('BackupScreen hero and rows', () => {
     await services.book.refresh();
     await render(
       <WalletProvider services={services}>
-        <BackupScreen onBack={jest.fn()} onShowGuardianWords={jest.fn()} />
+        <BackupScreen onBack={jest.fn()} onShowGuardianWords={jest.fn()} onSaveFile={jest.fn()} />
       </WalletProvider>,
     );
     expect(screen.getByText(backupCopy.banners.offline.message)).toBeOnTheScreen();
@@ -187,52 +188,19 @@ describe('BackupScreen actions', () => {
     expect(persona.get().backup.phrase.state).toBe('checked');
   });
 
-  it('seals and exports the file, records the date and shows Saved', async () => {
-    jest.useFakeTimers();
-    const { vault, persona } = await mount();
+  it('opens the save page from the file row, and seals nothing itself', async () => {
+    const onSaveFile = jest.fn();
+    const vault = fakeVault();
+    await mount({}, vault, { onSaveFile });
     await press('backup-file');
-    expect(screen.getByLabelText(backupCopy.file.button.busy)).toBeOnTheScreen();
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1100);
-    });
-    expect(vault.calls).toEqual(['sealBackup', 'exportBackup']);
-    expect(persona.get().backup.file).not.toBeNull();
-    expect(screen.getByLabelText(backupCopy.file.button.done)).toBeOnTheScreen();
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1600);
-    });
-    expect(screen.getByLabelText(backupCopy.file.button.idle)).toBeOnTheScreen();
+    expect(onSaveFile).toHaveBeenCalledTimes(1);
+    expect(vault.calls).toEqual([]);
   });
 
-  it.each([
-    ['cancelled seal', 'sealBackup', { status: 'cancelled' }],
-    ['cancelled export', 'exportBackup', 'cancelled'],
-  ] as const)('records nothing and says nothing after a %s', async (_name, key, value) => {
-    jest.useFakeTimers();
-    const vault = fakeVault();
-    (vault.results as Record<string, unknown>)[key] = value;
-    const { persona } = await mount({}, vault);
-    await press('backup-file');
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1100);
-    });
-    expect(persona.get().backup.file).toBeNull();
-    expect(screen.queryByTestId('backup-failed')).toBeNull();
-    expect(screen.getByLabelText(backupCopy.file.button.idle)).toBeOnTheScreen();
-  });
-
-  it('says a failed save in a banner and the hero, keeps the paper reassurance and lets it be retried', async () => {
-    jest.useFakeTimers();
-    const vault = fakeVault();
-    vault.results.sealBackup = { status: 'failed', reason: 'internal' };
-    await mount({}, vault);
-    await press('backup-file');
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1100);
-    });
+  it('says a failed save in a banner and the hero, keeping the paper reassurance', async () => {
+    await mount({}, fakeVault(), { failed: true });
     expect(screen.getByText(backupCopy.banners.failed.message)).toBeOnTheScreen();
     expect(screen.getByText(backupCopy.hero.failedLine)).toBeOnTheScreen();
-    expect(screen.getByLabelText(backupCopy.file.button.error)).toBeOnTheScreen();
     expect(screen.getByTestId('backup-file')).toBeEnabled();
   });
 
