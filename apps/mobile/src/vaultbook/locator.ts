@@ -12,6 +12,8 @@ export interface Locator {
   text: string;
   /** The same check code, in two groups of four, for the two phones to compare by eye. */
   code: string;
+  /** Unix seconds. */
+  expiresAt: number;
 }
 
 export type LocatorRefusal = 'malformed' | 'forged' | 'expired' | 'wrong-network';
@@ -43,6 +45,7 @@ export function encodeLocator(input: { chainId: number; safe: string; now: numbe
   return {
     text: `${prefix}:1:${String(input.chainId)}:${input.safe}:${String(expiresAt)}:${check}`,
     code: `${check.slice(0, 4)} ${check.slice(4)}`,
+    expiresAt,
   };
 }
 

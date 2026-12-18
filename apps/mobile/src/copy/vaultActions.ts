@@ -58,24 +58,31 @@ export const vaultActionCopy = {
   move: {
     title: 'New phone',
     heading: (name: string) => `Move ${name} to a new phone`,
-    body: 'Nothing is sent between the phones. Your wallet words bring the vault back on the new one.',
-    steps: [
-      {
-        title: 'Restore your wallet',
-        body: 'On the new phone, restore it with your wallet words.',
-      },
-      {
-        title: 'Check the vault is there',
-        body: 'Vigil looks for your vaults after a restore. Confirm this one.',
-      },
-      {
-        title: 'Erase this wallet here',
-        body: 'Until you do, this phone can still act as the owner.',
-      },
-    ],
+    body: 'On the new phone, restore your wallet first. Then open Vault, choose Add an existing vault and scan this.',
+    qrLabel: 'Vault code',
+    expiresIn: 'Expires in',
+    expired: 'This code expired',
     warnTitle: 'Only for your own new phone',
-    warnBody: 'With your wallet words, anyone could take the vault. Vigil never asks for them.',
-    erase: 'Erase this wallet',
+    warnBody:
+      'With this code and your recovery phrase, anyone could take the vault. Vigil never asks for it.',
+    copy: 'Copy code',
+    copied: 'Copied',
+    newCode: 'New code',
+  },
+  addVault: {
+    title: 'Add an existing vault',
+    hint: 'Scan the vault code from your old phone',
+    note: 'Restore your wallet on this phone first. The code only says where to look; this wallet still has to be on the vault.',
+    checking: 'Checking the vault',
+    none: 'This wallet is not on that vault, so nothing was added.',
+    offline: "Couldn't reach the network. Check your connection and scan again.",
+    again: 'Scan again',
+    refused: {
+      malformed: "That isn't a vault code.",
+      forged: "That code doesn't add up. Ask for a new one.",
+      expired: 'That code expired. Ask the old phone for a new one.',
+      'wrong-network': 'That vault is on a different network than this app is using.',
+    },
   },
   restore: {
     title: 'Guard again',
