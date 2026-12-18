@@ -17,6 +17,22 @@ describe('EmptyState', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
+  it('draws an icon before the action when given one', async () => {
+    await render(
+      <EmptyState
+        title="t"
+        body="b"
+        actionLabel="Scan a code"
+        actionIcon="scan"
+        onAction={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Scan a code' })).toBeOnTheScreen();
+    expect(
+      screen.getByTestId('empty-action-icon', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+  });
+
   it('shows the guardian in a calm mood instead of an icon', async () => {
     await render(<EmptyState title="Nothing here yet" body="b" mood="sleep" />);
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();

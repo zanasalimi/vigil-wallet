@@ -144,12 +144,15 @@ export function ConnectedApps({
           camera === 'denied' ? (
             <PermissionState variant="camera-denied" onAction={onOpenSettings} />
           ) : (
-            <EmptyState
-              title={appsCopy.emptyTitle}
-              body={appsCopy.emptyBody}
-              actionLabel={appsCopy.scan}
-              onAction={onScan}
-            />
+            <View style={styles.empty}>
+              <EmptyState
+                title={appsCopy.emptyTitle}
+                body={appsCopy.emptyBody}
+                actionLabel={appsCopy.scan}
+                actionIcon="scan"
+                onAction={onScan}
+              />
+            </View>
           )
         ) : null}
 
@@ -392,6 +395,8 @@ function DisconnectAllButton({ busy, onPress }: { busy: boolean; onPress: () => 
 }
 
 const styles = StyleSheet.create({
+  // The kit leaves 8 points more above the mascot than the shared empty state does.
+  empty: { marginTop: theme.space['2'] },
   row: {
     alignItems: 'center',
     flexDirection: 'row',

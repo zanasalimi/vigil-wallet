@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { Button } from './Button';
+import { Icon, type IconName } from './Icon';
 import { GuardianMark } from './GuardianMark';
 import type { GuardianMood } from './guardian';
 import { useLayout } from '../layout/useLayout';
@@ -15,6 +16,8 @@ export interface EmptyStateProps {
   /** At most one action, as the design system allows. */
   actionLabel?: string;
   onAction?: () => void;
+  /** Drawn before the action's label, as the kit's Scan a code button does. */
+  actionIcon?: IconName;
   testID?: string;
 }
 
@@ -24,6 +27,7 @@ export function EmptyState({
   mood = 'idle',
   actionLabel,
   onAction,
+  actionIcon,
   testID = 'empty-state',
 }: EmptyStateProps) {
   const { compactHeight } = useLayout();
@@ -32,11 +36,11 @@ export function EmptyState({
       <View style={styles.guardian}>
         <GuardianMark size={compactHeight ? 'sm' : 'md'} mood={mood} decorative />
       </View>
-      <AppText variant="title-2" accessibilityRole="header" style={styles.center}>
+      <AppText variant="headline" accessibilityRole="header" style={styles.center}>
         {title}
       </AppText>
       {body === '' ? null : (
-        <AppText variant="callout" color="secondary" style={styles.center}>
+        <AppText variant="subhead" color="secondary" style={[styles.center, styles.body]}>
           {body}
         </AppText>
       )}
@@ -48,6 +52,18 @@ export function EmptyState({
             variant="secondary"
             size="md"
             width="auto"
+            {...(actionIcon === undefined
+              ? {}
+              : {
+                  icon: (
+                    <Icon
+                      name={actionIcon}
+                      testID="empty-action-icon"
+                      size={theme.size['icon-sm']}
+                      color={theme.color.action['on-secondary']}
+                    />
+                  ),
+                })}
           />
         </View>
       ) : null}
@@ -64,6 +80,13 @@ const styles = StyleSheet.create({
   guardian: { marginBottom: theme.space['2'] },
   // An auto-width button aligns itself to the start of the cross axis, which would pin it to the left
   // of a column; in a row the same alignment is vertical and the slot centres it.
-  action: { flexDirection: 'row', justifyContent: 'center', alignSelf: 'stretch' },
+  action: {
+    marginTop: theme.space['2'],
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  },
   center: { textAlign: 'center' },
+  // The kit holds the line to 260 points.
+  body: { maxWidth: 260 },
 });
