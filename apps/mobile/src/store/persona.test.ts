@@ -13,6 +13,7 @@ import {
   rememberResolution,
   markGuardianNoticeSeen,
   rpcUrlsByChain,
+  markWalletMenuExplained,
   setRestoreNote,
   setWalletSelection,
   saveVault,
@@ -248,6 +249,10 @@ describe('own node address', () => {
 
     it('closes the restore note only after it was pending', () => {
       expect(setRestoreNote(emptyPersona, 'seen').restoreNote).toBeNull();
+      expect(emptyPersona.walletMenuExplained).toBe(false);
+      const explained = markWalletMenuExplained(emptyPersona);
+      expect(explained.walletMenuExplained).toBe(true);
+      expect(markWalletMenuExplained(explained)).toBe(explained);
       const pending = setRestoreNote(emptyPersona, 'pending');
       expect(pending.restoreNote).toBe('pending');
       expect(setRestoreNote(pending, 'seen').restoreNote).toBe('seen');

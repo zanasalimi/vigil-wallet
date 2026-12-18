@@ -169,6 +169,7 @@ describe('session document', () => {
       ['notices that are not ids', { guardianNoticeSeen: ['a'] }],
       ['a restore note that is unknown', { restoreNote: 'maybe' }],
       ['a restore note that is a number', { restoreNote: 3 }],
+      ['an explainer flag that is not a boolean', { walletMenuExplained: 'yes' }],
     ])('refuses %s', (_name, persona) => {
       expect(() => decodeDocument(docWith(persona))).toThrow(DocumentError);
     });

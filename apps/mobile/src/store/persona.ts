@@ -178,6 +178,8 @@ export interface PersonaData {
    * Only that restore sets it: a new, decoy, backup-file or upgraded persona keeps null, so a decoy never shows it.
    */
   restoreNote: 'pending' | 'seen' | null;
+  /** True once the wallet menu has opened with its one-line explainer, which is said once per persona. */
+  walletMenuExplained: boolean;
 }
 
 export interface PushEvent {
@@ -220,6 +222,7 @@ export const emptyPersona: PersonaData = {
   walletSelection: null,
   guardianNoticeSeen: [],
   restoreNote: null,
+  walletMenuExplained: false,
 };
 
 export function setWalletSelection(data: PersonaData, next: WalletSelectionData): PersonaData {
@@ -233,6 +236,10 @@ export function markGuardianNoticeSeen(data: PersonaData, walletId: number): Per
 }
 
 /** Moves the restore note on: 'pending' is only ever set by the phrase restore, 'seen' only closes a pending one. */
+export function markWalletMenuExplained(data: PersonaData): PersonaData {
+  return data.walletMenuExplained ? data : { ...data, walletMenuExplained: true };
+}
+
 export function setRestoreNote(data: PersonaData, note: 'pending' | 'seen'): PersonaData {
   if (note === 'seen' && data.restoreNote !== 'pending') return data;
   return { ...data, restoreNote: note };
