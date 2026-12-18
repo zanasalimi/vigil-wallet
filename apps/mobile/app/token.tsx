@@ -6,9 +6,12 @@ import { TokenDetailScreen } from '../src/screens/TokenDetailScreen';
 import type { WalletAccount } from '../src/wallet/services';
 import { useNav } from '../src/nav/useNav';
 import { withParams } from '../src/nav/routes';
+import { useWallet } from '../src/wallet/context';
+import { setActiveChain } from '../src/wallet/settings';
 
 function TokenRoute({ account }: { account: WalletAccount }) {
   const nav = useNav();
+  const wallet = useWallet();
   const params = useLocalSearchParams<{ chainId: string; token: string }>();
   const { model } = useHomeData(account.address);
   const row = model.rows
@@ -26,6 +29,11 @@ function TokenRoute({ account }: { account: WalletAccount }) {
         nav.back();
       }}
       onSend={() => {
+        // Send works on the open network, so a token held elsewhere must switch it first.
+        if (row !== undefined) {
+          const { chainId } = row;
+          wallet.settings.set((value) => setActiveChain(value, chainId));
+        }
         nav.open(withParams('/send', { token: row?.token ?? 'native' }));
       }}
       onReceive={() => {
