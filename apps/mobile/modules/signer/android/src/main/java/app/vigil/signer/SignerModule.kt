@@ -1,11 +1,9 @@
 package app.vigil.signer
 
-import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import androidx.core.content.ContextCompat
 import app.vigil.signer.core.InvalidSignInput
 import app.vigil.signer.core.KeyFailure
@@ -76,11 +74,14 @@ class SignerModule : Module() {
 
     // Keep the app switcher from showing a snapshot of any screen, locked or not.
     OnActivityEntersForeground {
-      appContext.currentActivity?.let(::coverRecents)
+      appContext.currentActivity?.let(PrivacyCover::onForeground)
       controller.onForeground()
     }
 
-    OnActivityEntersBackground { controller.onBackground() }
+    OnActivityEntersBackground {
+      appContext.currentActivity?.let(PrivacyCover::onBackground)
+      controller.onBackground()
+    }
 
     OnActivityResult { _, result -> documents.onActivityResult(result.requestCode, result.resultCode, result.data) }
 
@@ -628,11 +629,5 @@ class SignerModule : Module() {
     return entries.map { entry ->
       entry.removePrefix("0x").takeIf { it.length <= MAX_SNAPSHOT_READ_BYTES * 2 }?.let(Encoding::hex) ?: throw PairFailure(PairFailureCode.BadParams)
     }
-  }
-
-  // API 33 can leave a window out of the recents snapshot. Below it, the screens that show
-  // something private set the secure flag themselves, which blanks recents for them.
-  private fun coverRecents(activity: Activity) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) activity.setRecentsScreenshotEnabled(false)
   }
 }
