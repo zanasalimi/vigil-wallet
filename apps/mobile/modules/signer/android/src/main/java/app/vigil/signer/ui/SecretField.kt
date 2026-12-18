@@ -714,10 +714,9 @@ private class SecretEditText(context: Context, private val allowPaste: Boolean) 
   init {
     isLongClickable = allowPaste
     setTextIsSelectable(false)
-    if (!allowPaste) {
-      customSelectionActionModeCallback = NoMenu
-      customInsertionActionModeCallback = NoMenu
-    }
+    // Selecting text never offers a menu, so no "process text" or translate entry can receive what is typed.
+    customSelectionActionModeCallback = NoMenu
+    customInsertionActionModeCallback = if (allowPaste) PasteOnlyMenu else NoMenu
   }
 
   override fun onTextContextMenuItem(id: Int): Boolean {
@@ -732,6 +731,20 @@ private class SecretEditText(context: Context, private val allowPaste: Boolean) 
   }
 
   override fun isSuggestionsEnabled(): Boolean = false
+
+  /** The insertion menu of a key field, stripped to paste: other entries, including those other apps add, are removed. */
+  private object PasteOnlyMenu : ActionMode.Callback {
+    override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean = true
+
+    override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean {
+      menu?.let { PasteOnly.strip(it) }
+      return true
+    }
+
+    override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean = false
+
+    override fun onDestroyActionMode(mode: ActionMode?) = Unit
+  }
 
   private object NoMenu : ActionMode.Callback {
     override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean = false
@@ -930,6 +943,18 @@ private class RuleMark(context: Context) : View(context) {
         mark.progress = value
         mark.invalidate()
       }
+    }
+  }
+}
+
+/** Keeps only the paste entries of a menu. Kept apart from the view so it can be tested without a device. */
+internal object PasteOnly {
+  fun keeps(itemId: Int): Boolean = itemId == android.R.id.paste || itemId == android.R.id.pasteAsPlainText
+
+  fun strip(menu: Menu) {
+    for (index in menu.size() - 1 downTo 0) {
+      val item = menu.getItem(index)
+      if (!keeps(item.itemId)) menu.removeItem(item.itemId)
     }
   }
 }
