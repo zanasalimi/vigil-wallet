@@ -50,7 +50,7 @@ describe('Splash', () => {
   it('gives a soft tap as the mark rises', async () => {
     await render(<Splash ready destination="lock" onReveal={jest.fn()} onDone={jest.fn()} />);
     await advance(splashTimeline.riseAt);
-    expect(haptic).toHaveBeenCalledWith('hold-tick');
+    expect(haptic).toHaveBeenCalledWith('soft');
   });
 
   it('waits for the next screen and then rises, never sooner than the kit says', async () => {

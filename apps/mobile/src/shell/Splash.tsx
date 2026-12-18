@@ -89,7 +89,7 @@ export function Splash({ ready, destination, onReveal, onDone }: SplashProps) {
       at(wait, () => {
         setClear(true);
         onReveal();
-        haptic('hold-tick');
+        haptic('soft');
         wordmark.value = withTiming(0, { duration: splashTimeline.wordmarkFade });
         rise.value = withSpring(splashRise(height, insets.top, size), spring('smooth'));
       });
