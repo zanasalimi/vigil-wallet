@@ -113,9 +113,10 @@ describe('VaultTabView', () => {
       expect(props.onOpenOwned).toHaveBeenCalledWith('b');
     });
 
-    it('offers Create a vault below the limit', async () => {
+    it('creates a vault from the plus in the bar, not from a button under the cards', async () => {
       const { props } = await setup({ owned: [owned('Savings', 'a'), owned('Travel', 'b')] });
-      await fireEvent.press(screen.getByText('Create a vault'));
+      expect(screen.queryByText('Create a vault')).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
       expect(props.onCreate).toHaveBeenCalledTimes(1);
     });
 

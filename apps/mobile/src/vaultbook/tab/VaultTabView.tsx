@@ -136,9 +136,7 @@ export function VaultTabView(props: VaultTabViewProps) {
           <AppText variant="callout" color="secondary">
             {text.dashboard.limit(data.limits.owned)}
           </AppText>
-        ) : (
-          <Button label={text.intro.start} variant="secondary" onPress={props.onCreate} />
-        )}
+        ) : null}
       </View>
     );
   };
