@@ -386,7 +386,6 @@ export function HomeScreen({
         <ActionTile
           label={copy.home.send}
           icon="send"
-          variant="primary"
           state={offline || watching ? 'disabled' : 'default'}
           onPress={onSend}
           testID="tile-send"
@@ -401,10 +400,10 @@ export function HomeScreen({
         <ActionTile
           label={copy.home.approvals}
           icon="approvals"
+          variant="primary"
           onPress={onApprovals}
           testID="tile-approvals"
         />
-        <ActionTile label={copy.vault.tile} icon="vault" onPress={onVault} testID="tile-vault" />
       </View>
     );
 

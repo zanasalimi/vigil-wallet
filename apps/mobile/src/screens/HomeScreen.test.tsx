@@ -438,22 +438,29 @@ describe('HomeScreen hidden tokens', () => {
 });
 
 describe('HomeScreen actions', () => {
-  it('lays Send, Receive, Approvals and Vault out across the whole row', async () => {
+  it('lays Send, Receive and Approvals out across the whole row, with no Vault or Swap tile', async () => {
     await show(testServices());
-    const labels = ['tile-send', 'tile-receive', 'tile-approvals', 'tile-vault'].map((id) =>
+    const labels = ['tile-send', 'tile-receive', 'tile-approvals'].map((id) =>
       screen.getByTestId(id),
     );
-    expect(labels).toHaveLength(4);
+    expect(labels).toHaveLength(3);
+    expect(screen.queryByTestId('tile-vault')).toBeNull();
+    expect(screen.queryByText(/swap/i)).toBeNull();
     expect(screen.getByText(copy.home.approvals)).toBeOnTheScreen();
     const row = screen.getByTestId('tile-send').parent?.parent;
-    expect(row?.children).toHaveLength(4);
+    expect(row?.children).toHaveLength(3);
   });
 
-  it('opens the vault from its tile', async () => {
-    const onVault = jest.fn();
-    await show(testServices(), { onVault });
-    await fireEvent.press(screen.getByTestId('tile-vault'));
-    expect(onVault).toHaveBeenCalledTimes(1);
+  it('draws Approvals as the primary white tile and Send and Receive plain', async () => {
+    await show(testServices());
+    expect(screen.getByTestId('tile-approvals-surface')).toHaveStyle({
+      backgroundColor: theme.color.action.primary,
+    });
+    for (const id of ['tile-send', 'tile-receive']) {
+      expect(screen.getByTestId(`${id}-surface`)).toHaveStyle({
+        backgroundColor: theme.color.background['surface-1'],
+      });
+    }
   });
 
   it('opens the approvals screen from its tile', async () => {

@@ -143,7 +143,6 @@ export const copy = {
   vault: {
     tab: 'Vault',
     title: 'Vault',
-    tile: 'Vault',
     explainer: [
       {
         id: 'safer',
