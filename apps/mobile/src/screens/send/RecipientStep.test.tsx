@@ -4,6 +4,12 @@ import type { Address } from 'viem';
 import type { RecipientState } from '../../send/useRecipient';
 import { RecipientStep, type RecipientStepProps } from './RecipientStep';
 
+// The dot grid runs a frame loop that spins forever under fake timers, so it is stood in for.
+jest.mock('../../components/DotMatrix', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return { DotMatrix: () => <View /> };
+});
+
 jest.mock('../../components/useReducedMotion', () => ({
   useReducedMotion: () => false,
   useScreenReaderEnabled: () => false,
