@@ -60,6 +60,7 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
         }}
         onCreate={nav.create}
         onOpenOwned={nav.openOwned}
+        onAddGuardian={nav.addGuardian}
         onOpenGuarded={nav.openGuarded}
         onJoin={nav.join}
         onGuardAgain={nav.guardAgain}

@@ -19,7 +19,7 @@ export function RoleChip({ role, testID = 'role-chip' }: RoleChipProps) {
   return (
     <View testID={testID} style={styles.chip}>
       <Icon
-        name={role === 'owner' ? 'wallet' : 'shield'}
+        name={role === 'owner' ? 'vault' : 'guardian'}
         size={theme.size['icon-sm']}
         color={theme.color.text.secondary}
       />

@@ -34,6 +34,29 @@ describe('VaultRowCard owner card', () => {
     expect(screen.getByText('Owner')).toBeOnTheScreen();
   });
 
+  it('keeps the guardian on the left and the waiting time on the right', async () => {
+    await render(
+      <VaultRowCard {...owner} guardian="Guarded by Sam" status="1 waiting · 31h left" />,
+    );
+    expect(screen.getByText('Guarded by Sam')).toBeOnTheScreen();
+    expect(screen.getByText('1 waiting · 31h left')).toBeOnTheScreen();
+  });
+
+  it('offers an action button on the footer without opening the card', async () => {
+    const onAction = jest.fn();
+    const onPress = jest.fn();
+    await render(
+      <VaultRowCard
+        {...owner}
+        onPress={onPress}
+        action={{ label: 'Add a guardian', onPress: onAction }}
+      />,
+    );
+    await fireEvent.press(screen.getByText('Add a guardian'));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
   it('says the balance in its one spoken label and opens on press', async () => {
     const onPress = jest.fn();
     await render(<VaultRowCard {...owner} onPress={onPress} />);

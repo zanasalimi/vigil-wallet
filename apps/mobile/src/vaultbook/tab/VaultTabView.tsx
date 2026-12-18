@@ -39,6 +39,7 @@ export interface VaultTabViewProps {
   onRetry: () => void;
   onCreate: () => void;
   onOpenOwned: (id: string) => void;
+  onAddGuardian: (id: string, hours: number) => void;
   onOpenGuarded: (id: string) => void;
   onJoin: () => void;
   onGuardAgain: () => void;
@@ -130,6 +131,7 @@ export function VaultTabView(props: VaultTabViewProps) {
             network={data.network}
             now={props.now}
             onOpen={props.onOpenOwned}
+            onAddGuardian={props.onAddGuardian}
           />
         ))}
         {full ? (
@@ -241,10 +243,13 @@ export function VaultTabView(props: VaultTabViewProps) {
           {banners}
           {body}
           {props.ios && snapshot !== null ? <IosDelayNote /> : null}
-          {test && snapshot !== null && segment === 'owned' && snapshot.owned.length === 0 ? (
-            <AppText variant="footnote" color="secondary">
-              {text.testNote}
-            </AppText>
+          {test && snapshot !== null && segment === 'owned' ? (
+            <View style={styles.note} testID="vault-test-note">
+              <Badge variant="neutral" label={text.testMode} />
+              <AppText variant="footnote" color="secondary" style={styles.noteText}>
+                {text.testNote}
+              </AppText>
+            </View>
           ) : null}
         </View>
       </ScreenScroll>
@@ -258,12 +263,14 @@ function ListRow({
   network,
   now,
   onOpen,
+  onAddGuardian,
 }: {
   vault: VaultSummary;
   owned: boolean;
   network: VaultNetwork;
   now: number;
   onOpen: (id: string) => void;
+  onAddGuardian?: (id: string, hours: number) => void;
 }) {
   const look = owned ? ownedRow(vault, now) : guardedRow(vault);
   return (
@@ -279,6 +286,19 @@ function ListRow({
         ? {
             subtitle: text.networkLine(network.name),
             balance: `${formatTokenFixed(vault.balance, network.decimals)} ${network.symbol}`,
+            ...(vault.status === 'waiting'
+              ? { guardian: text.dashboard.list.guardedBy(vault.peerName) }
+              : {}),
+            ...(vault.status === 'no-guardian' && onAddGuardian !== undefined
+              ? {
+                  action: {
+                    label: text.dashboard.addGuardian,
+                    onPress: () => {
+                      onAddGuardian(vault.id, vault.delayHours);
+                    },
+                  },
+                }
+              : {}),
           }
         : {})}
       onPress={() => {
@@ -292,4 +312,11 @@ const styles = StyleSheet.create({
   content: { gap: theme.space['4'], paddingTop: theme.space['2'] },
   banners: { gap: theme.space['2'] },
   list: { gap: theme.space['3'] },
+  note: {
+    alignItems: 'center',
+    columnGap: theme.space['2'],
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  noteText: { flexShrink: 1 },
 });

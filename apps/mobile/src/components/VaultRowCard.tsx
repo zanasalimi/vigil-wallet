@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { componentCopy } from '../copy/components';
 import { theme } from '../theme';
 import { AppText } from './AppText';
+import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import { haptic } from './haptics';
 import { minTouchTarget } from './metrics';
@@ -26,6 +27,10 @@ export interface VaultRowCardProps {
   subtitle?: string;
   /** What the vault holds, already formatted. Present on an owner's card, absent in the guarding list. */
   balance?: string;
+  /** Owner card: who guards it, kept on the left while `status` carries the attention on the right. */
+  guardian?: string;
+  /** Owner card: a button on the right of the footer, such as adding a guardian. */
+  action?: { label: string; onPress: () => void };
   /** Requests waiting for this phone. */
   waiting?: number;
   state?: VaultRowState;
@@ -42,6 +47,8 @@ export function VaultRowCard({
   statusWord,
   subtitle,
   balance,
+  guardian,
+  action,
   waiting = 0,
   state = 'default',
   onPress,
@@ -114,18 +121,36 @@ export function VaultRowCard({
         </AppText>
         <View style={styles.footer}>
           <Icon
-            name={statusIcon}
+            name={guardian === undefined ? statusIcon : 'shieldCheck'}
             size={theme.size['icon-sm']}
-            color={attention ? theme.color.status.warning : theme.color.text.secondary}
+            color={
+              attention && guardian === undefined
+                ? theme.color.status.warning
+                : theme.color.text.secondary
+            }
           />
           <AppText
             variant="callout"
             style={styles.main}
             numberOfLines={1}
-            {...(attention ? {} : { color: 'secondary' as const })}
+            {...(attention && guardian === undefined ? {} : { color: 'secondary' as const })}
           >
-            {status}
+            {guardian ?? status}
           </AppText>
+          {guardian !== undefined ? (
+            <AppText variant="callout" weight="600" style={styles.warn}>
+              {status}
+            </AppText>
+          ) : null}
+          {action === undefined ? null : (
+            <Button
+              label={action.label}
+              variant="secondary"
+              size="sm"
+              width="auto"
+              onPress={action.onPress}
+            />
+          )}
         </View>
       </Pressable>
     );
@@ -196,6 +221,7 @@ const styles = StyleSheet.create({
     width: theme.size['touch-min-ios'],
   },
   balance: { fontVariant: ['tabular-nums'] },
+  warn: { color: theme.color.status.warning },
   footer: {
     alignItems: 'center',
     borderTopColor: theme.color.border.hairline,

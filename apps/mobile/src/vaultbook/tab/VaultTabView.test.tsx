@@ -23,6 +23,7 @@ async function setup(
     onRetry: jest.fn(),
     onCreate: jest.fn(),
     onOpenOwned: jest.fn(),
+    onAddGuardian: jest.fn(),
     onOpenGuarded: jest.fn(),
     onJoin: jest.fn(),
     onGuardAgain: jest.fn(),
@@ -37,7 +38,7 @@ describe('VaultTabView', () => {
   it('shows the title, the Test mode chip and the two segments', async () => {
     await setup();
     expect(screen.getAllByText('Vault').length).toBeGreaterThan(0);
-    expect(screen.getByText('Test mode')).toBeOnTheScreen();
+    expect(screen.getAllByText('Test mode').length).toBeGreaterThan(0);
     expect(screen.getByText('My vaults')).toBeOnTheScreen();
     expect(screen.getByText('Guarding')).toBeOnTheScreen();
   });
@@ -51,7 +52,8 @@ describe('VaultTabView', () => {
 
   it('puts Test mode in the bar and a plus button beside it', async () => {
     const { props } = await setup();
-    expect(screen.getByText('Test mode')).toBeOnTheScreen();
+    expect(screen.getAllByText('Test mode')).toHaveLength(2);
+    expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
     expect(props.onCreate).toHaveBeenCalled();
   });
