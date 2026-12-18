@@ -83,8 +83,8 @@ export const vaultTabCopy = {
     noGuardian: 'No guardian yet',
     addGuardian: 'Add a guardian',
     guardianQuiet: (age: string) => `Your guardian's phone hasn't checked in for ${age}.`,
-    network: (name: string) => `${name} · test network`,
-    waitsFor: (hours: number) => `Money leaves after a ${String(hours)}-hour wait`,
+    networkAndWait: (network: string, hours: number) =>
+      `${network} · test network · money leaves after a ${String(hours)}-hour wait`,
     withdraw: 'Withdraw',
     more: 'More',
     moreTitle: 'More for this vault',

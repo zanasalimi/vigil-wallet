@@ -348,6 +348,8 @@ export function Row({
               <AppText
                 variant={grouped ? 'callout' : 'row-title'}
                 weight={grouped ? '500' : '600'}
+                // A long label such as a phone model would push the title off its line.
+                numberOfLines={grouped ? 1 : undefined}
                 style={[
                   styles.money,
                   {

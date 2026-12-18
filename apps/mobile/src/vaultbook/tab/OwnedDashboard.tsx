@@ -121,7 +121,7 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         {`${balance} ${network.symbol}`.trim()}
       </AppText>
       <AppText variant="callout" color="tertiary">
-        {`${text.network(network.name)} · ${text.waitsFor(vault.delayHours)}`}
+        {text.networkAndWait(network.name, vault.delayHours)}
       </AppText>
       {mismatch ? (
         <Banner
