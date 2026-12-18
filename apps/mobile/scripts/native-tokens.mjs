@@ -327,7 +327,8 @@ function fontEntries(theme) {
     family,
     files: weights.map((weight) => {
       const suffix = FONT_FILE_SUFFIXES[weight];
-      if (suffix === undefined) fail('font.weight', `no bundled ${family} file for weight ${weight}`);
+      if (suffix === undefined)
+        fail('font.weight', `no bundled ${family} file for weight ${weight}`);
       return { weight, name: `${family}-${suffix}` };
     }),
   };
