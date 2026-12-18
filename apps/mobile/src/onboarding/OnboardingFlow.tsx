@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { BackHandler, Platform } from 'react-native';
 
 import { Dialog } from '../components/Dialog';
@@ -50,7 +50,6 @@ export function OnboardingFlow({
 
   const state = useStore(onboarding.state, (value) => value);
   const { step } = state;
-  const [source, setSource] = useState<'phrase' | 'file' | null>(null);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -149,10 +148,8 @@ export function OnboardingFlow({
       case 'source':
         return (
           <SourceStep
-            choice={source}
-            onChoose={setSource}
-            onContinue={() => {
-              if (source !== null) onboarding.chooseSource(source);
+            onChoose={(choice) => {
+              onboarding.chooseSource(choice);
             }}
             onBack={() => {
               onboarding.goTo('welcome');

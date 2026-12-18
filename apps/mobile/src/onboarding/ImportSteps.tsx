@@ -1,26 +1,22 @@
 import { useState } from 'react';
-import { StyleSheet } from 'react-native';
 
 import { VigilPhraseField } from '../../modules/signer';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { ProgressLine } from '../components/ProgressLine';
-import { RadioCard } from '../components/RadioCard';
+import { OptionRow } from '../components/OptionRow';
 import { useSlowOp } from '../components/useSlowOp';
 import { onboardingCopy } from '../copy/onboarding';
-import { onboardingMetrics } from './metrics';
 import { StepLayout } from './StepLayout';
 
 export interface SourceStepProps {
-  choice: 'phrase' | 'file' | null;
   onChoose: (choice: 'phrase' | 'file') => void;
-  onContinue: () => void;
   onBack: () => void;
 }
 
-/** Recovery phrase or backup file. Continue stays off until one card is chosen, and says why. */
-export function SourceStep({ choice, onChoose, onContinue, onBack }: SourceStepProps) {
+/** Recovery phrase or backup file; a tap on a row goes straight on. */
+export function SourceStep({ onChoose, onBack }: SourceStepProps) {
   const text = onboardingCopy;
   return (
     <StepLayout
@@ -28,32 +24,21 @@ export function SourceStep({ choice, onChoose, onContinue, onBack }: SourceStepP
       title={text.sourceTitle}
       body={text.sourceBody}
       onBack={onBack}
-      actions={
-        <Button
-          label={text.continue}
-          testID="source-continue"
-          state={choice === null ? 'disabled' : 'default'}
-          {...(choice === null ? { reason: text.sourceChoose } : {})}
-          onPress={onContinue}
-        />
-      }
     >
-      <RadioCard
+      <OptionRow
         icon="key"
         title={text.sourcePhrase}
         subtitle={text.sourcePhraseBody}
-        selected={choice === 'phrase'}
-        onSelect={() => {
+        onPress={() => {
           onChoose('phrase');
         }}
         testID="source-phrase"
       />
-      <RadioCard
+      <OptionRow
         icon="file"
         title={text.sourceFile}
         subtitle={text.sourceFileBody}
-        selected={choice === 'file'}
-        onSelect={() => {
+        onPress={() => {
           onChoose('file');
         }}
         testID="source-file"
@@ -75,6 +60,7 @@ export interface PhraseStepProps {
 export function PhraseStep({ busy, onEnter, onBack }: PhraseStepProps) {
   const text = onboardingCopy;
   const [complete, setComplete] = useState(false);
+  const [height, setHeight] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const slow = useSlowOp({ running: busy, attempt });
   return (
@@ -115,18 +101,15 @@ export function PhraseStep({ busy, onEnter, onBack }: PhraseStepProps) {
       }
     >
       <VigilPhraseField
-        style={styles.field}
+        style={{ height }}
         onState={(state) => {
           setComplete(state.complete);
+          setHeight(state.height);
         }}
       />
     </StepLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  field: { height: onboardingMetrics.phraseFieldHeight },
-});
 
 export interface FileStepProps {
   busy: boolean;

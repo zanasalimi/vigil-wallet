@@ -27,12 +27,11 @@ export const onboardingCopy = {
 
   sourceTitle: 'Bring your wallet',
   sourceBody:
-    "Choose how you'd like to restore your wallet. Guardian words are restored later, inside Vigil, under Vaults.",
+    'Choose how to restore it. Guardian words are restored later, inside Vigil, under Vault.',
   sourcePhrase: 'Recovery phrase',
-  sourcePhraseBody: '12 words you wrote down.',
+  sourcePhraseBody: 'The 12 words you wrote down.',
   sourceFile: 'Backup file',
   sourceFileBody: 'A file you saved from Vigil, with its password.',
-  sourceChoose: 'Choose one to continue.',
 
   phraseTitle: 'Import a wallet',
   phraseBody: 'Paste or type your recovery phrase.',

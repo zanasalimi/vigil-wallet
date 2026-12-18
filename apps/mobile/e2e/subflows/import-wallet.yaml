@@ -8,8 +8,6 @@ appId: app.vigil.wallet
     id: have-wallet
 - tapOn:
     id: source-phrase
-- tapOn:
-    id: source-continue
 - extendedWaitUntil:
     visible: Import a wallet
 - runFlow:

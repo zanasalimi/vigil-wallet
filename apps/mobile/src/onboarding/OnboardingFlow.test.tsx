@@ -116,13 +116,13 @@ describe('S10 welcome', () => {
 });
 
 describe('S11 to S13 import', () => {
-  it('keeps Continue disabled until a source is chosen', async () => {
+  it('goes straight to the phrase page when the phrase row is tapped', async () => {
     await renderFlow(fakeVault({ exists: false }));
     await press('have-wallet');
     await screen.findByTestId('step-source');
-    expect(screen.getByTestId('source-continue')).toBeDisabled();
+    expect(screen.queryByTestId('source-continue')).toBeNull();
     await press('source-phrase');
-    expect(screen.getByTestId('source-continue')).toBeEnabled();
+    expect(await screen.findByTestId('step-phrase')).toBeOnTheScreen();
   });
 
   it('keeps Import off until every word is in, then goes on to the password', async () => {
@@ -130,18 +130,31 @@ describe('S11 to S13 import', () => {
     await renderFlow(vault);
     await press('have-wallet');
     await press('source-phrase');
-    await press('source-continue');
     expect(screen.getByTestId('phrase-enter')).toBeDisabled();
     await act(() => {
-      phraseFieldHarness.state({ count: 11, size: 12, complete: false });
+      phraseFieldHarness.state({ count: 11, size: 12, complete: false, height: 430 });
     });
     expect(screen.getByTestId('phrase-enter')).toBeDisabled();
     await act(() => {
-      phraseFieldHarness.state({ count: 12, size: 12, complete: true });
+      phraseFieldHarness.state({ count: 12, size: 12, complete: true, height: 430 });
     });
     await press('phrase-enter');
     expect(await screen.findByTestId('step-password')).toBeOnTheScreen();
     expect(vault.calls).toContain('importPhrase');
+  });
+
+  it('sizes the phrase field from the height native reports, for twelve and twenty-four words', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    await press('have-wallet');
+    await press('source-phrase');
+    await act(() => {
+      phraseFieldHarness.state({ count: 3, size: 12, complete: false, height: 430 });
+    });
+    expect(screen.getByTestId('phrase-field')).toHaveStyle({ height: 430 });
+    await act(() => {
+      phraseFieldHarness.state({ count: 13, size: 24, complete: false, height: 520 });
+    });
+    expect(screen.getByTestId('phrase-field')).toHaveStyle({ height: 520 });
   });
 
   it('stays on the phrase step when the phrase is refused', async () => {
@@ -150,9 +163,8 @@ describe('S11 to S13 import', () => {
     await renderFlow(vault);
     await press('have-wallet');
     await press('source-phrase');
-    await press('source-continue');
     await act(() => {
-      phraseFieldHarness.state({ count: 12, size: 12, complete: true });
+      phraseFieldHarness.state({ count: 12, size: 12, complete: true, height: 430 });
     });
     await press('phrase-enter');
     expect(await screen.findByTestId('step-phrase')).toBeOnTheScreen();
@@ -162,7 +174,6 @@ describe('S11 to S13 import', () => {
     const vault = fakeVault({ exists: false });
     const { onFinished } = await renderFlow(vault, { entry: 'restore' });
     await press('source-file');
-    await press('source-continue');
     await press('file-choose');
     await screen.findByTestId('step-biometrics');
     await press('biometrics-skip');
@@ -175,7 +186,6 @@ describe('S11 to S13 import', () => {
     vault.results.restore = { status: 'failed', reason: 'unreadable' } as never;
     await renderFlow(vault, { entry: 'restore' });
     await press('source-file');
-    await press('source-continue');
     await press('file-choose');
     expect(await screen.findByText(copy.onboarding.failed.unreadable.title)).toBeOnTheScreen();
     await press('failed-action');
