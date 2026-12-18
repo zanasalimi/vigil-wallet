@@ -17,6 +17,7 @@ export default function WithdrawRoute() {
         <WithdrawScreen
           vaultId={vault ?? ''}
           ownAddress={account.address}
+          ownName={account.name}
           permission={camera.permission}
           onRequestPermission={camera.request}
           renderCamera={renderQrCamera}

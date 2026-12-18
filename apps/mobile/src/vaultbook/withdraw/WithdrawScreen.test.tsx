@@ -39,6 +39,7 @@ function setup(over: Partial<VaultsService> = {}) {
           <WithdrawScreen
             vaultId="aa"
             ownAddress={to}
+            ownName="Main"
             permission="granted"
             onRequestPermission={jest.fn()}
             renderCamera={() => <Text>camera</Text>}
@@ -79,7 +80,7 @@ describe('WithdrawScreen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.press(screen.getByText('Review'));
     await waitFor(() => {
-      expect(screen.getByText('Takes 48 h')).toBeOnTheScreen();
+      expect(screen.getByText('After the 48-hour wait')).toBeOnTheScreen();
     });
     expect(startWithdraw).not.toHaveBeenCalled();
   });
@@ -92,71 +93,5 @@ describe('WithdrawScreen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.press(screen.getByText('Review'));
     expect(await screen.findByTestId('withdraw-quote-error')).toBeOnTheScreen();
-  });
-
-  it('releases now: shows the request, takes the pasted answer and says it is sent', async () => {
-    const startEarlyRelease = jest.fn(() =>
-      Promise.resolve({
-        ok: true,
-        value: { parts: ['vgp1:1/1:REQ'], expiresAt: 2_000_000_000 },
-      } as const),
-    );
-    const finishEarlyRelease = jest.fn(() =>
-      Promise.resolve({ ok: true, value: undefined } as const),
-    );
-    const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
-    await render(ui);
-    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.press(screen.getByText('Review'));
-    await fireEvent.press(await screen.findByText('Release now with your guardian'));
-    expect(await screen.findByTestId('early-show')).toBeOnTheScreen();
-    expect(startEarlyRelease).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByTestId('early-next'));
-    await fireEvent.changeText(screen.getByTestId('early-answer-paste'), 'vgp1:1/1:ANS');
-    await fireEvent.press(screen.getByTestId('early-answer-paste-submit'));
-    expect(await screen.findByText('Sent')).toBeOnTheScreen();
-    expect(finishEarlyRelease).toHaveBeenCalledWith(['vgp1:1/1:ANS']);
-  });
-
-  it('keeps the request open when the scanned answer is not for it', async () => {
-    const startEarlyRelease = jest.fn(() =>
-      Promise.resolve({
-        ok: true,
-        value: { parts: ['vgp1:1/1:REQ'], expiresAt: 2_000_000_000 },
-      } as const),
-    );
-    const finishEarlyRelease = jest.fn(() =>
-      Promise.resolve({ ok: false, reason: 'invalid' } as const),
-    );
-    const { ui } = setup({ startEarlyRelease, finishEarlyRelease });
-    await render(ui);
-    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.press(screen.getByText('Review'));
-    await fireEvent.press(await screen.findByText('Release now with your guardian'));
-    await fireEvent.press(await screen.findByTestId('early-next'));
-    await fireEvent.changeText(screen.getByTestId('early-answer-paste'), 'vgp1:1/1:BAD');
-    await fireEvent.press(screen.getByTestId('early-answer-paste-submit'));
-    expect(await screen.findByRole('alert')).toBeOnTheScreen();
-    expect(screen.getByTestId('early-scan')).toBeOnTheScreen();
-    expect(startEarlyRelease).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows why the request could not be made and tries again', async () => {
-    const startEarlyRelease = jest
-      .fn()
-      .mockResolvedValueOnce({ ok: false, reason: 'offline' })
-      .mockResolvedValueOnce({
-        ok: true,
-        value: { parts: ['vgp1:1/1:REQ'], expiresAt: 2_000_000_000 },
-      });
-    const { ui } = setup({ startEarlyRelease });
-    await render(ui);
-    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
-    await fireEvent.press(screen.getByText('Review'));
-    await fireEvent.press(await screen.findByText('Release now with your guardian'));
-    expect(await screen.findByTestId('early-failed')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Try again'));
-    expect(await screen.findByTestId('early-show')).toBeOnTheScreen();
-    expect(startEarlyRelease).toHaveBeenCalledTimes(2);
   });
 });

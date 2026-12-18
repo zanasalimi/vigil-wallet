@@ -51,8 +51,18 @@ export function dayLabel(ms: number, now: number): string {
   const days = Math.round((startOfDay(now) - startOfDay(ms)) / (24 * hourMs));
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
+  return formatDayDate(ms);
+}
+
+/** "Wed 17 Dec": a date that is always spelled out, for something that has not happened yet. */
+export function formatDayDate(ms: number): string {
   const date = new Date(ms);
   return `${weekdays[date.getDay()] ?? ''} ${String(date.getDate())} ${months[date.getMonth()] ?? ''}`;
+}
+
+/** "Wed 21:04": the weekday and time for a moment a few days away. */
+export function formatWeekdayClock(ms: number): string {
+  return `${weekdays[new Date(ms).getDay()] ?? ''} ${formatClock(ms)}`;
 }
 
 export interface DayGroup<T> {

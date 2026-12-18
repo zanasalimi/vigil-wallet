@@ -23,6 +23,7 @@ export interface WithdrawScreenProps {
   readText: () => Promise<string>;
   onShare: (text: string) => void;
   ownAddress: string;
+  ownName: string;
   onReceive: () => void;
   onClose: () => void;
 }
@@ -86,6 +87,7 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
       start={start}
       phase={phase}
       ownAddress={props.ownAddress}
+      ownName={props.ownName}
       chainId={vaultChainId}
       renderEarly={(value, to) => (
         <EarlyReleaseStep

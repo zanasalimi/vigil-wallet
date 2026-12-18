@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
+import { formatClock, formatDayDate, formatWeekdayClock } from '../../time/time';
 import type { WithdrawQuote } from '../service';
 import { WithdrawView, type WithdrawViewProps } from './WithdrawView';
 
@@ -34,6 +35,7 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
       feeBalance={eth}
       offline={false}
       ownAddress={to}
+      ownName="Main"
       chainId={84532}
       quote={{ status: 'idle' }}
       start={{ status: 'idle' }}
@@ -69,7 +71,7 @@ describe('WithdrawView destination', () => {
   it('quotes to the wallet address and names it in the review', async () => {
     const { calls } = await toReview({ quote: { status: 'ready', quote } });
     expect(calls.quote).toHaveBeenCalledWith(eth, to, false);
-    expect(screen.getByText('to your wallet · 0xd8dA…6045')).toBeOnTheScreen();
+    expect(screen.getByText('to Main · 0xd8dA…6045')).toBeOnTheScreen();
   });
 });
 
@@ -145,17 +147,77 @@ async function toReview(over: Partial<WithdrawViewProps>) {
 }
 
 describe('WithdrawView review', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('loading: skeleton while the quote is read', async () => {
     await toReview({ quote: { status: 'loading' } });
     expect(screen.getByTestId('withdraw-quote-loading')).toBeOnTheScreen();
   });
 
-  it('shows amount, wait, fee and who can stop it', async () => {
+  it('draws the guardian, the amount with its token and the network it moves on', async () => {
     await toReview({ quote: { status: 'ready', quote } });
+    expect(screen.getByTestId('withdraw-mascot')).toBeOnTheScreen();
     expect(screen.getByText('You withdraw')).toBeOnTheScreen();
-    expect(screen.getByText('Takes 24 h')).toBeOnTheScreen();
-    expect(screen.getByText('0.00001 ETH')).toBeOnTheScreen();
-    expect(screen.getByText('Sam can stop it until then')).toBeOnTheScreen();
+    expect(screen.getByText('1 ETH')).toBeOnTheScreen();
+    expect(
+      screen.getAllByTestId('token-avatar-network', { includeHiddenElements: true })[0],
+    ).toBeOnTheScreen();
+    expect(screen.getByText('Network')).toBeOnTheScreen();
+    expect(screen.getByText('Base Sepolia')).toBeOnTheScreen();
+    expect(screen.getByText('Test network, no real value')).toBeOnTheScreen();
+  });
+
+  it('gives the date it arrives, not just how long the wait is', async () => {
+    await toReview({ quote: { status: 'ready', quote } });
+    expect(screen.getByText('Arrives')).toBeOnTheScreen();
+    expect(screen.getByText(formatDayDate(quote.readyAt * 1000))).toBeOnTheScreen();
+    expect(screen.getByText(formatClock(quote.readyAt * 1000))).toBeOnTheScreen();
+    expect(screen.getByText('After the 24-hour wait')).toBeOnTheScreen();
+    expect(screen.queryByText('Takes 24 h')).toBeNull();
+  });
+
+  it('shows the fee as a ceiling rounded up, paid in the test coin', async () => {
+    await toReview({
+      quote: { status: 'ready', quote: { ...quote, feeWei: 366_572_443_504n } },
+    });
+    expect(screen.getByText('Network fee')).toBeOnTheScreen();
+    expect(screen.getByText('Up to 0.0000004 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Paid in test ETH')).toBeOnTheScreen();
+    expect(screen.getAllByText('Test ETH').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('lists the checks with where the money goes and who can stop it', async () => {
+    await toReview({ quote: { status: 'ready', quote } });
+    expect(screen.getByText('Details')).toBeOnTheScreen();
+    const checks = screen.getByTestId('withdraw-checks');
+    expect(checks).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(3_000);
+    });
+    expect(screen.getByText('Only this ETH leaves the vault')).toBeOnTheScreen();
+    expect(screen.getByText('Goes to your own wallet')).toBeOnTheScreen();
+    expect(screen.getByText('Main')).toBeOnTheScreen();
+    expect(screen.getByText('Sam can stop it')).toBeOnTheScreen();
+    expect(screen.getByText(`Until ${formatWeekdayClock(quote.readyAt * 1000)}`)).toBeOnTheScreen();
+  });
+
+  it('keeps the hold off until the checks have landed, then lets it start the wait', async () => {
+    await toReview({ quote: { status: 'ready', quote } });
+    expect(screen.getByRole('button', { name: /Hold to start the wait/ })).toBeDisabled();
+    await act(() => {
+      jest.advanceTimersByTime(3_000);
+    });
+    expect(screen.getByRole('button', { name: /Hold to start the wait/ })).toBeEnabled();
+  });
+
+  it('has no release-now shortcut in the review', async () => {
+    await toReview({ quote: { status: 'ready', quote } });
+    expect(screen.queryByText('Release now with your guardian')).toBeNull();
   });
 
   it('error: a failed quote offers a retry', async () => {
@@ -179,12 +241,6 @@ describe('WithdrawView review', () => {
     expect(screen.getByText('scan here')).toBeOnTheScreen();
     expect(screen.getByText('Right away')).toBeOnTheScreen();
     expect(screen.queryByText(/Hold to/)).toBeNull();
-  });
-
-  it('offers to release now and goes back to waiting', async () => {
-    const { calls } = await toReview({ quote: { status: 'ready', quote } });
-    await fireEvent.press(screen.getByText('Release now with your guardian'));
-    expect(calls.quote).toHaveBeenLastCalledWith(eth, to, true);
   });
 
   it('a released withdrawal says it is sent', async () => {

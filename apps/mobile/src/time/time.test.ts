@@ -2,6 +2,8 @@ import {
   dayLabel,
   formatAbsolute,
   formatClock,
+  formatDayDate,
+  formatWeekdayClock,
   formatRelative,
   formatUpdated,
   groupByDay,
@@ -9,6 +11,19 @@ import {
 
 const local = (year: number, month: number, day: number, hour = 12, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).getTime();
+
+describe('formatDayDate', () => {
+  it('names the weekday, day and month, and never says today', () => {
+    expect(formatDayDate(local(2026, 12, 17, 21, 4))).toBe('Thu 17 Dec');
+    expect(formatDayDate(local(2026, 12, 8, 1))).toBe('Tue 8 Dec');
+  });
+});
+
+describe('formatWeekdayClock', () => {
+  it('gives the weekday and the clock for a moment within a week', () => {
+    expect(formatWeekdayClock(local(2026, 12, 17, 21, 4))).toBe('Thu 21:04');
+  });
+});
 
 describe('time formatting', () => {
   const now = local(2026, 12, 8, 14, 30);

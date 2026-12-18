@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Disclosure } from '../../components/Disclosure';
-import { DotMatrix } from '../../components/DotMatrix';
+import { CheckLine, type CheckMark as Mark } from '../../components/CheckLine';
 import { Spinner } from '../../components/Spinner';
 import { Enter } from '../../components/Enter';
 import { GuardianMark } from '../../components/GuardianMark';
@@ -21,7 +20,6 @@ import { TokenAvatar } from '../../components/TokenAvatar';
 import { useReducedMotion } from '../../components/useReducedMotion';
 import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
-import { slideIn } from '../../motion/rise';
 import type { CheckOutcome } from '../../send/checks';
 import type { NetworkFeeText } from '../../send/feeText';
 import { reasonText } from '../../signing/reasons';
@@ -87,57 +85,6 @@ function badgeLabel(view: ChecksView): string {
   if (view.kind === 'blocked') return sendCopy.checks.blockedTitle;
   if (view.kind === 'result' && view.outcome === 'safe') return sendCopy.checks.safe;
   return sendCopy.checks.caution;
-}
-
-type Mark = 'ok' | 'warn';
-
-const checkDotSize = 26;
-
-interface CheckLineProps {
-  label: string;
-  value: string;
-  mark: Mark;
-  /** The answer is known, so a screen reader hears it now. */
-  resolved: boolean;
-  /** The line has had its turn on screen: its dots have become a tick or a mark. */
-  landed: boolean;
-}
-
-/** A line of the checklist: dots that scan while it runs, then settle into a tick or a warning. */
-function CheckLine({ label, value, mark, resolved, landed }: CheckLineProps) {
-  const ink = !landed
-    ? theme.color.text.primary
-    : mark === 'ok'
-      ? theme.color.status.safe
-      : theme.color.status.warning;
-  return (
-    <View
-      style={styles.check}
-      accessible
-      accessibilityLabel={`${label}, ${resolved ? value : sendCopy.checks.checking}`}
-    >
-      <DotMatrix
-        pattern={!landed ? 'scan' : mark === 'ok' ? 'check' : 'bang'}
-        size={checkDotSize}
-        color={ink}
-        floor={0.15}
-      />
-      <AppText variant="callout" color={landed ? 'primary' : 'tertiary'} style={styles.checkLabel}>
-        {label}
-      </AppText>
-      {landed ? (
-        <Animated.View entering={slideIn}>
-          <AppText
-            variant="subhead"
-            color="secondary"
-            style={mark === 'warn' ? { color: theme.color.status.warning } : undefined}
-          >
-            {value}
-          </AppText>
-        </Animated.View>
-      ) : null}
-    </View>
-  );
 }
 
 function GasMark() {
@@ -330,6 +277,7 @@ export function ChecksStep({
             }
             mark={marks[0] ?? 'ok'}
             resolved={!scanning}
+            pendingLabel={sendCopy.checks.checking}
             landed={landed > 0}
           />
           <CheckLine
@@ -343,6 +291,7 @@ export function ChecksStep({
             }
             mark={marks[1] ?? 'ok'}
             resolved={!scanning}
+            pendingLabel={sendCopy.checks.checking}
             landed={landed > 1}
           />
           <CheckLine
@@ -354,6 +303,7 @@ export function ChecksStep({
             }
             mark={marks[2] ?? 'ok'}
             resolved={!scanning}
+            pendingLabel={sendCopy.checks.checking}
             landed={landed > 2}
           />
         </View>
@@ -436,13 +386,6 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space['1.5'],
   },
   recipient: { gap: theme.space['1'], paddingVertical: theme.space['2'] },
-  check: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: theme.space['3'],
-    minHeight: theme.size['touch-min-ios'],
-  },
-  checkLabel: { flex: 1 },
   gas: {
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-2'],
