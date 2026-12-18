@@ -1002,7 +1002,7 @@ final class SignerController: SecretHost, PhraseHost {
       converted = try BookSection.write(document, book: core.book.empty(), inserts: "")
     case let .record(json):
       // A throwaway list names the accounts this persona can use; every persona derives the same number of them.
-      let accounts = try open.walletAddresses(list: try open.walletListCreate(book: core.book.empty(), restored: nil).list)
+      let accounts = try open.ownerAccountAddresses()
       do {
         converted = try BookSection.write(
           document, book: try core.book.fromRecordJson(json, accounts: accounts), inserts: BookSection.inserts(document))

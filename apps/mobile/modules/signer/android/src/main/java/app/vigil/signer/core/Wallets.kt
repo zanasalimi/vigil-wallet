@@ -84,6 +84,12 @@ interface WalletSession {
 
   fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData
 
+  /** The addresses of accounts 0 to 63, which a legacy pairing record may name. */
+  fun ownerAccountAddresses(): List<String>
+
+  /** The first account a wallet can use: 1 while account 0 is kept for guarding. */
+  fun firstWalletIndex(): UInt
+
   /** Always eight addresses. */
   fun walletAddresses(list: ByteArray): List<String>
 

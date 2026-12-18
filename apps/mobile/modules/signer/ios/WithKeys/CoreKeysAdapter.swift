@@ -200,6 +200,8 @@ private final class AdapterSession: CoreSession {
     }
   }
 
+  func ownerAccountAddresses() throws -> [String] { try guardWallet { try session.ownerAccountAddresses() } }
+  func firstWalletIndex() throws -> UInt32 { try guardWallet { try session.firstWalletIndex() } }
   func walletAddresses(list: Data) throws -> [String] { try guardWallet { try session.walletAddresses(list: list) } }
 
   func walletAddDerived(list: Data, name: String) throws -> WalletChangeData {

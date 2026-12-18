@@ -147,6 +147,10 @@ private class FakeSession(
   override fun walletListCreate(book: ByteArray, restored: ByteArray?): WalletReconciledData = error("unused")
   override fun walletListReconcile(list: ByteArray, book: ByteArray): WalletReconciledData = error("unused")
   override fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData = error("unused")
+  override fun ownerAccountAddresses(): List<String> = error("unused")
+
+  override fun firstWalletIndex(): UInt = error("unused")
+
   override fun walletAddresses(list: ByteArray): List<String> = error("unused")
   override fun walletAddDerived(list: ByteArray, name: String): WalletChangeData = error("unused")
   override fun walletAddWatch(list: ByteArray, address: String, name: String): WalletChangeData = error("unused")

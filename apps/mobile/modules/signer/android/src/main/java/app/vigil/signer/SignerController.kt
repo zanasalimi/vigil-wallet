@@ -1080,8 +1080,7 @@ class SignerController(
         is BookSection.Stored.Book, BookSection.Stored.Unreadable -> null
         BookSection.Stored.Nothing -> BookSection.write(document, core.book.empty(), "")
         is BookSection.Stored.Record -> {
-          // A throwaway list names the accounts this persona can use; every persona derives the same number of them.
-          val accounts = open.walletAddresses(open.walletListCreate(core.book.empty(), null).list)
+          val accounts = open.ownerAccountAddresses()
           try {
             BookSection.write(document, core.book.fromRecordJson(stored.json, accounts), BookSection.inserts(document))
           } catch (unconverted: BookFailure) {

@@ -261,6 +261,10 @@ class UniffiKeyCore : KeyCore {
     override fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData =
       guardWallet { session.walletListAddOwner(list, index).let { WalletChangeSetData(it.list, it.added.map(FfiWalletEntry::toData)) } }
 
+    override fun ownerAccountAddresses(): List<String> = guardWallet { session.ownerAccountAddresses() }
+
+    override fun firstWalletIndex(): UInt = guardWallet { session.firstWalletIndex() }
+
     override fun walletAddresses(list: ByteArray): List<String> = guardWallet { session.walletAddresses(list) }
 
     override fun walletAddDerived(list: ByteArray, name: String): WalletChangeData =

@@ -118,7 +118,8 @@ class WalletBook(
   private fun useFallback() {
     loaded = null
     val created = session.walletListCreate(bookOrEmpty(), null)
-    val first = core.view(created.list).entries.first { it.kind is WalletKindData.Derived }
+    val firstIndex = session.firstWalletIndex()
+    val first = core.view(created.list).entries.first { it.kind is WalletKindData.Derived && it.kind.index == firstIndex }
     fallback = created.list to first
   }
 

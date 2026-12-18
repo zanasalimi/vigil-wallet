@@ -134,8 +134,9 @@ final class WalletBook {
     loaded = nil
     let created = try session.walletListCreate(book: bookOrEmpty(), restored: nil)
     let entries = try core.view(created.list).entries
+    let firstIndex = try session.firstWalletIndex()
     guard let first = entries.first(where: { entry in
-      if case .derived = entry.kind { return true }
+      if case let .derived(index) = entry.kind { return index == firstIndex }
       return false
     }) else { throw WalletFailure(code: .internal) }
     fallback = (created.list, first)

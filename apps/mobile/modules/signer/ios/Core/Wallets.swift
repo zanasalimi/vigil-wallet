@@ -89,6 +89,10 @@ protocol WalletSession: AnyObject {
   func walletListReconcile(list: Data, book: Data) throws -> WalletReconciledData
   func walletListAddOwner(list: Data, index: UInt32) throws -> WalletChangeSetData
   /// Always eight addresses.
+  /// The addresses of accounts 0 to 63, which a legacy pairing record may name.
+  func ownerAccountAddresses() throws -> [String]
+  /// The first account a wallet can use: 1 while account 0 is kept for guarding.
+  func firstWalletIndex() throws -> UInt32
   func walletAddresses(list: Data) throws -> [String]
   func walletAddDerived(list: Data, name: String) throws -> WalletChangeData
   func walletAddWatch(list: Data, address: String, name: String) throws -> WalletChangeData

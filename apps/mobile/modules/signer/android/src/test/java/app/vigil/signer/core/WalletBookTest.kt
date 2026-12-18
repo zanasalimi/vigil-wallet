@@ -66,6 +66,12 @@ private class FakeSession : WalletSession {
 
   override fun walletListAddOwner(list: ByteArray, index: UInt): WalletChangeSetData = WalletChangeSetData(list(4), emptyList())
 
+  override fun ownerAccountAddresses(): List<String> = List(64) { "owner$it" }
+
+  var firstIndex = 0u
+
+  override fun firstWalletIndex(): UInt = firstIndex
+
   override fun walletAddresses(list: ByteArray): List<String> = List(8) { "addr${list[0]}-$it" }
 
   override fun walletAddDerived(list: ByteArray, name: String): WalletChangeData {
@@ -149,6 +155,15 @@ class WalletBookTest {
     assertEquals(WalletFailureCode.Unreadable, assertThrows(WalletFailure::class.java) { book.rename(0u, "x") }.code)
     assertEquals(List(8) { "pad$it" }, book.addressesForRefresh())
     assertTrue(storage.writes.isEmpty())
+  }
+
+  @Test
+  fun `the signing wallet of an unreadable list is the first one the core allows`() {
+    session.created = WalletReconciledData(list(2), emptyList(), 0)
+    session.firstIndex = 1u
+    opened(BookSection.StoredWallets.Unreadable)
+    val result = book.result() as WalletsResult.Unreadable
+    assertEquals(1u, (result.first.entry.kind as WalletKindData.Derived).index)
   }
 
   @Test
