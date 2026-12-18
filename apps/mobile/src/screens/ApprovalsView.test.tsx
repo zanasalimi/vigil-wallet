@@ -334,6 +334,7 @@ describe('ApprovalsView empty, loading and error', () => {
     await render(<ApprovalsView {...props(networks)} />);
     expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
     expect(screen.getByText(approvalsCopy.partial.title)).toBeOnTheScreen();
+    expect(screen.getByText('Limited protection')).toBeOnTheScreen();
   });
 });
 

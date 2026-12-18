@@ -268,7 +268,9 @@ export function ApprovalsView({
           tone: failed.length > 0 ? 'warning' : 'safe',
           label:
             counted.length === 0
-              ? approvalsCopy.pill.watchingNone
+              ? failed.length > 0
+                ? protectionCopy.pill.limited
+                : approvalsCopy.pill.watchingNone
               : approvalsCopy.pill.watching(counted.length),
         };
 
@@ -421,7 +423,11 @@ export function ApprovalsView({
         <Banner
           variant="info"
           title={approvalsCopy.partial.title}
-          message={approvalsCopy.partial.body(joinNames(failed.map((chain) => chain.name)))}
+          message={approvalsCopy.partial.body(
+            failed.length > 2
+              ? `${String(failed.length)} networks`
+              : joinNames(failed.map((chain) => chain.name)),
+          )}
           actionLabel={approvalsCopy.tryAgain}
           onAction={() => {
             retryAll(failed.map((chain) => chain.chainId));
