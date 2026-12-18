@@ -13,7 +13,13 @@ jest.mock('../components/PullToRefresh', () => {
   const react = jest.requireActual<typeof import('react')>('react');
   const native = jest.requireActual<typeof import('react-native')>('react-native');
   return {
-    PullToRefresh: ({ onRefresh, children }: { onRefresh: () => void; children: unknown }) =>
+    PullToRefresh: ({
+      onRefresh,
+      children,
+    }: {
+      onRefresh: () => void;
+      children: import('react').ReactNode;
+    }) =>
       react.createElement(
         native.View,
         null,
