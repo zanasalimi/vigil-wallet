@@ -68,7 +68,7 @@ describe('executeLimit', () => {
     const { deps } = build(
       { kind: 'signed', rawTransaction: '0x02' },
       {
-        build: (_record, amount) => {
+        build: (_chain, _record, amount) => {
           asked.push(amount);
           return { to: token, data: '0x095ea7b3' };
         },
@@ -83,6 +83,11 @@ describe('executeLimit', () => {
     const { deps, signer, persona } = build({ kind: 'signed', rawTransaction: '0x02' });
     await executeLimit(deps, { ...input, amount: 500_000_000n });
     expect(signer.requests).toHaveLength(1);
+    // The sheet is shown the core's calldata untouched, exactly as a revoke is.
+    expect(signer.requests[0]?.unsignedTransaction).toContain('095ea7b3');
+    expect(signer.requests[0]?.unsignedTransaction.toLowerCase()).toContain(
+      token.slice(2).toLowerCase(),
+    );
     expect(persona.get().sent).toHaveLength(0);
     expect(persona.get().approvalLog[0]).toMatchObject({
       outcome: 'granted',

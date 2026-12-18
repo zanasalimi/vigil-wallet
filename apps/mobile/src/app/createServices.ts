@@ -13,7 +13,7 @@ import Constants from 'expo-constants';
 import { createBackend } from '../api/backend';
 import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
-import { coreRevokeBuilder } from '../approvals/coreRevoke';
+import { coreLimitBuilder, coreRevokeBuilder } from '../approvals/coreRevoke';
 import { supportedChains } from '../chains/chains';
 import { rpcUrlsByChain } from '../store/persona';
 import { createChainAccess } from '../rpc/access';
@@ -71,6 +71,7 @@ export function createBaseServices(
     access,
     signer,
     revokeBuilder: coreRevokeBuilder(),
+    limitBuilder: coreLimitBuilder(),
     vaultCore,
     vaultSigner: signer,
     randomSalt: randomSalt32,

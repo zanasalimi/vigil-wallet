@@ -9,7 +9,12 @@ export interface LimitBuilder {
    * The call that sets one ERC-20 allowance to `amount`, built by the core, so JavaScript never
    * assembles calldata. Null if the core refuses the target or the amount.
    */
-  build(record: RevokeInput['record'], amount: bigint): RevokeCallData | null;
+  build(
+    chainId: number,
+    record: RevokeInput['record'],
+    amount: bigint,
+    decimals: number | null,
+  ): RevokeCallData | null;
 }
 
 export interface LimitInput extends RevokeInput {
@@ -28,7 +33,7 @@ export type LimitDeps = RevokeDeps & { limit: LimitBuilder };
 export async function executeLimit(deps: LimitDeps, input: LimitInput): Promise<RevokeResult> {
   // A zero amount is a revoke, which has its own path and its own wording.
   if (input.amount <= 0n || input.record.standard !== 'erc20') return { kind: 'unavailable' };
-  const call = deps.limit.build(input.record, input.amount);
+  const call = deps.limit.build(input.chain.id, input.record, input.amount, input.decimals);
   if (call === null) return { kind: 'unavailable' };
   const { record } = input;
   const spender: Address = record.spender;

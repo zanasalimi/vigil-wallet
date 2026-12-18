@@ -2,6 +2,7 @@ import * as core from '@vigil/core-ffi';
 import { getAddress, toHex, type Address, type Hex } from 'viem';
 
 import { permit2 } from './confirm';
+import type { LimitBuilder } from './limit';
 import type { ApprovalRecord } from './types';
 
 export interface RevokeCallData {
@@ -17,6 +18,29 @@ export interface RevokeBuilder {
    * nonce Permit2 reports. Null for any other standard, and when the core refuses.
    */
   invalidatePermits(record: ApprovalRecord, currentNonce: bigint): RevokeCallData | null;
+}
+
+/**
+ * The same rule for a limited approval: the core builds approve(spender, amount) and refuses
+ * a zero amount, a broad one or a bad address, which here is null.
+ */
+export function coreLimitBuilder(): LimitBuilder {
+  return {
+    build(chainId, record, amount, decimals) {
+      try {
+        const call = core.limitApproveCall(
+          BigInt(chainId),
+          record.token,
+          record.spender,
+          amount.toString(),
+          decimals ?? undefined,
+        );
+        return { to: getAddress(call.to), data: toHex(new Uint8Array(call.data)) };
+      } catch {
+        return null;
+      }
+    },
+  };
 }
 
 /**

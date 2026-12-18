@@ -9,13 +9,14 @@ jest.mock('@vigil/core-ffi', () => {
     },
     revokeCall: jest.fn(),
     permit2InvalidateCall: jest.fn(),
+    limitApproveCall: jest.fn(),
   };
 });
 
-import { permit2InvalidateCall, revokeCall } from '@vigil/core-ffi';
+import { limitApproveCall, permit2InvalidateCall, revokeCall } from '@vigil/core-ffi';
 
 import { permit2 } from './confirm';
-import { coreRevokeBuilder } from './coreRevoke';
+import { coreLimitBuilder, coreRevokeBuilder } from './coreRevoke';
 import type { ApprovalRecord } from './types';
 
 const mockRevoke = jest.mocked(revokeCall);
@@ -102,5 +103,32 @@ describe('invalidatePermits', () => {
       throw new Error('refused');
     });
     expect(coreRevokeBuilder().invalidatePermits(permitRecord, 41n)).toBeNull();
+  });
+});
+
+describe('coreLimitBuilder', () => {
+  const mockLimit = jest.mocked(limitApproveCall);
+
+  beforeEach(() => {
+    mockLimit.mockReset();
+    mockLimit.mockReturnValue({ to: token, data: new Uint8Array([0x09, 0x5e]).buffer });
+  });
+
+  it('asks the core for the exact amount as a decimal string, with the decimals', () => {
+    const call = coreLimitBuilder().build(1, record, 500_000_000n, 6);
+    expect(mockLimit).toHaveBeenCalledWith(1n, token, spender, '500000000', 6);
+    expect(call).toEqual({ to: token, data: '0x095e' });
+  });
+
+  it('leaves the decimals out when they are unknown', () => {
+    coreLimitBuilder().build(1, record, 5n, null);
+    expect(mockLimit).toHaveBeenCalledWith(1n, token, spender, '5', undefined);
+  });
+
+  it('is null when the core refuses, so the card says it could not', () => {
+    mockLimit.mockImplementation(() => {
+      throw new Error('malformed');
+    });
+    expect(coreLimitBuilder().build(1, record, 0n, 6)).toBeNull();
   });
 });
