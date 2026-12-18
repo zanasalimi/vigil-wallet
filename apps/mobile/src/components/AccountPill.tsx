@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useEffect } from 'react';
 import { Pressable, StyleSheet, type HostInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
@@ -30,7 +30,10 @@ export const AccountPill = forwardRef<HostInstance, AccountPillProps>(function A
 ) {
   const physics = usePressPhysics();
   const turn = useSharedValue(expanded ? 1 : 0);
-  turn.value = settle(expanded ? 1 : 0, 'smooth');
+  // Written after render: Reanimated forbids touching a shared value while React renders.
+  useEffect(() => {
+    turn.value = settle(expanded ? 1 : 0, 'smooth');
+  }, [expanded, turn]);
   const chevron = useAnimatedStyle(() => ({
     transform: [{ rotate: `${String(turn.value * 180)}deg` }],
   }));

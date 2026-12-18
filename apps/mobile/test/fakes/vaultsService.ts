@@ -15,6 +15,7 @@ export function vaultSummary(overrides: Partial<VaultSummary> = {}): VaultSummar
     role: 'owner',
     name: 'My vault',
     peerName: 'Sam',
+    peerAddress: '0x8F3a91C2d1000000000000000000000000000001',
     status: 'quiet',
     queue: [],
     delayHours: 48,

@@ -87,6 +87,8 @@ export interface VaultSummary {
   name: string;
   /** The other person: the guardian for an owner, the owner for a guardian. */
   peerName: string;
+  /** The other phone's address, for its identicon. Public, never a secret. */
+  peerAddress: string;
   status: VaultStatus;
   queue: readonly QueuedWithdrawal[];
   delayHours: number;

@@ -286,8 +286,11 @@ function ListRow({
         ? {
             subtitle: text.networkLine(network.name),
             balance: `${formatTokenFixed(vault.balance, network.decimals)} ${network.symbol}`,
-            ...(vault.status === 'waiting'
-              ? { guardian: text.dashboard.list.guardedBy(vault.peerName) }
+            ...(vault.status !== 'no-guardian'
+              ? {
+                  guardian: text.dashboard.list.guardedBy(vault.peerName),
+                  guardianAddress: vault.peerAddress,
+                }
               : {}),
             ...(vault.status === 'no-guardian' && onAddGuardian !== undefined
               ? {

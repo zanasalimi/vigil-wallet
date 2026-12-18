@@ -4,9 +4,10 @@ import { componentCopy } from '../copy/components';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { Button } from './Button';
+import { Identicon } from './Identicon';
 import { Icon, type IconName } from './Icon';
 import { haptic } from './haptics';
-import { minTouchTarget } from './metrics';
+import { identiconSmall, minTouchTarget } from './metrics';
 import { RoleChip, type VaultRole } from './RoleChip';
 import { Skeleton } from './Skeleton';
 import { displayVaultName, vaultSpoken } from './vaultName';
@@ -29,6 +30,8 @@ export interface VaultRowCardProps {
   balance?: string;
   /** Owner card: who guards it, kept on the left while `status` carries the attention on the right. */
   guardian?: string;
+  /** Owner card: the guardian's address, drawn as its identicon beside the name. */
+  guardianAddress?: string;
   /** Owner card: a button on the right of the footer, such as adding a guardian. */
   action?: { label: string; onPress: () => void };
   /** Requests waiting for this phone. */
@@ -48,6 +51,7 @@ export function VaultRowCard({
   subtitle,
   balance,
   guardian,
+  guardianAddress,
   action,
   waiting = 0,
   state = 'default',
@@ -120,15 +124,19 @@ export function VaultRowCard({
           {balance}
         </AppText>
         <View style={styles.footer}>
-          <Icon
-            name={guardian === undefined ? statusIcon : 'shieldCheck'}
-            size={theme.size['icon-sm']}
-            color={
-              attention && guardian === undefined
-                ? theme.color.status.warning
-                : theme.color.text.secondary
-            }
-          />
+          {guardian !== undefined && guardianAddress !== undefined ? (
+            <Identicon address={guardianAddress} size={identiconSmall} />
+          ) : (
+            <Icon
+              name={guardian === undefined ? statusIcon : 'shieldCheck'}
+              size={theme.size['icon-sm']}
+              color={
+                attention && guardian === undefined
+                  ? theme.color.status.warning
+                  : theme.color.text.secondary
+              }
+            />
+          )}
           <AppText
             variant="callout"
             style={styles.main}
@@ -137,7 +145,7 @@ export function VaultRowCard({
           >
             {guardian ?? status}
           </AppText>
-          {guardian !== undefined ? (
+          {guardian !== undefined && attention ? (
             <AppText variant="callout" weight="600" style={styles.warn}>
               {status}
             </AppText>

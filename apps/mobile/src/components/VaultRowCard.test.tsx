@@ -36,8 +36,15 @@ describe('VaultRowCard owner card', () => {
 
   it('keeps the guardian on the left and the waiting time on the right', async () => {
     await render(
-      <VaultRowCard {...owner} guardian="Guarded by Sam" status="1 waiting · 31h left" />,
+      <VaultRowCard
+        {...owner}
+        guardian="Guarded by Sam"
+        guardianAddress="0x8F3a91C2d1000000000000000000000000000001"
+        status="1 waiting · 31h left"
+        statusIcon="timer"
+      />,
     );
+    expect(screen.getByTestId('identicon', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByText('Guarded by Sam')).toBeOnTheScreen();
     expect(screen.getByText('1 waiting · 31h left')).toBeOnTheScreen();
   });

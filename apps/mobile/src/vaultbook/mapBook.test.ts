@@ -52,6 +52,7 @@ describe('summarizeBook', () => {
     const { owned, guarded } = summarizeBook(view, new Map());
     expect(owned.map((v) => v.name)).toEqual(['Savings']);
     expect(owned[0]?.peerName).toBe('Pixel');
+    expect(owned[0]?.peerAddress).toBe('0xbbbb');
     expect(guarded.map((v) => v.name)).toEqual(["Ana's vault"]);
     expect(guarded[0]?.peerName).toBe('Ana');
     expect(guarded[0]?.role).toBe('guardian');

@@ -63,6 +63,7 @@ export function summarizeBook(
       role: vault.role,
       name,
       peerName,
+      peerAddress: pairing.peer,
       status: statusOf(vault, reading),
       queue: reading?.queue ?? [],
       delayHours: Number(pairing.cooldownSecs / secondsPerHour),
