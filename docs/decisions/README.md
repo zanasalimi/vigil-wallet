@@ -34,6 +34,7 @@ supersedes the old one.
 | [0026](0026-app-lock-and-privacy-cover.md) | App lock and privacy cover | Proposed |
 | [0027](0027-native-tokens-and-copy-from-one-source.md) | Native tokens and copy generated from one source | Proposed |
 | [0028](0028-password-unlock.md) | Password unlock, native entry and the second password | Proposed |
+| [0030](0030-move-vault-ownership-to-a-new-phone.md) | Moving vault ownership to a new phone | Proposed |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.
