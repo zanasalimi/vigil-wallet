@@ -1,5 +1,5 @@
 import type { ManagerUi, ReviewResult } from '../manager';
-import { lockNoticeCopy, toastCopy } from '../copy';
+import { approvedCopy, lockNoticeCopy, toastCopy } from '../copy';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import type { RefusalInfo, WatchAssetPrompt } from '../requests';
 
@@ -15,12 +15,24 @@ export type DappPrompt =
   | { kind: 'refusal'; info: RefusalInfo; answer: () => void }
   | { kind: 'watch'; prompt: WatchAssetPrompt; answer: (choice: 'add' | 'cancel') => void };
 
+/** The capsule that closes a granted approval: who, how much, and that it is done. */
+export interface DoneIsland {
+  caption: string;
+  message: string;
+  trailing: string;
+  /** The checked address, for the site's logo tile. */
+  domain: string;
+}
+
 export interface DappBus {
   ui: ManagerUi;
   /** The card on screen, or null. Later ones wait their turn. */
   current(): DappPrompt | null;
   /** The toast text on screen, or null. */
   toast(): string | null;
+  /** The done island on screen, or null. */
+  island(): DoneIsland | null;
+  clearIsland(): void;
   /** Shows a plain message in the toast, for what did not come from the manager. */
   notify(message: string): void;
   clearToast(): void;
@@ -43,6 +55,7 @@ export function createDappBus(): DappBus {
   const queue: { prompt: DappPrompt; cancel: () => void }[] = [];
   const listeners = new Set<() => void>();
   let toastText: string | null = null;
+  let island: DoneIsland | null = null;
   let held: { persona: string | null; text: string } | null = null;
   let unlocked: string | null = null;
   // Set by a lock, cleared by the next unlock; late toasts from withdrawn requests are dropped.
@@ -119,6 +132,16 @@ export function createDappBus(): DappBus {
       declinedOnLock(domains, unnamed = 0) {
         held = { persona: unlocked, text: lockNoticeCopy(domains, unnamed) };
       },
+      approved({ domain, amount }) {
+        if (locked) return;
+        island = {
+          caption: approvedCopy.caption,
+          message: approvedCopy.detail(domain, amount),
+          trailing: approvedCopy.done,
+          domain,
+        };
+        changed();
+      },
       toast(code, domain, detail) {
         if (locked) return;
         toastText = toastCopy(code, domain, detail);
@@ -127,6 +150,11 @@ export function createDappBus(): DappBus {
     },
     current: () => queue[0]?.prompt ?? null,
     toast: () => toastText,
+    island: () => island,
+    clearIsland() {
+      island = null;
+      changed();
+    },
     notify(message) {
       toastText = message;
       changed();
@@ -147,6 +175,7 @@ export function createDappBus(): DappBus {
     cancelAll() {
       locked = true;
       toastText = null;
+      island = null;
       changed();
       [...queue].forEach((entry) => {
         entry.cancel();

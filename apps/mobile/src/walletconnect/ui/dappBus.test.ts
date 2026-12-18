@@ -59,6 +59,28 @@ describe('dapp prompt bus', () => {
     await expect(done).resolves.toBeUndefined();
   });
 
+  it('keeps a done island apart from the toast, and a lock withdraws it', () => {
+    const bus = createDappBus();
+    bus.ui.approved?.({ domain: 'app.uniswap.org', amount: 'up to 100 USDC' });
+    expect(bus.island()).toEqual({
+      caption: 'Approved',
+      message: 'app.uniswap.org · up to 100 USDC',
+      trailing: 'Done',
+      domain: 'app.uniswap.org',
+    });
+    expect(bus.toast()).toBeNull();
+    bus.cancelAll();
+    expect(bus.island()).toBeNull();
+    bus.ui.approved?.({ domain: 'app.uniswap.org', amount: null });
+    expect(bus.island()).toBeNull();
+  });
+
+  it('names only the site when the amount is not known', () => {
+    const bus = createDappBus();
+    bus.ui.approved?.({ domain: 'app.uniswap.org', amount: null });
+    expect(bus.island()?.message).toBe('app.uniswap.org');
+  });
+
   it('keeps the latest toast until it is cleared', () => {
     const bus = createDappBus();
     const seen: (string | null)[] = [];

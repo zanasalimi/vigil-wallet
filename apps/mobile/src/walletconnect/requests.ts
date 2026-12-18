@@ -11,6 +11,8 @@ import {
 } from './chains';
 import type { PhishingList } from './phishing';
 import { routeMethod, rpcCodes } from './methods';
+import { formatTokenDetail } from '../money/amount';
+import { approvedCopy } from './copy';
 import { sanitizeDappText } from './sanitize';
 
 export interface SessionRequest {
@@ -117,6 +119,8 @@ export interface RequestPresenter {
   showRefusal(info: RefusalInfo): Promise<void>;
   confirmWatchAsset(prompt: WatchAssetPrompt): Promise<'add' | 'cancel'>;
   toast(code: ToastCode, domain: string, detail?: string): void;
+  /** An approval the app asked for was granted; `amount` reads "up to 100 USDC" when it is known. */
+  approved?(info: { domain: string; amount: string | null }): void;
 }
 
 /** What `wallet_watchAsset` needs from the wallet's token data. */
@@ -162,6 +166,15 @@ const maxSeenIds = 1_000;
 const maxMessageChars = 100_000;
 // The core refuses larger typed data; saying so here spares it the bytes.
 const maxTypedDataBytes = 65_536;
+/** The grant as the done island words it, or null when the token is not one Vigil can name. */
+function approvedAmount(note: ApprovalNote): string | null {
+  if (note.symbol === null || note.decimals === null) return null;
+  const symbol = sanitizeDappText(note.symbol, 12);
+  return note.limited
+    ? approvedCopy.upTo(formatTokenDetail(note.amount, note.decimals), symbol)
+    : approvedCopy.noLimit(symbol);
+}
+
 const maxSymbolChars = 32;
 const maxTokenNameChars = 40;
 
@@ -718,13 +731,15 @@ export class RequestCoordinator {
       transaction,
       signal,
       onSheet: this.handOvers.get(signal) ?? noop,
-      ...(this.deps.onApproval === undefined
-        ? {}
-        : {
-            onApproval: (note: ApprovalNote) => {
-              this.deps.onApproval?.(session.account, note);
-            },
-          }),
+      onApproval: (note: ApprovalNote) => {
+        this.deps.onApproval?.(session.account, note);
+        if (note.outcome === 'granted') {
+          this.deps.presenter.approved?.({
+            domain: session.domain,
+            amount: approvedAmount(note),
+          });
+        }
+      },
     });
     return this.answer(request, session, outcome, signal);
   }

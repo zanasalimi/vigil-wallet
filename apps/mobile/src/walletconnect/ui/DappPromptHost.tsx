@@ -4,6 +4,7 @@ import { Toast } from '../../components/Toast';
 import { useStore } from '../../store/store';
 import { useWallet } from '../../wallet/context';
 import type { DappBus } from './dappBus';
+import { DappLogo } from './DappLogo';
 import { ConnectSheet } from './ConnectSheet';
 import { RefusalSheet } from './RefusalSheet';
 import { WatchAssetSheet } from './WatchAssetSheet';
@@ -20,9 +21,25 @@ export function DappPromptHost({ bus, offline = false }: { bus: DappBus; offline
     () => bus.toast(),
     () => bus.toast(),
   );
+  const island = useSyncExternalStore(
+    (listener) => bus.subscribe(listener),
+    () => bus.island(),
+    () => bus.island(),
+  );
   return (
     <>
       {current === null ? null : <Card prompt={current} offline={offline} />}
+      <Toast
+        visible={island !== null}
+        kind="success"
+        message={island?.message ?? ''}
+        caption={island?.caption ?? ''}
+        trailing={island?.trailing ?? ''}
+        logo={island === null ? null : <DappLogo host={island.domain} size="row" />}
+        onDismiss={() => {
+          bus.clearIsland();
+        }}
+      />
       <Toast
         visible={toast !== null}
         message={toast ?? ''}

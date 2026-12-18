@@ -260,9 +260,37 @@ describe('eth_sendTransaction', () => {
         transaction: tx,
         signal: expect.any(AbortSignal) as AbortSignal,
         onSheet: expect.any(Function) as () => void,
+        onApproval: expect.any(Function) as () => void,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
+  });
+
+  it('closes a granted approval with the done island, and says nothing for a block', async () => {
+    const h = new Harness();
+    const shown: { domain: string; amount: string | null }[] = [];
+    h.presenter.approved = (info) => {
+      shown.push(info);
+    };
+    const note = {
+      chainId: 11155111,
+      token: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      spender: '0x0000000000000000000000000000000000000001',
+      symbol: 'USDC',
+      decimals: 6,
+      hash: '0xhash',
+    } as const;
+    h.signing.sendTransaction = (input) => {
+      input.onApproval?.({ ...note, outcome: 'granted', amount: 100_000_000n, limited: true });
+      input.onApproval?.({ ...note, outcome: 'granted', amount: 2n ** 256n - 1n, limited: false });
+      input.onApproval?.({ ...note, outcome: 'blocked', amount: 1n, limited: true, hash: null });
+      return h.signingOutcome;
+    };
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(shown).toEqual([
+      { domain: 'app.example.org', amount: 'up to 100 USDC' },
+      { domain: 'app.example.org', amount: 'no limit on USDC' },
+    ]);
   });
 
   it('answers 4001 when the user rejects', async () => {

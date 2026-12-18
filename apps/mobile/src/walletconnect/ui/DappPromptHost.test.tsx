@@ -101,6 +101,17 @@ describe('dapp prompt host', () => {
     expect(await choice).toBe('add');
   });
 
+  it('shows the done island with who and how much', async () => {
+    const bus = createDappBus();
+    await render(<DappPromptHost bus={bus} />);
+    await act(() => {
+      bus.ui.approved?.({ domain: 'app.uniswap.org', amount: 'up to 100 USDC' });
+    });
+    expect(screen.getByText('app.uniswap.org · up to 100 USDC')).toBeTruthy();
+    expect(screen.getByText('Approved')).toBeTruthy();
+    expect(screen.getByText('Done')).toBeTruthy();
+  });
+
   it('shows the toast and clears it when it ends', async () => {
     const bus = createDappBus();
     await render(<DappPromptHost bus={bus} />);

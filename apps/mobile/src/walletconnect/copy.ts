@@ -200,6 +200,16 @@ export function refusalCopy(code: RefusalCode, domain: string, chainId?: number)
   }
 }
 
+/** The island that closes a granted approval, as the kit words it. */
+export const approvedCopy = {
+  caption: 'Approved',
+  done: 'Done',
+  detail: (domain: string, amount: string | null) =>
+    amount === null ? domain : `${domain} · ${amount}`,
+  upTo: (amount: string, symbol: string) => `up to ${amount} ${symbol}`,
+  noLimit: (symbol: string) => `no limit on ${symbol}`,
+} as const;
+
 export function toastCopy(code: ToastCode, domain: string, detail?: string): string {
   switch (code) {
     case 'session_connected':
