@@ -33,8 +33,7 @@ async function toPassword(parts: ReturnType<typeof setup>): Promise<void> {
 
 async function toOpenWallet(parts: ReturnType<typeof setup>): Promise<void> {
   await toPassword(parts);
-  await parts.onboarding.passwordResult('set', outcome('done'));
-  await parts.onboarding.passwordResult('confirm', outcome('done'));
+  await parts.onboarding.passwordResult(outcome('done'));
 }
 
 describe('onboarding, entry', () => {
@@ -90,24 +89,22 @@ describe('onboarding, create', () => {
 });
 
 describe('onboarding, password', () => {
-  it('moves to the repeat step after the first entry', async () => {
-    const parts = setup();
-    await toPassword(parts);
-    await parts.onboarding.passwordResult('set', outcome('done'));
-    expect(state(parts.onboarding).step).toBe('password-repeat');
-  });
+  it.each(['weak', 'different_required', 'mismatch'] as const)(
+    'leaves a %s pair to the field and stays on the step',
+    async (raw) => {
+      const parts = setup();
+      await toPassword(parts);
+      await parts.onboarding.passwordResult(outcome(raw));
+      expect(state(parts.onboarding)).toMatchObject({ step: 'password', passwordProblem: null });
+    },
+  );
 
-  it.each([
-    ['weak', 'refused'],
-    ['different_required', 'refused'],
-    ['mismatch', 'mismatch'],
-    ['failed', 'failed'],
-  ] as const)('shows %s as %s and counts it so the field shakes again', async (raw, problem) => {
+  it('says a failure to save and counts it so the line is announced again', async () => {
     const parts = setup();
     await toPassword(parts);
-    await parts.onboarding.passwordResult('set', outcome(raw));
-    await parts.onboarding.passwordResult('set', outcome(raw));
-    expect(state(parts.onboarding)).toMatchObject({ passwordProblem: problem, problemCount: 2 });
+    await parts.onboarding.passwordResult(outcome('failed'));
+    await parts.onboarding.passwordResult(outcome('failed'));
+    expect(state(parts.onboarding)).toMatchObject({ passwordProblem: 'failed', problemCount: 2 });
     expect(state(parts.onboarding).step).toBe('password');
   });
 
@@ -243,8 +240,7 @@ describe('onboarding, import', () => {
     parts.onboarding.chooseSource('phrase');
     await parts.onboarding.enterPhrase();
     expect(state(parts.onboarding).step).toBe('password');
-    await parts.onboarding.passwordResult('set', outcome('done'));
-    await parts.onboarding.passwordResult('confirm', outcome('done'));
+    await parts.onboarding.passwordResult(outcome('done'));
     parts.onboarding.skipBiometrics();
     expect(state(parts.onboarding).step).toBe('done');
     expect(parts.onboarding.outcome()).toEqual({

@@ -51,8 +51,6 @@ async function throughPassword() {
   await press('create');
   await screen.findByTestId('step-password');
   await answer('done');
-  await screen.findByTestId('step-password-repeat');
-  await answer('done');
 }
 
 beforeEach(() => {
@@ -158,7 +156,7 @@ describe('S14 to S16 create', () => {
     await renderFlow(vault);
     await press('create');
     expect(await screen.findByTestId('step-password')).toBeOnTheScreen();
-    expect(secretFieldHarness.latest().purpose).toBe('set');
+    expect(secretFieldHarness.latest()).toMatchObject({ purpose: 'set', repeat: true });
     expect(vault.calls[0]).toBe('generateSeed');
   });
 
@@ -174,7 +172,7 @@ describe('S14 to S16 create', () => {
     expect(openSettings).toHaveBeenCalled();
   });
 
-  it('repeats the password with the confirm purpose, then opens the wallet', async () => {
+  it('takes the password and its repeat on one page, then opens the wallet', async () => {
     const vault = fakeVault({ exists: false });
     await renderFlow(vault);
     await throughPassword();
@@ -182,17 +180,21 @@ describe('S14 to S16 create', () => {
     expect(vault.calls).toContain('provision');
   });
 
-  it.each([
-    ['weak', copy.onboarding.passwordRefused],
-    ['mismatch', copy.onboarding.passwordMismatch],
-    ['failed', copy.onboarding.passwordFailed],
-  ] as const)('shows %s in words under the field', async (outcome, message) => {
+  it('says a failure to save in words under the field', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    await press('create');
+    await screen.findByTestId('step-password');
+    await answer('failed');
+    expect(await screen.findByText(copy.onboarding.passwordFailed)).toBeOnTheScreen();
+    expect(screen.getByTestId('step-password')).toBeOnTheScreen();
+  });
+
+  it.each(['weak', 'mismatch'] as const)('leaves a %s pair to the field', async (outcome) => {
     await renderFlow(fakeVault({ exists: false }));
     await press('create');
     await screen.findByTestId('step-password');
     await answer(outcome);
-    expect(await screen.findByText(message)).toBeOnTheScreen();
-    expect(screen.getByTestId('step-password')).toBeOnTheScreen();
+    expect(screen.queryByTestId('password-problem')).not.toBeOnTheScreen();
   });
 
   it('never hands the password to JavaScript: only the outcome crosses', async () => {

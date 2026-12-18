@@ -20,7 +20,6 @@ export type OnboardingStep =
   | 'no-lock'
   | 'making'
   | 'password'
-  | 'password-repeat'
   | 'securing'
   | 'biometrics'
   | 'backup'
@@ -30,7 +29,7 @@ export type OnboardingStep =
   | 'failed';
 
 /** What the password step shows under the field after the native field answered. */
-export type PasswordProblem = 'refused' | 'mismatch' | 'failed' | null;
+export type PasswordProblem = 'failed' | null;
 
 export interface OnboardingState {
   step: OnboardingStep;
@@ -86,8 +85,8 @@ export interface Onboarding {
   /** Opens the native word picker, then carries on to the password. */
   enterPhrase(): Promise<void>;
   restoreFile(): Promise<void>;
-  /** The native password field answered the first or the repeated entry. */
-  passwordResult(entry: 'set' | 'confirm', result: SecretOutcome): Promise<void>;
+  /** The native password field answered: it has taken the password and its repeat, or it did not. */
+  passwordResult(result: SecretOutcome): Promise<void>;
   turnOnBiometrics(): Promise<void>;
   skipBiometrics(): void;
   chooseBackup(choice: 'phrase' | 'file'): Promise<void>;
@@ -280,23 +279,18 @@ export function createOnboarding({ vault, sleep, nowMs }: OnboardingDeps): Onboa
       isProvisioned = true;
       go(afterSecuring());
     },
-    async passwordResult(entry, result) {
+    async passwordResult(result) {
       const { outcome } = result;
       if (outcome === 'done') {
         patch({ passwordProblem: null });
-        if (entry === 'set') go('password-repeat');
-        else await provision();
+        await provision();
         return;
       }
-      const problem: PasswordProblem =
-        outcome === 'weak' || outcome === 'different_required'
-          ? 'refused'
-          : outcome === 'mismatch'
-            ? 'mismatch'
-            : 'failed';
+      // A refused or different pair is worded by the field itself; only a failure to save is said here.
+      if (outcome === 'weak' || outcome === 'different_required' || outcome === 'mismatch') return;
       state.set((current) => ({
         ...current,
-        passwordProblem: problem,
+        passwordProblem: 'failed',
         problemCount: current.problemCount + 1,
       }));
     },

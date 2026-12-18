@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
 import { liveRegion } from '../components/a11y';
@@ -11,10 +10,8 @@ import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
 import { Icon } from '../components/Icon';
-import { settle } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
 import { slowOpTimeouts } from '../components/slowOp';
-import { useReducedMotion } from '../components/useReducedMotion';
 import { useSlowOp } from '../components/useSlowOp';
 import { onboardingCopy } from '../copy/onboarding';
 import { useSecureScreen } from '../shell/useSecureScreen';
@@ -95,75 +92,42 @@ export function MakingStep({ restoring, done, securing = false, onTimeout }: Mak
 
 export interface PasswordStepProps {
   vault: Pick<Vault, 'setScreenSecure'>;
-  /** First entry or the repeat; the native field takes a different purpose for each. */
-  entry: 'set' | 'confirm';
   problem: PasswordProblem;
-  /** Changes each time a problem is reported, so the field shakes again. */
-  problemCount: number;
   onResult: (result: SecretOutcome) => void;
-  onBack: () => void;
   onClose: () => void;
 }
 
 /**
- * The password is typed in the native field, which draws the rules and the strength meter and
- * reports only an outcome. This screen asks for it twice and says in words what went wrong.
+ * The password and its repeat are typed in one native field, which draws the rules, the strength
+ * meter and the mismatch itself and reports only an outcome. This screen words a failure to save.
  */
-export function PasswordStep({
-  vault,
-  entry,
-  problem,
-  problemCount,
-  onResult,
-  onBack,
-  onClose,
-}: PasswordStepProps) {
+export function PasswordStep({ vault, problem, onResult, onClose }: PasswordStepProps) {
   useSecureScreen(vault);
   const text = onboardingCopy;
-  const reduced = useReducedMotion();
-  const shake = useSharedValue(0);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
-  useEffect(() => {
-    if (problem === null || problemCount === 0) return;
-    haptic('error');
-    if (reduced) return;
-    shake.value = shakeKick;
-    shake.value = settle(0, 'shake-field');
-  }, [problemCount]);
-
-  const message =
-    problem === 'refused'
-      ? text.passwordRefused
-      : problem === 'mismatch'
-        ? text.passwordMismatch
-        : problem === 'failed'
-          ? text.passwordFailed
-          : null;
+  const ios = Platform.OS === 'ios';
 
   return (
     <StepLayout
-      testID={entry === 'set' ? 'step-password' : 'step-password-repeat'}
-      title={entry === 'set' ? text.passwordTitle : text.passwordRepeatTitle}
-      body={entry === 'set' ? text.passwordBody : text.passwordRepeatBody}
+      testID="step-password"
+      title={text.passwordTitle}
+      body={text.passwordBody(ios ? 'Face ID' : 'your fingerprint')}
       progress={{ step: 1, of: stepsOfSetup }}
-      {...(entry === 'set' ? {} : { onBack })}
       onClose={onClose}
     >
-      <Animated.View style={style}>
-        <VigilSecretField
-          purpose={entry === 'set' ? 'set' : 'confirm_set'}
-          submitLabel={entry === 'set' ? 'next' : 'continue'}
-          style={styles.field}
-          onResult={onResult}
-        />
-      </Animated.View>
-      {message === null ? null : (
+      <VigilSecretField
+        purpose="set"
+        submitLabel="continue"
+        repeat
+        style={styles.field}
+        onResult={onResult}
+      />
+      {problem === null ? null : (
         <View style={styles.problem} {...liveRegion('assertive')}>
           <Icon name="alert" size={theme.size['icon-sm']} color={theme.color.status.danger} />
           <AppText variant="callout" style={styles.problemText} testID="password-problem">
-            {message}
+            {text.passwordFailed}
           </AppText>
-          <Announce message={message} />
+          <Announce message={text.passwordFailed} />
         </View>
       )}
     </StepLayout>
@@ -172,7 +136,6 @@ export function PasswordStep({
 
 /** The bar above setup counts the password, the biometrics offer and the backup. */
 export const stepsOfSetup = 3;
-const shakeKick = 14;
 
 export interface BiometricsStepProps {
   kind: 'face' | 'touch' | 'fingerprint' | 'generic';

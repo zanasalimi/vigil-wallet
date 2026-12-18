@@ -66,9 +66,6 @@ export function OnboardingFlow({
         case 'file':
           onboarding.goTo('source');
           return true;
-        case 'password-repeat':
-          onboarding.goTo('password');
-          return true;
         case 'making':
         case 'password':
         case 'securing':
@@ -218,19 +215,12 @@ export function OnboardingFlow({
           />
         );
       case 'password':
-      case 'password-repeat':
         return (
           <PasswordStep
-            key={step}
             vault={vault}
-            entry={step === 'password' ? 'set' : 'confirm'}
             problem={state.passwordProblem}
-            problemCount={state.problemCount}
             onResult={(result) => {
-              void onboarding.passwordResult(step === 'password' ? 'set' : 'confirm', result);
-            }}
-            onBack={() => {
-              onboarding.goTo('password');
+              void onboarding.passwordResult(result);
             }}
             onClose={() => {
               onboarding.requestLeave();

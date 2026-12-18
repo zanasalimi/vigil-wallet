@@ -65,11 +65,8 @@ export const onboardingCopy = {
   makingAnnounce: 'Making your keys',
 
   passwordTitle: 'Create a password',
-  passwordBody: "You'll use it to open Vigil. Vigil can't reset it, so keep it somewhere safe.",
-  passwordRepeatTitle: 'Repeat your password',
-  passwordRepeatBody: 'Type the same password again.',
-  passwordRefused: 'Choose a different password.',
-  passwordMismatch: "Those passwords don't match.",
+  passwordBody: (unlock: string) =>
+    `For when ${unlock} can't be used, and after the phone restarts. Nobody can reset it, including us.`,
   passwordFailed: "Couldn't save your password. Try again.",
   passwordSecuring: 'Securing your wallet...',
   passwordSecuringStuck: 'Securing is taking longer than usual.',
