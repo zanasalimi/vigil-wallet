@@ -146,9 +146,36 @@ describe('ConnectSheet caution', () => {
       ),
     ).toBeOnTheScreen();
   });
+
+  it('puts the imitated name in a red chip and still asks for a hold', async () => {
+    const lookalike = proposal({
+      proposer: { name: 'Uniswap', url: 'https://uniswaap.org' },
+      verify: { validation: 'VALID', origin: 'https://uniswaap.org', isScam: false },
+    });
+    await render(setup(lookalike).view);
+    expect(screen.getByLabelText('Risk: Copies Uniswap · phishing')).toBeOnTheScreen();
+    expect(screen.getByTestId('wc-connect-anyway')).toBeOnTheScreen();
+  });
 });
 
 describe('ConnectSheet blocked', () => {
+  it('says plainly when the app wants a network Vigil does not support', async () => {
+    const zk = proposal({
+      requiredNamespaces: {
+        eip155: { chains: ['eip155:324'], methods: ['personal_sign'], events: [] },
+      },
+    });
+    const { view, handlers } = setup(zk);
+    await render(view);
+    expect(screen.getByText("example.org wants a network Vigil doesn't support")).toBeOnTheScreen();
+    expect(
+      screen.getByText('It asked for zkSync Era. Nothing was connected and nothing was shared.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('wc-connect')).toBeNull();
+    await fireEvent.press(screen.getByText('OK'));
+    expect(handlers.onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('says the app is flagged and offers only Cancel for a phishing-list hit', async () => {
     const { view, handlers } = setup(proposal(), ['example.org']);
     await render(view);

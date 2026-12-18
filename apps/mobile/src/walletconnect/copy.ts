@@ -279,9 +279,12 @@ export const appsCopy = {
   disconnecting: 'Disconnecting...',
   disconnectingStuck: 'Still disconnecting. Nothing else about the app changed.',
   keepWaiting: 'Keep waiting',
-  decline: 'Decline',
-  waiting: 'Waiting for the network...',
-  waitingStuck: 'The network is taking longer than usual. Nothing has been signed.',
+  decline: 'Cancel',
+  waiting: (network: string | null) =>
+    `Waiting for ${network ?? 'the network'} to answer. Nothing has been signed.`,
+  waitingSlow: (network: string | null) =>
+    `${network ?? 'The network'} is taking longer than usual`,
+  waitingStuck: 'Nothing has been signed. Keep waiting, try again, or cancel.',
   all: {
     title: 'Disconnect all apps?',
     body: "They won't see your address or send requests until you connect again.",
@@ -303,6 +306,11 @@ export const connectCopy = {
   account: 'Account',
   network: 'Network',
   page: 'Connect',
+  ok: 'OK',
+  copies: (brand: string) => `Copies ${brand} · phishing`,
+  unsupportedTitle: (app: string) => `${app} wants a network Vigil doesn't support`,
+  unsupportedBody: (network: string | null) =>
+    `${network === null ? 'It asked for a network Vigil does not know.' : `It asked for ${network}.`} Nothing was connected and nothing was shared.`,
   ableTo: 'It will be able to',
   verified: 'Verified domain',
   checking: 'Checking this app...',

@@ -19,6 +19,8 @@ export interface ProgressLineProps {
   words?: string;
   /** What we know once it has been 10 seconds. */
   stuckWords?: string;
+  /** A heading over the stuck words, for a wait that names who is slow. */
+  stuckTitle?: string;
   /** Only the choices that are true for this operation; one that left the phone has no Cancel. */
   actions?: readonly ProgressAction[];
   testID?: string;
@@ -32,6 +34,7 @@ export function ProgressLine({
   phase,
   words = componentCopy.slowOp.working,
   stuckWords = componentCopy.slowOp.stuck,
+  stuckTitle,
   actions = [],
   testID = 'progress-line',
 }: ProgressLineProps) {
@@ -52,6 +55,11 @@ export function ProgressLine({
   if (line === null) return null;
   return (
     <View testID={testID} style={styles.block} {...liveRegion('polite')}>
+      {phase === 'stuck' && stuckTitle !== undefined ? (
+        <AppText variant="callout" weight="600">
+          {stuckTitle}
+        </AppText>
+      ) : null}
       <AppText variant="callout" color="secondary">
         {line}
       </AppText>

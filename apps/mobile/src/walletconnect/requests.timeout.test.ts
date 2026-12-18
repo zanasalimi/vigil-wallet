@@ -95,7 +95,7 @@ describe('a request stuck before the signing sheet', () => {
     h.send(1);
     await flush();
     expect(h.coordinator.waiting()).toEqual([
-      { topic, id: 1, domain: 'app.example.org', startedAtMs: Date.now() },
+      { topic, id: 1, domain: 'app.example.org', chainId: 11155111, startedAtMs: Date.now() },
     ]);
   });
 

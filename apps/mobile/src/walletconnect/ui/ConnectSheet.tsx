@@ -16,13 +16,14 @@ import { Icon, type IconName } from '../../components/Icon';
 import { Identicon } from '../../components/Identicon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { SectionHeader } from '../../components/SectionHeader';
+import { SheetHero } from '../../components/SheetHero';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { useSlowOp } from '../../components/useSlowOp';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { networkLogoOf } from '../../tokens/logos';
-import { chainName } from '../chains';
+import { chainName, knownChainName } from '../chains';
 import { isIdnHost } from '../domain';
 import { connectCopy, findingCopy, permissions } from '../copy';
 import { shortAddress, unicodeHost } from '../format';
@@ -85,6 +86,22 @@ export function ConnectSheet({
   const name = sanitizeDappText(proposal.proposer.name, 60);
   const verified =
     outcome === 'safe' && assessment.findings.some((finding) => finding.kind === 'verify_valid');
+
+  const lookalike = assessment.findings.find((finding) => finding.kind === 'lookalike');
+  const copied = lookalike === undefined ? undefined : brandOf(lookalike.known);
+
+  const unknownChain = assessment.findings.find((finding) => finding.kind === 'chain_unknown');
+  if (outcome === 'blocked' && unknownChain !== undefined) {
+    return (
+      <UnsupportedNetworkSheet
+        visible={visible}
+        app={assessment.registrable ?? host}
+        host={host}
+        chainId={unknownChain.chainId}
+        onClose={onCancel}
+      />
+    );
+  }
 
   const actions =
     outcome === 'safe' ? (
@@ -181,8 +198,12 @@ export function ConnectSheet({
                 </AppText>
               )}
               <RiskBadge
-                level={riskOf[outcome]}
-                {...(verified ? { label: connectCopy.verified } : {})}
+                level={copied === undefined ? riskOf[outcome] : 'high'}
+                {...(copied === undefined
+                  ? verified
+                    ? { label: connectCopy.verified }
+                    : {}
+                  : { label: connectCopy.copies(copied) })}
               />
             </View>
             {outcome === 'blocked' ? null : (
@@ -263,6 +284,54 @@ export function ConnectSheet({
         </ScreenScroll>
       </Screen>
     </Modal>
+  );
+}
+
+/** "uniswap.org" reads as "Uniswap" in the chip, the way people say it. */
+function brandOf(domain: string): string {
+  const first = domain.split('.')[0] ?? domain;
+  return first.charAt(0).toUpperCase() + first.slice(1);
+}
+
+/** The app asked for a network Vigil does not know: nothing was connected and nothing was shared. */
+function UnsupportedNetworkSheet({
+  visible,
+  app,
+  host,
+  chainId,
+  onClose,
+}: {
+  visible: boolean;
+  app: string;
+  host: string;
+  chainId: number | null;
+  onClose: () => void;
+}) {
+  const known = chainId === null ? null : knownChainName(chainId);
+  const title = connectCopy.unsupportedTitle(app);
+  return (
+    <Sheet
+      visible={visible}
+      bare
+      title={title}
+      onDismiss={onClose}
+      testID="wc-connect-sheet"
+      actions={
+        <Button
+          label={connectCopy.ok}
+          variant="primary"
+          size="lg"
+          onPress={onClose}
+          testID="wc-cancel"
+        />
+      }
+    >
+      <SheetHero
+        lead={<DappLogo host={host} size="hero" />}
+        title={title}
+        body={connectCopy.unsupportedBody(known)}
+      />
+    </Sheet>
   );
 }
 
