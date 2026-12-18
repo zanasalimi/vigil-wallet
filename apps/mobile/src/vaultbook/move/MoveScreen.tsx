@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 
+import { EmptyState } from '../../components/EmptyState';
+import { vaultTabCopy } from '../../copy/vaults';
+import { vaultActionCopy } from '../../copy/vaultActions';
+import { Screen } from '../../screens/Screen';
 import { displayVaultName } from '../../components/vaultName';
 import { useWallet } from '../../wallet/context';
 import { useVaultsSnapshot } from '../context';
@@ -11,7 +15,7 @@ const secondsOf = (ms: number): number => Math.floor(ms / 1000);
 /** Makes the code on arrival and again on request; nothing about it is kept. */
 export function MoveScreen({ vaultId, onBack }: { vaultId: string; onBack: () => void }) {
   const wallet = useWallet();
-  const { state } = useVaultsSnapshot();
+  const { state, reload } = useVaultsSnapshot();
   const vault =
     state.status === 'ready' ? state.snapshot.owned.find((v) => v.id === vaultId) : undefined;
   const [made, setMade] = useState<Locator | null>(null);
@@ -42,6 +46,19 @@ export function MoveScreen({ vaultId, onBack }: { vaultId: string; onBack: () =>
     };
   }, [wallet]);
 
+  if (state.status === 'error') {
+    return (
+      <Screen title={vaultActionCopy.move.title} onBack={onBack}>
+        <EmptyState
+          mood="warn"
+          title={vaultTabCopy.error}
+          body=""
+          actionLabel={vaultTabCopy.slow.tryAgain}
+          onAction={reload}
+        />
+      </Screen>
+    );
+  }
   return (
     <MoveView
       vaultName={vault === undefined ? 'your vault' : displayVaultName(vault.name)}
