@@ -194,8 +194,6 @@ internal class SecretField(
   /** For a window that draws its own submit button: lets the button's press through once the typed key checks out. */
   fun setSubmitReady(value: Boolean) = setReady(value)
 
-  fun submit() = submitNow()
-
   /** Puts pasted text at the cursor, as the system paste does, without the text passing anywhere else. */
   fun insert(text: CharSequence) {
     val editable = first.field.text ?: return
