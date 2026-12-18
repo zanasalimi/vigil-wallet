@@ -19,8 +19,6 @@ async function setup(
     segment: 'owned',
     ios: false,
     now,
-    busy: false,
-    actionPhase: 'idle',
     onSegment: jest.fn(),
     onRetry: jest.fn(),
     onCreate: jest.fn(),
@@ -29,16 +27,6 @@ async function setup(
     onJoin: jest.fn(),
     onGuardAgain: jest.fn(),
     onOpenNetworks: jest.fn(),
-    dashboard: {
-      onWithdraw: jest.fn(),
-      onTopUp: jest.fn(),
-      onReplace: jest.fn(),
-      onHandover: jest.fn(),
-      onAddGuardian: jest.fn(),
-      onRelease: jest.fn(),
-      onKeepWaiting: jest.fn(),
-      onCheckLater: jest.fn(),
-    },
     ...overrides,
   };
   const view = await render(<VaultTabView {...props} />);
@@ -110,9 +98,12 @@ describe('VaultTabView', () => {
       expect(props.onCreate).toHaveBeenCalledTimes(1);
     });
 
-    it('shows the dashboard for exactly one vault', async () => {
-      await setup({ owned: [owned('Savings', 'a')] });
-      expect(screen.getByTestId('vault-dashboard')).toBeOnTheScreen();
+    it('lists a single vault as a card and opens it on a tap', async () => {
+      const { props } = await setup({ owned: [owned('Savings', 'a')] });
+      expect(screen.queryByTestId('vault-dashboard')).toBeNull();
+      expect(screen.getByText('Base Sepolia · test network')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByLabelText(/^Savings, you are the owner/));
+      expect(props.onOpenOwned).toHaveBeenCalledWith('a');
     });
 
     it('lists more than one vault and opens one', async () => {
@@ -207,11 +198,6 @@ describe('VaultTabView', () => {
     it('carries the iPhone delay footnote on lists', async () => {
       await setup({}, { ios: true });
       expect(screen.getByTestId('ios-delay-note')).toBeOnTheScreen();
-    });
-
-    it('leaves the footnote to the dashboard when one vault is shown', async () => {
-      await setup({ owned: [owned('Savings', 'a')] }, { ios: true });
-      expect(screen.getAllByTestId('ios-delay-note')).toHaveLength(1);
     });
 
     it('shows nothing about delays on Android', async () => {

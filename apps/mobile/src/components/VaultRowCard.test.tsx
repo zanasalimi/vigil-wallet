@@ -14,6 +14,38 @@ const base = {
   statusWord: 'Watching',
 } as const;
 
+describe('VaultRowCard owner card', () => {
+  const owner = {
+    name: 'Savings',
+    role: 'owner',
+    subtitle: 'Base Sepolia · test network',
+    balance: '9.2000 ETH',
+    status: 'Guarded by Sam',
+    statusIcon: 'shieldCheck',
+    statusWord: 'Watching',
+  } as const;
+
+  it('draws the name, network, balance and guardian footer', async () => {
+    await render(<VaultRowCard {...owner} />);
+    expect(screen.getByText('Savings')).toBeOnTheScreen();
+    expect(screen.getByText('Base Sepolia · test network')).toBeOnTheScreen();
+    expect(screen.getByText('9.2000 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Guarded by Sam')).toBeOnTheScreen();
+    expect(screen.getByText('Owner')).toBeOnTheScreen();
+  });
+
+  it('says the balance in its one spoken label and opens on press', async () => {
+    const onPress = jest.fn();
+    await render(<VaultRowCard {...owner} onPress={onPress} />);
+    await fireEvent.press(
+      screen.getByRole('button', {
+        name: /^Savings, you are the owner\. Base Sepolia · test network\. 9\.2000 ETH\. Guarded by Sam/,
+      }),
+    );
+    expect(onPress).toHaveBeenCalled();
+  });
+});
+
 describe('VaultRowCard', () => {
   it('shows name, role chip, status line and status word', async () => {
     await render(<VaultRowCard {...base} />);

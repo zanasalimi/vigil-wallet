@@ -22,6 +22,10 @@ export interface VaultRowCardProps {
   statusIcon: IconName;
   /** The word beside the icon, so the status is never a colour or a glyph alone. */
   statusWord: string;
+  /** The network line under the name. With a balance the card is drawn as the owner's card. */
+  subtitle?: string;
+  /** What the vault holds, already formatted. Present on an owner's card, absent in the guarding list. */
+  balance?: string;
   /** Requests waiting for this phone. */
   waiting?: number;
   state?: VaultRowState;
@@ -36,6 +40,8 @@ export function VaultRowCard({
   status,
   statusIcon,
   statusWord,
+  subtitle,
+  balance,
   waiting = 0,
   state = 'default',
   onPress,
@@ -59,9 +65,71 @@ export function VaultRowCard({
   const shown = displayVaultName(name);
   const disabled = state === 'disabled';
   const count = waiting > 0 ? componentCopy.vault.waiting(waiting) : undefined;
-  const spoken = [vaultSpoken(shown, role), status, statusWord, count]
+  const spoken = [vaultSpoken(shown, role), subtitle, balance, status, statusWord, count]
     .filter((part) => part !== undefined)
     .join('. ');
+  const press = () => {
+    haptic('selection');
+    onPress?.();
+  };
+  if (balance !== undefined) {
+    const attention = statusIcon === 'alert' || statusIcon === 'timer';
+    return (
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={press}
+        style={({ pressed }) => [
+          styles.ownerCard,
+          {
+            backgroundColor:
+              pressed || state === 'pressed'
+                ? theme.color.background['surface-2']
+                : theme.color.background['surface-1'],
+            opacity: disabled ? theme.opacity.disabled : 1,
+          },
+        ]}
+      >
+        <View style={styles.title}>
+          <View style={styles.plate}>
+            <Icon name="vault" size={theme.size['icon-md']} color={theme.color.text.primary} />
+          </View>
+          <View style={styles.main}>
+            <AppText variant="headline" numberOfLines={1}>
+              {shown}
+            </AppText>
+            {subtitle === undefined ? null : (
+              <AppText variant="callout" color="secondary" numberOfLines={1}>
+                {subtitle}
+              </AppText>
+            )}
+          </View>
+          <RoleChip role={role} testID={`${testID}-role`} />
+        </View>
+        <AppText variant="title-1" style={styles.balance}>
+          {balance}
+        </AppText>
+        <View style={styles.footer}>
+          <Icon
+            name={statusIcon}
+            size={theme.size['icon-sm']}
+            color={attention ? theme.color.status.warning : theme.color.text.secondary}
+          />
+          <AppText
+            variant="callout"
+            style={styles.main}
+            numberOfLines={1}
+            {...(attention ? {} : { color: 'secondary' as const })}
+          >
+            {status}
+          </AppText>
+        </View>
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       testID={testID}
@@ -69,10 +137,7 @@ export function VaultRowCard({
       accessibilityLabel={spoken}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={() => {
-        haptic('selection');
-        onPress?.();
-      }}
+      onPress={press}
       style={({ pressed }) => [
         styles.card,
         {
@@ -116,6 +181,29 @@ export function VaultRowCard({
 }
 
 const styles = StyleSheet.create({
+  ownerCard: {
+    alignSelf: 'stretch',
+    borderRadius: theme.radius.tile,
+    gap: theme.space['3'],
+    padding: theme.space['4'],
+  },
+  plate: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-2'],
+    borderRadius: theme.radius.md,
+    height: theme.size['touch-min-ios'],
+    justifyContent: 'center',
+    width: theme.size['touch-min-ios'],
+  },
+  balance: { fontVariant: ['tabular-nums'] },
+  footer: {
+    alignItems: 'center',
+    borderTopColor: theme.color.border.hairline,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: theme.space['2'],
+    paddingTop: theme.space['3'],
+  },
   card: {
     alignItems: 'center',
     alignSelf: 'stretch',

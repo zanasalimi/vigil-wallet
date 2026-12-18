@@ -7,8 +7,7 @@ import { theme } from '../../theme';
 import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import { useNowSeconds } from '../useNowSeconds';
-import { TopUpHost } from './TopUpHost';
-import { useOwnedActions, type OwnedNav } from './useOwnedActions';
+import type { OwnedNav } from './useOwnedActions';
 import { VaultTabView } from './VaultTabView';
 
 export interface VaultTabNav extends OwnedNav {
@@ -33,9 +32,6 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
     timeoutMs: slowOpTimeouts.chainRead,
     attempt,
   });
-  const snapshot = state.status === 'ready' ? state.snapshot : null;
-  const only = snapshot?.owned.length === 1 ? snapshot.owned[0] : undefined;
-  const actions = useOwnedActions(only, nav, reload);
 
   const stage =
     state.status === 'ready'
@@ -52,8 +48,6 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
         segment={segment}
         ios={Platform.OS === 'ios'}
         now={now}
-        busy={actions.busy}
-        actionPhase={actions.phase}
         tabBarHeight={theme.size['tab-bar']}
         onSegment={(next) => {
           setSegment(next);
@@ -69,21 +63,7 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
         onJoin={nav.join}
         onGuardAgain={nav.guardAgain}
         onOpenNetworks={nav.openNetworks}
-        dashboard={actions.handlers}
       />
-      {actions.topUp && only !== undefined && snapshot !== null ? (
-        <TopUpHost
-          target={{ kind: 'vault', vaultId: only.id }}
-          vaultName={only.name}
-          symbol={snapshot.network.symbol}
-          decimals={snapshot.network.decimals}
-          onClose={actions.closeTopUp}
-          onReceive={() => {
-            actions.closeTopUp();
-            nav.receive();
-          }}
-        />
-      ) : null}
     </>
   );
 }

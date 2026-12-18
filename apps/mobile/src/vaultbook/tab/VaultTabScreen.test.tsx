@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
-import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
+import { fakeVaultsService, snapshotOf } from '../../../test/fakes/vaultsService';
 import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
@@ -73,35 +73,5 @@ describe('VaultTabScreen', () => {
     await fireEvent.press(screen.getByText('New phone? Guard again'));
     expect(nav.join).toHaveBeenCalledTimes(1);
     expect(nav.guardAgain).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends the one owned vault to withdraw and to top up from its dashboard', async () => {
-    const vault = vaultSummary({ id: 'a', name: 'Savings' });
-    const nav = await setup({
-      snapshot: () => Promise.resolve({ ok: true, value: snapshotOf({ owned: [vault] }) }),
-    });
-    await fireEvent.press(screen.getByText('Withdraw'));
-    expect(nav.withdraw).toHaveBeenCalledWith('a');
-  });
-
-  it('runs a due withdrawal through the service and reads the lists again', async () => {
-    const executeQueued = jest.fn().mockResolvedValue({ ok: true, value: undefined });
-    const snapshot = jest.fn().mockResolvedValue({
-      ok: true,
-      value: snapshotOf({
-        owned: [
-          vaultSummary({
-            id: 'a',
-            status: 'waiting',
-            queue: [{ nonce: 7n, value: 1n, to: `0x${'ab'.repeat(20)}`, readyAt: 1 }],
-          }),
-        ],
-      }),
-    });
-    await setup({ snapshot, executeQueued });
-    await fireEvent.press(screen.getByText('Release'));
-    await act(() => undefined);
-    expect(executeQueued).toHaveBeenCalledWith('a', 7n);
-    expect(snapshot.mock.calls.length).toBeGreaterThan(1);
   });
 });

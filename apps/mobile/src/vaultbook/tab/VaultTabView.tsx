@@ -15,9 +15,9 @@ import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { formatCountdown } from '../../vaults/format';
-import type { VaultsSnapshot, VaultSummary } from '../types';
+import { formatTokenFixed } from '../../money/amount';
+import type { VaultNetwork, VaultsSnapshot, VaultSummary } from '../types';
 import { guardedRow, ownedRow } from './rows';
-import { OwnedDashboard, type OwnedDashboardProps } from './OwnedDashboard';
 import { IosDelayNote } from './IosDelayNote';
 import { VaultIntro } from './VaultIntro';
 
@@ -34,9 +34,6 @@ export interface VaultTabViewProps {
   ios: boolean;
   /** Unix seconds. */
   now: number;
-  /** A vault action is running. */
-  busy: boolean;
-  actionPhase: SlowOpPhase;
   tabBarHeight?: number;
   onSegment: (segment: 'owned' | 'guarded') => void;
   onRetry: () => void;
@@ -46,18 +43,6 @@ export interface VaultTabViewProps {
   onJoin: () => void;
   onGuardAgain: () => void;
   onOpenNetworks: () => void;
-  /** Handlers for the dashboard shown when exactly one vault is owned. */
-  dashboard: Pick<
-    OwnedDashboardProps,
-    | 'onWithdraw'
-    | 'onTopUp'
-    | 'onReplace'
-    | 'onHandover'
-    | 'onAddGuardian'
-    | 'onRelease'
-    | 'onKeepWaiting'
-    | 'onCheckLater'
-  >;
 }
 
 const age = (now: number, then: number): string => {
@@ -125,7 +110,6 @@ export function VaultTabView(props: VaultTabViewProps) {
     if (!data.network.test) {
       return <VaultIntro mainnet onStart={props.onCreate} onOpenNetworks={props.onOpenNetworks} />;
     }
-    const [only] = data.owned;
     if (data.owned.length === 0) {
       return (
         <VaultIntro
@@ -135,36 +119,18 @@ export function VaultTabView(props: VaultTabViewProps) {
         />
       );
     }
-    if (data.owned.length === 1 && only !== undefined) {
-      return (
-        <>
-          <OwnedDashboard
-            vault={only}
-            network={data.network}
-            gas={data.gas}
-            offline={data.offline}
-            checkedAt={data.checkedAt}
-            now={props.now}
-            ios={props.ios}
-            busy={props.busy}
-            phase={props.actionPhase}
-            {...props.dashboard}
-          />
-          {data.limits.owned > 1 ? (
-            <Button
-              label={vaultTabCopy.dashboard.createAnother}
-              variant="ghost"
-              onPress={props.onCreate}
-            />
-          ) : null}
-        </>
-      );
-    }
     const full = data.owned.length >= data.limits.owned;
     return (
       <View style={styles.list}>
         {data.owned.map((vault) => (
-          <ListRow key={vault.id} vault={vault} owned now={props.now} onOpen={props.onOpenOwned} />
+          <ListRow
+            key={vault.id}
+            vault={vault}
+            owned
+            network={data.network}
+            now={props.now}
+            onOpen={props.onOpenOwned}
+          />
         ))}
         {full ? (
           <AppText variant="callout" color="secondary">
@@ -198,6 +164,7 @@ export function VaultTabView(props: VaultTabViewProps) {
               key={vault.id}
               vault={vault}
               owned={false}
+              network={data.network}
               now={props.now}
               onOpen={props.onOpenGuarded}
             />
@@ -275,11 +242,7 @@ export function VaultTabView(props: VaultTabViewProps) {
           />
           {banners}
           {body}
-          {props.ios &&
-          snapshot !== null &&
-          !(segment === 'owned' && snapshot.owned.length === 1) ? (
-            <IosDelayNote />
-          ) : null}
+          {props.ios && snapshot !== null ? <IosDelayNote /> : null}
           {test && snapshot !== null && segment === 'owned' && snapshot.owned.length === 0 ? (
             <AppText variant="footnote" color="secondary">
               {text.testNote}
@@ -294,11 +257,13 @@ export function VaultTabView(props: VaultTabViewProps) {
 function ListRow({
   vault,
   owned,
+  network,
   now,
   onOpen,
 }: {
   vault: VaultSummary;
   owned: boolean;
+  network: VaultNetwork;
   now: number;
   onOpen: (id: string) => void;
 }) {
@@ -312,6 +277,12 @@ function ListRow({
       statusIcon={look.statusIcon}
       statusWord={look.statusWord}
       waiting={look.waiting}
+      {...(owned && vault.balance !== null
+        ? {
+            subtitle: text.networkLine(network.name),
+            balance: `${formatTokenFixed(vault.balance, network.decimals)} ${network.symbol}`,
+          }
+        : {})}
       onPress={() => {
         onOpen(vault.id);
       }}

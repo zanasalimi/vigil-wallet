@@ -4,6 +4,7 @@ export const vaultTabCopy = {
   title: 'Vault',
   testMode: 'Test mode',
   newVault: 'New vault',
+  networkLine: (name: string) => `${name} · test network`,
   segments: {
     label: 'Vaults',
     owned: 'My vaults',
