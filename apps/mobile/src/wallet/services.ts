@@ -39,6 +39,8 @@ export interface WalletAccount {
   walletId: WalletId;
   address: Address;
   name: string;
+  /** False for a wallet that is only watched; left out where every account signs. */
+  canSign?: boolean;
 }
 
 export interface ConnectivityState {

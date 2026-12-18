@@ -36,6 +36,7 @@ export function AccountGate({ as = 'viewing', children }: AccountGateProps) {
               walletId: lastWallet.id,
               address: getAddress(lastWallet.address),
               name: lastWallet.name,
+              canSign: lastWallet.canSign,
             },
             lastWallet,
           )}

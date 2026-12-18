@@ -90,6 +90,11 @@ export interface ApprovalsController {
 export interface ApprovalsControllerDeps {
   account: Address;
   walletId: WalletId;
+  /**
+   * False for a wallet the user only watches and for a padding position: its scan is shown but never stored, so a
+   * flag cannot be matched to an approval of a wallet that cannot revoke it. Defaults to true.
+   */
+  store?: boolean;
   chains: () => readonly SupportedChain[];
   access: ChainAccess;
   fetchPage: (query: ApprovalsQuery) => Promise<ApprovalsResult>;
@@ -246,6 +251,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       headBlock: entry.headBlock,
       atMs: entry.atMs,
     };
+    if (deps.store === false) return;
     deps.persona.set((persona) => ({
       ...persona,
       approvals: { ...persona.approvals, [snapshotKey(chainId)]: snapshot },

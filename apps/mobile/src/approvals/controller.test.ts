@@ -94,6 +94,7 @@ function build(
     chains?: () => ReturnType<ApprovalsControllerDeps['chains']>;
     limit?: ApprovalsControllerDeps['limit'];
     onScanned?: ApprovalsControllerDeps['onScanned'];
+    store?: boolean;
   } = {},
 ) {
   const queue = [...(options.pages ?? [Promise.resolve({ ok: true as const, page: page() })])];
@@ -105,6 +106,7 @@ function build(
   const deps: ApprovalsControllerDeps = {
     account: testAccount.address,
     walletId: testAccount.walletId,
+    ...(options.store === undefined ? {} : { store: options.store }),
     chains: options.chains ?? (() => [chain]),
     access: accessWith([reader, reader]),
     fetchPage: (query) => {
@@ -352,6 +354,12 @@ describe('approvals controller', () => {
     await controller.load();
     const stored = Object.values(persona.get().approvals)[0];
     expect(stored?.records).toHaveLength(512);
+  });
+
+  it('stores nothing for a wallet that is only watched, so no flag can match its approvals', async () => {
+    const { controller, persona } = build({ store: false });
+    await controller.load();
+    expect(persona.get().approvals).toEqual({});
   });
 
   describe('revoke', () => {
