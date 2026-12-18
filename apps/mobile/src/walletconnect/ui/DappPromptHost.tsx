@@ -10,6 +10,8 @@ import { ChooseWalletSheet } from '../../wallet/ChooseWalletSheet';
 import { useHomeSelection } from '../../wallet/useHomeSelection';
 import { useWalletAmounts } from '../../wallet/useWalletAmounts';
 import { useWallets } from '../../wallet/useWallets';
+import { shortAddress } from '../format';
+import type { RefusalInfo } from '../requests';
 import type { DappBus } from './dappBus';
 import { DappLogo } from './DappLogo';
 import { ConnectSheet } from './ConnectSheet';
@@ -79,7 +81,7 @@ function Card({
     case 'proposal':
       return <ProposalCard prompt={prompt} offline={offline} />;
     case 'refusal':
-      return <RefusalSheet visible info={prompt.info} onDismiss={prompt.answer} />;
+      return <RefusalCard info={prompt.info} onDismiss={prompt.answer} />;
     case 'watch':
       return (
         <WatchAssetSheet
@@ -94,6 +96,32 @@ function Card({
         />
       );
   }
+}
+
+/** The refusal sheet with the wallet the request was for, named from the list so a lookalike name cannot be sent by the app. */
+function RefusalCard({ info, onDismiss }: { info: RefusalInfo; onDismiss: () => void }) {
+  const { state } = useWallets();
+  const listed: readonly Wallet[] =
+    state.status === 'ready' ? state.wallets : state.status === 'unreadable' ? [state.first] : [];
+  const account = info.account;
+  const name =
+    account === undefined
+      ? undefined
+      : listed.find((wallet) => wallet.address.toLowerCase() === account.toLowerCase())?.name;
+  const from =
+    account === undefined
+      ? undefined
+      : name === undefined
+        ? shortAddress(account)
+        : `${name} · ${shortAddress(account)}`;
+  return (
+    <RefusalSheet
+      visible
+      info={info}
+      onDismiss={onDismiss}
+      {...(from === undefined ? {} : { from })}
+    />
+  );
 }
 
 type ProposalPrompt = Extract<NonNullable<ReturnType<DappBus['current']>>, { kind: 'proposal' }>;

@@ -164,6 +164,32 @@ describe('dapp prompt host', () => {
     await expect(done).resolves.toBeUndefined();
   });
 
+  it('names the wallet a refused request was for', async () => {
+    const bus = createDappBus();
+    void bus.ui.showRefusal({
+      code: 'chain_unsupported',
+      method: 'wallet_switchEthereumChain',
+      domain: 'app.example.org',
+      account,
+    });
+    await mount(bus);
+    expect(screen.getByLabelText(`From, Main · ${account.slice(0, 6)}…${account.slice(-4)}`)).toBeOnTheScreen();
+  });
+
+  it('shows only the short address when the wallet is not in the list', async () => {
+    mockWallets = listed([wallet(2, other)]);
+    const bus = createDappBus();
+    void bus.ui.showRefusal({
+      code: 'chain_unsupported',
+      method: 'wallet_switchEthereumChain',
+      domain: 'app.example.org',
+      account,
+    });
+    await mount(bus);
+    expect(screen.getByLabelText(`From, ${account.slice(0, 6)}…${account.slice(-4)}`)).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/^From, Main/)).toBeNull();
+  });
+
   it('adds a watched asset only on the add button', async () => {
     const bus = createDappBus();
     const choice = bus.ui.confirmWatchAsset({

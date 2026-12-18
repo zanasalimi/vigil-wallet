@@ -12,16 +12,18 @@ import type { RefusalInfo } from '../requests';
 export interface RefusalSheetProps {
   visible: boolean;
   info: RefusalInfo;
+  /** The wallet worded as "Main · 0x8F3a…4e2B", when it is known; otherwise the short address is shown. */
+  from?: string;
   onDismiss: () => void;
 }
 
 // A failed send was signed and broadcast, so the blocked banner would be wrong for it.
 const signedAnyway = new Set<RefusalInfo['code']>(['send_failed']);
 
-function facts(info: RefusalInfo): Fact[] {
+function facts(info: RefusalInfo, from: string | undefined): Fact[] {
   const rows: Fact[] = [{ label: refusalFacts.app, value: info.domain }];
   if (info.account !== undefined) {
-    rows.push({ label: refusalFacts.from, value: shortAddress(info.account) });
+    rows.push({ label: refusalFacts.from, value: from ?? shortAddress(info.account) });
   }
   if (info.code === 'chain_unsupported') {
     const known = info.chainId === undefined ? null : knownChainName(info.chainId);
@@ -34,7 +36,7 @@ function facts(info: RefusalInfo): Fact[] {
 }
 
 /** Tells the user a request was declined and why. There is nothing here to approve. */
-export function RefusalSheet({ visible, info, onDismiss }: RefusalSheetProps) {
+export function RefusalSheet({ visible, info, from, onDismiss }: RefusalSheetProps) {
   const copy = refusalCopy(info.code, info.domain, info.chainId);
   const blocked = !signedAnyway.has(info.code);
   return (
@@ -60,7 +62,7 @@ export function RefusalSheet({ visible, info, onDismiss }: RefusalSheetProps) {
           title={copy.title}
           body={copy.message}
         />
-        <FactCard facts={facts(info)} testID="wc-refusal-facts" />
+        <FactCard facts={facts(info, from)} testID="wc-refusal-facts" />
         {blocked ? (
           <Banner
             variant="danger"

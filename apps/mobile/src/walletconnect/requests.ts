@@ -385,6 +385,7 @@ export class RequestCoordinator {
           code: 'site_flagged',
           method: request.method,
           domain: session.domain,
+          account: session.account,
         }),
       );
       return;
@@ -479,7 +480,12 @@ export class RequestCoordinator {
         await this.reply(request, rejected);
         if (this.isWithdrawn(controller.signal)) return;
         await this.deps.presenter
-          .showRefusal({ code: 'request_failed', method: request.method, domain: session.domain })
+          .showRefusal({
+            code: 'request_failed',
+            method: request.method,
+            domain: session.domain,
+            account: session.account,
+          })
           .catch(() => undefined);
       } finally {
         gate.stop();
