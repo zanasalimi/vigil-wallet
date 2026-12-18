@@ -13,6 +13,8 @@ import app.vigil.signer.core.BookStore
 import app.vigil.signer.core.BookView
 import app.vigil.signer.core.ChainCallData
 import app.vigil.signer.core.ContextData
+import app.vigil.signer.core.HeldSecret
+import app.vigil.signer.core.StoreSeal
 import app.vigil.signer.core.DelayReadsData
 import app.vigil.signer.core.FeeFields
 import app.vigil.signer.core.GuardianFailure
@@ -242,6 +244,14 @@ class SignerController(
   private fun signingList(): ByteArray =
     try {
       wallets.signingList()
+    } catch (failure: WalletFailure) {
+      throw SignFailure(SignFailureCode.Locked)
+    }
+
+  /** A backup is made from the stored list only: one made from the in-memory fallback would leave wallets out of the file. */
+  private fun backupList(): ByteArray =
+    try {
+      wallets.backupList()
     } catch (failure: WalletFailure) {
       throw SignFailure(SignFailureCode.Locked)
     }
@@ -952,28 +962,23 @@ class SignerController(
     }
   }
 
-  fun sealStore(token: String, documentBase64: String) {
+  // Runs under the same lock as the wallet-list writes: it reads the stored document and writes it back, so a
+  // removal or import running beside it would otherwise be overwritten with the list from before.
+  suspend fun sealStore(token: String, documentBase64: String) {
     val open = session ?: throw KeyFailure(KeyFailureCode.Locked)
     val current = storeToken
     if (current == null || !java.security.MessageDigest.isEqual(current.toByteArray(), token.toByteArray())) {
       throw KeyFailure(KeyFailureCode.Locked)
     }
     val incoming = Encoding.base64(documentBase64) ?: throw KeyFailure(KeyFailureCode.Internal)
-    val stored = openOwnStore(open)
     try {
       // What the app sends never decides who this phone is paired with or which vaults it recognises.
-      val document = try {
-        BookSection.carryOver(stored, incoming)
-      } catch (unreadable: UnreadableDocument) {
-        throw KeyFailure(KeyFailureCode.Internal)
-      }
-      try {
+      StoreSeal.seal(flow, { openOwnStore(open) }, incoming) { document ->
         vault.writeStore(open.slot(), open.storeSeal(document))
-      } finally {
-        document.wipe()
       }
+    } catch (unreadable: UnreadableDocument) {
+      throw KeyFailure(KeyFailureCode.Internal)
     } finally {
-      stored.wipe()
       incoming.wipe()
     }
   }
@@ -1634,12 +1639,14 @@ class SignerController(
 
   private class ImportHold(val handle: String, val key: ByteArray, val address: String)
 
-  private var importHold: ImportHold? = null
+  // Whoever takes the hold out of this reference owns its key and wipes it. The expiry timer runs on the main
+  // thread while a commit runs elsewhere, so the take has to be one atomic step: otherwise the timer could wipe a
+  // key the commit is still using, or the commit could use one the timer already wiped.
+  private val importHold = HeldSecret<ImportHold> { it.key.wipe() }
   private val importExpiry = Runnable { discardImport() }
 
   private fun discardImport() {
-    importHold?.key?.wipe()
-    importHold = null
+    importHold.discard()
     screenTimer.removeCallbacks(importExpiry)
   }
 
@@ -1699,7 +1706,7 @@ class SignerController(
       return ImportBegin.Refused("cancelled")
     }
     val handle = Encoding.toHex(ByteArray(HANDLE_BYTES).also(random::nextBytes))
-    importHold = ImportHold(handle, key, address)
+    importHold.put(ImportHold(handle, key, address))
     screenTimer.postDelayed(importExpiry, IMPORT_HOLD_MILLIS)
     return ImportBegin.Ready(handle, address)
   }
@@ -1707,18 +1714,27 @@ class SignerController(
   /** Stores the held key as a wallet named [name]. A name the core refuses keeps the key for another try. */
   suspend fun importKeyCommit(handle: String, name: String): WalletRow? =
     flow.withLock {
-      val held = importHold
-      if (held == null || !java.security.MessageDigest.isEqual(held.handle.toByteArray(), handle.toByteArray())) return@withLock null
+      val peek = importHold.peek()
+      if (peek == null || !java.security.MessageDigest.isEqual(peek.handle.toByteArray(), handle.toByteArray())) return@withLock null
+      // Taking the hold stops the expiry timer from wiping the key while it is being stored.
+      val held = importHold.take() ?: return@withLock null
+      screenTimer.removeCallbacks(importExpiry)
       try {
-        withContext(Dispatchers.Default) { wallets.import(held.key, name) }.also { discardImport() }
+        withContext(Dispatchers.Default) { wallets.import(held.key, name) }.also { held.key.wipe() }
       } catch (failure: WalletFailure) {
-        if (failure.code !in NAME_FAILURES) discardImport()
+        if (failure.code in NAME_FAILURES) {
+          // A name the core refuses keeps the key so the user can try another name.
+          importHold.put(held)
+          screenTimer.postDelayed(importExpiry, IMPORT_HOLD_MILLIS)
+        } else {
+          held.key.wipe()
+        }
         throw failure
       }
     }
 
   fun importKeyDiscard(handle: String) {
-    val held = importHold ?: return
+    val held = importHold.peek() ?: return
     if (java.security.MessageDigest.isEqual(held.handle.toByteArray(), handle.toByteArray())) discardImport()
   }
 
@@ -1947,6 +1963,12 @@ class SignerController(
 
   private suspend fun sealBackupLocked(): BackupSealOutcome {
     val open = session ?: return BackupSealOutcome.Failed("internal")
+    // Refused before any passphrase is asked for when the stored list cannot be read.
+    try {
+      wallets.backupList()
+    } catch (failure: WalletFailure) {
+      return BackupSealOutcome.Failed("internal")
+    }
     var passphrase: ByteArray? = null
     var notice: String? = null
     try {
@@ -1957,7 +1979,7 @@ class SignerController(
         val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
         try {
           counter.ensureOpen()
-          withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, signingList(), keys) }
+          withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, backupList(), keys) }
           markBackedUp()
           return BackupSealOutcome.Sealed
         } catch (failure: SignFailure) {

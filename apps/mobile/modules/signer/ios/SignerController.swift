@@ -755,6 +755,8 @@ final class SignerController: SecretHost, PhraseHost {
   func sealBackup() async throws -> [String: Any] {
     let core = try requireCore()
     let open = try requireSession()
+    // Refused before any passphrase is asked for when the stored list cannot be read.
+    guard (try? wallets().backupList()) != nil else { return ["status": "failed", "reason": "internal"] }
     var notice: String?
     while true {
       // The save page stages the password; a window asks only when nothing was staged or a retry is needed.
@@ -772,7 +774,7 @@ final class SignerController: SecretHost, PhraseHost {
         // The existing file goes in whenever there is one; the core refuses a second new file.
         let written = try open.backupSeal(
           passphrase: passphrase, params: params, file: try storage.read(.backup), store: store,
-          wallets: try wallets().signingList(), hardware: hardware)
+          wallets: try wallets().backupList(), hardware: hardware)
         // The file goes first: a kill between the two leaves a slot that is a step behind a file
         // it can still open, never the reverse.
         let slotName: VaultStorage.Name = slot == .a ? .slotA : .slotB
@@ -1515,7 +1517,8 @@ final class SignerController: SecretHost, PhraseHost {
   private static let importHoldSeconds: UInt64 = 5 * 60
 
   private func discardImport() {
-    if var held = importHold { wipe(&held.key) }
+    // Wiped where it is stored: a `var` copy of the struct would wipe the copy and leave the held key intact.
+    importHold?.key.wipeInPlace()
     importHold = nil
     importExpiry?.cancel()
     importExpiry = nil
