@@ -1,17 +1,22 @@
 package app.vigil.signer.ui
 
 import android.app.Activity
+import android.graphics.Outline
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityEvent
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.dynamicanimation.animation.DynamicAnimation
+import app.vigil.signer.R
 import app.vigil.signer.core.CheckMark
+import app.vigil.signer.core.DappLogo
 import app.vigil.signer.core.DetailField
 import app.vigil.signer.core.LineSeverity
 import app.vigil.signer.core.SheetAmount
@@ -277,7 +282,26 @@ internal class ConfirmationSheet(
       setPadding(context.dp(Space.S1), context.dp(Space.S1), context.dp(Space.S3), context.dp(Space.S1))
       val fav = FrameLayout(context).apply {
         background = context.roundedBackground(Palette.surface2, Radius.XS)
-        addView(GlyphView(context, Glyph.Link, Palette.textPrimary, FAV_ICON), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val logo = if (verified) model.requester?.let { DappLogo.forHost(it) } else null
+        if (logo != null) {
+          // The picture ships in the module and is picked by the checked domain; the app never supplies it.
+          clipToOutline = true
+          outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+              outline.setRoundRect(0, 0, view.width, view.height, context.dp(Radius.XS).toFloat())
+            }
+          }
+          addView(
+            ImageView(context).apply {
+              setImageResource(logoResource(logo))
+              scaleType = ImageView.ScaleType.CENTER_CROP
+              importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+          )
+        } else {
+          addView(GlyphView(context, Glyph.Link, Palette.textPrimary, FAV_ICON), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
       }
       addView(fav, LinearLayout.LayoutParams(context.dp(FAV_SIZE), context.dp(FAV_SIZE)))
       addView(name.spaced(start = Space.S2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -299,6 +323,15 @@ internal class ConfirmationSheet(
       addView(close)
     }
   }
+
+  private fun logoResource(logo: DappLogo): Int =
+    when (logo) {
+      DappLogo.Uniswap -> R.drawable.dapp_uniswap
+      DappLogo.Aave -> R.drawable.dapp_aave
+      DappLogo.OpenSea -> R.drawable.dapp_opensea
+      DappLogo.OneInch -> R.drawable.dapp_oneinch
+      DappLogo.Curve -> R.drawable.dapp_curve
+    }
 
   /** The eyes and one line that says how it came out, as the kit puts them above the checks. */
   private fun statusRow(): View =

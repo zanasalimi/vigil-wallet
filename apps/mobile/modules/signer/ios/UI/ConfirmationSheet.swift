@@ -316,7 +316,14 @@ struct ConfirmationSheetView: View {
     return HStack(spacing: Space.s2) {
       ZStack {
         RoundedRectangle(cornerRadius: Radius.xs, style: .continuous).fill(Palette.surface2)
-        GlyphView(glyph: .link, color: Palette.textPrimary, size: Self.favIcon)
+        if let logo = verified ? model.sheet.requester.flatMap(DappLogo.forHost)?.image : nil {
+          // The picture ships in the module and is picked by the checked domain; the app never supplies it.
+          logo.resizable().scaledToFill().frame(width: Self.favSize, height: Self.favSize)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
+            .accessibilityHidden(true)
+        } else {
+          GlyphView(glyph: .link, color: Palette.textPrimary, size: Self.favIcon)
+        }
       }
       .frame(width: Self.favSize, height: Self.favSize)
       // A look-alike domain differs by a letter, so the whole name is shown, never cut short.
