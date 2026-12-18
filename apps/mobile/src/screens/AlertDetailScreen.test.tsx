@@ -14,6 +14,12 @@ import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { AlertDetailScreen } from './AlertDetailScreen';
 
+// The dot grid runs a frame loop that spins forever under fake timers, so it is stood in for.
+jest.mock('../components/DotMatrix', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return { DotMatrix: () => <View /> };
+});
+
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),

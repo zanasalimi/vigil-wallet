@@ -13,6 +13,12 @@ import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 
 // A pull is a gesture the test renderer cannot make; the stub hands the refresh to a button.
+// The dot grid runs a frame loop that spins forever under fake timers, so it is stood in for.
+jest.mock('../components/DotMatrix', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return { DotMatrix: () => <View /> };
+});
+
 jest.mock('../components/PullToRefresh', () => {
   const react = jest.requireActual<typeof import('react')>('react');
   const native = jest.requireActual<typeof import('react-native')>('react-native');
