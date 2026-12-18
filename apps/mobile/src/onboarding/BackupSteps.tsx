@@ -161,9 +161,6 @@ export function FileBackupStep({ busy, result, onSave, onClose }: FileBackupStep
         </>
       }
     >
-      <AppText variant="footnote" color="tertiary">
-        {text.backupFileBodyNoWords}
-      </AppText>
       {message === null ? null : (
         <AppText
           color={result === 'failed' ? 'primary' : 'secondary'}

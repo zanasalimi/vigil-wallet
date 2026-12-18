@@ -4,6 +4,7 @@ import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { onboardingCopy, type FailureCode } from '../copy/onboarding';
+import { theme } from '../theme';
 import { StepLayout } from './StepLayout';
 
 export interface DoneStepProps {
@@ -24,13 +25,10 @@ export function DoneStep({ backedUp, onOpen }: DoneStepProps) {
       actions={<Button label={text.openWallet} testID="open-wallet" onPress={onOpen} />}
     >
       {backedUp ? null : (
-        <AppText variant="footnote" color="secondary" style={styles.center} testID="done-reminder">
+        <AppText style={[styles.center, styles.reminder]} testID="done-reminder">
           {text.doneBackupLater}
         </AppText>
       )}
-      <AppText variant="footnote" color="tertiary" style={styles.center}>
-        {text.doneNetwork}
-      </AppText>
     </StepLayout>
   );
 }
@@ -62,4 +60,7 @@ export function FailedStep({ failure, offline, onAction }: FailedStepProps) {
   );
 }
 
-const styles = StyleSheet.create({ center: { textAlign: 'center' } });
+const styles = StyleSheet.create({
+  center: { textAlign: 'center' },
+  reminder: { color: theme.color.status.warning },
+});

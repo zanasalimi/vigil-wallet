@@ -61,7 +61,6 @@ export const onboardingCopy = {
   makingDone: 'Done',
   sealedIos: 'Sealed in the Secure Enclave.',
   sealedAndroid: 'Sealed in the Android Keystore.',
-  makingStep: 'Step 1 of 4',
   makingLonger: 'This is taking longer than usual',
   makingAnnounce: 'Making your keys',
 
@@ -88,12 +87,11 @@ export const onboardingCopy = {
 
   backupTitle: 'Back up your wallet',
   backupBody:
-    'If you lose this phone, a backup is the only way to get your wallet back. These 12 words are that backup. Never share them.',
+    'If you lose this phone, a backup is the only way back. Your 12 wallet words are that backup. Never share them.',
   backupPhrase: 'Write down 12 words',
   backupPhraseBody: 'On paper, kept offline. Screenshots are blocked.',
   backupFile: 'Save a backup file',
-  backupFileBody: 'Locked with a password only you know. Save it somewhere you control.',
-  backupFileBodyNoWords: 'The file holds your wallet words only. Guardian words are kept on paper.',
+  backupFileBody: 'Holds your wallet words only, locked with a password only you know.',
   recommended: 'Recommended',
   later: 'Do it later',
   laterTitle: 'Leave this?',
@@ -111,7 +109,8 @@ export const onboardingCopy = {
   phraseOpen: 'Show my words',
 
   filePasswordTitle: 'Make a backup password',
-  filePasswordBody: "You'll need this password to open the file. Vigil can't recover it.",
+  filePasswordBody:
+    "You'll need this password to open the file. Vigil can't recover it. Guardian words are kept on paper, never in the file.",
   fileSave: 'Save backup file',
   fileSaving: 'Saving your backup...',
   fileSavingStuck: 'Saving is taking longer than usual.',
@@ -120,8 +119,7 @@ export const onboardingCopy = {
 
   doneTitle: "You're protected",
   doneBody: 'From now on I check every signature before it leaves this phone.',
-  doneBackupLater: "Back up soon: you'll see a reminder on Home.",
-  doneNetwork: 'Your wallet is ready on Sepolia, a test network.',
+  doneBackupLater: "A backup is still missing. Home will remind you until it's done.",
   openWallet: 'Open wallet',
 
   failed: {

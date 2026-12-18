@@ -67,7 +67,11 @@ export function WelcomeStep({ offline, onCreate, onImport }: WelcomeStepProps) {
             onPress={onImport}
           />
           <View style={styles.footnote}>
-            <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
+            <Icon
+              name={offline ? 'wifiOff' : 'lock'}
+              size={theme.space['3.5']}
+              color={theme.color.text.tertiary}
+            />
             <AppText variant="footnote" color="tertiary" testID="welcome-footnote">
               {offline ? text.welcomeOffline : text.welcomeFootnote}
             </AppText>

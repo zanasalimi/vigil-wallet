@@ -272,12 +272,13 @@ describe('S18 to S21 backup', () => {
     expect(vault.calls.slice(-3)).toEqual(['revealSeed', 'checkSeed', 'discardSeed']);
   });
 
-  it('saves a backup file and ends on done', async () => {
+  it('saves a backup file and ends on done with no reminder', async () => {
     const vault = fakeVault({ exists: false });
     await toBackup(vault);
     await press('backup-option-file');
     await press('backup-continue');
     expect(await screen.findByTestId('step-done')).toBeOnTheScreen();
+    expect(screen.queryByTestId('done-reminder')).toBeNull();
     expect(vault.calls).toContain('exportBackup');
   });
 
@@ -296,6 +297,8 @@ describe('S18 to S21 backup', () => {
       return result;
     })();
     expect(await screen.findByTestId('step-done')).toBeOnTheScreen();
+    expect(screen.getByTestId('done-reminder')).toHaveTextContent(copy.onboarding.doneBackupLater);
+    expect(screen.queryByText(/Sepolia/)).toBeNull();
     await press('open-wallet');
     expect(onFinished).toHaveBeenCalledWith({ phrase: 'none', fileAtMs: null, restored: false });
   });

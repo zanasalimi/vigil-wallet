@@ -73,11 +73,6 @@ export function MakingStep({ restoring, done, securing = false, onTimeout }: Mak
       {...(body === undefined ? {} : { body })}
     >
       <Announce message={title} />
-      {securing ? null : (
-        <AppText variant="footnote" color="tertiary" style={styles.centerText}>
-          {text.makingStep}
-        </AppText>
-      )}
       {phase === 'stuck' || phase === 'explain' ? (
         <ProgressLine
           phase={phase}
