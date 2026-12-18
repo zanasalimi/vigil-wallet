@@ -94,7 +94,14 @@ function lineFor(state: Ready): Line | null {
         message: sendCopy.status.delegated,
       };
     case 'own':
-      return { tone: 'info', title: status.name, message: sendCopy.status.own };
+      return {
+        tone: 'info',
+        title: status.name,
+        message:
+          status.role === 'other'
+            ? sendCopy.status.own.other(status.name)
+            : sendCopy.status.own[status.role],
+      };
     case 'new':
       return {
         tone: 'warning',

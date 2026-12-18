@@ -17,7 +17,11 @@ export const sendCopy = {
       `${name} · sent ${String(times)} time${times === 1 ? '' : 's'}`,
     first: 'First time sending here',
     firstHint: 'double-check it',
-    own: 'This is your own wallet.',
+    own: {
+      other: (name: string) => `This is your wallet ${name}.`,
+      sender: "This is the wallet you're sending from.",
+      watch: "You're watching this address.",
+    },
     contract: 'This is a contract. Sending here may not reach a person.',
     delegated: 'This address has code that can act for it. Check who controls it.',
     burn: "This address can't receive funds you can get back.",

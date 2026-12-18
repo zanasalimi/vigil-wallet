@@ -208,6 +208,20 @@ describe('RecipientStep cautions', () => {
     expect(screen.getByTestId('send-continue')).toBeDisabled();
   });
 
+  it.each([
+    ['other', 'This is your wallet Savings.'],
+    ['sender', "This is the wallet you're sending from."],
+    ['watch', "You're watching this address."],
+  ] as const)('names your own wallet when it is %s', async (role, line) => {
+    await render(
+      setup({
+        text: ana,
+        state: ready({ status: { kind: 'own', name: 'Savings', role } }),
+      }).view,
+    );
+    expect(screen.getByText(line)).toBeOnTheScreen();
+  });
+
   it('warns about a contract and a delegated address in words', async () => {
     await render(setup({ text: ana, state: ready({ status: { kind: 'contract' } }) }).view);
     expect(screen.getByText(/Sending here may not reach a person/)).toBeOnTheScreen();

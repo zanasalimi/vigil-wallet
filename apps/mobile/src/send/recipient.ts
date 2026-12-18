@@ -17,11 +17,18 @@ export interface EnsContext {
   chainRecordMissing: boolean;
 }
 
+export interface OwnWallet {
+  name: string;
+  address: string;
+  role: 'sender' | 'other' | 'watch';
+}
+
 export interface RecipientContext {
   contacts: readonly { name: string; address: string }[];
   /** Addresses this persona has sent to. Never filled from incoming transfers. */
   recents: readonly RecentRecipient[];
-  own: readonly { name: string; address: string }[];
+  /** Every wallet on this phone: the one sending, the others, and the ones only watched. */
+  own: readonly OwnWallet[];
   tokenContracts: readonly string[];
   code: Reading<Hex>;
   ens: EnsContext | null;
@@ -37,7 +44,7 @@ export type RecipientStatus =
   | { kind: 'ens-changed'; name: string; previous: string; current: string }
   | { kind: 'contract' }
   | { kind: 'delegated' }
-  | { kind: 'own'; name: string }
+  | { kind: 'own'; name: string; role: OwnWallet['role'] }
   | { kind: 'new' }
   | { kind: 'known'; name: string; times: number };
 
@@ -121,7 +128,7 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
     };
   } else if (isContract) status = { kind: 'contract' };
   else if (delegated) status = { kind: 'delegated' };
-  else if (own !== undefined) status = { kind: 'own', name: own.name };
+  else if (own !== undefined) status = { kind: 'own', name: own.name, role: own.role };
   else if (contact !== undefined || recent !== undefined) {
     status = { kind: 'known', name: contact?.name ?? 'Sent before', times: recent?.count ?? 0 };
   } else status = { kind: 'new' };

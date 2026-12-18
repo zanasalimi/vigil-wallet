@@ -43,9 +43,9 @@ describe('analyzeRecipient', () => {
     expect(
       analyzeRecipient(
         target,
-        context({ own: [{ address: target.toLowerCase(), name: 'Savings' }] }),
+        context({ own: [{ address: target.toLowerCase(), name: 'Savings', role: 'other' }] }),
       ).status,
-    ).toEqual({ kind: 'own', name: 'Savings' });
+    ).toEqual({ kind: 'own', name: 'Savings', role: 'other' });
   });
 
   it('blocks the burn address and the token contract with no way through', () => {
@@ -77,7 +77,8 @@ describe('analyzeRecipient', () => {
         .status.kind,
     ).toBe('similar');
     expect(
-      analyzeRecipient(fake, context({ own: [{ address: real, name: 'Savings' }] })).status.kind,
+      analyzeRecipient(fake, context({ own: [{ address: real, name: 'Savings', role: 'other' }] }))
+        .status.kind,
     ).toBe('similar');
   });
 

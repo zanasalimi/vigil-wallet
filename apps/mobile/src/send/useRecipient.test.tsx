@@ -27,9 +27,12 @@ async function settleAll() {
 describe('useRecipient', () => {
   it('stays idle until something is typed', async () => {
     const services = testServices({ access: accessWith([node(), node()]) });
-    const { result } = await renderHook(() => useRecipient('', [testAccount.address]), {
-      wrapper: wrapper(services),
-    });
+    const { result } = await renderHook(
+      () => useRecipient('', [{ name: 'Main', address: testAccount.address, role: 'sender' }]),
+      {
+        wrapper: wrapper(services),
+      },
+    );
     expect(result.current.state.kind).toBe('empty');
   });
 

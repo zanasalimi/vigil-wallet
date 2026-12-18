@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Address } from 'viem';
 
 import { parseRecipient } from '../address/address';
 import { readCode } from '../rpc/crossCheck';
 import { useStore } from '../store/store';
 import { listedTokensFor } from '../tokens/lists';
-import { defaultWalletName, useActiveChain, useSettings, useWallet } from '../wallet/context';
-import { analyzeRecipient, type RecipientAnalysis } from './recipient';
+import { useActiveChain, useSettings, useWallet } from '../wallet/context';
+import { analyzeRecipient, type OwnWallet, type RecipientAnalysis } from './recipient';
 import { resolveName, type NameResult } from './ens';
 
 export type RecipientState =
@@ -27,7 +27,7 @@ export type RecipientState =
 /** Turns what the user typed into a checked recipient: format, name, code and trust status. */
 export function useRecipient(
   text: string,
-  ownAddresses: readonly Address[],
+  ownWallets: readonly OwnWallet[],
   selectedToken?: string | null,
 ) {
   const wallet = useWallet();
@@ -38,7 +38,9 @@ export function useRecipient(
   // Bumped to analyse the same text again once the clipboard guard learned something new.
   const [round, setRound] = useState(0);
   // Callers pass a fresh array every render; the effect keys on its content instead.
-  const ownKey = ownAddresses.join(',');
+  const ownKey = JSON.stringify(ownWallets);
+  const ownRef = useRef(ownWallets);
+  ownRef.current = ownWallets;
 
   useEffect(() => {
     const parsed = parseRecipient(text);
@@ -80,10 +82,7 @@ export function useRecipient(
       const analysis = analyzeRecipient(address, {
         contacts: persona.contacts,
         recents: recentsOf(persona.sent),
-        own: (ownKey === '' ? [] : ownKey.split(',')).map((entry, at) => ({
-          name: defaultWalletName(at),
-          address: entry,
-        })),
+        own: ownRef.current,
         tokenContracts: [
           ...listedTokensFor(chain.id).map((token) => token.address),
           ...(selectedToken === undefined || selectedToken === null ? [] : [selectedToken]),

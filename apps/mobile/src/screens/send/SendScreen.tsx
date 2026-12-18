@@ -38,6 +38,8 @@ import { useStore } from '../../store/store';
 import { theme } from '../../theme';
 import { useActiveChain, useWallet } from '../../wallet/context';
 import type { WalletAccount } from '../../wallet/services';
+import { useWallets } from '../../wallet/useWallets';
+import { ownWalletsOf } from '../../send/ownWallets';
 import { Screen } from '../Screen';
 import { AmountStep } from './AmountStep';
 import { ChecksStep, type ChecksSummary } from './ChecksStep';
@@ -159,7 +161,9 @@ export function SendScreen({
     prefill?.token === undefined || prefill.token === null
       ? ''
       : (findListedToken(chain.id, prefill.token)?.symbol ?? '');
-  const { state, recheck } = useRecipient(text, [account.address], asset?.token);
+  const { state: walletsState } = useWallets();
+  const ownWallets = ownWalletsOf(walletsState, account);
+  const { state, recheck } = useRecipient(text, ownWallets, asset?.token);
   const fee = useFeeEstimate(chain, asset?.token === null, feeAttempt);
   const native = nativeInfo(chain);
   const nativeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
