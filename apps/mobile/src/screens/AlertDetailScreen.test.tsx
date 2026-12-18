@@ -84,7 +84,12 @@ function setup(overrides: Partial<AlertDraft> = {}) {
 const testAccount_ = { ...testAccount, name: 'Account 1' };
 
 async function show(services: WalletServices, key: string) {
-  const handlers = { onBack: jest.fn(), onOpenAlert: jest.fn(), onOpenActivity: jest.fn() };
+  const handlers = {
+    onBack: jest.fn(),
+    onOpenAlert: jest.fn(),
+    onOpenActivity: jest.fn(),
+    onAddFunds: jest.fn(),
+  };
   await render(
     <WalletProvider services={services}>
       <AlertDetailScreen account={testAccount_} alertKey={key} {...handlers} />
@@ -99,7 +104,8 @@ describe('AlertDetailScreen, hack alert', () => {
     await show(services, alert.key);
     expect(screen.getByText(alertsCopy.detail.hackedTitle('An app'))).toBeOnTheScreen();
     expect(screen.getByText(alertsCopy.detail.hackedBody('USDC'))).toBeOnTheScreen();
-    expect(screen.getByTestId('alert-severity')).toHaveTextContent('Critical');
+    expect(screen.getByText(alertsCopy.detail.whatHappened)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.whatToDo)).toBeOnTheScreen();
     expect(screen.getByTestId('alert-victims')).toHaveTextContent(alertsCopy.fromWallets(31));
     expect(screen.getByTestId('alert-at-risk')).toBeOnTheScreen();
   });
@@ -116,7 +122,12 @@ describe('AlertDetailScreen, hack alert', () => {
     const { services, alert } = setup();
     services.connectivity.set({ offline: true });
     await show(services, alert.key);
-    expect(screen.getByTestId('alert-offline')).toHaveTextContent(alertsCopy.detail.offline);
+    expect(screen.getByTestId('alert-offline')).toHaveTextContent(
+      new RegExp(alertsCopy.detail.offline.title),
+    );
+    expect(screen.getByTestId('alert-offline')).toHaveTextContent(
+      new RegExp(alertsCopy.detail.offline.body.slice(0, -1)),
+    );
     expect(screen.getByTestId('alert-revoke')).toHaveProp('accessibilityState', {
       disabled: true,
       busy: false,
@@ -138,7 +149,8 @@ describe('AlertDetailScreen, hack alert', () => {
     const { services, alert, approvals } = setup();
     await show(services, alert.key);
     approvals.state.set((value) => ({ ...value, notice: { kind: 'revoke-failed' } }));
-    expect(await screen.findByTestId('alert-notice')).toHaveTextContent(alertsCopy.detail.failed);
+    expect(await screen.findByTestId('alert-notice')).toHaveTextContent(/Nothing changed/);
+    expect(screen.getByTestId('alert-notice')).toHaveTextContent(/is busy/);
   });
 
   it('marks the alert handled and goes back when nothing is exposed', async () => {
@@ -251,18 +263,24 @@ describe('AlertDetailScreen, revoke states', () => {
     expect(onOpenActivity).toHaveBeenCalledTimes(1);
   });
 
-  it('says what is short when the fee cannot be paid', async () => {
+  it('says the account needs a little coin, offers Add, and rests Revoke when the fee cannot be paid', async () => {
     const { services, alert, approvals } = setup();
-    await show(services, alert.key);
+    const handlers = await show(services, alert.key);
     await act(() => {
       approvals.state.set((value) => ({
         ...value,
         notice: { kind: 'short-of-fee', chainId, shortfall: 1_500_000_000_000_000n },
       }));
     });
-    expect(screen.getByTestId('alert-notice')).toHaveTextContent(
-      alertsCopy.detail.shortOfFee('0.0015', 'ETH'),
+    expect(screen.getByTestId('alert-no-gas')).toHaveTextContent(
+      /You need a little ETH on Sepolia/,
     );
+    expect(screen.getByTestId('alert-revoke')).toHaveProp('accessibilityState', {
+      disabled: true,
+      busy: false,
+    });
+    await fireEvent.press(screen.getByText(alertsCopy.detail.noGas.action('ETH')));
+    expect(handlers.onAddFunds).toHaveBeenCalledTimes(1);
   });
 
   it('says Already removed when the chain shows nothing left to revoke', async () => {

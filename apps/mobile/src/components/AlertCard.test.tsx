@@ -80,3 +80,22 @@ describe('AlertCard actions', () => {
     expect(screen.queryByRole('button', { name: 'Revoke now' })).toBeNull();
   });
 });
+
+describe('AlertCard look', () => {
+  it('writes a critical body in the danger text colour', async () => {
+    await render(<AlertCard variant="critical" {...base} />);
+    expect(screen.getByText('Body here.')).toHaveStyle({
+      color: theme.color.status['danger-text'],
+    });
+  });
+
+  it('puts the time in the tertiary colour', async () => {
+    await render(<AlertCard variant="warning" {...base} />);
+    expect(screen.getByText('2m')).toHaveStyle({ color: theme.color.text.tertiary });
+  });
+
+  it('lets a card name its own glyph', async () => {
+    await render(<AlertCard variant="warning" icon="timer" {...base} />);
+    expect(screen.getByRole('button')).toBeOnTheScreen();
+  });
+});

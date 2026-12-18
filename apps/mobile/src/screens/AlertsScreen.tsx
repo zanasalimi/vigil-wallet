@@ -1,19 +1,27 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Platform, RefreshControl, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
+import { AlertActivity } from '../alerts/AlertActivity';
+import { shortAge } from '../alerts/age';
+import { segmentEnter } from '../alerts/enter';
 import { presentAlert } from '../alerts/present';
 import { handledAlerts, openAlerts } from '../alerts/state';
 import type { Alert } from '../alerts/types';
 import { useAlerts } from '../alerts/useAlerts';
+import { useActivity } from '../history/useActivity';
 import { AlertCard, type AlertCardVariant } from '../components/AlertCard';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { GuardPill } from '../components/GuardPill';
 import { haptic } from '../components/haptics';
+import { IconButton } from '../components/IconButton';
 import { PermissionState } from '../components/PermissionState';
 import { ProgressLine } from '../components/ProgressLine';
 import { SectionHeader } from '../components/SectionHeader';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton } from '../components/Skeleton';
 import { useSlowOp } from '../components/useSlowOp';
 import { alertsCopy } from '../copy/alerts';
@@ -27,17 +35,24 @@ import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatAbsolute, formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
+import type { WalletAccount } from '../wallet/services';
 import { Screen } from './Screen';
 
 export interface AlertsScreenProps {
+  account: WalletAccount;
   onBack: () => void;
   onOpenAlert: (key: string) => void;
   onReviewApprovals: () => void;
   /** Opens the app's own Settings, for the reasons that are fixed there. */
   onOpenSettings: () => void;
+  /** Opens the full Activity list from a recent transaction. */
+  onOpenActivity: () => void;
 }
 
-type Entry = { kind: 'alert'; alert: Alert } | { kind: 'header' };
+const tabs = ['all', 'security', 'activity'] as const;
+type Tab = (typeof tabs)[number];
+
+type Entry = { kind: 'alert'; alert: Alert } | { kind: 'header' } | { kind: 'activity' };
 
 const skeletonCards = 3;
 // A card is a title line over two lines of words, plus its padding.
@@ -61,12 +76,12 @@ const AlertItem = memo(function AlertItem({ alert, now, onOpen, onUndo }: AlertI
   const variant = variantOf(alert);
   const until = alert.expectedUntilMs;
   return (
-    <View style={styles.item}>
+    <Animated.View entering={segmentEnter} style={styles.item}>
       <AlertCard
         variant={variant}
         title={view.title}
         body={view.body}
-        time={formatUpdated(alert.lastSeenMs, now)}
+        time={shortAge(alert.lastSeenMs, now)}
         repeats={alert.count}
         {...(variant === 'expected' && until !== null
           ? { note: alertsCopy.expectedUntil(formatAbsolute(until)) }
@@ -87,24 +102,28 @@ const AlertItem = memo(function AlertItem({ alert, now, onOpen, onUndo }: AlertI
           testID={`alert-undo-${alert.key}`}
         />
       ) : null}
-    </View>
+    </Animated.View>
   );
 });
 
 /** The alert center: what needs attention first, what was seen after, and whether Vigil can see. */
 export function AlertsScreen({
+  account,
   onBack,
   onOpenAlert,
   onReviewApprovals,
   onOpenSettings,
+  onOpenActivity,
 }: AlertsScreenProps) {
   const wallet = useWallet();
   const { data, state, controller } = useAlerts();
+  const activity = useActivity(account.address);
   const status = useProtectionStatus();
   const { permission, openSettings } = useNotificationPermission();
   const delayNoteDismissed = useStore(wallet.persona, (value) => value.delayNoteDismissed);
   const [prompting, setPrompting] = useState(false);
   const [promptLater, setPromptLater] = useState(false);
+  const [tab, setTab] = useState<Tab>('all');
   const now = wallet.nowMs();
   const { notifications } = wallet.alerts;
 
@@ -123,11 +142,14 @@ export function AlertsScreen({
   const seen = handledAlerts(data);
   const entries = useMemo<Entry[]>(
     () => [
-      ...open.map((alert): Entry => ({ kind: 'alert', alert })),
-      ...(seen.length === 0 ? [] : [{ kind: 'header' } as const]),
-      ...seen.map((alert): Entry => ({ kind: 'alert', alert })),
+      ...(tab === 'activity' ? [] : open.map((alert): Entry => ({ kind: 'alert', alert }))),
+      ...(tab === 'activity' || seen.length === 0 ? [] : [{ kind: 'header' } as const]),
+      ...(tab === 'activity' ? [] : seen.map((alert): Entry => ({ kind: 'alert', alert }))),
+      ...(tab === 'security' || (tab === 'all' && activity.entries.length === 0)
+        ? []
+        : [{ kind: 'activity' } as const]),
     ],
-    [open, seen],
+    [open, seen, tab, activity.entries.length],
   );
 
   const failedFirst = !state.loaded && state.feed !== 'ok' && data.items.length === 0;
@@ -159,6 +181,17 @@ export function AlertsScreen({
 
   const header = (
     <View style={styles.header}>
+      <SegmentedControl
+        label={alertsCopy.tabs.label}
+        value={tab}
+        onChange={setTab}
+        options={tabs.map((key) => ({
+          key,
+          label: alertsCopy.tabs[key],
+          testID: `alerts-tab-${key}`,
+        }))}
+        testID="alerts-tabs"
+      />
       <ProtectionLine status={status} testID="alerts-status" />
       {showDelayNote ? (
         <Banner
@@ -251,14 +284,52 @@ export function AlertsScreen({
   );
 
   return (
-    <Screen title={alertsCopy.title} onBack={onBack}>
+    <Screen
+      title={alertsCopy.title}
+      heading="large"
+      onBack={onBack}
+      {...(failedFirst || loading
+        ? {}
+        : {
+            barCentre: (
+              <GuardPill
+                tone={open.length === 0 ? 'safe' : 'danger'}
+                label={
+                  open.length === 0 ? alertsCopy.pill.clear : alertsCopy.pill.needsYou(open.length)
+                }
+                testID="alerts-pill"
+              />
+            ),
+          })}
+      trailing={
+        <IconButton
+          icon="settings"
+          label={alertsCopy.settingsLabel}
+          onPress={onOpenSettings}
+          testID="alerts-settings"
+        />
+      }
+    >
       <FlatList
         testID="alerts-list"
         data={entries}
-        keyExtractor={(entry) => (entry.kind === 'header' ? 'seen-header' : entry.alert.key)}
+        keyExtractor={(entry) =>
+          entry.kind === 'header'
+            ? 'seen-header'
+            : entry.kind === 'activity'
+              ? 'activity'
+              : entry.alert.key
+        }
         renderItem={({ item }) =>
           item.kind === 'header' ? (
             <SectionHeader title={alertsCopy.seenHeader} />
+          ) : item.kind === 'activity' ? (
+            <AlertActivity
+              entries={activity.entries}
+              nowMs={now}
+              showEmpty={tab === 'activity'}
+              onOpen={onOpenActivity}
+            />
           ) : (
             <AlertItem alert={item.alert} now={now} onOpen={onOpenAlert} onUndo={undo} />
           )
@@ -281,6 +352,7 @@ export function AlertsScreen({
             onRefresh={() => {
               if (Platform.OS === 'ios') haptic('primary-press');
               refresh();
+              void activity.refresh();
             }}
             tintColor={theme.color.text.secondary}
           />

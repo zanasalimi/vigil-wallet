@@ -14,11 +14,11 @@ import { spenderName } from '../approvals/spenderName';
 import { approvalsController } from '../approvals/useApprovals';
 import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
-import { Badge } from '../components/Badge';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardianMark } from '../components/GuardianMark';
+import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
@@ -29,7 +29,7 @@ import { chainById, nativeInfo, supportedChains } from '../chains/chains';
 import { alertsCopy } from '../copy/alerts';
 import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
-import { formatTokenDetail, formatTokenList } from '../money/amount';
+import { formatTokenList } from '../money/amount';
 import { withSystemUi } from '../shell/systemUi';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
@@ -48,6 +48,8 @@ export interface AlertDetailScreenProps {
   onOpenAlert: (key: string) => void;
   /** Where a revoke that is slow to confirm can be checked later. */
   onOpenActivity: () => void;
+  /** Opens Receive, for the account that has no coin on the network to pay the fee. */
+  onAddFunds: () => void;
 }
 
 // The ladder in the spec has one more step than the shared hook: after five seconds the words
@@ -79,6 +81,7 @@ export function AlertDetailScreen({
   onBack,
   onOpenAlert,
   onOpenActivity,
+  onAddFunds,
 }: AlertDetailScreenProps) {
   const wallet = useWallet();
   const { data, controller } = useAlerts();
@@ -222,25 +225,12 @@ export function AlertDetailScreen({
     else onBack();
   };
 
-  const failure = ((): string | null => {
-    if (notice === null) return null;
-    switch (notice.kind) {
-      case 'revoke-failed':
-        return alertsCopy.detail.failed;
-      case 'revoke-offline':
-        return alertsCopy.detail.offline;
-      case 'short-of-fee': {
-        const native = nativeInfo(chainById(notice.chainId));
-        return alertsCopy.detail.shortOfFee(
-          formatTokenDetail(notice.shortfall, native.decimals),
-          native.symbol,
-        );
-      }
-      case 'not-revocable':
-      case 'revoked':
-        return noticeText(notice);
-    }
-  })();
+  const networkName = chainById(alert.chainId).name;
+  const nativeSymbol = nativeInfo(chainById(alert.chainId)).symbol;
+  const noGas = notice?.kind === 'short-of-fee';
+  const offlineNotice = offline || notice?.kind === 'revoke-offline';
+  const failure =
+    notice?.kind === 'not-revocable' || notice?.kind === 'revoked' ? noticeText(notice) : null;
 
   const label = revoking
     ? alertsCopy.detail.revoking
@@ -266,22 +256,15 @@ export function AlertDetailScreen({
         )}
         <View style={styles.hero}>
           <GuardianMark size="md" mood={removed ? 'ok' : critical ? 'alarm' : 'warn'} decorative />
-          <Badge
-            variant={critical ? 'danger' : 'warning'}
-            label={alertsCopy.detail.severity[alert.level]}
-            testID="alert-severity"
-          />
-          <AppText variant="title-1" style={styles.center} accessibilityRole="header">
+          <AppText variant="title-2" style={styles.center} accessibilityRole="header">
             {title}
           </AppText>
           <AppText variant="footnote" color="secondary" testID="alert-when">
-            {`${formatUpdated(alert.lastSeenMs, now)} · ${chainById(alert.chainId).name}`}
-          </AppText>
-          <AppText variant="body" color="secondary" style={styles.center}>
-            {body}
+            {`${formatUpdated(alert.lastSeenMs, now)} · ${networkName}`}
           </AppText>
         </View>
 
+        {spender ? <SectionHeader title={alertsCopy.detail.whatHappened} /> : null}
         {spender ? (
           <View style={styles.card} testID="alert-at-risk">
             {rows.length === 0 && !reading ? (
@@ -333,6 +316,11 @@ export function AlertDetailScreen({
           </View>
         ) : null}
 
+        <SectionHeader title={alertsCopy.detail.whatToDo} />
+        <AppText variant="body" color="secondary">
+          {body}
+        </AppText>
+
         {removed ? (
           <View style={styles.result} testID="alert-removed">
             <AppText variant="headline">{alertsCopy.detail.removed}</AppText>
@@ -362,10 +350,33 @@ export function AlertDetailScreen({
             {failure}
           </AppText>
         )}
-        {offline && spender && open ? (
-          <AppText variant="subhead" color="secondary" testID="alert-offline">
-            {alertsCopy.detail.offline}
-          </AppText>
+        {notice?.kind === 'revoke-failed' ? (
+          <Banner
+            variant="danger"
+            title={alertsCopy.detail.busy.title(networkName)}
+            message={alertsCopy.detail.busy.body}
+            testID="alert-notice"
+          />
+        ) : null}
+        {offlineNotice && spender && open ? (
+          <Banner
+            variant="info"
+            icon="wifiOff"
+            title={alertsCopy.detail.offline.title}
+            message={alertsCopy.detail.offline.body}
+            testID="alert-offline"
+          />
+        ) : null}
+        {noGas ? (
+          <Banner
+            variant="warning"
+            icon="gas"
+            title={alertsCopy.detail.noGas.title(nativeSymbol, networkName)}
+            message={alertsCopy.detail.noGas.body(account.name, nativeSymbol, networkName)}
+            actionLabel={alertsCopy.detail.noGas.action(nativeSymbol)}
+            onAction={onAddFunds}
+            testID="alert-no-gas"
+          />
         ) : null}
 
         <ProgressLine
@@ -423,7 +434,14 @@ export function AlertDetailScreen({
               label={label}
               variant={critical ? 'destructive' : 'secondary'}
               width="full"
-              state={revoking ? 'loading' : offline ? 'disabled' : 'default'}
+              state={revoking ? 'loading' : offlineNotice || noGas ? 'disabled' : 'default'}
+              icon={
+                <Icon
+                  name="revoke"
+                  size={theme.size['icon-md']}
+                  color={theme.color.action['on-destructive']}
+                />
+              }
               onPress={() => {
                 void revoke();
               }}

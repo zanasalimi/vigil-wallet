@@ -10,7 +10,7 @@ import { componentCopy } from '../copy/components';
 import type { NotificationPermission, NotificationsPort } from '../push/port';
 import { createProtectionSource, setProtectionSource } from '../protection/source';
 import type { ProtectionStatus } from '../protection/status';
-import { testServices } from '../../test/fakes/services';
+import { testAccount, testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { AlertsScreen } from './AlertsScreen';
@@ -80,10 +80,11 @@ async function show(services: WalletServices) {
     onOpenAlert: jest.fn(),
     onReviewApprovals: jest.fn(),
     onOpenSettings: jest.fn(),
+    onOpenActivity: jest.fn(),
   };
   await render(
     <WalletProvider services={services}>
-      <AlertsScreen {...handlers} />
+      <AlertsScreen account={{ ...testAccount, name: 'Account 1' }} {...handlers} />
     </WalletProvider>,
   );
   return handlers;
@@ -137,6 +138,52 @@ describe('AlertsScreen header', () => {
     const handlers = await show(testServices());
     await fireEvent.press(screen.getByTestId('nav-back'));
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AlertsScreen header and segments', () => {
+  it('says how many alerts need you in the pill, and All clear when none do', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    await show(services);
+    expect(screen.getByTestId('alerts-pill')).toHaveTextContent(alertsCopy.pill.needsYou(1));
+  });
+
+  it('reads All clear when nothing is open', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '0' }));
+    await show(services);
+    expect(screen.getByTestId('alerts-pill')).toHaveTextContent(alertsCopy.pill.clear);
+  });
+
+  it('opens Settings from the gear', async () => {
+    const handlers = await show(testServices());
+    await fireEvent.press(screen.getByTestId('alerts-settings'));
+    expect(handlers.onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers All, Security and Activity, and Activity hides the alerts', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    await show(services);
+    for (const key of ['all', 'security', 'activity'] as const) {
+      expect(screen.getByText(alertsCopy.tabs[key])).toBeOnTheScreen();
+    }
+    await fireEvent.press(screen.getByTestId('alerts-tab-activity'));
+    expect(screen.queryByTestId(`alert-card-${hacked.key}`)).toBeNull();
+    expect(screen.getByTestId('alerts-activity-empty')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('alerts-tab-security'));
+    expect(screen.getByTestId(`alert-card-${hacked.key}`)).toBeOnTheScreen();
+  });
+
+  it('writes the age as the card has room for it', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    await show(services);
+    expect(screen.getByText('now')).toBeOnTheScreen();
   });
 });
 

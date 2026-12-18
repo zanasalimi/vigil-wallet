@@ -23,6 +23,9 @@ export default function AlertRoute() {
           onOpenActivity={() => {
             nav.goTo('/history');
           }}
+          onAddFunds={() => {
+            nav.open('/receive');
+          }}
         />
       )}
     </AccountGate>

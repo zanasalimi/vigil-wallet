@@ -9,7 +9,11 @@ export const alertsCopy = {
   pill: {
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
+    needsYou: (count: number) => `${String(count)} needs you`,
+    clear: 'All clear',
   },
+  tabs: { label: 'Alert filter', all: 'All', security: 'Security', activity: 'Activity' },
+  settingsLabel: 'Alert settings',
   banner: {
     title: (count: number) =>
       count === 1 ? '1 alert needs you' : `${String(count)} alerts need you`,
@@ -17,11 +21,11 @@ export const alertsCopy = {
     open: 'Open alerts',
   },
   red: {
-    burstTitle: (name: string) => `${name} is draining wallets`,
-    listTitle: (name: string) => `${name} was reported as hacked`,
+    burstTitle: (name: string) => `${name} was hacked`,
+    listTitle: (name: string) => `${name} was hacked`,
     body: (amount: string, symbol: string) =>
-      `It can move up to ${amount} ${symbol} of yours. Revoke its approval now.`,
-    bodyUnknown: 'It can move tokens of yours. Revoke its approval now.',
+      `It can move your ${amount} ${symbol}. Tap to see what to do.`,
+    bodyUnknown: 'It can move your tokens. Tap to see what to do.',
   },
   caution: {
     upgradedTitle: (name: string) => `${name} changed its code`,
@@ -34,9 +38,8 @@ export const alertsCopy = {
       'The token you hold now runs different code. Read the announcement before you send or swap it.',
   },
   vault: {
-    queuedTitle: 'Withdrawal queued',
-    queuedBody:
-      'A withdrawal was queued from your vault. Not you? Cancel it with your guardian phone.',
+    queuedTitle: 'Vault withdrawal queued',
+    queuedBody: 'A withdrawal is waiting to unlock. Not you? Stop it from your guardian phone.',
     configTitle: 'Vault settings changed',
     configBody: "If this wasn't you, don't deposit, and move funds out.",
     cancelledTitle: 'A queued withdrawal was cancelled',
@@ -58,12 +61,13 @@ export const alertsCopy = {
   detail: {
     title: 'Alert',
     unnamedApp: 'An app',
-    hackedTitle: (name: string) => `${name} may have been attacked`,
+    hackedTitle: (name: string) => `${name} was hacked`,
     hackedBody: (symbol: string) => `You let it spend ${symbol}. Revoking stops it right now.`,
     hackedBodyUnknown: 'You let it spend your tokens. Revoking stops it right now.',
     whatHappened: 'What happened',
     canSpend: 'Can spend it',
-    revokeAccess: 'Revoke access',
+    revokeAccess: 'Revoke now',
+    whatToDo: 'What to do',
     markSeen: 'Mark as seen',
     details: 'Details',
     revoking: 'Revoking...',
@@ -73,10 +77,20 @@ export const alertsCopy = {
     checkLater: 'Check later in activity',
     removed: 'Access removed',
     viewTransaction: 'View transaction',
-    failed: "Couldn't revoke. Nothing changed. Try again.",
-    shortOfFee: (amount: string, symbol: string) =>
-      `You need ${amount} more ${symbol} to cover the fee.`,
-    offline: 'Connect to the internet to revoke.',
+    busy: {
+      title: (network: string) => `${network} is busy`,
+      body: 'Nothing changed and the approval is still open. Try again in a moment.',
+    },
+    offline: {
+      title: "You're offline",
+      body: "The approval is still open. Revoke it as soon as you're back.",
+    },
+    noGas: {
+      title: (symbol: string, network: string) => `You need a little ${symbol} on ${network}`,
+      body: (account: string, symbol: string, network: string) =>
+        `Revoking costs a small network fee. ${account} has no ${symbol} on ${network}.`,
+      action: (symbol: string) => `Add ${symbol}`,
+    },
     alreadyRemoved: 'Already removed.',
     gone: {
       title: 'That alert is gone',
@@ -110,8 +124,8 @@ export const alertsCopy = {
   },
   count: (times: number) => `Seen ${String(times)} times`,
   empty: {
-    title: 'All quiet',
-    body: "No alerts. If an app you approved is attacked, you'll see it here first.",
+    title: 'Nothing risky here',
+    body: 'Vigil keeps watching every block.',
   },
   loadError: { message: "Couldn't load alerts. Try again.", retry: 'Try again' },
   slow: { loading: 'Getting your alerts...' },
@@ -124,6 +138,10 @@ export const alertsCopy = {
     title: 'Notifications are off',
     message: "You'll only see alerts while Vigil is open.",
     action: 'Turn on',
+  },
+  activityRow: {
+    sent: (amount: string) => `Sent ${amount}`,
+    received: (amount: string) => `Received ${amount}`,
   },
   newAlert: { message: 'New alert.', view: 'View' },
   updated: (when: string) => `Updated ${when}`,
