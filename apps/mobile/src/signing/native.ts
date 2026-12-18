@@ -86,7 +86,14 @@ export interface DappSigning extends TransactionSigner {
   signTypedData(request: TypedDataRequest): Promise<MessageOutcome>;
 }
 
-export type NativeSigning = DappSigning & VaultSigner;
+export type NativeSigning = DappSigning &
+  VaultSigner & {
+    /**
+     * The signing wallets, or a rejection when the signer is locked or cannot be read. Unlike accounts(), an empty
+     * list here means there are none, so a caller can tell "no wallets" from "could not ask".
+     */
+    signers(): Promise<readonly SignerAccount[]>;
+  };
 
 /**
  * A Safe transaction as fields. The core hashes it, shows what it decodes from these same
@@ -477,25 +484,28 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
     return result;
   }
 
+  async function signers(): Promise<SignerAccount[]> {
+    const result = await native.wallets();
+    if (result.status === 'locked') throw new Error('The signer is locked.');
+    // An unreadable list leaves one wallet that signs.
+    const signing =
+      result.status === 'ok' ? result.wallets.filter((wallet) => wallet.canSign) : [result.first];
+    return signing.map((wallet): SignerAccount => ({
+      walletId: wallet.id,
+      address: getAddress(wallet.address),
+      name: wallet.name,
+      kind: wallet.kind,
+      ownsVault: wallet.ownsVault,
+      accountIndex: wallet.accountIndex,
+    }));
+  }
+
   return {
+    signers,
+
     async accounts() {
       try {
-        const result = await native.wallets();
-        // An unreadable list leaves one wallet that signs; a locked signer has none.
-        const signing =
-          result.status === 'ok'
-            ? result.wallets.filter((wallet) => wallet.canSign)
-            : result.status === 'unreadable'
-              ? [result.first]
-              : [];
-        return signing.map((wallet): SignerAccount => ({
-          walletId: wallet.id,
-          address: getAddress(wallet.address),
-          name: wallet.name,
-          kind: wallet.kind,
-          ownsVault: wallet.ownsVault,
-          accountIndex: wallet.accountIndex,
-        }));
+        return await signers();
       } catch {
         return [];
       }

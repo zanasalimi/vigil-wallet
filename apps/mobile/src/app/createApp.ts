@@ -99,7 +99,7 @@ export function createApp(): App {
     phishing: () => base.backend.phishing.store.get(),
     knownDomains: knownDappDomains,
     accounts: async () =>
-      (await nativeSigning.accounts()).map((account) => ({
+      (await nativeSigning.signers()).map((account) => ({
         walletId: account.walletId,
         address: account.address,
       })),

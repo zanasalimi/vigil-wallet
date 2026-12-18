@@ -66,6 +66,7 @@ function nativeRecording() {
   const requests: TypedDataRequest[] = [];
   const native: NativeSigning = {
     accounts: () => Promise.resolve([signerAccount(0, account)]),
+    signers: () => Promise.resolve([signerAccount(0, account)]),
     requestSignature: () => Promise.resolve({ kind: 'cancelled' }),
     signMessage: () => Promise.resolve({ kind: 'cancelled' }),
     signSafeTx: () => Promise.resolve({ kind: 'cancelled' }),

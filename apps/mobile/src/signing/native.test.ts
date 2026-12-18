@@ -72,6 +72,18 @@ describe('native signing', () => {
     expect(await createNativeSigning(native).accounts()).toEqual([]);
   });
 
+  it('reports a signer that cannot be read as an error, not as an empty list', async () => {
+    const failing = deps([], { wallets: () => Promise.reject(new Error('native')) });
+    await expect(createNativeSigning(failing.native).signers()).rejects.toThrow();
+    const locked = deps([], { wallets: () => Promise.resolve({ status: 'locked' }) });
+    await expect(createNativeSigning(locked.native).signers()).rejects.toThrow();
+  });
+
+  it('lists the signing wallets through signers() when the signer is readable', async () => {
+    const { native } = deps([]);
+    expect(await createNativeSigning(native).signers()).toEqual([signerAccount(0, key.address)]);
+  });
+
   it('passes only bytes and context, as the native contract names them', async () => {
     const { native, captured } = deps([{ status: 'signed', signature: await signedHex() }]);
     await createNativeSigning(native).requestSignature(request);
