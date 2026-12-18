@@ -10,9 +10,10 @@ export default function AlertRoute() {
   const { key } = useLocalSearchParams<{ key: string }>();
   return (
     <AccountGate>
-      {(account) => (
+      {(account, wallet) => (
         <AlertDetailScreen
           account={account}
+          walletShown={wallet}
           alertKey={key}
           onBack={() => {
             nav.back();

@@ -74,6 +74,7 @@ export const alertsCopy = {
   },
   detail: {
     title: 'Alert',
+    yourWallet: 'Your wallet',
     unnamedApp: 'An app',
     hackedTitle: (name: string) => `${name} was hacked`,
     hackedBody: (symbol: string) => `You let it spend ${symbol}. Revoking stops it right now.`,

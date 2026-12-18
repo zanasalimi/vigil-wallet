@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { Wallet } from '../../modules/signer';
+import { walletIdOf } from '../../test/fakes/wallets';
 import { Linking } from 'react-native';
 
 import { applyDrafts, resolveAlert } from '../alerts/state';
@@ -89,7 +91,7 @@ function setup(overrides: Partial<AlertDraft> = {}) {
 
 const testAccount_ = { ...testAccount, name: 'Account 1' };
 
-async function show(services: WalletServices, key: string) {
+async function show(services: WalletServices, key: string, walletShown: Wallet | null = null) {
   const handlers = {
     onBack: jest.fn(),
     onOpenAlert: jest.fn(),
@@ -98,7 +100,12 @@ async function show(services: WalletServices, key: string) {
   };
   await render(
     <WalletProvider services={services}>
-      <AlertDetailScreen account={testAccount_} alertKey={key} {...handlers} />
+      <AlertDetailScreen
+        account={testAccount_}
+        walletShown={walletShown}
+        alertKey={key}
+        {...handlers}
+      />
     </WalletProvider>,
   );
   return handlers;
@@ -114,6 +121,39 @@ describe('AlertDetailScreen, hack alert', () => {
     expect(screen.getByText(alertsCopy.detail.whatToDo)).toBeOnTheScreen();
     expect(screen.getByTestId('alert-victims')).toHaveTextContent(alertsCopy.fromWallets(31));
     expect(screen.getByTestId('alert-at-risk')).toBeOnTheScreen();
+  });
+
+  it('names the wallet and offers Revoke only when that wallet can sign', async () => {
+    const mine: Wallet = {
+      id: walletIdOf(1),
+      kind: 'derived',
+      name: 'Savings',
+      address: testAccount.address,
+      canSign: true,
+      ownsVault: false,
+      accountIndex: 1,
+    };
+    const { services, alert } = setup();
+    await show(services, alert.key, mine);
+    expect(screen.getByText(alertsCopy.detail.yourWallet)).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-wallet-chip')).toHaveAccessibleName('Savings');
+    expect(screen.getByTestId('alert-revoke')).toBeOnTheScreen();
+  });
+
+  it('never offers Revoke for a watched wallet', async () => {
+    const watched: Wallet = {
+      id: walletIdOf(2),
+      kind: 'watch',
+      name: 'vitalik.eth',
+      address: testAccount.address,
+      canSign: false,
+      ownsVault: false,
+      accountIndex: null,
+    };
+    const { services, alert } = setup();
+    await show(services, alert.key, watched);
+    expect(screen.getByTestId('alert-wallet-chip')).toHaveAccessibleName('vitalik.eth, watch only');
+    expect(screen.queryByTestId('alert-revoke')).toBeNull();
   });
 
   it('revokes the largest exposure with one tap', async () => {

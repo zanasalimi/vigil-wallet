@@ -26,6 +26,9 @@ import { MorphText } from '../components/MorphText';
 import { useShake } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
+import { WalletChip } from '../components/WalletChip';
+import type { Wallet } from '../../modules/signer';
+import { chipOf } from '../wallet/chipOf';
 import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
 import { TokenAvatar } from '../components/TokenAvatar';
@@ -47,6 +50,8 @@ import { Screen } from './Screen';
 
 export interface AlertDetailScreenProps {
   account: WalletAccount;
+  /** The wallet the account came from. A watched one cannot revoke, so the action is left out. */
+  walletShown?: Wallet | null;
   alertKey: string;
   onBack: () => void;
   /** Opens another alert, for the banner that says a new one arrived. */
@@ -82,6 +87,7 @@ function useElapsed(active: boolean, ms: number, attempt: number): boolean {
  */
 export function AlertDetailScreen({
   account,
+  walletShown = null,
   alertKey,
   onBack,
   onOpenAlert,
@@ -251,7 +257,10 @@ export function AlertDetailScreen({
     : remaining.length > 1 && done > 0
       ? alertsCopy.revokeOf(done + 1, done + remaining.length)
       : alertsCopy.detail.revokeAccess;
-  const showRevoke = spender && open && !alreadyRemoved && (remaining.length > 0 || !enabled);
+  const watched = walletShown !== null && !walletShown.canSign;
+  const chip = chipOf(walletShown);
+  const showRevoke =
+    !watched && spender && open && !alreadyRemoved && (remaining.length > 0 || !enabled);
 
   return (
     <Screen title={alertsCopy.detail.title} onBack={onBack}>
@@ -281,6 +290,14 @@ export function AlertDetailScreen({
             />
           </View>
         ) : null}
+        {chip === null ? null : (
+          <View style={styles.wallet}>
+            <AppText variant="footnote" color="secondary">
+              {alertsCopy.detail.yourWallet}
+            </AppText>
+            <WalletChip {...chip} testID="alert-wallet-chip" />
+          </View>
+        )}
         <Animated.View style={[styles.hero, shaker.style]} testID="alert-hero">
           <GuardianMark size="md" mood={removed ? 'ok' : critical ? 'alarm' : 'warn'} decorative />
           <MorphText variant="title-2" style={styles.center} accessibilityRole="header">
@@ -584,6 +601,7 @@ export function AlertDetailScreen({
 }
 
 const styles = StyleSheet.create({
+  wallet: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
     paddingBottom: theme.space['6'],
