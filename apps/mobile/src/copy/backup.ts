@@ -37,8 +37,9 @@ export const backupCopy = {
     row: 'Encrypted backup file',
     saved: (when: string) => `Holds your wallet words only · saved ${when}`,
     none: 'Holds your wallet words only · not saved yet',
+    stale: 'Needs updating · a wallet changed since you saved it',
     failed: (when: string) => `Couldn't save on ${when} · choose another place`,
-    button: { idle: 'Save', busy: 'Saving', done: 'Saved', error: 'Failed' },
+    button: { idle: 'Save', stale: 'Back up now', busy: 'Saving', done: 'Saved', error: 'Failed' },
   },
   guardian: {
     row: 'Guardian words on paper',

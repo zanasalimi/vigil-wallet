@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import type { WalletsState } from '../wallet/useWallets';
 
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
@@ -15,6 +16,16 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+let mockWallets: WalletsState = { status: 'loading' };
+const mockRefresh = jest.fn();
+jest.mock('../wallet/useWallets', () => ({
+  ...jest.requireActual<typeof import('../wallet/useWallets')>('../wallet/useWallets'),
+  useWallets: () => ({ state: mockWallets, dropped: [], refresh: mockRefresh }),
+}));
+beforeEach(() => {
+  mockWallets = { status: 'loading' };
+  mockRefresh.mockClear();
+});
 jest.mock('../components/haptics', () => ({ haptic: jest.fn() }));
 
 const dec8 = Date.UTC(2026, 11, 8, 12);
@@ -75,6 +86,32 @@ async function press(id: string) {
 }
 
 describe('BackupScreen hero and rows', () => {
+  const ready = (backupStale: boolean): WalletsState => ({
+    status: 'ready',
+    wallets: [],
+    limit: 8,
+    keysExhausted: false,
+    discoveryPending: false,
+    backupStale,
+    unlisted: 0,
+  });
+
+  it('says the backup file needs updating once an import changed the list', async () => {
+    mockWallets = ready(true);
+    await mount();
+    const row = screen.getByTestId('backup-file-row');
+    expect(within(row).getByText(backupCopy.file.stale)).toBeOnTheScreen();
+    expect(within(row).getByText(backupCopy.file.button.stale)).toBeOnTheScreen();
+  });
+
+  it('keeps the plain file line while the list is current', async () => {
+    mockWallets = ready(false);
+    await mount();
+    const row = screen.getByTestId('backup-file-row');
+    expect(within(row).getByText(backupCopy.file.none)).toBeOnTheScreen();
+    expect(within(row).getByText(backupCopy.file.button.idle)).toBeOnTheScreen();
+  });
+
   it('shows the not-backed-up hero with the cost of a lost phone, and no extra banner', async () => {
     await mount();
     expect(screen.getByRole('header', { name: backupCopy.title })).toBeOnTheScreen();

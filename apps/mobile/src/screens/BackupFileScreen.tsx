@@ -11,6 +11,7 @@ import { backupCopy, backupPasswordCopy } from '../copy/backup';
 import { markFileExported } from '../store/persona';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
+import { useWallets } from '../wallet/useWallets';
 import { Screen } from './Screen';
 import { useSecureScreen } from '../shell/useSecureScreen';
 import type { BackupScore } from '../../modules/signer';
@@ -31,6 +32,7 @@ export interface BackupFileScreenProps {
  */
 export function BackupFileScreen({ onLeave }: BackupFileScreenProps) {
   const { vault, persona, nowMs } = useWallet();
+  const { refresh: refreshWallets } = useWallets();
   useSecureScreen(vault);
   const copy = backupPasswordCopy;
   const action = useMorphAction(savingFloorMs);
@@ -64,6 +66,7 @@ export function BackupFileScreen({ onLeave }: BackupFileScreenProps) {
         return false;
       }
       persona.set((data) => ({ ...data, backup: markFileExported(data.backup, nowMs()) }));
+      refreshWallets();
       setFailed(false);
       return true;
     });

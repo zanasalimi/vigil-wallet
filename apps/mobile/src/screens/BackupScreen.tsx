@@ -20,6 +20,7 @@ import { fullDate } from '../wallet/backupSummary';
 import { useWallet } from '../wallet/context';
 import { guardsAVault } from '../vaultbook/bookStore';
 import { guardianOwnerNames, joinNames } from '../vaultbook/names';
+import { useWallets } from '../wallet/useWallets';
 import { Screen } from './Screen';
 
 export interface BackupScreenProps {
@@ -84,6 +85,9 @@ export function BackupScreen({
   const phase = useSlowOp({ running, attempt });
   const owners = guardianOwnerNames(pairings);
   const guarding = guardsAVault(pairings);
+  const { state: walletsState } = useWallets();
+  // An import or a change to the list since the file was saved: the file no longer holds every wallet.
+  const fileStale = walletsState.status === 'ready' && walletsState.backupStale;
 
   function reveal(): void {
     void run(async () => {
@@ -104,7 +108,9 @@ export function BackupScreen({
   const fileLine =
     failedAt !== null
       ? backupCopy.file.failed(fullDate(failedAt))
-      : status.file === null
+      : fileStale
+        ? backupCopy.file.stale
+        : status.file === null
         ? backupCopy.file.none
         : backupCopy.file.saved(fullDate(status.file.atMs));
   const guardianLine = guardianDone
@@ -206,7 +212,7 @@ export function BackupScreen({
               size="sm"
               variant="secondary"
               width="auto"
-              label={backupCopy.file.button.idle}
+              label={fileStale ? backupCopy.file.button.stale : backupCopy.file.button.idle}
               onPress={onSaveFile}
               testID="backup-file"
             />
