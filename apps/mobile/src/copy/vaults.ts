@@ -121,6 +121,9 @@ export const vaultTabCopy = {
     },
     mismatchTitle: "This vault doesn't match",
     mismatchBody: "This vault doesn't match what was set up. Don't send funds to it.",
+    mismatchNote:
+      "Withdraw, Receive and Top up stay off until the vault matches what was set up. Your guardian can still stop anything that's waiting.",
+    tiles: { withdraw: 'Withdraw', receive: 'Receive', topUp: 'Top up' },
   },
   guarding: {
     emptyTitle: "You're not guarding anyone yet",

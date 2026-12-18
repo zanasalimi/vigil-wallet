@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { ActionTile } from '../../components/ActionTile';
 import { AppText } from '../../components/AppText';
 import { Badge } from '../../components/Badge';
 import { Banner } from '../../components/Banner';
@@ -30,7 +31,6 @@ export type VaultTabStage =
 
 export interface VaultTabViewProps {
   stage: VaultTabStage;
-  /** Names the wallet that owns a vault, found from its safe address. */
   /** The slow ladder of the load. */
   phase: SlowOpPhase;
   segment: 'owned' | 'guarded';
@@ -127,8 +127,17 @@ export function VaultTabView(props: VaultTabViewProps) {
       );
     }
     const full = data.owned.length >= data.limits.owned;
+    const mismatched = data.owned.some((vault) => vault.status === 'mismatch');
     return (
       <View style={styles.list}>
+        {mismatched ? (
+          <Banner
+            variant="danger"
+            title={text.dashboard.mismatchTitle}
+            message={text.dashboard.mismatchBody}
+            testID="vault-mismatch-banner"
+          />
+        ) : null}
         {data.owned.map((vault) => (
           <ListRow
             key={vault.id}
@@ -140,6 +149,33 @@ export function VaultTabView(props: VaultTabViewProps) {
             onAddGuardian={props.onAddGuardian}
           />
         ))}
+        {mismatched ? (
+          <View style={styles.blockedActions}>
+            <View style={styles.tileRow}>
+              <ActionTile
+                label={text.dashboard.tiles.withdraw}
+                icon="send"
+                state="disabled"
+                testID="tile-withdraw"
+              />
+              <ActionTile
+                label={text.dashboard.tiles.receive}
+                icon="receive"
+                state="disabled"
+                testID="tile-receive"
+              />
+              <ActionTile
+                label={text.dashboard.tiles.topUp}
+                icon="plus"
+                state="disabled"
+                testID="tile-top-up"
+              />
+            </View>
+            <AppText variant="footnote" color="secondary">
+              {text.dashboard.mismatchNote}
+            </AppText>
+          </View>
+        ) : null}
         {full ? (
           <AppText variant="callout" color="secondary">
             {text.dashboard.limit(data.limits.owned)}
@@ -333,4 +369,13 @@ const styles = StyleSheet.create({
   list: { gap: theme.space['3'] },
   // Sits in the first line of the note, as the kit sets the pill in the text.
   pill: { marginRight: theme.space['1'] },
+  blockedActions: { gap: theme.space['3'], marginTop: theme.space['2'] },
+  tileRow: { flexDirection: 'row', gap: theme.space['2.5'] },
+  note: {
+    alignItems: 'center',
+    columnGap: theme.space['2'],
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  noteText: { flexShrink: 1 },
 });

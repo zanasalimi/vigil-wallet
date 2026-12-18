@@ -108,6 +108,34 @@ describe('VaultTabView', () => {
     expect(props.onSegment).toHaveBeenCalledWith('guarded');
   });
 
+  describe('a vault that does not match', () => {
+    const mismatched = () => ({
+      owned: [vaultSummary({ id: 'm1', name: 'Savings', peerName: 'Sam', status: 'mismatch' })],
+    });
+
+    it('says so above the cards and turns off every way in and out under them', async () => {
+      await setup(mismatched());
+      expect(screen.getByTestId('vault-mismatch-banner')).toHaveTextContent(
+        "This vault doesn't match what was set up. Don't send funds to it.",
+        { exact: false },
+      );
+      for (const id of ['tile-withdraw', 'tile-receive', 'tile-top-up']) {
+        expect(screen.getByTestId(id)).toBeDisabled();
+      }
+      expect(
+        screen.getByText(
+          "Withdraw, Receive and Top up stay off until the vault matches what was set up. Your guardian can still stop anything that's waiting.",
+        ),
+      ).toBeOnTheScreen();
+    });
+
+    it('shows none of it when every vault matches', async () => {
+      await setup();
+      expect(screen.queryByTestId('vault-mismatch-banner')).toBeNull();
+      expect(screen.queryByTestId('tile-withdraw')).toBeNull();
+    });
+  });
+
   describe('loading', () => {
     it('shows skeleton cards at the final size', async () => {
       await setup({}, { stage: { kind: 'loading' }, phase: 'working' });
