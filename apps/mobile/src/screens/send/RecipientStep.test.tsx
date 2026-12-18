@@ -219,7 +219,9 @@ describe('RecipientStep cautions', () => {
         state: ready({ status: { kind: 'own', name: 'Savings', role } }),
       }).view,
     );
-    expect(screen.getByText(line)).toBeOnTheScreen();
+    expect(screen.getByTestId('recipient-status')).toHaveAccessibleName(
+      `Information. Savings. ${line}`,
+    );
   });
 
   it('warns about a contract and a delegated address in words', async () => {
