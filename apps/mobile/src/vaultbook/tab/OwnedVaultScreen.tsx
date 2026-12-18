@@ -1,7 +1,8 @@
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { EmptyState } from '../../components/EmptyState';
 import { RoleChip } from '../../components/RoleChip';
+import { VaultRowCard } from '../../components/VaultRowCard';
 import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
 import { Screen } from '../../screens/Screen';
@@ -51,6 +52,17 @@ export function OwnedVaultScreen({
               {...actions.handlers}
             />
           </>
+        ) : state.status === 'loading' ? (
+          <View testID="owned-loading">
+            <VaultRowCard
+              name={undefined}
+              role="owner"
+              status=""
+              statusIcon="vault"
+              statusWord=""
+              state="loading"
+            />
+          </View>
         ) : (
           <EmptyState
             mood="warn"

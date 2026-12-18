@@ -74,4 +74,16 @@ describe('OwnedVaultScreen', () => {
     expect(executeQueued).toHaveBeenCalledWith('a', 7n);
     expect(snapshot.mock.calls.length).toBeGreaterThan(1);
   });
+
+  it('shows a placeholder, not an error, while the first read is still running', async () => {
+    await setup({ snapshot: () => new Promise(() => undefined) });
+    expect(screen.queryByText("Couldn't load your vaults. Try again.")).toBeNull();
+    expect(screen.getByTestId('owned-loading')).toBeOnTheScreen();
+  });
+
+  it('offers to try again when the read fails', async () => {
+    await setup({ snapshot: () => Promise.resolve({ ok: false, reason: 'unavailable' }) });
+    expect(screen.getByText("Couldn't load your vaults. Try again.")).toBeOnTheScreen();
+    expect(screen.queryByTestId('owned-loading')).toBeNull();
+  });
 });
