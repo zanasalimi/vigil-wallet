@@ -45,6 +45,16 @@ async function limitedCall(
   return returned;
 }
 
+/** The token's own name, or its symbol when the name is missing or unreadable. */
+function nameFrom(data: Hex | null, symbol: string): string {
+  if (data === null) return symbol;
+  try {
+    return decodeFunctionResult({ abi: erc20Abi, functionName: 'name', data }) || symbol;
+  } catch {
+    return symbol;
+  }
+}
+
 /** Wraps a viem client in the narrow reader interface the wallet reads through. */
 export function viemReader(client: PublicClient, url: string): ChainReader {
   return {
@@ -106,13 +116,19 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
       try {
         const [symbolData, nameData, decimalsData] = await Promise.all([
           limitedCall(client, token, 'symbol'),
-          limitedCall(client, token, 'name'),
+          // Some tokens have no name() or answer it in another shape; they still have a symbol.
+          limitedCall(client, token, 'name').catch(() => null),
           limitedCall(client, token, 'decimals'),
         ]);
-        if (symbolData === null || nameData === null || decimalsData === null) return null;
+        if (symbolData === null || decimalsData === null) return null;
+        const symbol = decodeFunctionResult({
+          abi: erc20Abi,
+          functionName: 'symbol',
+          data: symbolData,
+        });
         return {
-          symbol: decodeFunctionResult({ abi: erc20Abi, functionName: 'symbol', data: symbolData }),
-          name: decodeFunctionResult({ abi: erc20Abi, functionName: 'name', data: nameData }),
+          symbol,
+          name: nameFrom(nameData, symbol),
           decimals: decodeFunctionResult({
             abi: erc20Abi,
             functionName: 'decimals',

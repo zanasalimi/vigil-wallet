@@ -25,6 +25,13 @@ function setup(prompt: WatchAssetPrompt) {
 }
 
 describe('WatchAssetSheet', () => {
+  it('names the token as the kit does when its name differs from its symbol', async () => {
+    const { view } = setup({ kind: 'unlisted', ...base, symbol: 'PEPE', name: 'Pepe' });
+    await render(view);
+    expect(screen.getByText('Pepe (PEPE)')).toBeOnTheScreen();
+    expect(screen.getByText(/wants to add Pepe to your list/u)).toBeOnTheScreen();
+  });
+
   it('offers a listed token with its token, network and contract', async () => {
     const { view, onAdd, onCancel } = setup({ kind: 'listed', ...base, symbol: 'USDC' });
     await render(view);

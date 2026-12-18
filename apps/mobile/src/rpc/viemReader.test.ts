@@ -104,6 +104,25 @@ describe('viemReader', () => {
     });
   });
 
+  it('falls back to the symbol when a token has no readable name', async () => {
+    const encodeString = (text: string) => {
+      const bytes = Buffer.from(text);
+      const padded = Buffer.concat([bytes, Buffer.alloc(32 - bytes.length)]);
+      return `0x${'20'.padStart(64, '0')}${bytes.length.toString(16).padStart(64, '0')}${padded.toString('hex')}`;
+    };
+    const { reader } = readerFor((_method, params) => {
+      const data = (params as [{ data: string }])[0].data;
+      if (data.startsWith('0x95d89b41')) return encodeString('MKR');
+      if (data.startsWith('0x06fdde03')) return '0x';
+      return `0x${'12'.padStart(64, '0')}`;
+    });
+    expect(await reader.tokenMetadata(account)).toEqual({
+      symbol: 'MKR',
+      name: 'MKR',
+      decimals: 18,
+    });
+  });
+
   it('runs a read-only call and returns its data', async () => {
     const { reader, calls } = readerFor(() => '0x01');
     expect(await reader.call(account, '0x1234')).toBe('0x01');

@@ -11,6 +11,7 @@ import {
 } from './chains';
 import type { PhishingList } from './phishing';
 import { routeMethod, rpcCodes } from './methods';
+import { sanitizeDappText } from './sanitize';
 
 export interface SessionRequest {
   topic: string;
@@ -85,6 +86,8 @@ export type WatchAssetPrompt =
       domain: string;
       chainId: number;
       symbol: string;
+      /** The contract's own name when it differs from the symbol, bounded and made safe to draw. */
+      name?: string;
       address: string;
       decimals: number;
     }
@@ -94,6 +97,7 @@ export type WatchAssetPrompt =
       chainId: number;
       /** The name on the token list, which is what the token will be called. */
       symbol: string;
+      name?: string;
       claimedSymbol: string;
       address: string;
       decimals: number;
@@ -103,6 +107,7 @@ export type WatchAssetPrompt =
       domain: string;
       chainId: number;
       symbol: string;
+      name?: string;
       address: string;
       decimals: number;
     };
@@ -120,7 +125,7 @@ export interface TokenGateway {
   onChainInfo(
     chainId: number,
     address: string,
-  ): Promise<{ symbol: string; decimals: number } | null>;
+  ): Promise<{ symbol: string; decimals: number; name?: string } | null>;
   /** The token's entry on a known list, or null. */
   listedToken(chainId: number, address: string): Promise<{ symbol: string } | null>;
   add(chainId: number, address: string, hidden: boolean): Promise<void>;
@@ -158,6 +163,7 @@ const maxMessageChars = 100_000;
 // The core refuses larger typed data; saying so here spares it the bytes.
 const maxTypedDataBytes = 65_536;
 const maxSymbolChars = 32;
+const maxTokenNameChars = 40;
 
 const noop = (): void => undefined;
 const failure = (code: number, message: string): RpcResponse => ({ error: { code, message } });
@@ -860,7 +866,14 @@ export class RequestCoordinator {
     if (onChain === null) return this.reply(request, invalidParams);
     const listed = await this.deps.tokens.listedToken(chainId, token);
 
-    const base = { domain: session.domain, chainId, address: token, decimals: onChain.decimals };
+    const tokenName = sanitizeDappText(onChain.name ?? '', maxTokenNameChars);
+    const base = {
+      domain: session.domain,
+      chainId,
+      address: token,
+      decimals: onChain.decimals,
+      ...(tokenName === '' || tokenName === onChain.symbol ? {} : { name: tokenName }),
+    };
     let prompt: WatchAssetPrompt;
     if (listed === null) {
       prompt = { kind: 'unlisted', ...base, symbol: onChain.symbol };

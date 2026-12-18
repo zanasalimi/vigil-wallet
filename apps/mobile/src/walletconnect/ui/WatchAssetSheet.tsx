@@ -22,6 +22,7 @@ export interface WatchAssetSheetProps {
 
 export function WatchAssetSheet({ visible, prompt, onAdd, onCancel }: WatchAssetSheetProps) {
   const symbol = sanitizeDappText(prompt.symbol, 12);
+  const name = prompt.name === undefined ? symbol : sanitizeDappText(prompt.name, 40);
   const domain = prompt.domain;
   const hidden = prompt.kind === 'unlisted';
   const logos = avatarLogos(prompt.chainId, hidden ? null : prompt.address, symbol);
@@ -66,8 +67,8 @@ export function WatchAssetSheet({ visible, prompt, onAdd, onCancel }: WatchAsset
             ? {}
             : {
                 body: hidden
-                  ? watchAssetCopy.bodyHidden(domain, symbol)
-                  : watchAssetCopy.body(domain, symbol),
+                  ? watchAssetCopy.bodyHidden(domain, name)
+                  : watchAssetCopy.body(domain, name),
               })}
         />
         {prompt.kind === 'symbol_mismatch' ? (
@@ -77,7 +78,10 @@ export function WatchAssetSheet({ visible, prompt, onAdd, onCancel }: WatchAsset
         ) : null}
         <FactCard
           facts={[
-            { label: watchAssetCopy.token, value: symbol },
+            {
+              label: watchAssetCopy.token,
+              value: name === symbol ? symbol : watchAssetCopy.tokenName(name, symbol),
+            },
             { label: watchAssetCopy.network, value: chainName(prompt.chainId) },
             { label: watchAssetCopy.contract, value: shortAddress(prompt.address), mono: true },
           ]}

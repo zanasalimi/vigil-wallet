@@ -75,6 +75,7 @@ export const watchAssetCopy = {
   add: 'Add',
   addHidden: 'Add as hidden',
   token: 'Token',
+  tokenName: (name: string, symbol: string) => `${name} (${symbol})`,
   network: 'Network',
   contract: 'Contract',
 } as const;

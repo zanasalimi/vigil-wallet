@@ -12,14 +12,18 @@ function reader(metadata: ChainReader['tokenMetadata']): ChainReader {
 }
 
 describe('WalletConnect token gateway', () => {
-  it('reads symbol and decimals from the contract', async () => {
+  it('reads symbol, name and decimals from the contract', async () => {
     const gateway = createTokenGateway({
       access: accessWith([
         reader(() => Promise.resolve({ symbol: 'VDEMO', name: 'V', decimals: 18 })),
       ]),
       persona: createStore(emptyPersona),
     });
-    expect(await gateway.onChainInfo(sepolia, token)).toEqual({ symbol: 'VDEMO', decimals: 18 });
+    expect(await gateway.onChainInfo(sepolia, token)).toEqual({
+      symbol: 'VDEMO',
+      name: 'V',
+      decimals: 18,
+    });
   });
 
   it('says "not a token" when the contract has no metadata or the chain is unknown', async () => {

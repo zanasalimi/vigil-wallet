@@ -42,7 +42,10 @@ class Harness {
   added: { chainId: number; address: string; hidden: boolean }[] = [];
   signingOutcome: Promise<SigningOutcome> = Promise.resolve({ status: 'signed', result: '0xhash' });
   watchDecision: Promise<'add' | 'cancel'> = Promise.resolve('add');
-  onChain: { symbol: string; decimals: number } | null = { symbol: 'USDC', decimals: 6 };
+  onChain: { symbol: string; decimals: number; name?: string } | null = {
+    symbol: 'USDC',
+    decimals: 6,
+  };
   listed: { symbol: string } | null = { symbol: 'USDC' };
   sessions = new Map<string, SessionView>([[topic, session]]);
   mode: 'testnet' | 'mainnet' = 'testnet';
@@ -529,6 +532,23 @@ describe('wallet_watchAsset', () => {
     ]);
     expect(h.added).toEqual([{ chainId: 11155111, address: token, hidden: false }]);
     expect(h.last()).toEqual({ result: true });
+  });
+
+  it('carries the contract name, cleaned and bounded, when it differs from the symbol', async () => {
+    const h = new Harness();
+    h.onChain = { symbol: 'PEPE', name: 'Pe\u202Epe\n'.padEnd(80, 'e'), decimals: 18 };
+    await h.send({ method: 'wallet_watchAsset', params: params('PEPE') });
+    const [prompt] = h.watchPrompts;
+    expect(prompt?.name).toBeDefined();
+    expect(prompt?.name).not.toMatch(/[\u202E\n]/u);
+    expect(Array.from(prompt?.name ?? '')).toHaveLength(40);
+  });
+
+  it('leaves the name out when it is the symbol or the contract has none', async () => {
+    const h = new Harness();
+    h.onChain = { symbol: 'USDC', name: 'USDC', decimals: 6 };
+    await h.send({ method: 'wallet_watchAsset', params: params() });
+    expect(h.watchPrompts[0]).not.toHaveProperty('name');
   });
 
   it('flags a listed token whose symbol differs from the dapp and uses the list name', async () => {
