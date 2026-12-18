@@ -26,6 +26,8 @@ export const splashTimeline = {
   reducedFade: 150,
 } as const;
 
+const wordmarkBlur = 6;
+
 export interface SplashProps {
   /** The next screen can be drawn. The mark never leaves before this, and never waits after it. */
   ready: boolean;
@@ -87,7 +89,7 @@ export function Splash({ ready, destination, onReveal, onDone }: SplashProps) {
       at(wait, () => {
         setClear(true);
         onReveal();
-        haptic('selection');
+        haptic('hold-tick');
         wordmark.value = withTiming(0, { duration: splashTimeline.wordmarkFade });
         rise.value = withSpring(splashRise(height, insets.top, size), spring('smooth'));
       });
@@ -102,7 +104,10 @@ export function Splash({ ready, destination, onReveal, onDone }: SplashProps) {
     opacity: fade.value,
     transform: [{ translateY: rise.value }],
   }));
-  const wordStyle = useAnimatedStyle(() => ({ opacity: wordmark.value }));
+  const wordStyle = useAnimatedStyle(() => ({
+    opacity: wordmark.value,
+    filter: wordmark.value < 1 ? [{ blur: (1 - wordmark.value) * wordmarkBlur }] : [],
+  }));
 
   return (
     <Pressable
@@ -117,9 +122,9 @@ export function Splash({ ready, destination, onReveal, onDone }: SplashProps) {
         <GuardianMark size={size} decorative blinkSignal={blinks} testID="splash-mark" />
       </Animated.View>
       <Animated.View
-        style={[styles.word, { bottom: insets.bottom + theme.space['10'] }, wordStyle]}
+        style={[styles.word, { bottom: theme.space['10'] + theme.space['6'] }, wordStyle]}
       >
-        <AppText variant="title-2" color="secondary">
+        <AppText variant="callout" weight="600" color="tertiary">
           {lockCopy.wordmark}
         </AppText>
       </Animated.View>

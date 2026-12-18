@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { haptic } from '../components/haptics';
 import * as reduced from '../components/useReducedMotion';
 import { Splash, splashTimeline } from './Splash';
 
@@ -44,6 +45,12 @@ describe('Splash', () => {
     expect(onDone).not.toHaveBeenCalled();
     await advance(splashTimeline.riseSettle);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a soft tap as the mark rises', async () => {
+    await render(<Splash ready destination="lock" onReveal={jest.fn()} onDone={jest.fn()} />);
+    await advance(splashTimeline.riseAt);
+    expect(haptic).toHaveBeenCalledWith('hold-tick');
   });
 
   it('waits for the next screen and then rises, never sooner than the kit says', async () => {
