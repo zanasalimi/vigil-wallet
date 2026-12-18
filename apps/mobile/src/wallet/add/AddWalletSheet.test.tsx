@@ -14,8 +14,16 @@ import { walletIdOf } from '../../../test/fakes/wallets';
 import { addWalletCopy } from '../../copy/addWallet';
 import { WalletProvider } from '../context';
 import type { WalletOps } from '../addWallet';
+import { resolveName } from '../../send/ens';
 import { nameCheckDelayMs } from '../useWalletName';
+import { Text } from 'react-native';
+
 import { AddWalletSheet, type AddWalletSheetProps } from './AddWalletSheet';
+
+jest.mock('../../send/ens', () => ({
+  resolveName: jest.fn(),
+}));
+const mockedResolve = jest.mocked(resolveName);
 
 const main: Wallet = {
   id: walletIdOf(1),
@@ -219,6 +227,52 @@ describe('watch an address', () => {
     await fireEvent.press(screen.getByTestId('add-submit'));
     expect(walletOps.addWatch).toHaveBeenCalledWith(watched, 'Watched 1');
     expect(onAdded).toHaveBeenCalledWith(added, 'Watching Wallet 2');
+  });
+
+  it('says a typed name was resolved just now, in plain words the name cannot change', async () => {
+    mockedResolve.mockResolvedValue({
+      kind: 'resolved',
+      address: watched,
+      name: 'vitalik.eth',
+      chainRecordMissing: false,
+    });
+    await show();
+    await fireEvent.press(screen.getByTestId('add-watch'));
+    await fireEvent.changeText(screen.getByTestId('watch-address'), 'vitalik.eth');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await fireEvent.press(screen.getByTestId('watch-continue'));
+    expect(screen.getByTestId('watch-resolved')).toHaveTextContent(
+      addWalletCopy.watch.resolved('vitalik.eth'),
+    );
+    expect(screen.getByDisplayValue('vitalik.eth')).toBeOnTheScreen();
+  });
+
+  it('offers scanning only when the host brings a camera', async () => {
+    await show();
+    await fireEvent.press(screen.getByTestId('add-watch'));
+    expect(screen.queryByTestId('watch-scan')).toBeNull();
+  });
+
+  it('opens the scan step, fills the address and returns to the field', async () => {
+    await show({
+      renderScanner: ({ onAddress }) => (
+        <Text
+          testID="fake-scanner"
+          onPress={() => {
+            onAddress(watched);
+          }}
+        >
+          scanner
+        </Text>
+      ),
+    });
+    await fireEvent.press(screen.getByTestId('add-watch'));
+    await fireEvent.press(screen.getByTestId('watch-scan'));
+    expect(screen.getByText(addWalletCopy.watch.scanTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('fake-scanner'));
+    expect(screen.getByTestId('watch-address')).toHaveDisplayValue(watched);
   });
 
   it.each([

@@ -50,6 +50,8 @@ export const addWalletCopy = {
     label: 'Address or name',
     helper: 'Paste an address, scan a code or type a name.',
     paste: 'Paste',
+    scan: 'Scan a code',
+    scanTitle: 'Scan an address',
     continue: 'Continue',
     checkTitle: 'Check the address',
     step: 'Step 2 of 2',

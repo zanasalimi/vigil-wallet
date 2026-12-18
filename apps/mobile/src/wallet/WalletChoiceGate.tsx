@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 
 import type { Wallet, WalletId } from '../../modules/signer';
 import { AddWalletSheet } from './add/AddWalletSheet';
+import { renderWatchScanner } from './add/WatchScanner';
 import { ChooseWalletSheet } from './ChooseWalletSheet';
 import { eligibleFor, soleEligible, type ChooseVariant } from './chooseWallet';
 import { useHomeSelection } from './useHomeSelection';
@@ -76,6 +77,7 @@ export function WalletChoiceGate({
       {state.status === 'ready' ? (
         <AddWalletSheet
           visible={adding}
+          renderScanner={renderWatchScanner}
           wallets={wallets}
           limit={state.limit}
           keysExhausted={state.keysExhausted}

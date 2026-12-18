@@ -54,6 +54,7 @@ import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';
 import { useStore } from '../store/store';
 import { useSettings, useWallet } from '../wallet/context';
 import { AddWalletSheet } from '../wallet/add/AddWalletSheet';
+import { renderWatchScanner } from '../wallet/add/WatchScanner';
 import { ChooseWalletSheet } from '../wallet/ChooseWalletSheet';
 import { GuardianNoticeSheet } from '../wallet/GuardianNoticeSheet';
 import { useGuardianNotice } from '../wallet/useGuardianNotice';
@@ -627,6 +628,7 @@ export function HomeScreen({
       {listed !== null && view?.state.status === 'ready' ? (
         <AddWalletSheet
           visible={adding}
+          renderScanner={renderWatchScanner}
           wallets={listed}
           limit={view.state.limit}
           keysExhausted={view.state.keysExhausted}

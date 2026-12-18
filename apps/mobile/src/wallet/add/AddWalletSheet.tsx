@@ -42,12 +42,18 @@ export interface AddWalletSheetProps {
   /** Called once with the new wallet and the toast words. The host selects it and closes the sheet. */
   onAdded: (wallet: Wallet, message: string) => void;
   ops?: WalletOps;
+  /** The camera step of the watch flow. Without it the scan button is not offered. */
+  renderScanner?: (handlers: {
+    onAddress: (address: string) => void;
+    onPaste: () => void;
+  }) => ReactNode;
 }
 
 type Step =
   | { kind: 'choose' }
   | { kind: 'name' }
   | { kind: 'watch' }
+  | { kind: 'watchScan' }
   | { kind: 'watchCheck'; address: string; resolvedFrom: string | null }
   | { kind: 'importWarning' }
   | { kind: 'importName'; handle: ImportHandle; address: string };
@@ -56,6 +62,7 @@ const depth: Readonly<Record<Step['kind'], number>> = {
   choose: 0,
   name: 1,
   watch: 1,
+  watchScan: 2,
   importWarning: 1,
   watchCheck: 2,
   importName: 2,
@@ -84,6 +91,7 @@ export function AddWalletSheet({
   onClose,
   onAdded,
   ops = signerWalletOps,
+  renderScanner,
 }: AddWalletSheetProps) {
   const services = useWallet();
   const [step, setStep] = useState<Step>({ kind: 'choose' });
@@ -152,7 +160,7 @@ export function AddWalletSheet({
       close();
       return;
     }
-    if (step.kind === 'watchCheck') {
+    if (step.kind === 'watchCheck' || step.kind === 'watchScan') {
       setStep({ kind: 'watch' });
     } else if (step.kind === 'importName') {
       discardKey();
@@ -405,15 +413,27 @@ export function AddWalletSheet({
           autoCorrect={false}
           {...(problem === null ? { helper: addWalletCopy.watch.helper } : { error: problem })}
           trailing={
-            <FieldButton
-              icon="clipboard"
-              label={addWalletCopy.watch.paste}
-              onPress={() => {
-                void services.platform.readText().then((text) => {
-                  setAddress(text.trim());
-                });
-              }}
-            />
+            <View style={styles.fieldButtons}>
+              {renderScanner === undefined ? null : (
+                <FieldButton
+                  icon="scan"
+                  label={addWalletCopy.watch.scan}
+                  onPress={() => {
+                    setStep({ kind: 'watchScan' });
+                  }}
+                  testID="watch-scan"
+                />
+              )}
+              <FieldButton
+                icon="clipboard"
+                label={addWalletCopy.watch.paste}
+                onPress={() => {
+                  void services.platform.readText().then((text) => {
+                    setAddress(text.trim());
+                  });
+                }}
+              />
+            </View>
           }
           testID="watch-address"
         />
@@ -463,6 +483,21 @@ export function AddWalletSheet({
         }}
         testID="watch-continue"
       />
+    );
+  } else if (step.kind === 'watchScan') {
+    title = addWalletCopy.watch.scanTitle;
+    body = (
+      <View style={styles.body}>
+        {renderScanner?.({
+          onAddress: (scanned) => {
+            setAddress(scanned);
+            setStep({ kind: 'watch' });
+          },
+          onPaste: () => {
+            setStep({ kind: 'watch' });
+          },
+        })}
+      </View>
     );
   } else if (step.kind === 'watchCheck') {
     title = addWalletCopy.watch.checkTitle;
@@ -584,6 +619,7 @@ const styles = StyleSheet.create({
   list: { gap: theme.space['2'] },
   actions: { gap: theme.space['3'] },
   looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
+  fieldButtons: { flexDirection: 'row', alignItems: 'center', gap: theme.space['2'] },
   point: { alignItems: 'flex-start', flexDirection: 'row', gap: theme.space['3'] },
   pointText: { flex: 1 },
 });
