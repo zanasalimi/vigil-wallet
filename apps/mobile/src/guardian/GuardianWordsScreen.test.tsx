@@ -73,11 +73,9 @@ describe('GuardianWordsScreen show', () => {
     const words = calls(() => new Promise(() => undefined));
     const { vault } = await mount('show', words);
     expect(words.reveal).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(guardianWordsCopy.chip)).toBeOnTheScreen();
     expect(screen.getByRole('header', { name: show.title })).toBeOnTheScreen();
     expect(screen.getByText(show.body)).toBeOnTheScreen();
-    expect(screen.getByText(guardianWordsCopy.vigilNever)).toBeOnTheScreen();
-    expect(screen.getByText(guardianWordsCopy.notWallet)).toBeOnTheScreen();
+    expect(screen.getByText(show.note)).toBeOnTheScreen();
     expect(vault.calls).toContain('setScreenSecure:true');
   });
 
@@ -86,7 +84,6 @@ describe('GuardianWordsScreen show', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText(show.done)).toBeOnTheScreen();
     expect(persona.get().guardianWords).toEqual({ state: 'checked', atMs: services.nowMs() });
     await fireEvent.press(screen.getByText(show.continue));
     expect(onDone).toHaveBeenCalledWith('checked');
@@ -101,7 +98,7 @@ describe('GuardianWordsScreen show', () => {
       await Promise.resolve();
     });
     expect(persona.get().guardianWords).toEqual({ state: 'none' });
-    expect(screen.queryByText(show.done)).toBeNull();
+    expect(screen.queryByText(show.continue)).toBeNull();
     expect(screen.getByText(show.tryAgain)).toBeOnTheScreen();
   });
 
@@ -130,7 +127,7 @@ describe('GuardianWordsScreen show', () => {
       await Promise.resolve();
     });
     expect(words.reveal).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(show.done)).toBeOnTheScreen();
+    expect(screen.getByText(show.continue)).toBeOnTheScreen();
   });
 
   it('says what is happening after two seconds and offers Keep waiting after ten', async () => {

@@ -5,9 +5,8 @@ import { Announce } from '../components/Announce';
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
-import { Icon } from '../components/Icon';
+import { haptic } from '../components/haptics';
 import { Spinner } from '../components/Spinner';
-import { StatusCard } from '../components/StatusCard';
 import { useAsyncAction } from '../components/useAsyncAction';
 import { useSlowOp } from '../components/useSlowOp';
 import { guardianWordsCopy } from '../copy/settings';
@@ -15,7 +14,6 @@ import { Screen } from '../screens/Screen';
 import { useSecureScreen } from '../shell/useSecureScreen';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
-import { shortDate } from '../wallet/backupSummary';
 
 export type GuardianWordsScreenMode = 'show' | 'check';
 
@@ -79,6 +77,7 @@ export function GuardianWordsScreen({ mode, onDone, onBack }: GuardianWordsScree
           <Button
             label={copy.show.continue}
             onPress={() => {
+              haptic('success');
               onDone('checked');
             }}
             testID="guardian-words-continue"
@@ -90,27 +89,11 @@ export function GuardianWordsScreen({ mode, onDone, onBack }: GuardianWordsScree
         <EmptyState title={copy.show.unavailable} body={copy.show.unavailableBody} mood="sleep" />
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.chip} accessible accessibilityLabel={copy.chip}>
-            <Icon name="shield" size={theme.size['icon-md']} color={theme.color.text.primary} />
-            <AppText variant="subhead" weight="600">
-              {copy.chip}
-            </AppText>
-          </View>
           <AppText color="secondary">{body}</AppText>
-          <AppText variant="footnote" color="secondary">
-            {copy.notWallet}
-          </AppText>
-          <AppText variant="footnote" color="secondary">
-            {copy.vigilNever}
-          </AppText>
-
-          {status === 'checked' ? (
-            <StatusCard
-              icon="check"
-              tone="ok"
-              title={copy.show.done}
-              subtitle={shortDate(nowMs())}
-            />
+          {mode === 'show' ? (
+            <AppText variant="footnote" color="tertiary">
+              {copy.show.note}
+            </AppText>
           ) : null}
           {working ? (
             <View style={styles.wait}>
@@ -158,7 +141,6 @@ const styles = StyleSheet.create({
     paddingBottom: theme.space['6'],
     gap: theme.space['3'],
   },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: theme.space['2'] },
   wait: { gap: theme.space['3'], alignItems: 'flex-start' },
   waitText: { gap: theme.space['2'] },
   error: { color: theme.color.status.danger },
