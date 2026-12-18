@@ -187,7 +187,7 @@ describe('typeface', () => {
 
 describe('spring mass', () => {
   test('divides the stiffness by the mass for SpringForce, which has no mass', () => {
-    assert.match(kotlin, /val forceStiffness: Float\n    get\(\) = stiffness \/ mass/);
+    assert.match(kotlin, /val forceStiffness: Float\n {4}get\(\) = stiffness \/ mass/);
     assert.match(kotlin, /val heavy = Spring\(220f, 30f, 1\.6f\)/);
   });
 });
