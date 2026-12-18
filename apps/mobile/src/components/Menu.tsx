@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { BlurView } from 'expo-blur';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Modal,
   Platform,
   Pressable,
@@ -71,6 +73,9 @@ export const pickCloseDelayMs = 160;
 const windowMargin = 16;
 const gapBelowTrigger = 8;
 const widthMax = 290;
+// The kit blurs what is behind the menu by 30 dp on iOS; this is the same strength on the native scale.
+const blurIntensity = 80;
+const iosSurface = 'rgba(36, 36, 36, 0.92)';
 const gutter = theme.space['4'];
 
 const geometry = {
@@ -90,6 +95,26 @@ export function menuWidth(windowWidth: number): number {
 /** The tallest the menu may be: the rows scroll, the pinned action stays. */
 export function menuMaxHeight(windowHeight: number, top: number, bottom: number): number {
   return windowHeight - top - bottom - windowMargin;
+}
+
+/** iOS lets a person ask for opaque surfaces; the menu then keeps its solid colour and draws no blur. */
+function useReduceTransparency(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void AccessibilityInfo.isReduceTransparencyEnabled().then((value) => {
+      if (live) setReduced(value);
+    });
+    const subscription = AccessibilityInfo.addEventListener(
+      'reduceTransparencyChanged',
+      setReduced,
+    );
+    return () => {
+      live = false;
+      subscription.remove();
+    };
+  }, []);
+  return reduced;
 }
 
 function Check({ selected }: { selected: boolean }) {
@@ -193,6 +218,8 @@ export function Menu({
     [],
   );
   const shape = geometry[platform];
+  const reduceTransparency = useReduceTransparency();
+  const blurred = platform === 'ios' && !reduceTransparency;
   const open = visible && anchor !== null;
 
   const finishLater = () => {
@@ -241,7 +268,11 @@ export function Menu({
             accessibilityLabel={label}
             style={[
               styles.menu,
-              platform === 'android' ? styles.menuAndroid : styles.menuIos,
+              platform === 'android'
+                ? styles.menuAndroid
+                : blurred
+                  ? styles.menuBlurred
+                  : styles.menuIos,
               {
                 left: anchor.x,
                 top: anchor.y + anchor.height + gapBelowTrigger,
@@ -254,6 +285,18 @@ export function Menu({
               },
             ]}
           >
+            {blurred ? (
+              <BlurView
+                testID="menu-blur"
+                intensity={blurIntensity}
+                tint="dark"
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            {/* The tint goes over the blur, as the kit layers it. */}
+            {blurred ? (
+              <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.tint]} />
+            ) : null}
             {/* Taps inside the menu are the menu's own. */}
             <Pressable accessible={false} style={styles.inner}>
               {explainer === undefined ? null : (
@@ -312,7 +355,9 @@ export function Menu({
 
 const styles = StyleSheet.create({
   menu: { position: 'absolute' },
-  menuIos: { backgroundColor: 'rgba(36, 36, 36, 0.92)' },
+  menuIos: { backgroundColor: iosSurface },
+  menuBlurred: { overflow: 'hidden' },
+  tint: { backgroundColor: iosSurface },
   menuAndroid: { backgroundColor: theme.color.background['surface-3'] },
   inner: { flexShrink: 1 },
   scroll: { flexGrow: 0 },

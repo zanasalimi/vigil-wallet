@@ -1,3 +1,4 @@
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import {
@@ -162,6 +163,25 @@ describe('Menu', () => {
       jest.advanceTimersByTime(pickCloseDelayMs);
     });
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Menu surface', () => {
+  it('blurs what is behind it on iOS', async () => {
+    await render(<Menu {...setup()} />);
+    expect(screen.getByTestId('menu-blur')).toBeOnTheScreen();
+  });
+
+  it('is a solid surface on Android', async () => {
+    await render(<Menu {...setup({ platform: 'android' })} />);
+    expect(screen.queryByTestId('menu-blur')).toBeNull();
+  });
+
+  it('stays solid when the person asked for less transparency', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled').mockResolvedValue(true);
+    await render(<Menu {...setup()} />);
+    await act(async () => {});
+    expect(screen.queryByTestId('menu-blur')).toBeNull();
   });
 });
 
