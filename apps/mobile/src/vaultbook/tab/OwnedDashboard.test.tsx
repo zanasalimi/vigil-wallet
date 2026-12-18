@@ -1,3 +1,5 @@
+import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
+
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testnet, vaultSummary } from '../../../test/fakes/vaultsService';
@@ -50,6 +52,14 @@ describe('OwnedDashboard', () => {
     expect(screen.getByTestId('vault-withdraw')).toHaveTextContent('Waits 48 hours', {
       exact: false,
     });
+  });
+
+  it('sets the network note in regular weight so it fits one line like the kit', async () => {
+    await setup();
+    const note = screen.getByText(/money leaves after a 48-hour wait/);
+    expect(StyleSheet.flatten(note.props.style as StyleProp<TextStyle>).fontFamily).toBe(
+      'Geist-Regular',
+    );
   });
 
   it('shows no queue section until something waits', async () => {
