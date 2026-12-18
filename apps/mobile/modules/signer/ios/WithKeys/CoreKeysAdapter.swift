@@ -364,7 +364,7 @@ private final class AdapterSession: CoreSession {
       try keys.map { CoreFfi.GuardianCandidate(key: $0, address: try session.guardianAddress(key: $0)) }
     }
     return try guardBook {
-      let found = try CoreFfi.bookRecovered(
+      let found = try session.recoverVault(
         book: book, candidates: candidates,
         vault: CoreFfi.RecoveredVault(
           role: ffiRole(vault.role), account: vault.account,

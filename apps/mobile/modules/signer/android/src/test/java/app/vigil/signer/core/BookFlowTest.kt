@@ -296,6 +296,21 @@ class BookFlowTest {
   }
 
   @Test
+  fun `a vault whose owner the account does not derive is refused and nothing is stored`() {
+    val store = MemoryBook(STORED)
+    // The core answers Mismatch when the account index named for the vault does not derive its owner.
+    val wrongAccount = RecoveredVaultData(found.role, 7u, found.config, found.chainId, found.foundAt)
+    val flow = BookFlow(Core(view()).book, session { name, _ ->
+      if (name == "recovered") throw BookFailure(BookFailureCode.Mismatch) else error(name)
+    }, store)
+    val failure = assertThrows(PairFailure::class.java) {
+      runBlocking { flow.recovered(wrongAccount, emptyList(), GUARDIAN, {}) { error("must not ask") } }
+    }
+    assertEquals(PairFailureCode.PlanMismatch, failure.code)
+    assertArrayEquals(STORED, store.book)
+  }
+
+  @Test
   fun `a recovered vault is pinned only after the user vouches for the other key`() = runBlocking {
     val vouched = mutableListOf<Boolean>()
     val answer = { name: String, args: List<Any?> ->

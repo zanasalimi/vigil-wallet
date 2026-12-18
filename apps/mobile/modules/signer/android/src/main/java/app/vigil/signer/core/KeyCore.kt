@@ -220,6 +220,7 @@ interface CoreSession : AutoCloseable, FilterSession, WalletSession {
   fun readAnswer(record: PairingRecord, chainId: ULong, tx: VaultRequest.Safe, parts: List<String>): ByteArray
 
   /** A vault found again from the seed, compared against every guardian key of this persona. Throws [BookFailure]. */
+  @Throws(BookFailure::class)
   fun recovered(book: ByteArray, vault: RecoveredVaultData, reads: List<ByteArray>, vouched: Boolean): RecoveredBook
 
   /** Throws [GuardianFailure]. */
