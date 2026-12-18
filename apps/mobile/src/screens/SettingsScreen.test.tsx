@@ -427,6 +427,20 @@ describe('SettingsScreen protection and backend', () => {
     );
   });
 
+  it('opens the protection page only when protection is limited', async () => {
+    const services = testServices();
+    services.backend.status.set({ available: true });
+    const onProtection = jest.fn();
+    await mount({ onProtection }, services);
+    await fireEvent.press(screen.getByTestId('settings-protection'));
+    expect(onProtection).not.toHaveBeenCalled();
+    await act(() => {
+      services.backend.status.set({ available: false });
+    });
+    await fireEvent.press(screen.getByTestId('settings-protection'));
+    expect(onProtection).toHaveBeenCalledTimes(1);
+  });
+
   it('says Checking while the check runs and Reachable when it answers', async () => {
     const services = testServices();
     let answer: (result: HealthResult) => void = () => undefined;

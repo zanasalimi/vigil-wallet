@@ -193,7 +193,9 @@ export function SettingsScreen({
           <Row
             variant="setting"
             surface="card"
-            {...(onProtection === undefined
+            // While everything is checked there is nothing to open, as in the design. A limited
+            // state keeps its way in, because that is where the reason is explained.
+            {...(onProtection === undefined || protectedNow
               ? {}
               : { control: 'chevron' as const, onPress: onProtection })}
             leading={glyph('shieldCheck')}

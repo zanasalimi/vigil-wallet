@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { rowSettingLines } from './metrics';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native';
 
@@ -67,6 +68,14 @@ describe('Row content by variant', () => {
     await render(<Row variant="contact" leading={leading} title="Mum" subtitle="0x1234…abcd" />);
     expect(screen.getByText('Mum')).toBeOnTheScreen();
     expect(screen.getByText('0x1234…abcd')).toBeOnTheScreen();
+  });
+
+  it('sets a settings row tighter than a list row', async () => {
+    await render(<Row variant="setting" surface="card" title="Backup" subtitle="Words and file" />);
+    expect(screen.getByText('Backup')).toHaveStyle({ lineHeight: rowSettingLines.title });
+    expect(screen.getByText('Words and file')).toHaveStyle({
+      lineHeight: rowSettingLines.subtitle,
+    });
   });
 
   it('contact shows a chevron only when it can be pressed', async () => {

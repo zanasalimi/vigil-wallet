@@ -29,6 +29,7 @@ import {
   rowDenseHeight,
   rowPlateHeight,
   rowSettingHeight,
+  rowSettingLines,
   rowTallHeight,
   swipeArmFraction,
   tokenLogoSize,
@@ -330,7 +331,10 @@ export function Row({
           <AppText
             variant={grouped ? 'body' : 'row-title'}
             weight={grouped ? '500' : '600'}
-            style={destructive ? { color: theme.color.status.danger } : undefined}
+            style={[
+              grouped ? { lineHeight: rowSettingLines.title } : null,
+              destructive ? { color: theme.color.status.danger } : null,
+            ]}
           >
             {title}
           </AppText>
@@ -338,6 +342,7 @@ export function Row({
             <AppText
               variant={grouped ? 'footnote' : 'subhead'}
               color={grouped ? 'tertiary' : 'secondary'}
+              style={grouped ? { lineHeight: rowSettingLines.subtitle } : undefined}
             >
               {subtitle}
             </AppText>

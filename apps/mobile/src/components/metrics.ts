@@ -119,6 +119,8 @@ export const dialogActionsGap = 18;
 
 /** A settings row inside a grouped card is a little shorter than a list row on its own. */
 export const rowSettingHeight = 58;
+/** Line heights inside a settings card, which sets its title and its note tighter than a list does. */
+export const rowSettingLines = { title: 20, subtitle: 16 } as const;
 /** A list row's touch area reaches this far past its content on each side, so the content lines up with the screen gutter. */
 export const rowBleed = 10;
 
@@ -141,6 +143,11 @@ export const tokenBadgeSizeBar = 11;
 export const tokenBadgeOverhangBar = 1;
 export const tokenBadgeRingBar = 1.5;
 export const tokenLogoSizeHero = 56;
+// The 40 point logo tile of the island toast, which carries a check badge instead of a network one.
+export const tokenLogoSizeToast = 40;
+export const tokenBadgeSizeToast = 16;
+export const tokenBadgeOverhangToast = 2;
+export const tokenBadgeRingToast = 2;
 export const tokenBadgeSizeHero = 22;
 export const tokenBadgeOverhangHero = 4;
 export const tokenBadgeRingHero = 3;
