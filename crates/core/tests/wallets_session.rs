@@ -748,3 +748,13 @@ fn a_full_list_previews_no_import_and_each_import_takes_its_own_slot() {
         Some(WalletError::Full)
     );
 }
+
+#[test]
+fn every_account_that_can_own_a_vault_has_its_address() {
+    let session = session();
+    let addresses = session.owner_account_addresses().unwrap();
+    assert_eq!(addresses.len(), 64);
+    for index in [0, 1, 9, 63] {
+        assert_eq!(addresses[index as usize], derived(&session, index));
+    }
+}

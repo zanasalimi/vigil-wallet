@@ -38,6 +38,15 @@ impl Session {
         Ok(OwnAddresses::new(addresses))
     }
 
+    /// Accounts `0..OWNER_ACCOUNTS`, for matching vault owner records that name an address
+    /// rather than an account.
+    pub fn owner_account_addresses(&self) -> Result<Vec<Address>, WalletError> {
+        let wallet = self.entropy()?.wallet();
+        (0..crate::pairing::OWNER_ACCOUNTS)
+            .map(|index| derived_address(&wallet, index))
+            .collect()
+    }
+
     /// 1 while account 0 is reserved for guarding, else 0.
     pub fn first_wallet_index(&self) -> u32 {
         u32::from(self.reserves_account_zero())
