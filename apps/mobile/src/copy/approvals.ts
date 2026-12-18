@@ -3,17 +3,30 @@
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const approvalsCopy = {
+  pill: {
+    watching: (count: number) =>
+      `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
+    watchingNone: 'Watching your approvals',
+  },
+  couldntCheck: {
+    title: "Can't check your approvals",
+    body: "Vigil couldn't reach its server, so it can't list which apps can spend your tokens. Nothing has changed. Try again in a moment.",
+  },
+  partial: {
+    title: "Some networks weren't checked",
+    body: (names: string) =>
+      `Couldn't check ${names}. What you see for the other networks is up to date.`,
+  },
+  loadingMany: (count: number) => `Looking for approvals on ${String(count)} networks`,
+  filter: { label: 'Filter by network', title: 'Show approvals on' },
   explainer: {
     line: "An approval lets an app spend your tokens. Review them now and then, and remove the ones you don't use.",
     gotIt: 'Got it',
   },
-  summary: (count: number) =>
-    `${String(count)} ${plural(count, 'app can', 'apps can')} spend your tokens`,
   empty: {
     title: 'No approvals yet',
     body: 'When you let an app use your tokens, it shows up here.',
   },
-  riskyCount: (count: number) => `${String(count)} ${plural(count, 'looks', 'look')} risky`,
   detail: { appAddress: 'App address' },
   revoking: 'Revoking...',
   unlimited: 'Unlimited',

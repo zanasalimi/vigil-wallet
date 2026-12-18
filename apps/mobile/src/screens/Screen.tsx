@@ -33,6 +33,8 @@ export interface ScreenProps {
   /** A screen that opens over the others leaves with Close, as the design shows; the rest go Back. */
   leading?: 'back' | 'close';
   trailing?: ReactNode;
+  /** Sits in the middle of the bar on a large-title screen, as the kit's status pill does. */
+  barCentre?: ReactNode;
   /** `large` puts the title big and left-aligned under the bar, as the design system does for lists. */
   heading?: 'bar' | 'large';
   /** Pinned under the content, above the home indicator and the keyboard. */
@@ -49,6 +51,7 @@ export function Screen({
   onBack,
   leading = 'back',
   trailing,
+  barCentre,
   heading = 'bar',
   footer,
   children,
@@ -86,7 +89,9 @@ export function Screen({
                   />
                 )}
               </View>
-              {large ? (
+              {large && barCentre !== undefined ? (
+                <View style={[styles.title, styles.centre]}>{barCentre}</View>
+              ) : large ? (
                 <Animated.View
                   testID="bar-title"
                   accessibilityElementsHidden
@@ -143,6 +148,7 @@ const styles = StyleSheet.create({
   spacer: { flex: 1 },
   title: { flex: 1 },
   centred: { textAlign: 'center' },
+  centre: { alignItems: 'center' },
   fill: { flex: 1 },
   column: { alignSelf: 'center', flex: 1, width: '100%' },
   footer: {

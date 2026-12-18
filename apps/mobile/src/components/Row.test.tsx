@@ -161,6 +161,15 @@ describe('Row content by variant', () => {
     expect(screen.getByTestId('row')).toHaveStyle({ alignContent: 'center' });
   });
 
+  it('sits on its own card, 76 high with no bleed, when plated', async () => {
+    await render(<Row variant="approval" title="Title" plate onRevoke={jest.fn()} />);
+    expect(screen.getByTestId('row')).toHaveStyle({
+      minHeight: 76,
+      backgroundColor: theme.color.background['surface-1'],
+      marginHorizontal: 0,
+    });
+  });
+
   it('is 60 high when dense, as the rows of the review card are', async () => {
     await render(<Row variant="transaction" title="Title" dense />);
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 60 });

@@ -27,6 +27,7 @@ import { Icon } from './Icon';
 import {
   rowBleed,
   rowDenseHeight,
+  rowPlateHeight,
   rowSettingHeight,
   rowTallHeight,
   swipeArmFraction,
@@ -80,6 +81,8 @@ export interface RowProps {
   surface?: 'canvas' | 'card';
   /** Reads the title and the leading icon in the danger colour, for a row that destroys something. */
   destructive?: boolean;
+  /** The row sits on its own card, as the kit's approval rows do, and the whole card swipes. */
+  plate?: boolean;
   /** A 60 point row for a short list inside a card, where 68 would look loose. */
   dense?: boolean;
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
@@ -149,6 +152,7 @@ export function Row({
   surface = 'canvas',
   dense = false,
   destructive = false,
+  plate = false,
   testID = 'row',
 }: RowProps) {
   const [livePressed, setLivePressed] = useState(false);
@@ -278,14 +282,22 @@ export function Row({
   const accessibleLabel = label([title, spokenContext, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
     styles.row,
-    grouped ? styles.grouped : styles.listed,
+    grouped ? styles.grouped : plate ? styles.plated : styles.listed,
     // The swipe wrapper carries the bleed, or it would clip the row's own.
     swipeable ? styles.unbled : null,
     {
-      minHeight: grouped ? rowSettingHeight : dense ? rowDenseHeight : rowTallHeight,
+      minHeight: grouped
+        ? rowSettingHeight
+        : plate
+          ? rowPlateHeight
+          : dense
+            ? rowDenseHeight
+            : rowTallHeight,
       backgroundColor: pressed
         ? theme.color.background[surface === 'card' ? 'surface-2' : 'surface-1']
-        : 'transparent',
+        : plate
+          ? theme.color.background['surface-1']
+          : 'transparent',
       opacity: disabled ? theme.opacity.disabled : 1,
     },
   ];
@@ -449,7 +461,12 @@ export function Row({
 
   return (
     <Animated.View
-      style={[styles.swipe, grouped ? null : styles.bled, collapseStyle]}
+      style={[
+        styles.swipe,
+        grouped || plate ? null : styles.bled,
+        plate ? styles.swipePlate : null,
+        collapseStyle,
+      ]}
       onLayout={handleLayout}
     >
       <Animated.View
@@ -510,6 +527,11 @@ const styles = StyleSheet.create({
   },
   // A settings row sits in a group card, edge to edge, and the card clips it.
   unbled: { marginHorizontal: 0 },
+  plated: {
+    borderRadius: theme.radius.tile,
+    paddingHorizontal: theme.space['3.5'],
+    paddingVertical: theme.space['1'],
+  },
   grouped: {
     paddingHorizontal: theme.space['4'],
     paddingVertical: theme.space['3'],
@@ -535,6 +557,7 @@ const styles = StyleSheet.create({
   money: { fontVariant: ['tabular-nums'], flexShrink: 0 },
   bled: { marginHorizontal: -rowBleed },
   swipe: { alignSelf: 'stretch', borderRadius: theme.radius.row, overflow: 'hidden' },
+  swipePlate: { borderRadius: theme.radius.tile },
   revoke: {
     position: 'absolute',
     top: 0,

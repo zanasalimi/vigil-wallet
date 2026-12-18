@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import type { ApprovalsState, ChainView, Notice } from '../approvals/controller';
 import type { RevokedItem } from '../approvals/revoked';
@@ -23,9 +23,10 @@ import { Badge } from '../components/Badge';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { GuardPill, type GuardPillTone } from '../components/GuardPill';
+import { IconButton } from '../components/IconButton';
 import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
-import { GuardianMark } from '../components/GuardianMark';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
@@ -39,6 +40,7 @@ import { useSlowOp } from '../components/useSlowOp';
 import { chainById, nativeInfo } from '../chains/chains';
 import { approvalsCopy } from '../copy/approvals';
 import { copy } from '../copy/copy';
+import { protectionCopy } from '../copy/protection';
 import { formatTokenDetail } from '../money/amount';
 import { reasonText } from '../signing/reasons';
 import { theme } from '../theme';
@@ -121,6 +123,11 @@ function chainOf(state: ApprovalsState, row: ApprovalRow): ChainView | undefined
   return state.chains.find((chain) => chain.chainId === row.chainId);
 }
 
+function joinNames(names: readonly string[]): string {
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
+}
+
 function staleWhen(ms: number, nowMs: number): string {
   return nowMs - ms >= staleAfterMs ? formatAbsolute(ms) : formatUpdated(ms, nowMs);
 }
@@ -152,6 +159,7 @@ const ApprovalItem = memo(function ApprovalItem({ row, busy, nowMs, canSwipe, on
     <View style={styles.item}>
       <Row
         variant="approval"
+        plate
         title={nameOf(row)}
         subtitle={subtitle}
         leading={busy ? <Spinner /> : <TokenAvatar symbol={row.symbol} />}
@@ -208,6 +216,7 @@ export function ApprovalsView({
   const [network, setNetwork] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [filtering, setFiltering] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [tried, setTried] = useState<ApprovalRow | null>(null);
 
@@ -225,6 +234,10 @@ export function ApprovalsView({
       !chain.cached &&
       chain.rows.length === 0,
   );
+  const loadingText =
+    loading.length === 1
+      ? copy.approvals.loading(loading[0]?.name ?? '')
+      : approvalsCopy.loadingMany(loading.length);
   const everyFailed = chains.length > 0 && failed.length === chains.length;
   const backfilling = chains.some((chain) => chain.status === 'backfilling');
   const degraded = chains.filter(
@@ -242,10 +255,23 @@ export function ApprovalsView({
   );
   const offline = state.chains.some((chain) => chain.status === 'offline');
   const allDone = loading.length === 0 && !everyFailed;
+  const allOffline = everyFailed && chains.every((chain) => chain.status === 'offline');
 
-  const hasRed = counted.some((row) => row.risk.level === 'red');
-  const hasCaution = counted.some((row) => row.risk.level === 'caution');
-  const risky = counted.filter((entry) => entry.risk.level !== 'safe').length;
+  // The pill says what the screen knows: it never claims to be watching what it could not read.
+  const pill: { tone: GuardPillTone; label: string } = everyFailed
+    ? allOffline
+      ? { tone: 'asleep', label: protectionCopy.pill.offline }
+      : { tone: 'warning', label: protectionCopy.pill.limited }
+    : loading.length > 0 && counted.length === 0
+      ? { tone: 'neutral', label: protectionCopy.pill.checking }
+      : {
+          tone: failed.length > 0 ? 'warning' : 'safe',
+          label:
+            counted.length === 0
+              ? approvalsCopy.pill.watchingNone
+              : approvalsCopy.pill.watching(counted.length),
+        };
+
   const persistentNotice =
     state.notice === null || state.notice.kind === 'revoked' ? null : state.notice;
   const canRevoke = !watchOnly && !(open !== null && chainOf(state, open)?.status === 'offline');
@@ -277,6 +303,12 @@ export function ApprovalsView({
     [onDismissExplainer],
   );
 
+  const retryAll = (ids: readonly number[]) => {
+    ids.forEach((id) => {
+      onRetry(id);
+    });
+  };
+
   const failureText =
     persistentNotice === null
       ? null
@@ -302,29 +334,6 @@ export function ApprovalsView({
         </View>
       )}
 
-      {counted.length === 0 ? null : (
-        <View
-          style={styles.summary}
-          accessible
-          accessibilityLabel={`${approvalsCopy.summary(counted.length)}${risky === 0 ? '' : `. ${approvalsCopy.riskyCount(risky)}`}`}
-          testID="approvals-summary"
-        >
-          <GuardianMark
-            size="sm"
-            mood={hasRed ? 'alarm' : hasCaution ? 'warn' : 'happy'}
-            decorative
-          />
-          <View style={styles.summaryText}>
-            <AppText variant="headline">{approvalsCopy.summary(counted.length)}</AppText>
-            {risky === 0 ? null : (
-              <AppText variant="callout" color="secondary">
-                {approvalsCopy.riskyCount(risky)}
-              </AppText>
-            )}
-          </View>
-        </View>
-      )}
-
       <SegmentedControl
         options={filterOptions}
         value={filter}
@@ -332,34 +341,6 @@ export function ApprovalsView({
         label={copy.approvals.filterLabel}
         testID="approvals-filter"
       />
-
-      {state.chains.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chips}
-          accessibilityRole="radiogroup"
-          accessibilityLabel={copy.common.network}
-        >
-          <Chip
-            label={copy.approvals.allNetworks}
-            selected={network === null}
-            onPress={() => {
-              setNetwork(null);
-            }}
-          />
-          {state.chains.map((chain) => (
-            <Chip
-              key={chain.chainId}
-              label={chain.name}
-              selected={network === chain.chainId}
-              onPress={() => {
-                setNetwork(chain.chainId);
-              }}
-            />
-          ))}
-        </ScrollView>
-      ) : null}
 
       {failureText === null ? null : (
         <Banner
@@ -385,22 +366,22 @@ export function ApprovalsView({
         </AppText>
       ) : null}
 
-      {loading.map((chain) => (
+      {loading.length === 0 ? null : (
         <View
-          key={chain.chainId}
           style={styles.skeletons}
           accessible
           accessibilityState={{ busy: true }}
-          accessibilityLabel={copy.approvals.loading(chain.name)}
+          accessibilityLabel={loadingText}
+          testID="approvals-loading"
         >
-          <AppText variant="footnote" color="secondary">
-            {copy.approvals.loading(chain.name)}
+          <AppText variant="footnote" color="secondary" style={styles.loadingNote}>
+            {loadingText}
           </AppText>
           {[0, 1, 2].map((key) => (
-            <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
+            <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="lg" />
           ))}
         </View>
-      ))}
+      )}
       {loading.length === 0 ? null : (
         <ProgressLine
           phase={loadPhase}
@@ -409,9 +390,7 @@ export function ApprovalsView({
             {
               label: approvalsCopy.tryAgain,
               onPress: () => {
-                loading.forEach((chain) => {
-                  onRetry(chain.chainId);
-                });
+                retryAll(loading.map((chain) => chain.chainId));
               },
             },
           ]}
@@ -420,52 +399,38 @@ export function ApprovalsView({
       )}
 
       {everyFailed ? (
-        <EmptyState
-          title={
-            chains.every((chain) => chain.status === 'offline')
-              ? copy.approvals.offlineEmpty
-              : copy.approvals.backendDown
-          }
-          body={
-            chains.every((chain) => chain.status === 'offline')
-              ? copy.approvals.offlineEmptyBody
-              : copy.approvals.backendDownBody
-          }
-          {...(chains.every((chain) => chain.status === 'offline')
-            ? {}
-            : {
-                actionLabel: copy.approvals.retry,
-                onAction: () => {
-                  chains.forEach((chain) => {
-                    onRetry(chain.chainId);
-                  });
-                },
-              })}
-          testID="approvals-failed"
+        allOffline ? (
+          <EmptyState
+            title={copy.approvals.offlineEmpty}
+            body={copy.approvals.offlineEmptyBody}
+            testID="approvals-failed"
+          />
+        ) : (
+          <Banner
+            variant="limited-protection"
+            title={approvalsCopy.couldntCheck.title}
+            message={approvalsCopy.couldntCheck.body}
+            actionLabel={approvalsCopy.tryAgain}
+            onAction={() => {
+              retryAll(failed.map((chain) => chain.chainId));
+            }}
+            testID="approvals-failed"
+          />
+        )
+      ) : failed.length > 0 && loading.length === 0 ? (
+        <Banner
+          variant="info"
+          title={approvalsCopy.partial.title}
+          message={approvalsCopy.partial.body(joinNames(failed.map((chain) => chain.name)))}
+          actionLabel={approvalsCopy.tryAgain}
+          onAction={() => {
+            retryAll(failed.map((chain) => chain.chainId));
+          }}
+          testID="approvals-partial"
         />
       ) : null}
 
-      {!everyFailed
-        ? failed.map((chain) => (
-            <View key={chain.chainId} style={styles.partial}>
-              <AppText variant="footnote" color="secondary">
-                {copy.approvals.chainFailed(chain.name)}
-              </AppText>
-              <Button
-                label={copy.approvals.retry}
-                variant="ghost"
-                size="sm"
-                width="auto"
-                onPress={() => {
-                  onRetry(chain.chainId);
-                }}
-                testID={`retry-${String(chain.chainId)}`}
-              />
-            </View>
-          ))
-        : null}
-
-      {allDone && visible.length === 0 && failed.length < chains.length ? (
+      {allDone && visible.length === 0 && failed.length === 0 ? (
         allRows.length === 0 ? (
           backfilling ? null : (
             <EmptyState
@@ -579,7 +544,23 @@ export function ApprovalsView({
   );
 
   return (
-    <Screen title={copy.approvals.title} heading="large">
+    <Screen
+      title={copy.approvals.title}
+      heading="large"
+      barCentre={<GuardPill tone={pill.tone} label={pill.label} testID="approvals-pill" />}
+      trailing={
+        state.chains.length > 1 ? (
+          <IconButton
+            icon="filter"
+            label={approvalsCopy.filter.label}
+            onPress={() => {
+              setFiltering(true);
+            }}
+            testID="approvals-filter-button"
+          />
+        ) : undefined
+      }
+    >
       <ScreenList
         testID="approvals-list"
         data={visible}
@@ -640,6 +621,36 @@ export function ApprovalsView({
             nowMs={nowMs}
           />
         )}
+      </Sheet>
+
+      <Sheet
+        visible={filtering}
+        title={approvalsCopy.filter.title}
+        onDismiss={() => {
+          setFiltering(false);
+        }}
+      >
+        <View style={styles.chips} accessibilityRole="radiogroup">
+          <Chip
+            label={copy.approvals.allNetworks}
+            selected={network === null}
+            onPress={() => {
+              setNetwork(null);
+              setFiltering(false);
+            }}
+          />
+          {state.chains.map((chain) => (
+            <Chip
+              key={chain.chainId}
+              label={chain.name}
+              selected={network === chain.chainId}
+              onPress={() => {
+                setNetwork(chain.chainId);
+                setFiltering(false);
+              }}
+            />
+          ))}
+        </View>
       </Sheet>
 
       <Dialog
@@ -799,19 +810,10 @@ function Field({
 const styles = StyleSheet.create({
   header: { gap: theme.space['4'], paddingBottom: theme.space['4'] },
   explainer: { alignItems: 'flex-start', gap: theme.space['1'] },
-  summary: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
-    flexDirection: 'row',
-    gap: theme.space['3'],
-    padding: theme.space['4'],
-  },
-  summaryText: { flex: 1, gap: theme.space['0.5'] },
-  chips: { gap: theme.space['2'] },
+  chips: { flexWrap: 'wrap', flexDirection: 'row', gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },
-  partial: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   item: { paddingBottom: theme.space['2'] },
+  loadingNote: { paddingVertical: theme.space['1'] },
   footer: { gap: theme.space['4'], paddingTop: theme.space['2'] },
   revokeAll: { gap: theme.space['3'] },
   progress: { gap: theme.space['2'] },

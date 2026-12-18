@@ -69,6 +69,8 @@ export const chipPictureInset = 6;
 export const dialogWidth = 290;
 /** A list row on its own, as opposed to one inside a card (`row-min`). */
 export const rowTallHeight = 68;
+/** A plated row: the 68 point row with the kit's 4 points of plate above and below it. */
+export const rowPlateHeight = 76;
 /** Rows inside a card that is a row group of its own, such as the review card. */
 export const rowDenseHeight = 60;
 /** The grabber's tap area at the top of a sheet. */

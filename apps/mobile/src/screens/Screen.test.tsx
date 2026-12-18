@@ -9,6 +9,19 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+describe('Screen bar centre', () => {
+  it('keeps a pill in the bar centre in place of the collapsing title', async () => {
+    await render(
+      <Screen title="Approvals" heading="large" barCentre={<Text>pill</Text>}>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByText('pill')).toBeOnTheScreen();
+    expect(screen.queryByTestId('bar-title', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByRole('header', { name: 'Approvals' })).toBeOnTheScreen();
+  });
+});
+
 describe('Screen', () => {
   it('starts below the kit status bar even when the system inset is smaller', async () => {
     await render(

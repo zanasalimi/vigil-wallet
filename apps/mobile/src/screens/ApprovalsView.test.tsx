@@ -102,7 +102,7 @@ describe('ApprovalsView list', () => {
     expect(screen.getByText('Not a contract')).toBeOnTheScreen();
     expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeOnTheScreen();
     expect(screen.getByText('0x7a9F…2cE0 · USDC · 3 days')).toBeOnTheScreen();
-    expect(screen.getByText('2 apps can spend your tokens')).toBeOnTheScreen();
+    expect(screen.getByText('Watching 2 approvals')).toBeOnTheScreen();
   });
 
   it('says Unlimited in red, with the word, on an unlimited approval', async () => {
@@ -125,9 +125,9 @@ describe('ApprovalsView list', () => {
     expect(screen.queryByText(approvalsCopy.anAppTitle)).toBeNull();
   });
 
-  it('says one app in the singular', async () => {
+  it('says one approval in the singular', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
-    expect(screen.getByText('1 app can spend your tokens')).toBeOnTheScreen();
+    expect(screen.getByText('Watching 1 approval')).toBeOnTheScreen();
   });
 
   it('says Unverified token on the row and in the detail for a token outside the list', async () => {
@@ -164,9 +164,13 @@ describe('ApprovalsView list', () => {
     expect(screen.getByText('Still scanning older activity. Showing 1 so far.')).toBeOnTheScreen();
   });
 
-  it('shows the network chips only with more than one network, and filters by them', async () => {
+  it('offers the network filter only with more than one network, and filters by it', async () => {
     const other = chain({ chainId: 84532, name: 'Base Sepolia', rows: [risky] });
+    const first = await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
+    expect(screen.queryByLabelText(approvalsCopy.filter.label)).toBeNull();
+    await first.unmount();
     await render(<ApprovalsView {...props([chain({ rows: [row()] }), other])} />);
+    await fireEvent.press(screen.getByLabelText(approvalsCopy.filter.label));
     await fireEvent.press(screen.getByLabelText('Base Sepolia'));
     expect(screen.queryByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeNull();
     expect(screen.getByText('Not a contract')).toBeOnTheScreen();
@@ -231,7 +235,7 @@ describe('ApprovalsView empty, loading and error', () => {
     await render(<ApprovalsView {...props([chain()])} />);
     expect(screen.getByText(approvalsCopy.empty.title)).toBeOnTheScreen();
     expect(screen.getByText(approvalsCopy.empty.body)).toBeOnTheScreen();
-    expect(screen.queryByTestId('approvals-summary')).toBeNull();
+    expect(screen.getByText(approvalsCopy.pill.watchingNone)).toBeOnTheScreen();
   });
 
   it('shows skeletons, then Getting your approvals at 2 s and Try again at 10 s', async () => {
@@ -264,35 +268,72 @@ describe('ApprovalsView empty, loading and error', () => {
     expect(screen.getByText(copy.approvals.offlineEmptyBody)).toBeOnTheScreen();
   });
 
-  it('shows the retry error with no cache when the server is down', async () => {
+  it('shows one calm card with one Try again when the server is down, whatever the networks', async () => {
     const onRetry = jest.fn();
-    await render(
-      <ApprovalsView
-        {...props([chain({ status: 'unavailable', updatedAtMs: null })], { onRetry })}
-      />,
-    );
-    expect(
-      screen.getByText("Couldn't load approvals. Vigil's server didn't answer."),
-    ).toBeOnTheScreen();
-    expect(screen.getByText(copy.approvals.backendDownBody)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Retry'));
-    expect(onRetry).toHaveBeenCalledWith(11155111);
+    const networks = [
+      chain({ status: 'unavailable', updatedAtMs: null }),
+      chain({ chainId: 84532, name: 'Base Sepolia', status: 'unavailable', updatedAtMs: null }),
+      chain({
+        chainId: 421614,
+        name: 'Arbitrum Sepolia',
+        status: 'unavailable',
+        updatedAtMs: null,
+      }),
+    ];
+    await render(<ApprovalsView {...props(networks, { onRetry })} />);
+    expect(screen.getAllByText(approvalsCopy.couldntCheck.title)).toHaveLength(1);
+    expect(screen.getByText(approvalsCopy.couldntCheck.body)).toBeOnTheScreen();
+    expect(screen.queryByText(/Couldn't load/)).toBeNull();
+    expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
+    expect(screen.getAllByText(approvalsCopy.tryAgain)).toHaveLength(1);
+    await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
+    expect((onRetry.mock.calls as [number][]).map(([id]) => id)).toEqual([11155111, 84532, 421614]);
   });
 
-  it('shows rows of the other networks when one failed, with a retry', async () => {
+  it('puts the same state in the pill so the header never says Watching', async () => {
+    await render(
+      <ApprovalsView {...props([chain({ status: 'unavailable', updatedAtMs: null })])} />,
+    );
+    expect(screen.getByText('Limited protection')).toBeOnTheScreen();
+    expect(screen.queryByText(/Watching/)).toBeNull();
+  });
+
+  it('shows one skeleton group, not one per network, while several load', async () => {
+    const networks = [
+      chain({ status: 'loading', updatedAtMs: null }),
+      chain({ chainId: 84532, name: 'Base Sepolia', status: 'loading', updatedAtMs: null }),
+    ];
+    await render(<ApprovalsView {...props(networks)} />);
+    expect(screen.getAllByTestId('approvals-loading')).toHaveLength(1);
+    expect(screen.getByText(approvalsCopy.loadingMany(2))).toBeOnTheScreen();
+  });
+
+  it('shows rows of the other networks with one banner and one retry when some failed', async () => {
     const onRetry = jest.fn();
     const base = chain({ rows: [row()] });
-    const failed = chain({
-      chainId: 84532,
-      name: 'Base Sepolia',
-      status: 'unavailable',
-      updatedAtMs: null,
-    });
-    await render(<ApprovalsView {...props([base, failed], { onRetry })} />);
-    expect(screen.getByText("Couldn't load Base Sepolia.")).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('retry-84532'));
-    expect(onRetry).toHaveBeenCalledWith(84532);
+    const failed = [
+      chain({ chainId: 84532, name: 'Base Sepolia', status: 'unavailable', updatedAtMs: null }),
+      chain({ chainId: 421614, name: 'Arbitrum Sepolia', status: 'offline', updatedAtMs: null }),
+    ];
+    await render(<ApprovalsView {...props([base, ...failed], { onRetry })} />);
+    expect(screen.getByText(approvalsCopy.partial.title)).toBeOnTheScreen();
+    expect(
+      screen.getByText(approvalsCopy.partial.body('Base Sepolia and Arbitrum Sepolia')),
+    ).toBeOnTheScreen();
     expect(screen.getByText('Verified')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
+    await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
+    expect((onRetry.mock.calls as [number][]).map(([id]) => id)).toEqual([84532, 421614]);
+  });
+
+  it('never says there are no approvals when a network could not be checked', async () => {
+    const networks = [
+      chain(),
+      chain({ chainId: 84532, name: 'Base Sepolia', status: 'unavailable', updatedAtMs: null }),
+    ];
+    await render(<ApprovalsView {...props(networks)} />);
+    expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
+    expect(screen.getByText(approvalsCopy.partial.title)).toBeOnTheScreen();
   });
 });
 
