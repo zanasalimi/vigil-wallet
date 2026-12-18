@@ -175,6 +175,7 @@ export function ReleaseView(props: ReleaseViewProps) {
   })();
   return (
     <Screen
+      padded
       title={
         stage.kind === 'answer'
           ? text.answerTitle

@@ -318,11 +318,20 @@ describe('restoring a vault from a handed-over frame', () => {
   }) {
     const join = jest.fn().mockResolvedValue({
       status: 'joined',
-      vault: { chainId: '84532', safe: safeA, delay: '', canceller: '', guardian: guardianKey, owner: ownerKey },
+      vault: {
+        chainId: '84532',
+        safe: safeA,
+        delay: '',
+        canceller: '',
+        guardian: guardianKey,
+        owner: ownerKey,
+      },
     });
     const readers = [
       adapterReader('a', { code: () => Promise.resolve('0xaa') }),
-      adapterReader('b', { code: () => Promise.resolve(options.disagree === true ? '0xbb' : '0xaa') }),
+      adapterReader('b', {
+        code: () => Promise.resolve(options.disagree === true ? '0xbb' : '0xaa'),
+      }),
     ];
     const deps = adapterDeps({
       book,
@@ -341,7 +350,10 @@ describe('restoring a vault from a handed-over frame', () => {
 
   it('hands the frame and the agreed reads to the signer and names the owner', async () => {
     const { join, actions } = restore({});
-    expect(await actions.restoreVault(parts)).toEqual({ ok: true, value: { ownerName: 'Savings' } });
+    expect(await actions.restoreVault(parts)).toEqual({
+      ok: true,
+      value: { ownerName: 'Savings' },
+    });
     expect(join).toHaveBeenCalledWith(expect.any(String), parts, ['0xaa']);
   });
 

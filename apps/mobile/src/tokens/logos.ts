@@ -52,6 +52,11 @@ export interface AvatarLogos {
  * at this address: a look-alike with the same symbol must not borrow the real one's face.
  */
 /** The picture of a network itself: its own logo, or the coin that stands for it (Ethereum and its test network). */
+/** The logo of a coin by its symbol, for a place that knows the coin but not a chain. */
+export function coinLogo(symbol: string): ImageSourcePropType | undefined {
+  return tokenLogos[symbol.toUpperCase()];
+}
+
 export function networkLogoOf(chainId: number): ImageSourcePropType | undefined {
   return networkLogos[chainId] ?? tokenLogos['ETH'];
 }

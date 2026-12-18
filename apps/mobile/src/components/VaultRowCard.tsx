@@ -43,9 +43,16 @@ export function VaultRowCard({
 }: VaultRowCardProps) {
   if (state === 'loading') {
     return (
-      <View testID={testID} style={styles.card}>
-        <Skeleton text="headline" ratio={0.5} />
-        <Skeleton text="callout" ratio={0.7} />
+      <View testID={testID} style={styles.loading}>
+        <Skeleton
+          width={theme.size['touch-min-ios']}
+          height={theme.size['touch-min-ios']}
+          radius="full"
+        />
+        <View style={styles.main}>
+          <Skeleton text="headline" ratio={0.5} />
+          <Skeleton text="callout" ratio={0.7} />
+        </View>
       </View>
     );
   }
@@ -117,6 +124,15 @@ const styles = StyleSheet.create({
     gap: theme.space['3'],
     minHeight: minTouchTarget() + theme.space['6'],
     padding: theme.space['4'],
+  },
+  // The kit's loading row is a round avatar and two bars, with no card behind it.
+  loading: {
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    minHeight: minTouchTarget() + theme.space['6'],
+    paddingHorizontal: theme.space['4'],
   },
   main: { flex: 1, gap: theme.space['1'], minWidth: 0 },
   title: {

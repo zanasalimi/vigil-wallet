@@ -51,7 +51,6 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
   return (
     <WithdrawView
       vaultName={vault?.name ?? 'My vault'}
-      delayHours={vault?.delayHours ?? 48}
       guardianName={vault === undefined || vault.status === 'no-guardian' ? null : vault.peerName}
       held={vault?.balance ?? null}
       symbol={snapshot?.network.symbol ?? 'ETH'}

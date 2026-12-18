@@ -11,11 +11,13 @@ import { HoldButton } from '../../components/HoldButton';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Skeleton } from '../../components/Skeleton';
 import type { SlowOpPhase } from '../../components/slowOp';
+import { TokenAvatar } from '../../components/TokenAvatar';
 import { TextField } from '../../components/TextField';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
 import { formatTokenDetail, parseUnits } from '../../money/amount';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
+import { coinLogo } from '../../tokens/logos';
 import type { WithdrawQuote } from '../service';
 import type { FailReason } from '../types';
 
@@ -36,8 +38,6 @@ export type StartStatus =
 
 export interface WithdrawViewProps {
   vaultName: string;
-  /** How long a withdrawal from this vault waits. */
-  delayHours: number;
   guardianName: string | null;
   /** What the vault holds, wei. Null before the first read. */
   held: bigint | null;
@@ -86,6 +86,8 @@ export function WithdrawView(props: WithdrawViewProps) {
   const [amountText, setAmountText] = useState('');
   const [to, setTo] = useState(props.ownAddress ?? '');
   const [reviewing, setReviewing] = useState(false);
+  const logo = coinLogo(symbol);
+  const avatarLogo = logo === undefined ? {} : { logo };
 
   const parsed = parseUnits(amountText, decimals);
   const value = parsed.ok ? parsed.value : null;
@@ -101,7 +103,7 @@ export function WithdrawView(props: WithdrawViewProps) {
 
   if (props.start.status === 'released') {
     return (
-      <Screen>
+      <Screen padded>
         <View style={styles.done} testID="withdraw-released">
           <GuardianMark size="lg" mood="ok" decorative />
           <AppText variant="title-1" accessibilityRole="header" style={styles.centerText}>
@@ -118,7 +120,7 @@ export function WithdrawView(props: WithdrawViewProps) {
 
   if (props.start.status === 'done') {
     return (
-      <Screen>
+      <Screen padded>
         <View style={styles.done} testID="withdraw-done">
           <GuardianMark size="lg" mood="ok" decorative />
           <AppText variant="title-1" accessibilityRole="header" style={styles.centerText}>
@@ -145,6 +147,7 @@ export function WithdrawView(props: WithdrawViewProps) {
     const blocked = quote === null || short > 0n || props.offline || waitingForGuardian;
     return (
       <Screen
+        padded
         title={text.reviewTitle}
         onBack={() => {
           setReviewing(false);
@@ -284,24 +287,34 @@ export function WithdrawView(props: WithdrawViewProps) {
   }
 
   return (
-    <Screen title={text.title} onBack={props.onBack}>
+    <Screen padded title={text.title} onBack={props.onBack}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         testID="withdraw-form"
       >
-        <AppText color="secondary">{text.intro(`${String(props.delayHours)} h`)}</AppText>
         {props.offline ? (
           <Banner variant="info" title={vaultFlowCopy.pair.offlineTitle} message={text.offline} />
         ) : null}
         {props.guardianName === null ? (
           <Banner
             variant="warning"
-            title={text.title}
+            title={text.noGuardianTitle}
             message={text.noGuardian}
             testID="withdraw-no-guardian"
           />
         ) : null}
+        <View style={styles.asset} testID="withdraw-asset">
+          <TokenAvatar size="sm" symbol={symbol} {...avatarLogo} />
+          <AppText variant="callout" weight="600">
+            {text.asset(symbol, props.vaultName)}
+          </AppText>
+          {props.held === null ? null : (
+            <AppText variant="footnote" color="tertiary">
+              {`· ${formatTokenDetail(props.held, decimals)}`}
+            </AppText>
+          )}
+        </View>
         <AmountPad
           value={amountText}
           onChange={setAmountText}
@@ -349,6 +362,17 @@ export function WithdrawView(props: WithdrawViewProps) {
 
 const styles = StyleSheet.create({
   content: { gap: theme.space['4'], paddingBottom: theme.space['8'] },
+  asset: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.full,
+    flexDirection: 'row',
+    gap: theme.space['2'],
+    height: theme.size['touch-min-ios'],
+    paddingLeft: theme.space['1.5'],
+    paddingRight: theme.space['3'],
+  },
   done: { alignItems: 'center', gap: theme.space['4'], paddingTop: theme.space['8'] },
   centerText: { textAlign: 'center' },
   over: { color: theme.color.status.danger },

@@ -75,9 +75,9 @@ describe('VaultRowCard', () => {
     });
   });
 
-  it('holds its space with skeleton lines while loading', async () => {
+  it('holds its space with an avatar and two skeleton lines while loading', async () => {
     await render(<VaultRowCard {...base} state="loading" />);
-    expect(screen.getAllByTestId('skeleton', { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.getAllByTestId('skeleton', { includeHiddenElements: true })).toHaveLength(3);
     expect(screen.queryByText("Ana's vault")).toBeNull();
   });
 

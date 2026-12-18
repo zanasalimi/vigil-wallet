@@ -27,7 +27,6 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
   const ui = (
     <WithdrawView
       vaultName="My vault"
-      delayHours={24}
       guardianName="Sam"
       held={5n * eth}
       symbol="ETH"
@@ -79,9 +78,10 @@ describe('WithdrawView destination', () => {
 });
 
 describe('WithdrawView form', () => {
-  it('states the wait and what the vault holds', async () => {
+  it('names the vault the money comes from and what it holds', async () => {
     await render(setup().ui);
-    expect(screen.getByText(/waits 24 h before it goes through/)).toBeOnTheScreen();
+    expect(screen.getByText(/ETH in /)).toBeOnTheScreen();
+    expect(screen.getByTestId('withdraw-asset')).toBeOnTheScreen();
     expect(screen.getByText('Available 5 ETH')).toBeOnTheScreen();
   });
 

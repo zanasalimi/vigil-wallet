@@ -175,7 +175,11 @@ export function RecoveryView(props: RecoveryViewProps) {
         );
     }
   })();
-  return <Screen title={text.title}>{body}</Screen>;
+  return (
+    <Screen padded title={text.title}>
+      {body}
+    </Screen>
+  );
 }
 
 const styles = StyleSheet.create({

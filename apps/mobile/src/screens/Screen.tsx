@@ -35,6 +35,8 @@ export interface ScreenProps {
   trailing?: ReactNode;
   /** Sits in the middle of the bar on a large-title screen, as the kit's status pill does. */
   barCentre?: ReactNode;
+  /** Insets the content by the screen gutter, for a screen whose own scroll view does not. */
+  padded?: boolean;
   /** `large` puts the title big and left-aligned under the bar, as the design system does for lists. */
   heading?: 'bar' | 'large';
   /** Pinned under the content, above the home indicator and the keyboard. */
@@ -52,6 +54,7 @@ export function Screen({
   leading = 'back',
   trailing,
   barCentre,
+  padded = false,
   heading = 'bar',
   footer,
   children,
@@ -122,7 +125,15 @@ export function Screen({
               </AppText>
             </Animated.View>
           ) : null}
-          <ScrollOffsetContext value={large ? offset : null}>{children}</ScrollOffsetContext>
+          <ScrollOffsetContext value={large ? offset : null}>
+            {padded ? (
+              <View testID="screen-content" style={styles.padded}>
+                {children}
+              </View>
+            ) : (
+              children
+            )}
+          </ScrollOffsetContext>
           {footer === undefined ? null : (
             <View style={[styles.footer, { paddingBottom: footerInset(insets.bottom) }]}>
               {footer}
@@ -150,6 +161,7 @@ const styles = StyleSheet.create({
   centred: { textAlign: 'center' },
   centre: { alignItems: 'center' },
   fill: { flex: 1 },
+  padded: { flex: 1, paddingHorizontal: theme.space['screen-gutter'] },
   column: { alignSelf: 'center', flex: 1, width: '100%' },
   footer: {
     paddingHorizontal: theme.space['screen-gutter'],

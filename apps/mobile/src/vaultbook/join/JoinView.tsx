@@ -49,7 +49,7 @@ export function JoinView(props: JoinViewProps) {
   const full = status.kind === 'error' && status.reason === 'guarding-full';
   const disabled = busy || props.offline || full;
   return (
-    <Screen title={vaultFlowCopy.pair.guardianTitle} onBack={props.onClose}>
+    <Screen padded title={vaultFlowCopy.pair.guardianTitle} onBack={props.onClose}>
       <ScrollView contentContainerStyle={styles.content} testID="join-body">
         <View style={styles.center}>
           <GuardianMark size="md" mood={status.kind === 'error' ? 'warn' : 'idle'} decorative />

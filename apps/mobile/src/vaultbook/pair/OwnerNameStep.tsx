@@ -25,6 +25,7 @@ export function OwnerNameStep(props: OwnerNameStepProps) {
   const ready = ownerName.trim() !== '' && (!props.hasVaultName || vaultName.trim() !== '');
   return (
     <Screen
+      padded
       title={props.kind === 'owner' ? text.ownerTitle : text.replaceTitle}
       {...(props.onClose === undefined ? {} : { onBack: props.onClose })}
     >

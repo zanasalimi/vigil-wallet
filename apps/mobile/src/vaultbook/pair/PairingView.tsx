@@ -114,6 +114,7 @@ export function PairingView(props: PairingViewProps) {
 
   return (
     <Screen
+      padded
       title={title}
       trailing={
         <IconButton

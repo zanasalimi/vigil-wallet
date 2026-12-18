@@ -41,7 +41,7 @@ env:
           visible:
             id: withdraw-form
           timeout: 10000
-- assertVisible: Start a withdrawal
+- assertVisible: Withdraw
 - assertVisible:
     text: Review
     enabled: false
@@ -69,8 +69,8 @@ env:
     index: 0
 - eraseText: 100
 - inputText: '0.0001'
-# Back would leave the screen, so the keyboard is put away by tapping the heading.
-- tapOn: Start a withdrawal
+# Back would leave the screen, so the keyboard is put away by tapping the balance line.
+- tapOn: Available.*
 - assertVisible:
     text: Review
     enabled: true

@@ -146,9 +146,9 @@ export const vaultFlowCopy = {
       `This phone is guarding ${String(max)} vaults, the most it can guard. Stop guarding one to add another.`,
   },
   withdraw: {
-    title: 'Start a withdrawal',
-    intro: (delay: string) =>
-      `It waits ${delay} before it goes through. Your guardian can stop it.`,
+    title: 'Withdraw',
+    noGuardianTitle: 'No guardian yet',
+    asset: (symbol: string, vault: string) => `${symbol} in ${vault}`,
     takes: (hours: number) => `Takes ${String(hours)} h`,
     toLabel: 'Send to',
     toHelper: 'An address you control. It is checked before the wait starts.',

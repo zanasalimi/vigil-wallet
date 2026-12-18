@@ -41,7 +41,7 @@ export function HandoverView({
 }: HandoverViewProps) {
   const expired = state.status === 'ready' && state.secondsLeft <= 0;
   return (
-    <Screen title={text.title} onBack={onClose}>
+    <Screen padded title={text.title} onBack={onClose}>
       <ScrollView contentContainerStyle={styles.content} testID="handover-body">
         <AppText color="secondary">{text.body}</AppText>
         {state.status === 'loading' ? (

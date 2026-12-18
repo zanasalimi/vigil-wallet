@@ -179,7 +179,7 @@ export function MigrationView(props: MigrationViewProps) {
     }
   })();
   // The step cannot be left, so there is no bar title and no back control.
-  return <Screen>{body}</Screen>;
+  return <Screen padded>{body}</Screen>;
 }
 
 const styles = StyleSheet.create({

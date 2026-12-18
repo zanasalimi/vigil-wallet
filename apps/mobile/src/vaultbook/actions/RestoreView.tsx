@@ -178,7 +178,7 @@ export function RestoreView(props: RestoreViewProps) {
     }
   })();
   return (
-    <Screen title={text.title} onBack={props.onClose}>
+    <Screen padded title={text.title} onBack={props.onClose}>
       {body}
     </Screen>
   );
