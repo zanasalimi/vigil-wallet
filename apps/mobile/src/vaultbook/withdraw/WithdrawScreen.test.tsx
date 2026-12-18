@@ -54,6 +54,22 @@ function setup(over: Partial<VaultsService> = {}) {
 }
 
 describe('WithdrawScreen', () => {
+  it('waits for the first read instead of claiming there is no guardian', async () => {
+    const { ui } = setup({ snapshot: () => new Promise(() => undefined) });
+    await render(ui);
+    expect(screen.queryByText('No guardian yet')).toBeNull();
+    expect(screen.getByTestId('withdraw-loading')).toBeOnTheScreen();
+  });
+
+  it('offers to try again when the vault cannot be read', async () => {
+    const { ui } = setup({
+      snapshot: () => Promise.resolve({ ok: false, reason: 'unavailable' }),
+    });
+    await render(ui);
+    expect(await screen.findByText("Couldn't load your vaults. Try again.")).toBeOnTheScreen();
+    expect(screen.queryByText('No guardian yet')).toBeNull();
+  });
+
   it('quotes, then starts once and shows the result', async () => {
     const startWithdraw = jest.fn(() =>
       Promise.resolve({ ok: true, value: { readyAt: 5 } } as const),

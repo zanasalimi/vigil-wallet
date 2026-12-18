@@ -1,4 +1,10 @@
 import { useState, type ReactNode } from 'react';
+import { View } from 'react-native';
+
+import { EmptyState } from '../../components/EmptyState';
+import { vaultFlowCopy } from '../../copy/vaultFlows';
+import { vaultTabCopy } from '../../copy/vaults';
+import { Screen } from '../../screens/Screen';
 
 import { useSlowOp } from '../../components/useSlowOp';
 import type { CameraPermission } from '../../pairing/camera';
@@ -26,7 +32,7 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
   const { vaultId, onReceive, onClose } = props;
   const wallet = useWallet();
   const service = useVaultsService();
-  const { state } = useVaultsSnapshot();
+  const { state, reload } = useVaultsSnapshot();
   const [quote, setQuote] = useState<QuoteStatus>({ status: 'idle' });
   const [start, setStart] = useState<StartStatus>({ status: 'idle' });
   const [attempt, setAttempt] = useState(0);
@@ -49,15 +55,33 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
     return result.value;
   };
 
+  if (snapshot === null || vault === undefined) {
+    return (
+      <Screen title={vaultFlowCopy.withdraw.title} onBack={onClose}>
+        {state.status === 'loading' ? (
+          <View testID="withdraw-loading" />
+        ) : (
+          <EmptyState
+            mood="warn"
+            title={vaultTabCopy.error}
+            body=""
+            actionLabel={vaultTabCopy.slow.tryAgain}
+            onAction={reload}
+          />
+        )}
+      </Screen>
+    );
+  }
+
   return (
     <WithdrawView
-      vaultName={vault?.name ?? 'My vault'}
-      guardianName={vault === undefined || vault.status === 'no-guardian' ? null : vault.peerName}
-      held={vault?.balance ?? null}
-      symbol={snapshot?.network.symbol ?? 'ETH'}
-      decimals={snapshot?.network.decimals ?? 18}
-      feeBalance={snapshot?.gas.balance ?? null}
-      offline={snapshot?.offline === true}
+      vaultName={vault.name}
+      guardianName={vault.status === 'no-guardian' ? null : vault.peerName}
+      held={vault.balance}
+      symbol={snapshot.network.symbol}
+      decimals={snapshot.network.decimals}
+      feeBalance={snapshot.gas.balance}
+      offline={snapshot.offline}
       quote={quote}
       start={start}
       phase={phase}
@@ -89,7 +113,7 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
             result.ok
               ? {
                   status: 'done',
-                  hours: quote.status === 'ready' ? quote.quote.hours : (vault?.delayHours ?? 48),
+                  hours: quote.status === 'ready' ? quote.quote.hours : vault.delayHours,
                 }
               : { status: 'error', reason: result.reason },
           );
