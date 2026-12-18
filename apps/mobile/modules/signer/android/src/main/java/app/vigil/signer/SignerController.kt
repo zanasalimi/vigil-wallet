@@ -1463,12 +1463,12 @@ class SignerController(
    * A vault found again from the seed is pinned, so the core applies its vault rules to it. The user vouches for the
    * other key in a native window the app cannot answer, unless a pairing in the book vouches for it already.
    */
-  suspend fun pairRecover(vault: RecoveredVaultData, snapshot: List<ByteArray>): Boolean {
+  suspend fun pairRecover(vault: RecoveredVaultData, snapshot: List<ByteArray>): Boolean = flow.withLock {
     val other = if (vault.role == VaultRole.Owner) vault.config.guardian else vault.config.owner
     val words = if (vault.role == VaultRole.Owner) GuardianWords.Guardian else GuardianWords.Owner
     // The resealed slot waits for the one write that also stores the book and the list that goes with it.
     var resealed: ByteArray? = null
-    return bookFlow().recovered(
+    bookFlow().recovered(
       vault, snapshot, other,
       keepSlot = { slot -> resealed = slot },
       confirm = { address -> askAboutAddress(address, words) },
@@ -1719,17 +1719,20 @@ class SignerController(
       // Taking the hold stops the expiry timer from wiping the key while it is being stored.
       val held = importHold.take() ?: return@withLock null
       screenTimer.removeCallbacks(importExpiry)
+      var kept = false
       try {
-        withContext(Dispatchers.Default) { wallets.import(held.key, name) }.also { held.key.wipe() }
+        withContext(Dispatchers.Default) { wallets.import(held.key, name) }
       } catch (failure: WalletFailure) {
         if (failure.code in NAME_FAILURES) {
           // A name the core refuses keeps the key so the user can try another name.
           importHold.put(held)
           screenTimer.postDelayed(importExpiry, IMPORT_HOLD_MILLIS)
-        } else {
-          held.key.wipe()
+          kept = true
         }
         throw failure
+      } finally {
+        // Every other way out, including a cancelled call, wipes the key it took.
+        if (!kept) held.key.wipe()
       }
     }
 
