@@ -164,16 +164,16 @@ internal object Typography {
   val title2 = TypeStyle(22f, 600, 28f, -0.015f)
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
-  val body = TypeStyle(16f, 500, 22f, -0.01f)
+  val body = TypeStyle(16f, 400, 22f, -0.01f)
   val rowTitle = TypeStyle(16.5f, 500, 23f, -0.015f)
-  val callout = TypeStyle(15f, 500, 20f, -0.01f)
+  val callout = TypeStyle(15f, 400, 20f, -0.01f)
   val lead = TypeStyle(16f, 400, 23f, -0.01f)
   val sub = TypeStyle(15f, 400, 22f, -0.01f)
-  val message = TypeStyle(14.5f, 500, 21f, -0.01f)
-  val subhead = TypeStyle(14f, 500, 20f, -0.01f)
-  val detail = TypeStyle(13.5f, 500, 19f, -0.01f)
-  val footnote = TypeStyle(13f, 500, 18f, -0.01f)
-  val caption = TypeStyle(12f, 500, 16f, -0.01f)
+  val message = TypeStyle(14.5f, 400, 21f, -0.01f)
+  val subhead = TypeStyle(14f, 400, 20f, -0.01f)
+  val detail = TypeStyle(13.5f, 400, 19f, -0.01f)
+  val footnote = TypeStyle(13f, 400, 18f, -0.01f)
+  val caption = TypeStyle(12f, 400, 16f, -0.01f)
 }
 
 internal object Durations {

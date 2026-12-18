@@ -78,7 +78,7 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         text={`${balance}${network.symbol}`}
         label={`${balance} ${network.symbol}`.trim()}
       />
-      <AppText variant="footnote" color="tertiary" weight="400">
+      <AppText variant="footnote" color="tertiary">
         {text.networkAndWait(network.name, vault.delayHours)}
       </AppText>
       {mismatch ? (

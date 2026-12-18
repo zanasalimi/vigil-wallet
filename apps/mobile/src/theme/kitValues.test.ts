@@ -34,4 +34,19 @@ describe('kit values in the tokens', () => {
     expect(theme.typography.message.fontSize).toBe(14.5);
     expect(theme.typography.detail.fontSize).toBe(13.5);
   });
+
+  it('sets copy, notes and captions in regular weight, as the kit does by default', () => {
+    for (const name of [
+      'body',
+      'callout',
+      'message',
+      'subhead',
+      'detail',
+      'footnote',
+      'caption',
+    ] as const) {
+      expect(theme.typography[name].fontWeight).toBe('400');
+    }
+    expect(theme.typography.headline.fontWeight).toBe('600');
+  });
 });
