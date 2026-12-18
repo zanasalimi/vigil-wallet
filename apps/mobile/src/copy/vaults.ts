@@ -99,6 +99,12 @@ export const vaultTabCopy = {
     heldCoin: 'Ethereum',
     ready: (left: string) => `Ready in ${left}`,
     due: 'Ready now',
+    queueCard: {
+      route: (network: string) => `Vault to your wallet · ${network}`,
+      queued: 'Queued',
+      ready: 'Ready',
+      unlocksIn: 'Unlocks in',
+    },
     release: 'Release',
     lowGas: (amount: string, symbol: string) =>
       `This wallet needs about ${amount} ${symbol} more for the fee.`,

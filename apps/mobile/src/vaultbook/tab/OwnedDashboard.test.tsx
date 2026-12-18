@@ -69,8 +69,8 @@ describe('OwnedDashboard', () => {
       { nonce: 4n, value: 2n * eth, to: `0x${'ab'.repeat(20)}`, readyAt: now + 86_340 },
     ];
     await setup({ vault: vaultSummary({ status: 'waiting', queue }) });
-    expect(screen.getByText('Ready in 23 h 59 min')).toBeOnTheScreen();
-    expect(screen.getByText('2 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('23h 59m 00s')).toBeOnTheScreen();
+    expect(screen.getByText('Withdraw 2 ETH')).toBeOnTheScreen();
     expect(screen.queryByText('Cancel')).toBeNull();
     expect(screen.queryByText('Release')).toBeNull();
   });

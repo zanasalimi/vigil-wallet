@@ -14,13 +14,14 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { Sheet } from '../../components/Sheet';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultTabCopy } from '../../copy/vaults';
-import { formatTokenDetail, formatTokenFixed, formatTokenList } from '../../money/amount';
+import { formatTokenFixed, formatTokenList } from '../../money/amount';
 import { theme } from '../../theme';
 import { avatarLogos, coinLogo, networkLogoOf } from '../../tokens/logos';
 import { vaultChainId } from '../network';
 import { formatCountdown } from '../../vaults/format';
-import type { QueuedWithdrawal, VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
+import type { VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
 import { IosDelayNote } from './IosDelayNote';
+import { QueueCard } from './QueueCard';
 
 const text = vaultTabCopy.dashboard;
 
@@ -45,8 +46,6 @@ export interface OwnedDashboardProps {
   onKeepWaiting: () => void;
   onCheckLater: () => void;
 }
-
-const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
 function age(now: number, then: number): string {
   const seconds = Math.max(0, now - then);
@@ -76,37 +75,6 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
     vault.status === 'not-reachable' && vault.readAt !== null
       ? text.guardianQuiet(formatCountdown(Math.max(0, now - vault.readAt)))
       : null;
-
-  const item = (entry: QueuedWithdrawal) => {
-    const left = entry.readyAt - now;
-    return (
-      <View key={String(entry.nonce)} style={styles.item} testID={`queue-${String(entry.nonce)}`}>
-        <View style={styles.itemMain}>
-          <AppText variant="headline">{`${formatTokenDetail(entry.value, network.decimals)} ${network.symbol}`}</AppText>
-          <AppText variant="callout" color="secondary">
-            {short(entry.to)}
-          </AppText>
-        </View>
-        <View style={styles.itemEnd}>
-          {left > 0 ? (
-            <AppText variant="callout" style={styles.tabular}>
-              {text.ready(formatCountdown(left))}
-            </AppText>
-          ) : (
-            <Button
-              label={text.release}
-              variant="secondary"
-              size="sm"
-              width="auto"
-              onPress={() => {
-                props.onRelease(entry.nonce);
-              }}
-            />
-          )}
-        </View>
-      </View>
-    );
-  };
 
   return (
     <View testID="vault-dashboard" style={styles.root}>
@@ -240,7 +208,18 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
       {vault.queue.length === 0 ? null : (
         <>
           <SectionHeader title={text.queueTitle} />
-          {vault.queue.map(item)}
+          {vault.queue.map((entry) => (
+            <QueueCard
+              key={String(entry.nonce)}
+              entry={entry}
+              symbol={network.symbol}
+              decimals={network.decimals}
+              networkName={network.name}
+              delayHours={vault.delayHours}
+              now={now}
+              onRelease={props.onRelease}
+            />
+          ))}
         </>
       )}
 
