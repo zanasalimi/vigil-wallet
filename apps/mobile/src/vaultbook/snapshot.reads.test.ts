@@ -198,4 +198,58 @@ describe('reading the vaults over a slow public node', () => {
     expect(Object.keys(duress.deps.persona.get().vaultStarts)).toHaveLength(4);
     expect(Object.keys(normal.deps.persona.get().vaultStarts)).toHaveLength(4);
   });
+
+  it('keeps one queue request per vault in flight and a bounded count under a slow server', async () => {
+    const meter: Meter = { calls: 0, byMethod: {} };
+    const access = createChainAccess({
+      makeReader: (_chain, url) => meteredReader(url, meter, 0n),
+      now: () => 0,
+      builtInUrls: { 84532: nodes },
+    });
+    const slots = [
+      { chainId: '84532', safe: safeA, delay: delayA, real: true },
+      ...[1, 2, 3].map((n) => ({ chainId: '84532', safe: pad(n), delay: pad(n), real: false })),
+    ];
+    const asked: string[] = [];
+    const open = new Map<string, number>();
+    let mostOpen = 0;
+    const deps = adapterDeps({
+      book: bookOf([pairingOf()], [vaultOf()]),
+      deps: {
+        access,
+        every: (run, ms) => {
+          const timer = setInterval(run, ms);
+          return () => {
+            clearInterval(timer);
+          };
+        },
+        backend: {
+          ...adapterDeps().backend,
+          vaultQueue: async (query) => {
+            asked.push(query.delay);
+            const now = (open.get(query.delay) ?? 0) + 1;
+            open.set(query.delay, now);
+            mostOpen = Math.max(mostOpen, now);
+            await new Promise((resolve) => setTimeout(resolve, 25_000));
+            open.set(query.delay, (open.get(query.delay) ?? 1) - 1);
+            return { ok: false, reason: 'unavailable' };
+          },
+        },
+      },
+      vault: { bookSlotPlan: () => Promise.resolve({ status: 'ok', reserves: [], slots }) },
+    });
+    const snapshotter = createSnapshotter(deps);
+    const stop = snapshotter.subscribe(() => undefined);
+    // Several screens ask for the lists every few seconds, as hooks on a busy tab do.
+    const screens = setInterval(() => {
+      void snapshotter.snapshot();
+      void snapshotter.snapshot();
+    }, 3_000);
+    await jest.advanceTimersByTimeAsync(90_000);
+    clearInterval(screens);
+    stop();
+    expect(mostOpen).toBe(1);
+    // Four slots, and a new read only after the last one ended: 0 s, 30 s, 60 s and 90 s.
+    expect(asked.length).toBeLessThanOrEqual(16);
+  });
 });

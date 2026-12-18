@@ -10,6 +10,7 @@ import { checkHealth, probeBackend, type HealthResult } from './health';
 import { createBackendMonitor, type BackendStatus } from './monitor';
 import { createPhishingSource } from './phishingSource';
 import { createPhishingState, type PhishingState } from './phishingState';
+import { singleFlight } from './singleFlight';
 import { requestApprovals, type ApprovalsQuery, type ApprovalsResult } from '../approvals/request';
 import {
   registerPushToken,
@@ -86,19 +87,29 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
           }),
         );
   const flags = (since: string | undefined) => fetchFlags(send, since);
-  const health = (): Promise<HealthResult> =>
-    config === null
-      ? Promise.resolve({ kind: 'error' })
-      : checkHealth({ origin: config.origin, fetch: deps.fetch, nowMs: deps.nowMs });
+  const health = singleFlight(
+    (): Promise<HealthResult> =>
+      config === null
+        ? Promise.resolve({ kind: 'error' })
+        : checkHealth({ origin: config.origin, fetch: deps.fetch, nowMs: deps.nowMs }),
+    () => 'health',
+  );
 
   return {
     status,
     host: config === null ? null : config.origin.replace(/^https?:\/\//, ''),
     verdict: (query) => requestVerdict(send, query),
     risk: (query) => requestRisk(send, query),
-    approvals: (query) => requestApprovals(send, query),
+    approvals: singleFlight(
+      (query) => requestApprovals(send, query),
+      (query) =>
+        `${String(query.chainId)}|${query.owner.toLowerCase()}|${query.fromBlock.toString()}`,
+    ),
     flags,
-    vaultQueue: (query) => requestVaultQueue(send, query),
+    vaultQueue: singleFlight(
+      (query) => requestVaultQueue(send, query),
+      (query) => [query.chainId, query.safe, query.delay, query.fromNonce].join('|').toLowerCase(),
+    ),
     vaultWatch: (vault) => requestVaultWatch(send, vault),
     registerPush: (input) => registerPushToken(send, input),
     watchVault: (input) => watchVault(send, input),

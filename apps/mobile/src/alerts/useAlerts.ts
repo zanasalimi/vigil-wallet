@@ -143,7 +143,7 @@ export function useAlertsRefresh(): void {
                 pair,
                 core: wallet.vaultCore,
                 vaultQueue: wallet.backend.vaultQueue,
-                memory: queueMemoryFor(wallet),
+                memory: queueMemoryFor(wallet.book),
               },
               pair,
               vaultChainId,

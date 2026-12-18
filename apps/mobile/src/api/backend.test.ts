@@ -170,4 +170,31 @@ describe('createBackend', () => {
     ]);
     expect(backend.status.get().available).toBe(true);
   });
+
+  it('sends one queue request per vault while a slow server has not answered', async () => {
+    let release: (response: FetchResponse) => void = () => undefined;
+    const { backend, urls } = setup(
+      () =>
+        new Promise<FetchResponse>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const query = {
+      chainId: 84532,
+      safe: '0x00000000000000000000000000000000000000a1',
+      delay: '0x00000000000000000000000000000000000000d1',
+      fromNonce: 0n,
+      headBlock: 100n,
+    } as const;
+    const first = backend.vaultQueue(query);
+    const second = backend.vaultQueue({ ...query, headBlock: 101n });
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(urls.filter((url) => url.endsWith('/v1/vaults/queue'))).toHaveLength(1);
+    release(reply(500, '{}'));
+    await Promise.all([first, second]);
+    void backend.vaultQueue(query);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(urls.filter((url) => url.endsWith('/v1/vaults/queue'))).toHaveLength(2);
+  });
 });
