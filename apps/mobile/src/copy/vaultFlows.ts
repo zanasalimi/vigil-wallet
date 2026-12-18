@@ -197,7 +197,9 @@ export const vaultFlowCopy = {
     checkLater: 'Check later',
     stuck: "Still trying. Nothing has moved yet, so there's time.",
     doneTitle: 'The wait has started',
-    doneBody: (ready: string, name: string) => `Ready in ${ready}. ${name} can stop it until then.`,
+    doneBody: (amount: string, to: string, day: string, time: string, guardian: string) =>
+      `${amount} reaches ${to} on ${day} at ${time}. ${guardian} can stop it until then.`,
+    startedNow: 'Started just now',
     resultLine: 'Withdrawal started.',
     done: 'Done',
     overBalance: "That's more than the vault holds.",

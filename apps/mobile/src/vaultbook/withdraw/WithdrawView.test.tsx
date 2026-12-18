@@ -36,6 +36,7 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
       offline={false}
       ownAddress={to}
       ownName="Main"
+      nowMs={() => 27_204_000}
       chainId={84532}
       quote={{ status: 'idle' }}
       start={{ status: 'idle' }}
@@ -278,9 +279,25 @@ describe('WithdrawView review', () => {
     );
   });
 
-  it('result: tells how long until it is ready and who can stop it', async () => {
-    await render(setup({ start: { status: 'done', hours: 24 } }).ui);
+  it('result: names the amount, where and when it arrives, and who can stop it', async () => {
+    const readyAt = 200_000;
+    await render(setup({ start: { status: 'done', hours: 48, readyAt, value: eth } }).ui);
     expect(screen.getByText('The wait has started')).toBeOnTheScreen();
-    expect(screen.getByText('Ready in 24 h. Sam can stop it until then.')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        `1.0000 ETH reaches Main on ${formatDayDate(readyAt * 1000)} at ${formatClock(readyAt * 1000)}. Sam can stop it until then.`,
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('result: counts down on a card with the hour bars and both ends of the wait', async () => {
+    const readyAt = 200_000;
+    await render(setup({ start: { status: 'done', hours: 48, readyAt, value: eth } }).ui);
+    expect(screen.getByText('Unlocks in')).toBeOnTheScreen();
+    expect(screen.getByTestId('queue-clock')).toBeOnTheScreen();
+    expect(screen.getAllByTestId(/^queue-tick-/)).toHaveLength(48);
+    expect(screen.getByText('Started just now')).toBeOnTheScreen();
+    expect(screen.getByText(formatWeekdayClock(readyAt * 1000))).toBeOnTheScreen();
+    expect(screen.getByTestId('withdraw-done-mascot')).toBeOnTheScreen();
   });
 });

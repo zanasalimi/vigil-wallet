@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { QueueCard, dayTime, tickCount, unlockClock } from './QueueCard';
+import { QueueCard } from './QueueCard';
+import { dayTime, tickCount, unlockClock } from './UnlockCountdown';
 
 const eth = 10n ** 18n;
 const entry = (readyAt: number) => ({

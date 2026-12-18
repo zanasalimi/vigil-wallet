@@ -88,6 +88,7 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
       phase={phase}
       ownAddress={props.ownAddress}
       ownName={props.ownName}
+      nowMs={wallet.nowMs}
       chainId={vaultChainId}
       renderEarly={(value, to) => (
         <EarlyReleaseStep
@@ -116,6 +117,12 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
               ? {
                   status: 'done',
                   hours: quote.status === 'ready' ? quote.quote.hours : vault.delayHours,
+                  // Without a quote the wait is counted from now, the same length the vault enforces.
+                  readyAt:
+                    quote.status === 'ready'
+                      ? quote.quote.readyAt
+                      : Math.floor(wallet.nowMs() / 1000) + vault.delayHours * 3600,
+                  value,
                 }
               : { status: 'error', reason: result.reason },
           );

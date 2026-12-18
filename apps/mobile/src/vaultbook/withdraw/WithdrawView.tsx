@@ -16,6 +16,7 @@ import { theme } from '../../theme';
 import { coinLogo, networkLogoOf } from '../../tokens/logos';
 import type { WithdrawQuote } from '../service';
 import type { FailReason } from '../types';
+import { WithdrawDone } from './WithdrawDone';
 import { WithdrawReview } from './WithdrawReview';
 
 const text = vaultFlowCopy.withdraw;
@@ -30,7 +31,7 @@ export type StartStatus =
   | { status: 'idle' }
   | { status: 'working' }
   | { status: 'error'; reason: FailReason }
-  | { status: 'done'; hours: number }
+  | { status: 'done'; hours: number; readyAt: number; value: bigint }
   | { status: 'released' };
 
 export interface WithdrawViewProps {
@@ -47,6 +48,7 @@ export interface WithdrawViewProps {
   ownAddress: string;
   /** What this wallet is called, shown as where the money goes. */
   ownName: string;
+  nowMs: () => number;
   chainId: number;
   quote: QuoteStatus;
   start: StartStatus;
@@ -105,18 +107,17 @@ export function WithdrawView(props: WithdrawViewProps) {
 
   if (props.start.status === 'done') {
     return (
-      <Screen padded>
-        <View style={styles.done} testID="withdraw-done">
-          <GuardianMark size="lg" mood="ok" decorative />
-          <AppText variant="title-1" accessibilityRole="header" style={styles.centerText}>
-            {text.doneTitle}
-          </AppText>
-          <AppText color="secondary" style={styles.centerText}>
-            {text.doneBody(`${String(props.start.hours)} h`, props.guardianName ?? props.vaultName)}
-          </AppText>
-          <Button label={text.done} width="full" onPress={props.onDone} />
-        </View>
-      </Screen>
+      <WithdrawDone
+        value={props.start.value}
+        symbol={symbol}
+        decimals={decimals}
+        ownName={props.ownName}
+        guardianName={props.guardianName ?? props.vaultName}
+        hours={props.start.hours}
+        readyAt={props.start.readyAt}
+        nowMs={props.nowMs}
+        onDone={props.onDone}
+      />
     );
   }
 

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 
-const tickMs = 30_000;
+const defaultTickMs = 30_000;
 
-/** Unix seconds, refreshed often enough that a countdown shown in minutes stays right. */
-export function useNowSeconds(nowMs: () => number): number {
+/** Unix seconds, refreshed every 30 s unless a countdown that shows seconds asks for faster. */
+export function useNowSeconds(nowMs: () => number, tickMs: number = defaultTickMs): number {
   const [now, setNow] = useState(() => Math.floor(nowMs() / 1000));
   useEffect(() => {
     const timer = setInterval(() => {
@@ -12,6 +12,6 @@ export function useNowSeconds(nowMs: () => number): number {
     return () => {
       clearInterval(timer);
     };
-  }, [nowMs]);
+  }, [nowMs, tickMs]);
   return now;
 }
