@@ -342,9 +342,9 @@ export function Row({
         </View>
       </View>
       {value === undefined && badge === undefined && !asSwitch && !showChevron ? null : (
-        <View style={styles.trail}>
+        <View style={[styles.trail, grouped ? styles.trailGrouped : null]}>
           {value === undefined ? null : (
-            <View style={styles.value}>
+            <View style={[styles.value, grouped ? styles.valueGrouped : null]}>
               <AppText
                 variant={grouped ? 'callout' : 'row-title'}
                 weight={grouped ? '500' : '600'}
@@ -352,6 +352,7 @@ export function Row({
                 numberOfLines={grouped ? 1 : undefined}
                 style={[
                   styles.money,
+                  grouped ? styles.moneyGrouped : null,
                   {
                     color: grouped
                       ? valueTone === 'positive'
@@ -557,9 +558,13 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     marginLeft: 'auto',
   },
+  trailGrouped: { flexShrink: 1, maxWidth: '55%' },
   value: { alignItems: 'flex-end', gap: theme.space['0.5'] },
+  // In a card a long label gives way to the title instead of dropping under it.
+  valueGrouped: { flexShrink: 1 },
   // Money is never truncated, shrunk or wrapped inside its number group.
   money: { fontVariant: ['tabular-nums'], flexShrink: 0 },
+  moneyGrouped: { flexShrink: 1 },
   bled: { marginHorizontal: -rowBleed },
   swipe: { alignSelf: 'stretch', borderRadius: theme.radius.row, overflow: 'hidden' },
   swipePlate: { borderRadius: theme.radius.tile },

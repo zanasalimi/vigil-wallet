@@ -32,18 +32,16 @@ async function setup(overrides: Partial<OwnedDashboardProps> = {}) {
 }
 
 describe('OwnedDashboard', () => {
-  it('shows the name with an Owner chip, the balance and the guardian', async () => {
+  it('shows the balance, the held card and the guardian; the bar carries the name', async () => {
     await setup();
-    expect(screen.getByText('Savings')).toBeOnTheScreen();
-    expect(screen.getByText('Owner')).toBeOnTheScreen();
-    expect(screen.getAllByText('5.0000 ETH')).toHaveLength(2);
+    expect(screen.getByLabelText('5.0000 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('5.0000 ETH')).toBeOnTheScreen();
     expect(screen.getByTestId('vault-held')).toBeOnTheScreen();
     expect(screen.getByText('Held in the vault')).toBeOnTheScreen();
     expect(screen.getByText('Wait before money leaves')).toBeOnTheScreen();
     expect(screen.getByText('48 hours')).toBeOnTheScreen();
     expect(screen.getByText('Guardian')).toBeOnTheScreen();
     expect(screen.getByText('Sam')).toBeOnTheScreen();
-    expect(screen.getByText('Fees come from this wallet.')).toBeOnTheScreen();
   });
 
   it('holds the actions in one grouped card, with the wait on the Withdraw row', async () => {
@@ -54,12 +52,10 @@ describe('OwnedDashboard', () => {
     });
   });
 
-  it('shows an empty queue', async () => {
+  it('shows no queue section until something waits', async () => {
     await setup();
-    expect(screen.getByText('No withdrawals waiting')).toBeOnTheScreen();
-    expect(
-      screen.getByText('When you start a withdrawal, it waits here before it goes through.'),
-    ).toBeOnTheScreen();
+    expect(screen.queryByText('Waiting to leave')).toBeNull();
+    expect(screen.queryByText('No withdrawals waiting')).toBeNull();
   });
 
   it('starts a withdrawal from the Withdraw row', async () => {

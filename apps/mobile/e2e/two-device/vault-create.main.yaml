@@ -54,7 +54,6 @@ env:
 - runFlow: ../subflows/open-owned-vault.yaml
 - assertVisible: 'Guardian: .*'
 - assertVisible: Base Sepolia · test network · money leaves after a ${DELAY_HOURS}-hour wait
-- assertVisible: No withdrawals waiting
 - assertVisible: Withdraw
 - assertVisible: More
 - runFlow: ../subflows/assert-ios-delay-note.yaml

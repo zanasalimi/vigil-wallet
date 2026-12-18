@@ -9,11 +9,10 @@ import { Row } from '../../components/Row';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { SettingsGroup } from '../../components/SettingsGroup';
 import { ProgressLine } from '../../components/ProgressLine';
-import { RoleChip } from '../../components/RoleChip';
+import { BalanceText } from '../../components/BalanceText';
 import { SectionHeader } from '../../components/SectionHeader';
 import { Sheet } from '../../components/Sheet';
 import type { SlowOpPhase } from '../../components/slowOp';
-import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
 import { formatTokenDetail, formatTokenFixed, formatTokenList } from '../../money/amount';
 import { theme } from '../../theme';
@@ -111,15 +110,10 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
 
   return (
     <View testID="vault-dashboard" style={styles.root}>
-      <View style={styles.header}>
-        <AppText variant="title-2" style={styles.name}>
-          {displayVaultName(vault.name)}
-        </AppText>
-        <RoleChip role="owner" />
-      </View>
-      <AppText variant="display-md" accessibilityRole="header" style={styles.tabular}>
-        {`${balance} ${network.symbol}`.trim()}
-      </AppText>
+      <BalanceText
+        text={`${balance}${network.symbol}`}
+        label={`${balance} ${network.symbol}`.trim()}
+      />
       <AppText variant="callout" color="tertiary">
         {text.networkAndWait(network.name, vault.delayHours)}
       </AppText>
@@ -243,16 +237,11 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         </>
       )}
 
-      <SectionHeader title={text.queueTitle} />
-      {vault.queue.length === 0 ? (
-        <View style={styles.empty}>
-          <AppText variant="headline">{text.queueEmptyTitle}</AppText>
-          <AppText variant="callout" color="secondary">
-            {text.queueEmptyBody}
-          </AppText>
-        </View>
-      ) : (
-        vault.queue.map(item)
+      {vault.queue.length === 0 ? null : (
+        <>
+          <SectionHeader title={text.queueTitle} />
+          {vault.queue.map(item)}
+        </>
       )}
 
       <ProgressLine
@@ -264,9 +253,6 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
           { label: text.checkLater, onPress: props.onCheckLater },
         ]}
       />
-      <AppText variant="footnote" color="secondary">
-        {text.gasLine}
-      </AppText>
       {props.ios ? <IosDelayNote /> : null}
 
       <Sheet

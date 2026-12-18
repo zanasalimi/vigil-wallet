@@ -36,6 +36,15 @@ async function setup(service: Partial<VaultsService>, nav = navMock()) {
 }
 
 describe('OwnedVaultScreen', () => {
+  it('names the vault and its role in the bar', async () => {
+    const vault = vaultSummary({ id: 'a', name: 'Savings' });
+    await setup({
+      snapshot: () => Promise.resolve({ ok: true, value: snapshotOf({ owned: [vault] }) }),
+    });
+    expect(screen.getByText('Savings')).toBeOnTheScreen();
+    expect(screen.getByText('Owner')).toBeOnTheScreen();
+  });
+
   it('sends the vault to withdraw from its dashboard', async () => {
     const vault = vaultSummary({ id: 'a', name: 'Savings' });
     const nav = await setup({

@@ -97,12 +97,9 @@ export const vaultTabCopy = {
     waitHours: (hours: number) => `${String(hours)} hours`,
     heldTitle: 'Held in the vault',
     heldCoin: 'Ethereum',
-    queueEmptyTitle: 'No withdrawals waiting',
-    queueEmptyBody: 'When you start a withdrawal, it waits here before it goes through.',
     ready: (left: string) => `Ready in ${left}`,
     due: 'Ready now',
     release: 'Release',
-    gasLine: 'Fees come from this wallet.',
     lowGas: (amount: string, symbol: string) =>
       `This wallet needs about ${amount} ${symbol} more for the fee.`,
     withdrawNeedsGuardian: 'Add a guardian to withdraw.',

@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 
 import { EmptyState } from '../../components/EmptyState';
+import { RoleChip } from '../../components/RoleChip';
+import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
@@ -29,7 +31,11 @@ export function OwnedVaultScreen({
   const actions = useOwnedActions(vault, nav, reload);
 
   return (
-    <Screen title="" onBack={onBack}>
+    <Screen
+      title={vault === undefined ? '' : displayVaultName(vault.name)}
+      onBack={onBack}
+      trailing={vault === undefined ? null : <RoleChip role="owner" />}
+    >
       <ScreenScroll>
         {snapshot !== null && vault !== undefined ? (
           <>
