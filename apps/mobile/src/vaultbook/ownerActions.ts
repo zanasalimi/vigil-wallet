@@ -196,7 +196,6 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     vaultId: string,
     value: bigint,
     to: string,
-    early: boolean,
   ): Promise<Outcome<WithdrawQuote>> {
     const held = await owned(vaultId);
     const item = itemFor(to, value);
@@ -204,15 +203,6 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const hours = held.pairing.cooldownSecs / secondsPerHour;
     if (hours !== 24 && hours !== 48) return fail('unknown');
     const readyAt = Math.floor(deps.nowMs() / 1000) + held.pairing.cooldownSecs;
-    if (early) {
-      return ok({
-        feeWei: 0n,
-        hours,
-        readyAt: Math.floor(deps.nowMs() / 1000),
-        early,
-        needsGuardianFrame: true,
-      });
-    }
     const built = deps.vaultCore.queueCall(held.config, item);
     if (built === null) return fail('invalid');
     const prepared = await prepareCall(deps.access, {
@@ -224,12 +214,20 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       cautions: [],
     });
     if (!prepared.ok) return fail(prepared.reason.kind === 'unreachable' ? 'offline' : 'unknown');
+    // Fail closed: a refused, timed-out or unsigned answer leaves the review saying it could not check.
+    const verdict = await deps.backend
+      .verdict({
+        chainId: vaultChain().id,
+        from: held.config.owner,
+        unsignedTransaction: prepared.prepared.unsignedTransaction,
+        headBlock: prepared.prepared.headBlock ?? null,
+      })
+      .catch(() => null);
     return ok({
       feeWei: prepared.prepared.maxTotalFee,
       hours,
       readyAt,
-      early,
-      needsGuardianFrame: false,
+      simulated: verdict?.ok === true,
     });
   }
 

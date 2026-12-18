@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Text } from 'react-native';
 
 import { testServices } from '../../../test/fakes/services';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
@@ -18,16 +17,10 @@ function setup(over: Partial<VaultsService> = {}) {
         ok: true,
         value: snapshotOf({ owned: [vaultSummary({ id: 'aa', peerName: 'Sam' })] }),
       }),
-    quoteWithdraw: (_vault, _value, _to, early) =>
+    quoteWithdraw: () =>
       Promise.resolve({
         ok: true,
-        value: {
-          feeWei: early ? 0n : 10n ** 12n,
-          hours: 48,
-          readyAt: 1,
-          needsGuardianFrame: early,
-          early,
-        },
+        value: { feeWei: 10n ** 12n, hours: 48, readyAt: 1, simulated: true },
       }),
     ...over,
   });
@@ -40,11 +33,6 @@ function setup(over: Partial<VaultsService> = {}) {
             vaultId="aa"
             ownAddress={to}
             ownName="Main"
-            permission="granted"
-            onRequestPermission={jest.fn()}
-            renderCamera={() => <Text>camera</Text>}
-            readText={() => Promise.resolve('')}
-            onShare={jest.fn()}
             onReceive={jest.fn()}
             onClose={onClose}
           />

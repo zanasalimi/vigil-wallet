@@ -1,5 +1,4 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
 
 import { formatClock, formatDayDate, formatWeekdayClock } from '../../time/time';
 import type { WithdrawQuote } from '../service';
@@ -11,8 +10,7 @@ const quote: WithdrawQuote = {
   feeWei: 10n ** 13n,
   hours: 24,
   readyAt: 9_000,
-  needsGuardianFrame: false,
-  early: false,
+  simulated: true,
 };
 
 function setup(over: Partial<WithdrawViewProps> = {}) {
@@ -41,7 +39,6 @@ function setup(over: Partial<WithdrawViewProps> = {}) {
       quote={{ status: 'idle' }}
       start={{ status: 'idle' }}
       phase="idle"
-      renderEarly={() => <Text>scan here</Text>}
       onQuote={calls.quote}
       onStart={calls.start}
       onReceive={calls.receive}
@@ -71,7 +68,7 @@ describe('WithdrawView destination', () => {
 
   it('quotes to the wallet address and names it in the review', async () => {
     const { calls } = await toReview({ quote: { status: 'ready', quote } });
-    expect(calls.quote).toHaveBeenCalledWith(eth, to, false);
+    expect(calls.quote).toHaveBeenCalledWith(eth, to);
     expect(screen.getByText('to Main · 0xd8dA…6045')).toBeOnTheScreen();
   });
 });
@@ -116,7 +113,7 @@ describe('WithdrawView form', () => {
     await render(ui);
     await fill('1.5');
     await fireEvent.press(screen.getByText('Review'));
-    expect(calls.quote).toHaveBeenCalledWith(1_500_000_000_000_000_000n, to, false);
+    expect(calls.quote).toHaveBeenCalledWith(1_500_000_000_000_000_000n, to);
     expect(screen.getByTestId('withdraw-review')).toBeOnTheScreen();
   });
 
@@ -224,7 +221,7 @@ describe('WithdrawView review', () => {
   it('error: a failed quote offers a retry', async () => {
     const { calls } = await toReview({ quote: { status: 'error', reason: 'timeout' } });
     await fireEvent.press(screen.getByText('Try again'));
-    expect(calls.quote).toHaveBeenLastCalledWith(eth, to, false);
+    expect(calls.quote).toHaveBeenLastCalledWith(eth, to);
   });
 
   it('disabled: low fee money lists what to add and offers Receive', async () => {
@@ -234,19 +231,27 @@ describe('WithdrawView review', () => {
     expect(calls.receive).toHaveBeenCalled();
   });
 
-  it('shows the guardian step when the quote needs the guardian first', async () => {
-    await toReview({
-      quote: { status: 'ready', quote: { ...quote, needsGuardianFrame: true, early: true } },
+  it('simulated: the first check says Simulated and the hold is the ordinary one', async () => {
+    await toReview({ quote: { status: 'ready', quote } });
+    await act(() => {
+      jest.advanceTimersByTime(3_000);
     });
-    expect(screen.getByText('Your guardian answers first')).toBeOnTheScreen();
-    expect(screen.getByText('scan here')).toBeOnTheScreen();
-    expect(screen.getByText('Right away')).toBeOnTheScreen();
-    expect(screen.queryByText(/Hold to/)).toBeNull();
+    expect(screen.getByLabelText('Simulated, Only this ETH leaves the vault')).toBeOnTheScreen();
+    expect(screen.queryByTestId('withdraw-unsimulated')).toBeNull();
+    expect(screen.getByRole('button', { name: /Hold to start the wait/ })).toBeEnabled();
   });
 
-  it('a released withdrawal says it is sent', async () => {
-    await render(setup({ start: { status: 'released' } }).ui);
-    expect(screen.getByText('Sent')).toBeOnTheScreen();
+  it('not simulated: amber banner, a warn check and a red hold to sign anyway', async () => {
+    await toReview({ quote: { status: 'ready', quote: { ...quote, simulated: false } } });
+    await act(() => {
+      jest.advanceTimersByTime(3_000);
+    });
+    expect(screen.getByTestId('withdraw-unsimulated')).toBeOnTheScreen();
+    expect(screen.getByText("Couldn't check this transaction")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Simulated, Couldn't simulate")).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/Only this ETH leaves/)).toBeNull();
+    expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
+    expect(screen.queryByText('Hold to start the wait')).toBeNull();
   });
 
   it('slow: names the work, then offers Keep waiting and Check later', async () => {

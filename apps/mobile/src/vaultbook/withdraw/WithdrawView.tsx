@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { isAddress } from 'viem';
 
@@ -6,7 +6,6 @@ import { AmountPad } from '../../components/AmountPad';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
-import { GuardianMark } from '../../components/GuardianMark';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
@@ -31,8 +30,7 @@ export type StartStatus =
   | { status: 'idle' }
   | { status: 'working' }
   | { status: 'error'; reason: FailReason }
-  | { status: 'done'; hours: number; readyAt: number; value: bigint }
-  | { status: 'released' };
+  | { status: 'done'; hours: number; readyAt: number; value: bigint };
 
 export interface WithdrawViewProps {
   vaultName: string;
@@ -53,9 +51,7 @@ export interface WithdrawViewProps {
   quote: QuoteStatus;
   start: StartStatus;
   phase: SlowOpPhase;
-  /** The guardian's part of an early release, shown once the quote asks for it. */
-  renderEarly: (value: bigint, to: string) => ReactNode;
-  onQuote: (value: bigint, to: string, early: boolean) => void;
+  onQuote: (value: bigint, to: string) => void;
   onStart: (value: bigint, to: string) => void;
   onReceive: () => void;
   onKeepWaiting: () => void;
@@ -87,23 +83,6 @@ export function WithdrawView(props: WithdrawViewProps) {
     isAddress(to) &&
     !props.offline &&
     props.guardianName !== null;
-
-  if (props.start.status === 'released') {
-    return (
-      <Screen padded>
-        <View style={styles.done} testID="withdraw-released">
-          <GuardianMark size="lg" mood="ok" decorative />
-          <AppText variant="title-1" accessibilityRole="header" style={styles.centerText}>
-            {text.releasedTitle}
-          </AppText>
-          <AppText color="secondary" style={styles.centerText}>
-            {text.releasedBody}
-          </AppText>
-          <Button label={text.done} width="full" onPress={props.onDone} />
-        </View>
-      </Screen>
-    );
-  }
 
   if (props.start.status === 'done') {
     return (
@@ -191,7 +170,7 @@ export function WithdrawView(props: WithdrawViewProps) {
           onPress={() => {
             if (value === null) return;
             setReviewing(true);
-            props.onQuote(value, to, false);
+            props.onQuote(value, to);
           }}
         />
       </ScrollView>

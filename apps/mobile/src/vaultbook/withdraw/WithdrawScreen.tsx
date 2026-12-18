@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { EmptyState } from '../../components/EmptyState';
@@ -7,21 +7,14 @@ import { vaultTabCopy } from '../../copy/vaults';
 import { Screen } from '../../screens/Screen';
 
 import { useSlowOp } from '../../components/useSlowOp';
-import type { CameraPermission } from '../../pairing/camera';
 import { useWallet } from '../../wallet/context';
 import { vaultChainId } from '../network';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { WithdrawQuote } from '../service';
-import { EarlyReleaseStep } from './EarlyReleaseStep';
 import { WithdrawView, type QuoteStatus, type StartStatus } from './WithdrawView';
 
 export interface WithdrawScreenProps {
   vaultId: string;
-  permission: CameraPermission;
-  onRequestPermission: () => void;
-  renderCamera: (onCode: (data: string) => void) => ReactNode;
-  readText: () => Promise<string>;
-  onShare: (text: string) => void;
   ownAddress: string;
   ownName: string;
   onReceive: () => void;
@@ -41,13 +34,9 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const vault = snapshot?.owned.find((entry) => entry.id === vaultId);
 
-  const askQuote = async (
-    value: bigint,
-    to: string,
-    early: boolean,
-  ): Promise<WithdrawQuote | null> => {
+  const askQuote = async (value: bigint, to: string): Promise<WithdrawQuote | null> => {
     setQuote({ status: 'loading' });
-    const result = await service.quoteWithdraw(vaultId, value, to, early);
+    const result = await service.quoteWithdraw(vaultId, value, to);
     if (!result.ok) {
       setQuote({ status: 'error', reason: result.reason });
       return null;
@@ -90,24 +79,8 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
       ownName={props.ownName}
       nowMs={wallet.nowMs}
       chainId={vaultChainId}
-      renderEarly={(value, to) => (
-        <EarlyReleaseStep
-          vaultId={vaultId}
-          value={value}
-          to={to}
-          permission={props.permission}
-          onRequestPermission={props.onRequestPermission}
-          renderCamera={props.renderCamera}
-          readText={props.readText}
-          onShare={props.onShare}
-          nowMs={wallet.nowMs}
-          onReleased={() => {
-            setStart({ status: 'released' });
-          }}
-        />
-      )}
-      onQuote={(value, to, early) => {
-        void askQuote(value, to, early);
+      onQuote={(value, to) => {
+        void askQuote(value, to);
       }}
       onStart={(value, to) => {
         setStart({ status: 'working' });

@@ -82,8 +82,7 @@ export function WithdrawReview(props: WithdrawReviewProps) {
   const testnet = chain.mode === 'testnet';
   const logo = coinLogo(symbol);
   const networkLogo = networkLogoOf(props.chainId);
-  const early = quote?.early === true;
-  const waitingForGuardian = quote?.needsGuardianFrame === true;
+  const simulated = quote?.simulated === true;
   const working = props.start.status === 'working';
   const short =
     quote !== null && props.feeBalance !== null && props.feeBalance < quote.feeWei
@@ -91,7 +90,7 @@ export function WithdrawReview(props: WithdrawReviewProps) {
       : 0n;
   const landed = useRevealedChecks({ resolved: quote !== null, total: checkCount, reduced });
   const checked = landed >= checkCount;
-  const blocked = quote === null || short > 0n || props.offline || waitingForGuardian || !checked;
+  const blocked = quote === null || short > 0n || props.offline || !checked;
   const guardian = props.guardianName ?? props.vaultName;
   const arrivalMs = quote === null ? 0 : quote.readyAt * 1000;
 
@@ -103,6 +102,14 @@ export function WithdrawReview(props: WithdrawReviewProps) {
         </View>
         {props.offline ? (
           <Banner variant="info" title={vaultFlowCopy.pair.offlineTitle} message={text.offline} />
+        ) : null}
+        {quote !== null && !simulated ? (
+          <Banner
+            variant="warning"
+            title={text.unsimulatedTitle}
+            message={text.unsimulatedBody}
+            testID="withdraw-unsimulated"
+          />
         ) : null}
         {props.quote.status === 'loading' ? (
           <View testID="withdraw-quote-loading" style={styles.content}>
@@ -122,7 +129,7 @@ export function WithdrawReview(props: WithdrawReviewProps) {
               variant="secondary"
               width="full"
               onPress={() => {
-                props.onQuote(value, to, false);
+                props.onQuote(value, to);
               }}
             />
           </View>
@@ -147,26 +154,15 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                   value={`${formatTokenDetail(value, decimals)} ${symbol}`}
                   {...(testnet ? { subValue: text.testCoin(symbol) } : {})}
                 />
-                {early ? (
-                  <Row
-                    variant="transaction"
-                    dense
-                    title={text.arrives}
-                    subtitle={text.arrivesNowNote}
-                    leading={<TimerMark />}
-                    value={text.arrivesNow}
-                  />
-                ) : (
-                  <Row
-                    variant="transaction"
-                    dense
-                    title={text.arrives}
-                    subtitle={text.afterWait(quote.hours)}
-                    leading={<TimerMark />}
-                    value={formatDayDate(arrivalMs)}
-                    subValue={formatClock(arrivalMs)}
-                  />
-                )}
+                <Row
+                  variant="transaction"
+                  dense
+                  title={text.arrives}
+                  subtitle={text.afterWait(quote.hours)}
+                  leading={<TimerMark />}
+                  value={formatDayDate(arrivalMs)}
+                  subValue={formatClock(arrivalMs)}
+                />
                 <Row
                   variant="transaction"
                   dense
@@ -181,17 +177,15 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                   }
                   value={chain.name}
                 />
-                {early ? null : (
-                  <Row
-                    variant="transaction"
-                    dense
-                    title={text.fee}
-                    subtitle={testnet ? text.feeNoteTest(symbol) : text.feeNote(symbol)}
-                    leading={<GasMark />}
-                    value={text.feeUpTo(`${formatFeeCeiling(quote.feeWei, decimals)} ${symbol}`)}
-                    {...(testnet ? { subValue: text.testCoin(symbol) } : {})}
-                  />
-                )}
+                <Row
+                  variant="transaction"
+                  dense
+                  title={text.fee}
+                  subtitle={testnet ? text.feeNoteTest(symbol) : text.feeNote(symbol)}
+                  leading={<GasMark />}
+                  value={text.feeUpTo(`${formatFeeCeiling(quote.feeWei, decimals)} ${symbol}`)}
+                  {...(testnet ? { subValue: text.testCoin(symbol) } : {})}
+                />
               </View>
             </Enter>
             <Disclosure label={text.details}>
@@ -200,13 +194,13 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                 label={text.factFee}
                 value={`${formatFeeCeiling(quote.feeWei, decimals)} ${symbol}`}
               />
-              {early ? null : <Fact label={text.factWait} value={text.waitHours(quote.hours)} />}
+              <Fact label={text.factWait} value={text.waitHours(quote.hours)} />
             </Disclosure>
             <View testID="withdraw-checks" accessibilityRole="list">
               <CheckLine
-                label={text.checkAmount}
-                value={text.checkAmountOk(symbol)}
-                mark="ok"
+                label={text.checkSimulated}
+                value={simulated ? text.checkAmountOk(symbol) : text.checkSimulatedNo}
+                mark={simulated ? 'ok' : 'warn'}
                 resolved
                 pendingLabel={text.checking}
                 landed={landed > 0}
@@ -219,16 +213,14 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                 pendingLabel={text.checking}
                 landed={landed > 1}
               />
-              {early ? null : (
-                <CheckLine
-                  label={text.checkGuardian(guardian)}
-                  value={text.checkGuardianUntil(formatWeekdayClock(arrivalMs))}
-                  mark="ok"
-                  resolved
-                  pendingLabel={text.checking}
-                  landed={landed > 2}
-                />
-              )}
+              <CheckLine
+                label={text.checkGuardian(guardian)}
+                value={text.checkGuardianUntil(formatWeekdayClock(arrivalMs))}
+                mark="ok"
+                resolved
+                pendingLabel={text.checking}
+                landed={landed > 2}
+              />
             </View>
             {short > 0n ? (
               <View style={styles.content} testID="withdraw-low-fee">
@@ -245,42 +237,24 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                 />
               </View>
             ) : null}
-            {waitingForGuardian ? (
-              <View style={styles.content} testID="withdraw-guardian-step">
-                <AppText variant="title-2" accessibilityRole="header">
-                  {text.needsGuardian}
-                </AppText>
-                <AppText color="secondary">{text.needsGuardianBody}</AppText>
-                {props.renderEarly(value, to)}
-                <Button
-                  label={text.waitInstead}
-                  variant="secondary"
-                  width="full"
-                  onPress={() => {
-                    props.onQuote(value, to, false);
-                  }}
-                />
-              </View>
-            ) : null}
           </>
         )}
-        {early ? null : (
-          <HoldButton
-            verb={text.hold}
-            state={
-              working
-                ? 'loading'
-                : props.start.status === 'error'
-                  ? 'error'
-                  : blocked
-                    ? 'disabled'
-                    : 'default'
-            }
-            onConfirm={() => {
-              props.onStart(value, to);
-            }}
-          />
-        )}
+        <HoldButton
+          verb={text.hold}
+          {...(simulated ? {} : { label: text.holdAnyway, variant: 'destructive' as const })}
+          state={
+            working
+              ? 'loading'
+              : props.start.status === 'error'
+                ? 'error'
+                : blocked
+                  ? 'disabled'
+                  : 'default'
+          }
+          onConfirm={() => {
+            props.onStart(value, to);
+          }}
+        />
         {props.start.status === 'error' ? (
           <AppText color="secondary" testID="withdraw-start-error">
             {text.error}

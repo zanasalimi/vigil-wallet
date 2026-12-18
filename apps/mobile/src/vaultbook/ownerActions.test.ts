@@ -236,36 +236,44 @@ describe('withdrawals', () => {
     foreign: false,
   };
 
-  it('quotes the fee and the wait', async () => {
+  async function quoteWith(verdict: AdapterDeps['backend']['verdict']) {
     const { deps } = setup();
     deps.vaultCore = {
       ...deps.vaultCore,
       queueCall: () => ({ to: safeA, data: '0x', value: 0n }),
     };
+    deps.backend = { ...deps.backend, verdict };
     const quoting = createOwnerActions(deps, { changed: jest.fn() });
-    prepared.mockResolvedValue({ ok: true, prepared: { maxTotalFee: 99n } as never });
-    const result = await quoting.quoteWithdraw(pairingA, 7n, recipient, false);
+    prepared.mockResolvedValue({
+      ok: true,
+      prepared: { maxTotalFee: 99n, unsignedTransaction: '0x02' } as never,
+    });
+    return quoting.quoteWithdraw(pairingA, 7n, recipient);
+  }
+
+  it('quotes the fee and the wait, and says it was simulated when the server answered', async () => {
+    const result = await quoteWith(() =>
+      Promise.resolve({ ok: true, verdict: {} as never, implementations: [] }),
+    );
     expect(result).toEqual({
       ok: true,
-      value: {
-        feeWei: 99n,
-        hours: 48,
-        readyAt: 1_800_000_000 + 172_800,
-        early: false,
-        needsGuardianFrame: false,
-      },
+      value: { feeWei: 99n, hours: 48, readyAt: 1_800_000_000 + 172_800, simulated: true },
     });
   });
 
-  it('quotes an early release as needing the guardian', async () => {
-    const { actions } = setup();
-    const result = await actions.quoteWithdraw(pairingA, 7n, recipient, true);
-    expect(result).toMatchObject({ ok: true, value: { early: true, needsGuardianFrame: true } });
+  it('never says simulated when the server refused, timed out or threw', async () => {
+    for (const verdict of [
+      () => Promise.resolve({ ok: false as const, reason: 'timeout' as const }),
+      () => Promise.reject(new Error('down')),
+    ]) {
+      const result = await quoteWith(verdict);
+      expect(result).toMatchObject({ ok: true, value: { simulated: false } });
+    }
   });
 
   it('refuses a recipient that is not an address', async () => {
     const { actions } = setup();
-    expect(await actions.quoteWithdraw(pairingA, 7n, 'nope', false)).toEqual({
+    expect(await actions.quoteWithdraw(pairingA, 7n, 'nope')).toEqual({
       ok: false,
       reason: 'invalid',
     });

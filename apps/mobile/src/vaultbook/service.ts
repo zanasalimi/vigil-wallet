@@ -74,10 +74,8 @@ export interface WithdrawQuote {
   hours: DelayHours;
   /** Unix seconds the withdrawal can go through. */
   readyAt: number;
-  /** The guardian has to answer a scanned frame before this one starts. */
-  needsGuardianFrame: boolean;
-  /** Both phones release it now instead of waiting out the delay. */
-  early: boolean;
+  /** True only when the server simulated the queued call and answered; anything else is unchecked. */
+  simulated: boolean;
 }
 
 export type TopUpTarget =
@@ -153,13 +151,7 @@ export interface VaultsService {
 
   /** Sends a queued withdrawal that has waited long enough. Never retried on its own. */
   executeQueued(vaultId: string, nonce: bigint): Promise<Outcome<void>>;
-  /** `early` asks for both phones to release it now instead of waiting out the delay. */
-  quoteWithdraw(
-    vaultId: string,
-    value: bigint,
-    to: string,
-    early: boolean,
-  ): Promise<Outcome<WithdrawQuote>>;
+  quoteWithdraw(vaultId: string, value: bigint, to: string): Promise<Outcome<WithdrawQuote>>;
   startWithdraw(vaultId: string, value: bigint, to: string): Promise<Outcome<{ readyAt: number }>>;
   /** Signs the release and returns the request the guardian's phone reads. */
   startEarlyRelease(
