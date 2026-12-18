@@ -464,6 +464,7 @@ function TokenDetail({
   return (
     <Screen
       title={row.displayName}
+      onBack={onBack}
       titleNode={
         <View style={styles.barTitle}>
           {logo('bar')}
@@ -472,7 +473,6 @@ function TokenDetail({
           </AppText>
         </View>
       }
-      onBack={onBack}
       trailing={star}
     >
       <ScrollView contentContainerStyle={styles.content}>
@@ -571,17 +571,23 @@ function TokenDetail({
           />
         </View>
 
-        {highs === null ? null : (
-          <View>
-            <SectionHeader title={kit.statsHeading} />
-            <TokenStats
-              stats={[
-                { label: `${spans[range]} high`, value: formatPrice(highs.high) },
-                { label: `${spans[range]} low`, value: formatPrice(highs.low) },
-              ]}
-            />
-          </View>
-        )}
+        <View>
+          <SectionHeader title={kit.statsHeading} />
+          <TokenStats
+            stats={[
+              { label: kit.stats.marketCap, value: kit.stats.unavailable },
+              { label: kit.stats.volume24h, value: kit.stats.unavailable },
+              { label: kit.stats.circulating, value: kit.stats.unavailable },
+              { label: kit.stats.allTimeHigh, value: kit.stats.unavailable },
+              ...(highs === null
+                ? []
+                : [
+                    { label: `${spans[range]} high`, value: formatPrice(highs.high) },
+                    { label: `${spans[range]} low`, value: formatPrice(highs.low) },
+                  ]),
+            ]}
+          />
+        </View>
 
         {details}
       </ScrollView>

@@ -48,7 +48,16 @@ export const tokenDetailCopy = {
   history: 'History',
   yourBalance: 'Your balance',
   statsHeading: 'Stats',
-  stats: { high24h: '24h high', low24h: '24h low' },
+  // The price source returns charts only, so these four stay a dash rather than a guess.
+  stats: {
+    high24h: '24h high',
+    low24h: '24h low',
+    marketCap: 'Market cap',
+    volume24h: '24h volume',
+    circulating: 'Circulating',
+    allTimeHigh: 'All-time high',
+    unavailable: '—',
+  },
   today: {
     hour: 'past hour',
     day: 'today',

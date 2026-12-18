@@ -131,6 +131,14 @@ describe('TokenDetailScreen price', () => {
     expect(history).toHaveBeenLastCalledWith({ chainId: 1, token: null, range: 'week' });
   });
 
+  it('shows a dash, not a guess, for the stats the price source does not give', async () => {
+    const history = jest.fn().mockResolvedValue(chartAnswer);
+    await show(mainnet(history), mainnetRow);
+    for (const label of ['Market cap', '24h volume', 'Circulating', 'All-time high']) {
+      expect(screen.getByLabelText(`${label}, —`)).toBeOnTheScreen();
+    }
+  });
+
   it('shows price and chart skeletons while loading', async () => {
     const history = jest.fn().mockReturnValue(new Promise(() => undefined));
     await show(mainnet(history), mainnetRow);
