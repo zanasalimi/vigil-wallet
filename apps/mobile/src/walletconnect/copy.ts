@@ -63,8 +63,38 @@ export const permissions = [
   { icon: 'blocked', text: 'Never move funds without asking' },
 ] as const;
 
-/** The one way out of a refusal. The kit calls it OK: there is nothing to confirm. */
-export const refusalDismiss = 'OK';
+export const watchAssetCopy = {
+  title: (symbol: string) => `Add ${symbol}?`,
+  titleHidden: (symbol: string) => `Add ${symbol} as hidden?`,
+  body: (domain: string, symbol: string) => `${domain} wants to add ${symbol} to your list.`,
+  bodyHidden: (domain: string, symbol: string) =>
+    `${domain} wants to add ${symbol} to your list. It isn't on a token list Vigil trusts, so it stays under Hidden until you choose to show it.`,
+  mismatch: (domain: string, claimed: string, listed: string) =>
+    `${domain} calls this token “${claimed}”, but the token list calls it “${listed}”. It will be listed as ${listed}.`,
+  notNow: 'Not now',
+  add: 'Add',
+  addHidden: 'Add as hidden',
+  token: 'Token',
+  network: 'Network',
+  contract: 'Contract',
+} as const;
+
+/** The one way out of a refusal: there is nothing to confirm. */
+export const refusalDismiss = 'Close';
+
+/** What the blocked banner under a refusal says; nothing was signed, and the sheet says so. */
+export const refusalBlocked = {
+  title: 'Signing is blocked',
+  body: "Vigil won't sign this. Nothing was signed.",
+} as const;
+
+export const refusalFacts = {
+  app: 'App',
+  from: 'From',
+  network: 'Network',
+  notSupported: 'Not one Vigil supports',
+  asked: 'Asked to sign',
+} as const;
 
 export interface RefusalCopy {
   title: string;
@@ -75,8 +105,9 @@ export function refusalCopy(code: RefusalCode, domain: string, chainId?: number)
   switch (code) {
     case 'eth_sign_refused':
       return {
-        title: "Vigil won't sign blind messages",
-        message: "This request would let an app sign anything, even a transfer you can't see.",
+        title: 'Vigil never signs eth_sign',
+        message:
+          'This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.',
       };
     case 'old_typed_data_refused':
       return {
@@ -84,13 +115,11 @@ export function refusalCopy(code: RefusalCode, domain: string, chainId?: number)
         message:
           "This older kind of typed-data signature can't say what each field means. Ask the app for a current one. Vigil won't sign what it can't explain.",
       };
-    case 'chain_unsupported': {
-      const known = chainId === undefined ? null : knownChainName(chainId);
+    case 'chain_unsupported':
       return {
-        title: `Vigil doesn't support ${known ?? 'that network'} yet`,
-        message: 'It can only connect to networks it can check.',
+        title: 'Network not supported',
+        message: "Vigil doesn't know this network, so it can't check the request.",
       };
-    }
     case 'mainnet_off':
       return {
         title: 'Turn on mainnet first',
@@ -233,7 +262,6 @@ export const appsCopy = {
   title: 'Connected apps',
   back: 'Back',
   scan: 'Scan a code',
-  connectApp: 'Connect an app',
   note: 'Connected apps can see your address and ask you to sign. They can never move money without you.',
   emptyTitle: 'No apps connected',
   emptyBody: 'Connect Vigil to a site by scanning its WalletConnect code.',
@@ -243,8 +271,9 @@ export const appsCopy = {
   reconnecting: 'Reconnecting...',
   loading: 'Loading your connected apps',
   lastUsed: (age: string) => age,
-  disconnect: 'Disconnect',
   disconnectAll: 'Disconnect all',
+  disconnected: (app: string) => `Disconnected ${app}`,
+  undo: 'Undo',
   disconnectRow: (app: string) => `Disconnect ${app}`,
   cancel: 'Cancel',
   disconnecting: 'Disconnecting...',
@@ -253,16 +282,6 @@ export const appsCopy = {
   decline: 'Decline',
   waiting: 'Waiting for the network...',
   waitingStuck: 'The network is taking longer than usual. Nothing has been signed.',
-  detail: {
-    account: 'Account',
-    networks: 'Networks',
-    connected: 'Connected',
-    lastUsed: 'Last used',
-  },
-  one: {
-    title: (app: string) => `Disconnect ${app}?`,
-    body: "It can't see your address or ask you to sign until you connect again.",
-  },
   all: {
     title: 'Disconnect all apps?',
     body: "They won't see your address or send requests until you connect again.",

@@ -1,25 +1,28 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 
 import { Announce } from '../../components/Announce';
-import { AppText, Banner, Button, Sheet, Skeleton, type ButtonProps } from '../../components';
+import { AppText, Banner, Button, Skeleton, type ButtonProps } from '../../components';
 import { Dialog } from '../../components/Dialog';
 import { IconButton } from '../../components/IconButton';
 import { EmptyState } from '../../components/EmptyState';
-import { Monogram } from '../../components/Monogram';
 import { PermissionState } from '../../components/PermissionState';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Spinner } from '../../components/Spinner';
+import { Toast } from '../../components/Toast';
 import { useSlowOp } from '../../components/useSlowOp';
+import { riseOut } from '../../motion/rise';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { chainName } from '../chains';
 import { appsCopy } from '../copy';
-import { connectedOn, lastUsedAgo, shortAddress } from '../format';
+import { agoWords } from '../format';
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
 import type { ConnectedAppsStatus } from '../useConnectedApps';
+import { DappLogo } from './DappLogo';
 
 export interface ConnectedAppsProps {
   status: ConnectedAppsStatus;
@@ -42,7 +45,12 @@ export interface ConnectedAppsProps {
   onDecline: (topic: string, id: number) => void;
 }
 
-type Confirming = { kind: 'one'; topic: string } | { kind: 'all' } | null;
+interface Removed {
+  topic: string;
+  domain: string;
+  /** True while the snackbar still offers Undo, so the app is still connected. */
+  pending: boolean;
+}
 
 export function ConnectedApps({
   status,
@@ -61,33 +69,47 @@ export function ConnectedApps({
   onDisconnectAll,
   onDecline,
 }: ConnectedAppsProps) {
-  const [openTopic, setOpenTopic] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<Confirming>(null);
-  const open = sessions.find((session) => session.topic === openTopic);
-  const target =
-    confirming?.kind === 'one'
-      ? sessions.find((session) => session.topic === confirming.topic)
-      : undefined;
-  const listed = status === 'ready' && sessions.length > 0;
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  // The latest disconnect and removal, for the cleanup that must not miss a pending one.
+  const latest = useRef({ removed, onDisconnect });
+  latest.current = { removed, onDisconnect };
+  const shown = sessions.filter(
+    (session) => !(removed?.pending && removed.topic === session.topic),
+  );
+  const listed = status === 'ready' && shown.length > 0;
+  // An iPhone toast only says Disconnected once the app has really left the list.
+  const listedTopics = new Set(sessions.map((session) => session.topic));
+
+  // Leaving the screen before the snackbar ends still disconnects the app.
+  useEffect(
+    () => () => {
+      const { removed: last, onDisconnect: disconnect } = latest.current;
+      if (last?.pending) disconnect(last.topic);
+    },
+    [],
+  );
+
+  const commit = (topic: string) => {
+    onDisconnect(topic);
+  };
+  const remove = (session: SessionSummary) => {
+    // Only one app waits for Undo at a time: the earlier one is gone for good.
+    if (removed?.pending) commit(removed.topic);
+    // Android's snackbar can take a disconnect back, so the real one waits until it has gone.
+    if (Platform.OS === 'android') {
+      setRemoved({ topic: session.topic, domain: session.domain, pending: true });
+    } else {
+      commit(session.topic);
+      setRemoved({ topic: session.topic, domain: session.domain, pending: false });
+    }
+  };
 
   return (
     <Screen
       title={appsCopy.title}
       onBack={onBack}
       trailing={<IconButton icon="scan" label={appsCopy.scan} onPress={onScan} testID="scan" />}
-      {...(listed
-        ? {
-            footer: (
-              <Button
-                label={appsCopy.connectApp}
-                variant="primary"
-                size="lg"
-                onPress={onScan}
-                testID="connect-app"
-              />
-            ),
-          }
-        : {})}
     >
       <ScreenScroll>
         {state === 'reconnecting' ? (
@@ -118,7 +140,7 @@ export function ConnectedApps({
           />
         ) : null}
 
-        {status === 'ready' && sessions.length === 0 ? (
+        {status === 'ready' && shown.length === 0 && !removed?.pending ? (
           camera === 'denied' ? (
             <PermissionState variant="camera-denied" onAction={onOpenSettings} />
           ) : (
@@ -134,7 +156,7 @@ export function ConnectedApps({
         {listed ? (
           <>
             <View accessibilityRole="list">
-              {sessions.map((session) => (
+              {shown.map((session) => (
                 <AppRow
                   key={session.topic}
                   session={session}
@@ -142,11 +164,8 @@ export function ConnectedApps({
                   disconnecting={disconnecting.has(session.topic)}
                   busy={disconnectingAll}
                   waiting={waiting.find((item) => item.topic === session.topic) ?? null}
-                  onOpen={() => {
-                    setOpenTopic(session.topic);
-                  }}
                   onDisconnect={() => {
-                    setConfirming({ kind: 'one', topic: session.topic });
+                    remove(session);
                   }}
                   onDecline={onDecline}
                 />
@@ -158,71 +177,49 @@ export function ConnectedApps({
             <DisconnectAllButton
               busy={disconnectingAll}
               onPress={() => {
-                setConfirming({ kind: 'all' });
+                setConfirmingAll(true);
               }}
             />
           </>
         ) : null}
       </ScreenScroll>
 
-      <Sheet
-        visible={open !== undefined}
-        title={open?.domain ?? ''}
-        onDismiss={() => {
-          setOpenTopic(null);
-        }}
-        actions={
-          <Button
-            label={appsCopy.disconnect}
-            variant="destructive-soft"
-            size="lg"
-            onPress={() => {
-              if (open !== undefined) setConfirming({ kind: 'one', topic: open.topic });
-              setOpenTopic(null);
-            }}
-          />
-        }
-      >
-        {open === undefined ? null : (
-          <View style={styles.detail}>
-            <Detail label={appsCopy.detail.account} value={open.account} />
-            <Detail
-              label={appsCopy.detail.networks}
-              value={open.chains.map(chainName).join(', ')}
-            />
-            <Detail
-              label={appsCopy.detail.connected}
-              value={connectedOn(open.connectedAt).replace('Connected ', '')}
-            />
-            <Detail
-              label={appsCopy.detail.lastUsed}
-              value={lastUsedAgo(open.lastUsedAt, now).replace('Last used ', '')}
-            />
-          </View>
-        )}
-      </Sheet>
-
       <Dialog
-        visible={confirming !== null && (confirming.kind === 'all' || target !== undefined)}
+        visible={confirmingAll}
         variant="destructive"
-        title={
-          confirming?.kind === 'one' ? appsCopy.one.title(target?.domain ?? '') : appsCopy.all.title
-        }
-        body={confirming?.kind === 'one' ? appsCopy.one.body : appsCopy.all.body}
+        icon="unlink"
+        tone="neutral"
+        title={appsCopy.all.title}
+        body={appsCopy.all.body}
         confirm={{
-          label: confirming?.kind === 'one' ? appsCopy.disconnect : appsCopy.disconnectAll,
+          label: appsCopy.disconnectAll,
           onPress: () => {
-            const choice = confirming;
-            setConfirming(null);
-            if (choice?.kind === 'one') onDisconnect(choice.topic);
-            else if (choice?.kind === 'all') onDisconnectAll();
+            setConfirmingAll(false);
+            onDisconnectAll();
           },
         }}
         cancel={{
           label: appsCopy.cancel,
           onPress: () => {
-            setConfirming(null);
+            setConfirmingAll(false);
           },
+        }}
+      />
+
+      <Toast
+        visible={removed !== null && (removed.pending || !listedTopics.has(removed.topic))}
+        message={removed === null ? '' : appsCopy.disconnected(removed.domain)}
+        {...(removed?.pending === true
+          ? {
+              actionLabel: appsCopy.undo,
+              onAction: () => {
+                setRemoved(null);
+              },
+            }
+          : {})}
+        onDismiss={() => {
+          if (removed?.pending) commit(removed.topic);
+          setRemoved(null);
         }}
       />
     </Screen>
@@ -256,7 +253,6 @@ interface AppRowProps {
   /** Every app is being disconnected: the spinner shows, the one line lives under the button. */
   busy: boolean;
   waiting: WaitingRead | null;
-  onOpen: () => void;
   onDisconnect: () => void;
   onDecline: (topic: string, id: number) => void;
 }
@@ -267,38 +263,34 @@ function AppRow({
   disconnecting,
   busy,
   waiting,
-  onOpen,
   onDisconnect,
   onDecline,
 }: AppRowProps) {
-  const subtitle = `${session.chains.map(chainName).join(', ')} · ${lastUsedAgo(
-    session.lastUsedAt,
-    now,
-  )}`;
+  const subtitle = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
   return (
-    <View>
+    <Animated.View exiting={riseOut} layout={LinearTransition.springify()}>
       <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
+        <View
+          accessible
           accessibilityLabel={`${session.domain}. ${subtitle}`}
-          onPress={onOpen}
           style={styles.rowMain}
         >
-          <Monogram name={session.domain} />
+          <DappLogo host={session.domain} />
           <View style={styles.text}>
             <AppText variant="body" weight="600" numberOfLines={1}>
               {session.domain}
             </AppText>
             <AppText variant="footnote" color="secondary" numberOfLines={1}>
-              {`${shortAddress(session.account)} · ${subtitle}`}
+              {subtitle}
             </AppText>
           </View>
-        </Pressable>
+        </View>
         {disconnecting || busy ? (
           <Spinner size={theme.size['icon-md']} testID={`disconnecting-${session.topic}`} />
         ) : (
           <IconButton
             icon="unlink"
+            size="sm"
             label={appsCopy.disconnectRow(session.domain)}
             onPress={onDisconnect}
             testID={`disconnect-${session.topic}`}
@@ -307,7 +299,7 @@ function AppRow({
       </View>
       {disconnecting ? <DisconnectingLine /> : null}
       {waiting === null ? null : <WaitingLine read={waiting} onDecline={onDecline} />}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -388,19 +380,6 @@ function DisconnectAllButton({ busy, onPress }: { busy: boolean; onPress: () => 
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailRow}>
-      <AppText variant="subhead" color="secondary">
-        {label}
-      </AppText>
-      <AppText variant="callout" selectable={false}>
-        {value}
-      </AppText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: {
     alignItems: 'center',
@@ -424,6 +403,4 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space['3'],
   },
   reconnectingText: { flex: 1 },
-  detail: { gap: theme.space['2'] },
-  detailRow: { gap: theme.space['0.5'] },
 });

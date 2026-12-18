@@ -78,11 +78,10 @@ describe('connected apps route', () => {
       gateway.attach({ pairAndWait: () => Promise.resolve({ ok: true }), control });
       await Promise.resolve();
     });
-    await fireEvent.press(await screen.findByText('app.example.org'));
-    await fireEvent.press(screen.getByText('Disconnect'));
-    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    await fireEvent.press(await screen.findByTestId('disconnect-a'));
     expect(disconnect).toHaveBeenCalledWith('a');
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
+    expect(screen.getByText('Disconnected app.example.org')).toBeOnTheScreen();
   });
 
   it('says so when a disconnect fails and keeps the session listed', async () => {
@@ -92,15 +91,14 @@ describe('connected apps route', () => {
       gateway.attach({ pairAndWait: () => Promise.resolve({ ok: true }), control });
       await Promise.resolve();
     });
-    await fireEvent.press(await screen.findByText('app.example.org'));
-    await fireEvent.press(screen.getByText('Disconnect'));
-    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    await fireEvent.press(await screen.findByTestId('disconnect-a'));
     expect(
       await screen.findByText(
         "Couldn't disconnect app.example.org. Check your connection and try again.",
       ),
     ).toBeOnTheScreen();
     expect(screen.queryByText('No apps connected')).toBeNull();
+    expect(screen.queryByText('Disconnected app.example.org')).toBeNull();
   });
 
   it('says it is reconnecting while the device is offline, and stops once it is back', async () => {
@@ -124,7 +122,7 @@ describe('connected apps route', () => {
       gateway.attach({ pairAndWait: () => Promise.resolve({ ok: true }), control });
       await Promise.resolve();
     });
-    await fireEvent.press(await screen.findByTestId('connect-app'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Scan a code' }));
     expect(mockPush).toHaveBeenCalledWith('/scan');
   });
 });

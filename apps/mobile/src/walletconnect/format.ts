@@ -2,19 +2,19 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const plural = (count: number, unit: string): string =>
+  `${String(count)} ${unit}${count === 1 ? '' : 's'} ago`;
 
-export function connectedOn(unixSeconds: number): string {
-  const date = new Date(unixSeconds * 1000);
-  return `Connected ${String(date.getUTCDate())} ${months[date.getUTCMonth()] ?? ''}`;
-}
-
-export function lastUsedAgo(unixSeconds: number, nowSeconds: number): string {
+/** How long ago something was, in the words the design uses: "2 days ago", "3 weeks ago". */
+export function agoWords(unixSeconds: number, nowSeconds: number): string {
   const elapsed = Math.max(0, nowSeconds - unixSeconds);
-  if (elapsed < 60) return 'Last used just now';
-  if (elapsed < 3600) return `Last used ${String(Math.floor(elapsed / 60))} min ago`;
-  if (elapsed < 86_400) return `Last used ${String(Math.floor(elapsed / 3600))} h ago`;
-  return `Last used ${String(Math.floor(elapsed / 86_400))} d ago`;
+  if (elapsed < 60) return 'just now';
+  if (elapsed < 3600) return `${String(Math.floor(elapsed / 60))} min ago`;
+  if (elapsed < 86_400) return plural(Math.floor(elapsed / 3600), 'hour');
+  const days = Math.floor(elapsed / 86_400);
+  if (days < 14) return plural(days, 'day');
+  if (days < 60) return plural(Math.floor(days / 7), 'week');
+  return plural(Math.floor(days / 30), 'month');
 }
 
 const base = 36;

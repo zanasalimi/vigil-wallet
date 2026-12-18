@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
@@ -76,8 +77,9 @@ describe('Connected apps list', () => {
     const { view } = setup();
     await render(view);
     expect(screen.getByText('app.uniswap.org')).toBeOnTheScreen();
-    expect(screen.getByText(/Sepolia, Base Sepolia/)).toBeOnTheScreen();
-    expect(screen.getByText(/Last used 2 h ago/)).toBeOnTheScreen();
+    expect(screen.getByText('Sepolia, Base Sepolia \u00b7 2 hours ago')).toBeOnTheScreen();
+    expect(screen.queryByText(/Last used/)).toBeNull();
+    expect(screen.queryByText(/0x5290/)).toBeNull();
     expect(screen.getByText('aave.com')).toBeOnTheScreen();
   });
 
@@ -100,12 +102,17 @@ describe('Connected apps list', () => {
     ).toBeOnTheScreen();
   });
 
-  it('keeps Connect an app as the one primary action and Disconnect all quiet', async () => {
-    const { view, handlers } = setup();
+  it('has no Connect button under the list, only the scan shortcut and a quiet Disconnect all', async () => {
+    const { view } = setup();
     await render(view);
-    await fireEvent.press(screen.getByTestId('connect-app'));
-    expect(handlers.onScan).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('connect-app')).toBeNull();
     expect(screen.getByTestId('disconnect-all')).toBeOnTheScreen();
+  });
+
+  it('draws each app with its logo tile', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.getAllByTestId('dapp-logo', { includeHiddenElements: true })).toHaveLength(2);
   });
 
   it('draws the domain as plain text, never as a link', async () => {
@@ -222,29 +229,62 @@ describe('a request waiting for the network', () => {
   });
 });
 
-describe('Connected apps disconnect dialogs', () => {
-  it('opens the detail sheet from a row and asks before disconnecting one app', async () => {
-    const { view, handlers } = setup();
-    await render(view);
-    await fireEvent.press(screen.getByText('app.uniswap.org'));
-    expect(screen.getByText(account)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Disconnect' }));
-    expect(screen.getByText('Disconnect app.uniswap.org?')).toBeOnTheScreen();
-    expect(
-      screen.getByText("It can't see your address or ask you to sign until you connect again."),
-    ).toBeOnTheScreen();
-    expect(handlers.onDisconnect).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('dialog-confirm'));
-    expect(handlers.onDisconnect).toHaveBeenCalledWith('a');
+describe('Connected apps disconnect', () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Platform.OS = originalOs;
   });
 
-  it('asks the same question from the row button', async () => {
+  it('disconnects one app at once on iPhone, with no dialog and no Undo', async () => {
+    Platform.OS = 'ios';
+    const { view, handlers } = setup();
+    const rendered = await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-a'));
+    expect(handlers.onDisconnect).toHaveBeenCalledWith('a');
+    expect(screen.queryByTestId('dialog-confirm')).toBeNull();
+    // The toast waits for the list to confirm the app is gone.
+    expect(screen.queryByText('Disconnected app.uniswap.org')).toBeNull();
+    const rest = sessions.filter((session) => session.topic !== 'a');
+    await rendered.rerender(setup({ sessions: rest }).view);
+    expect(screen.getByText('Disconnected app.uniswap.org')).toBeOnTheScreen();
+    expect(screen.queryByText('Undo')).toBeNull();
+  });
+
+  it('takes the app off the list on Android and offers Undo, which keeps it', async () => {
+    Platform.OS = 'android';
+    const { view, handlers } = setup();
+    await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-a'));
+    expect(screen.queryByTestId('disconnect-a')).toBeNull();
+    expect(screen.getByText('Disconnected app.uniswap.org')).toBeOnTheScreen();
+    expect(handlers.onDisconnect).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Undo'));
+    expect(screen.getByTestId('disconnect-a')).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(handlers.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('disconnects for real once the Android snackbar has gone', async () => {
+    Platform.OS = 'android';
     const { view, handlers } = setup();
     await render(view);
     await fireEvent.press(screen.getByTestId('disconnect-b'));
-    expect(screen.getByText('Disconnect aave.com?')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(handlers.onDisconnect).toHaveBeenCalledTimes(1);
     expect(handlers.onDisconnect).toHaveBeenCalledWith('b');
+  });
+
+  it('still disconnects when the screen closes before the snackbar ends', async () => {
+    Platform.OS = 'android';
+    const { view, handlers } = setup();
+    const rendered = await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-a'));
+    await rendered.unmount();
+    expect(handlers.onDisconnect).toHaveBeenCalledWith('a');
   });
 
   it('asks before disconnecting everything and keeps everything on Cancel', async () => {

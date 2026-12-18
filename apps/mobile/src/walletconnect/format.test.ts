@@ -1,4 +1,4 @@
-import { connectedOn, lastUsedAgo, shortAddress, unicodeHost } from './format';
+import { agoWords, shortAddress, unicodeHost } from './format';
 
 describe('shortAddress', () => {
   it('keeps the first six and last four characters', () => {
@@ -6,21 +6,19 @@ describe('shortAddress', () => {
   });
 });
 
-describe('connectedOn', () => {
-  it('writes the day and month in English', () => {
-    expect(connectedOn(Date.UTC(2026, 11, 8, 12) / 1000)).toBe('Connected 8 Dec');
-  });
-});
-
-describe('lastUsedAgo', () => {
+describe('agoWords', () => {
   const now = 1_800_000_000;
   it.each([
-    [now - 20, 'Last used just now'],
-    [now - 5 * 60, 'Last used 5 min ago'],
-    [now - 2 * 3600, 'Last used 2 h ago'],
-    [now - 3 * 86_400, 'Last used 3 d ago'],
+    [now - 20, 'just now'],
+    [now - 5 * 60, '5 min ago'],
+    [now - 3600, '1 hour ago'],
+    [now - 2 * 3600, '2 hours ago'],
+    [now - 86_400, '1 day ago'],
+    [now - 2 * 86_400, '2 days ago'],
+    [now - 21 * 86_400, '3 weeks ago'],
+    [now - 70 * 86_400, '2 months ago'],
   ])('describes %i seconds', (at, text) => {
-    expect(lastUsedAgo(at, now)).toBe(text);
+    expect(agoWords(at, now)).toBe(text);
   });
 });
 
