@@ -284,6 +284,7 @@ internal class ConfirmationSheet(
       orientation = LinearLayout.VERTICAL
       setBackgroundColor(Palette.canvas)
       addView(header)
+      if (model.from.isNotEmpty()) addView(kv(Copy.FROM, SheetFacts.fromRow(model)).apply { setPadding(context.dp(Space.GUTTER), paddingTop, context.dp(Space.GUTTER), paddingBottom) })
       addView(
         EndAwareScroll(context, ::scrollState).apply { addView(body) },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),

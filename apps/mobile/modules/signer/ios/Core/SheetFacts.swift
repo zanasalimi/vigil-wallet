@@ -74,6 +74,12 @@ enum SheetFacts {
     return rows.filter { $0.severity == .red } + rows.filter { $0.severity != .red }
   }
 
+  /// The pinned From row: the wallet's name as a label beside the short address, which is the identity.
+  static func fromRow(_ model: SheetModel) -> String {
+    let address = IntentText.short(model.from)
+    return model.fromName.isEmpty ? address : "\(model.fromName)  \(address)"
+  }
+
   /// Name and value of every row in the details list, in display order.
   static func detailRows(_ model: SheetModel) -> [(name: String, value: String)] {
     guard let tx = model.transaction else { return [] }

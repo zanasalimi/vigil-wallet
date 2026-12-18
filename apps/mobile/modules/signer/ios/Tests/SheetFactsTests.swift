@@ -314,4 +314,12 @@ final class IntentTextTests: XCTestCase {
     XCTAssertFalse(Copy.guardedReason("delay_config_change").contains("blocks"))
     XCTAssertEqual(Copy.guardedReason("delay_bypass"), Copy.reasonCopy["delay_bypass"])
   }
+
+  func testFromRowNamesTheWalletBesideAShortAddress() {
+    let base = model(nil)
+    XCTAssertEqual(SheetFacts.fromRow(base), IntentText.short(base.from))
+    var named = base
+    named.fromName = "Savings"
+    XCTAssertEqual(SheetFacts.fromRow(named), "Savings  \(IntentText.short(base.from))")
+  }
 }

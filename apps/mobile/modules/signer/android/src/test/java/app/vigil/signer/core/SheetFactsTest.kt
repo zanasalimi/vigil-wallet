@@ -119,6 +119,14 @@ class SheetFactsTest {
   }
 
   @Test
+  fun `the from row names the wallet beside a short address and never drops the address`() {
+    val base = model(null)
+    val from = base.from
+    assertEquals(IntentText.short(from), SheetFacts.fromRow(base))
+    assertEquals("Savings  ${IntentText.short(from)}", SheetFacts.fromRow(base.copy(fromName = "Savings")))
+  }
+
+  @Test
   fun `a single-use transfer says so, and an unreadable token is named unknown with its address`() {
     val once = SheetFacts.sections(typedModel(typed(TypedKind.Permit2TransferFrom, listOf(grant(singleUse = true))))).single()
     assertEquals("Let 0x4444…4444 take up to 1,000 USDC once", once.title)

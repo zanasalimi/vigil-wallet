@@ -69,6 +69,12 @@ object SheetFacts {
     return rows.distinctBy { it.code ?: it.text }.distinctBy { it.text }.sortedBy { if (it.severity == LineSeverity.Red) 0 else 1 }
   }
 
+  /** The pinned From row: the wallet's name as a label beside the short address, which is the identity. */
+  fun fromRow(model: SheetModel): String {
+    val address = IntentText.short(model.from)
+    return if (model.fromName.isEmpty()) address else "${model.fromName}  $address"
+  }
+
   fun detailRows(model: SheetModel): List<Pair<DetailField, String>> {
     val transaction = model.transaction ?: return emptyList()
     return buildList {

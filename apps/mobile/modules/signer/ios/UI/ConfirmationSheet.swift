@@ -352,6 +352,9 @@ struct ConfirmationSheetView: View {
   private var content: some View {
     VStack(spacing: 0) {
       header
+      if !model.sheet.from.isEmpty {
+        detail(Copy.from, SheetFacts.fromRow(model.sheet)).padding(.horizontal, Space.gutter - Space.s1)
+      }
       GeometryReader { viewport in
         ScrollView {
           page.padding(.horizontal, Space.gutter).padding(.bottom, Self.pageBottom)
