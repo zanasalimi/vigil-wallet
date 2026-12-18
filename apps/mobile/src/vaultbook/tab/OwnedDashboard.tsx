@@ -78,7 +78,7 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         text={`${balance}${network.symbol}`}
         label={`${balance} ${network.symbol}`.trim()}
       />
-      <AppText variant="callout" color="tertiary">
+      <AppText variant="footnote" color="tertiary">
         {text.networkAndWait(network.name, vault.delayHours)}
       </AppText>
       {mismatch ? (
@@ -129,19 +129,19 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
           <Row
             variant="setting"
             surface="card"
-            leading={glyph('timer')}
-            title={text.waitRow}
-            value={text.waitHours(vault.delayHours)}
-            testID="vault-wait"
-          />
-          <Row
-            variant="setting"
-            surface="card"
             control="chevron"
             leading={glyph('phone')}
             title={text.move}
             onPress={props.onMove}
             testID="vault-move"
+          />
+          <Row
+            variant="setting"
+            surface="card"
+            leading={glyph('timer')}
+            title={text.waitRow}
+            value={text.waitHours(vault.delayHours)}
+            testID="vault-wait"
           />
         </SettingsGroup>
       )}
