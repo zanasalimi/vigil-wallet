@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Screens that are deliberately without a back control: tab roots, forced steps, terminal
-// results and the lock gate. Everything else that opens on top of another screen must have one.
+// results (their only way out is Done and the system back) and the lock gate. Everything else that opens on top of another screen must have one.
 const withoutBack = new Set([
   'src/guardian/GuardianWordsGate.tsx',
   'src/onboarding/StepLayout.tsx',
@@ -14,6 +14,7 @@ const withoutBack = new Set([
   'src/vaultbook/actions/MigrationView.tsx',
   'src/vaultbook/pair/PairingView.tsx',
   'src/vaultbook/tab/VaultTabView.tsx',
+  'src/vaultbook/withdraw/WithdrawDone.tsx',
   'src/vaultbook/withdraw/WithdrawView.tsx',
 ]);
 

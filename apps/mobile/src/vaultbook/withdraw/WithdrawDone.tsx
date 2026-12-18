@@ -33,7 +33,7 @@ export function WithdrawDone(props: WithdrawDoneProps) {
   const now = useNowSeconds(props.nowMs, secondMs);
   const arrivalMs = props.readyAt * 1000;
   return (
-    <Screen padded onBack={props.onDone}>
+    <Screen padded>
       <View style={styles.done} testID="withdraw-done">
         <View testID="withdraw-done-mascot">
           <GuardianMark size="lg" mood="ok" decorative />
