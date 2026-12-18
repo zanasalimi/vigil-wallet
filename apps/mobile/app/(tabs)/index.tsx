@@ -67,6 +67,9 @@ export default function HomeRoute() {
               );
             },
           }}
+          onOpenWallet={(id) => {
+            nav.open(withParams('/wallet', { id: String(id) }));
+          }}
           showActivity={sent}
           onSend={() => {
             nav.openFlow('send', '/send');

@@ -54,11 +54,15 @@ import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';
 import { useStore } from '../store/store';
 import { useSettings, useWallet } from '../wallet/context';
 import { AddWalletSheet } from '../wallet/add/AddWalletSheet';
+import { ChooseWalletSheet } from '../wallet/ChooseWalletSheet';
+import { GuardianNoticeSheet } from '../wallet/GuardianNoticeSheet';
+import { useGuardianNotice } from '../wallet/useGuardianNotice';
 import type { HomeWallets } from '../wallet/useHomeWallets';
+import type { WalletsState } from '../wallet/useWallets';
 import { TopUpHost } from '../vaultbook/tab/TopUpHost';
 import { useWalletAmounts } from '../wallet/useWalletAmounts';
 import type { VaultEntry } from '../wallet/vaultEntries';
-import type { Wallet } from '../../modules/signer';
+import type { Wallet, WalletId } from '../../modules/signer';
 import type { WalletAccount } from '../wallet/services';
 import { ActivityList } from './ActivityList';
 import { Screen } from './Screen';
@@ -84,6 +88,8 @@ export interface HomeScreenProps {
   onOpenVaultEntry?: (entry: VaultEntry) => void;
   /** What the tiles of a vault on Home open. The ids are the vault screens' own. */
   vaultNav?: VaultNav;
+  /** A wallet picked from the notices opens its detail screen. The selection does not change. */
+  onOpenWallet?: (id: WalletId) => void;
 }
 
 export interface VaultNav {
@@ -103,6 +109,8 @@ const noVaultNav: VaultNav = {
 type Tab = 'tokens' | 'activity';
 
 const skeletonRows = [0, 1, 2, 3, 4];
+const loadingWallets: WalletsState = { status: 'loading' };
+const noneDropped: { id: WalletId; name: string }[] = [];
 
 export function HomeScreen({
   account,
@@ -120,6 +128,7 @@ export function HomeScreen({
   wallets: view,
   onOpenVaultEntry = onVault,
   vaultNav = noVaultNav,
+  onOpenWallet = () => undefined,
 }: HomeScreenProps) {
   const wallet = useWallet();
   const settings = useSettings();
@@ -267,6 +276,24 @@ export function HomeScreen({
       protectionPill
     );
   const vaultId = vault.summary?.id;
+  const [choosingRemove, setChoosingRemove] = useState(false);
+  const guardian = useGuardianNotice(view?.dropped ?? noneDropped);
+  const unlisted = view?.state.status === 'ready' ? view.state.unlisted : 0;
+  const lastUnlisted = useRef(unlisted);
+  useEffect(() => {
+    // The notice is not dismissible, so it can only go by the unlisted keys appearing in the list.
+    if (lastUnlisted.current > 0 && unlisted === 0)
+      setToast(walletCopy.notices.unlisted.shownAgain);
+    lastUnlisted.current = unlisted;
+  }, [unlisted]);
+  const restoreNote = useStore(wallet.persona, (data) => data.restoreNote);
+  const found = listed?.length ?? 0;
+  const toasted = useRef(false);
+  useEffect(() => {
+    if (!settled || restoreNote !== 'pending' || toasted.current || found < 2) return;
+    toasted.current = true;
+    setToast(walletCopy.notices.restore.found(found));
+  }, [settled, restoreNote, found]);
   const [toppingUp, setToppingUp] = useState(false);
 
   const vaultTiles = (above: boolean) => {
@@ -459,12 +486,16 @@ export function HomeScreen({
           unreachable={model.unreachableChains}
           offline={offline}
           offlineSince={age}
+          walletsState={view?.state ?? loadingWallets}
           retrying={refreshing}
           onBackUp={onBackUp}
           onApprovals={onApprovals}
           onAlerts={onAlerts}
           onProtection={onProtection}
           onRetry={retry}
+          onChooseRemove={() => {
+            setChoosingRemove(true);
+          }}
           {...(vaultOn
             ? {
                 vaultNotices: vault.notices,
@@ -626,6 +657,38 @@ export function HomeScreen({
           }}
         />
       ) : null}
+
+      {listed !== null && view?.state.status === 'ready' && listed[0] !== undefined ? (
+        <ChooseWalletSheet
+          visible={choosingRemove}
+          variant="remove"
+          wallets={listed}
+          lastSigning={listed[0].id}
+          limit={view.state.limit}
+          keysExhausted={view.state.keysExhausted}
+          amountOf={amountOf}
+          onPick={(picked) => {
+            setChoosingRemove(false);
+            onOpenWallet(picked.id);
+          }}
+          onClose={() => {
+            setChoosingRemove(false);
+          }}
+          onAddWallet={() => {
+            setChoosingRemove(false);
+          }}
+          onChooseRemove={() => {
+            setChoosingRemove(false);
+          }}
+        />
+      ) : null}
+
+      <GuardianNoticeSheet
+        visible={guardian.notice !== null}
+        name={guardian.notice?.name ?? ''}
+        sessionsEnded={guardian.notice?.sessionsEnded ?? false}
+        onDismiss={guardian.dismiss}
+      />
 
       <Toast
         visible={toast !== null}

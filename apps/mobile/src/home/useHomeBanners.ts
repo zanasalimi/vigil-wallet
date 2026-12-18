@@ -12,7 +12,7 @@ import { isBackedUp, setRestoreNote } from '../store/persona';
 import { useStore } from '../store/store';
 import { useActiveChain, useEnabledChains, useSettings, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
-import { useWallets } from '../wallet/useWallets';
+import type { WalletsState } from '../wallet/useWallets';
 import { walletNoticeSpecs } from '../wallet/walletNotices';
 import { composeHomeBanners, type HomeBannerSpec } from './banners';
 
@@ -32,6 +32,7 @@ export function useHomeBanners(
   unreachable: readonly string[],
   offline: boolean,
   offlineSince: string | null,
+  walletsState: WalletsState,
   vaultNotices?: readonly HomeBannerSpec[],
 ): HomeBanners {
   const wallet = useWallet();
@@ -46,7 +47,6 @@ export function useHomeBanners(
   const dismissedSet = useStore(wallet.persona, (data) => data.approvalBannerDismissed);
   const delayDismissed = useStore(wallet.persona, (data) => data.delayNoteDismissed);
 
-  const { state: walletsState } = useWallets();
   const restoreNote = useStore(wallet.persona, (data) => data.restoreNote);
   const pending = walletsState.status === 'ready' && walletsState.discoveryPending;
   const [discoveryWaited, setDiscoveryWaited] = useState(false);

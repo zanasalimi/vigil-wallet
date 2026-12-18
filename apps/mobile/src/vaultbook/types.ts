@@ -135,6 +135,8 @@ export type FailReason =
   | 'guarding-full'
   | 'already-paired'
   | 'self-guarding'
+  /** The vault's owner wallet has to be listed and the list is full. */
+  | 'wallets-full'
   | 'expired'
   | 'invalid'
   | 'no-matching-key'

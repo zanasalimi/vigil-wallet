@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 
@@ -599,6 +599,7 @@ describe('HomeScreen wallet pill', () => {
         backupStale: false,
         unlisted: 0,
       },
+      dropped: [],
       refresh: jest.fn(),
       vaults: [],
       selection: {
@@ -648,6 +649,63 @@ describe('HomeScreen wallet pill', () => {
     expect(wallets.refresh).toHaveBeenCalledTimes(1);
     await open();
     expect(await screen.findAllByRole('menuitem')).toHaveLength(1);
+  });
+
+  it('opens the picker to remove a wallet from the unlisted-keys notice, and opens its detail without switching', async () => {
+    const onOpenWallet = jest.fn();
+    const base = view();
+    const wallets = view({
+      state: base.state.status === 'ready' ? { ...base.state, unlisted: 2 } : base.state,
+    });
+    await show(testServices(), {
+      account: { ...testAccount, name: 'Main' },
+      wallets,
+      onOpenWallet,
+    });
+    await fireEvent.press(await screen.findByText(walletCopy.notices.unlisted.title(2)));
+    await fireEvent.press(await screen.findByTestId('choose-row-2'));
+    expect(onOpenWallet).toHaveBeenCalledWith(walletIdOf(2));
+    expect(wallets.selection?.select).not.toHaveBeenCalled();
+  });
+
+  it('says the imported wallets are shown again once none is left unlisted', async () => {
+    const base = view();
+    const withUnlisted = view({
+      state: base.state.status === 'ready' ? { ...base.state, unlisted: 1 } : base.state,
+    });
+    const services = testServices();
+    const element = (wallets: HomeWallets) => (
+      <WalletProvider services={services}>
+        <HomeScreen account={{ ...testAccount, name: 'Main' }} {...handlers} wallets={wallets} />
+      </WalletProvider>
+    );
+    const { rerender } = await render(element(withUnlisted));
+    await rerender(element(view()));
+    expect(await screen.findByText(walletCopy.notices.unlisted.shownAgain)).toBeOnTheScreen();
+  });
+
+  it('says how many wallets a phrase restore found', async () => {
+    const services = testServices();
+    services.persona.set((data) => ({
+      ...data,
+      restoreNote: 'pending',
+    }));
+    await show(services, { account: { ...testAccount, name: 'Main' }, wallets: view() });
+    expect(await screen.findByText(walletCopy.notices.restore.found(2))).toBeOnTheScreen();
+  });
+
+  it('tells once that a wallet became a guardian account', async () => {
+    const services = testServices();
+    await show(services, {
+      account: { ...testAccount, name: 'Main' },
+      wallets: view({ dropped: [{ id: walletIdOf(3), name: 'Old key' }] }),
+    });
+    expect(await screen.findByText('Old key is now a guardian account')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(walletCopy.guardianNotice.dismiss));
+    await waitFor(() => {
+      expect(screen.queryByText('Old key is now a guardian account')).toBeNull();
+    });
+    expect(services.persona.get().guardianNoticeSeen).toEqual([walletIdOf(3)]);
   });
 
   it('says the explainer once in the menu', async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { WalletId } from '../../modules/signer';
+import type { WalletId, WalletsChanged } from '../../modules/signer';
 import { useWallet } from './context';
 import { useHomeSelectionFor, type HomeSelectionState } from './useHomeSelection';
 import { useVaultEntries } from './useHomeSelection';
@@ -9,6 +9,8 @@ import type { VaultEntry } from './vaultEntries';
 
 export interface HomeWallets {
   state: WalletsState;
+  /** Wallets that became guardian accounts in the last change to the list. */
+  dropped: WalletsChanged['dropped'];
   refresh: () => void;
   vaults: readonly VaultEntry[];
   selection: HomeSelectionState | null;
@@ -19,7 +21,7 @@ export interface HomeWallets {
 /** Everything the Home pill and its menu need, from one read of the signer's wallet list. */
 export function useHomeWalletsFor(source: WalletsSource): HomeWallets {
   const { persona } = useWallet();
-  const { state, refresh } = useWalletsFrom(source);
+  const { state, dropped, refresh } = useWalletsFrom(source);
   const vaults = useVaultEntries();
   const refs = useMemo(() => vaults.map((entry) => entry.vault), [vaults]);
   const selection = useHomeSelectionFor(state, refs, persona);
@@ -41,7 +43,7 @@ export function useHomeWalletsFor(source: WalletsSource): HomeWallets {
     },
     [refresh],
   );
-  return { state, refresh, vaults, selection, chooseWhenListed };
+  return { state, dropped, refresh, vaults, selection, chooseWhenListed };
 }
 
 export function useHomeWallets(): HomeWallets {

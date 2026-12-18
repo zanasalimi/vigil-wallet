@@ -8,6 +8,7 @@ const reasons: Readonly<Partial<Record<PairFailureReason, FailReason>>> = {
   keys_exhausted: 'guarding-full',
   already_paired: 'already-paired',
   self_guarding: 'self-guarding',
+  wallets_full: 'wallets-full',
   same_key: 'self-guarding',
   expired: 'expired',
   no_matching_key: 'no-matching-key',

@@ -50,6 +50,7 @@ function wallets(vaults: readonly VaultEntry[], select = jest.fn()): HomeWallets
       backupStale: false,
       unlisted: 0,
     },
+    dropped: [],
     refresh: jest.fn(),
     vaults,
     selection: {

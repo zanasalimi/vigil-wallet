@@ -8,12 +8,15 @@ import { homeCopy } from '../copy/home';
 import { sitsAboveTiles, type HomeBannerAction, type HomeBannerSpec } from './banners';
 import { useHomeBanners, type HomeBanners as HomeBannerState } from './useHomeBanners';
 import type { WalletAccount } from '../wallet/services';
+import type { WalletsState } from '../wallet/useWallets';
 
 export interface HomeBannersProps {
   account: WalletAccount;
   unreachable: readonly string[];
   offline: boolean;
   offlineSince: string | null;
+  /** The signer's wallet list as Home read it, for the notices about it. */
+  walletsState: WalletsState;
   /** True while a retry is running, so the action says so instead of looking idle. */
   retrying: boolean;
   onBackUp: () => void;
@@ -103,6 +106,7 @@ export const HomeBanners = memo(function HomeBanners({
   unreachable,
   offline,
   offlineSince,
+  walletsState,
   retrying,
   onBackUp,
   onApprovals,
@@ -115,7 +119,14 @@ export const HomeBanners = memo(function HomeBanners({
   children,
 }: HomeBannersProps) {
   const [asking, setAsking] = useState(false);
-  const state = useHomeBanners(account, unreachable, offline, offlineSince, vaultNotices);
+  const state = useHomeBanners(
+    account,
+    unreachable,
+    offline,
+    offlineSince,
+    walletsState,
+    vaultNotices,
+  );
   const { permission, turnOn, openSettings } = state.permission;
   const { banners, dismiss } = state;
 

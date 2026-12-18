@@ -169,6 +169,10 @@ export const vaultActionCopy = {
     cameraNote: 'Vigil never confirms a vault from a tap in the app. A separate window asks you.',
     verifying: 'Checking with the network...',
     verified: 'Confirmed',
+    walletsFullTitle: "No room for this vault's wallet",
+    walletsFullBody: (max: number) =>
+      `This vault belongs to a wallet that has to be in your list, and you already have ${String(max)} wallets. Nothing was changed. Remove one you don't use, then verify the vault again.`,
+    chooseRemove: 'Choose a wallet to remove',
     rowSpoken: (name: string, role: string, network: string) => `${name}, ${role}, ${network}`,
     roleOwner: 'Yours',
     roleGuardian: 'You guard it',

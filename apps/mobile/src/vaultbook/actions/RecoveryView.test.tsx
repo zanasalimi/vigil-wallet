@@ -14,6 +14,7 @@ async function setup(overrides: Partial<RecoveryViewProps> = {}) {
     phase: 'idle',
     onVerify: jest.fn(),
     onNotMine: jest.fn(),
+    onChooseRemove: jest.fn(),
     onDone: jest.fn(),
     onLater: jest.fn(),
     onRetry: jest.fn(),

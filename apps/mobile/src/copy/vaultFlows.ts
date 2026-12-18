@@ -14,6 +14,8 @@ const failures: Readonly<Record<FailReason, string>> = {
   'already-paired': 'This vault is already paired with this wallet.',
   'self-guarding':
     "A vault can't be guarded by the same wallet that owns it. Choose a guardian on a different phone with a different wallet.",
+  'wallets-full':
+    "This vault's wallet has no room in your list. Nothing was changed. Remove a wallet you don't use, then try again.",
   expired: 'That invite expired. Create a new one.',
   invalid: "That isn't a Vigil vault code.",
   'no-matching-key': "This phone isn't a guardian of that vault.",

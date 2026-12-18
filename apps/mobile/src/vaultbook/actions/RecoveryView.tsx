@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../../components/AppText';
+import { Banner } from '../../components/Banner';
 import { CheckRow } from '../../components/CheckRow';
 import { GuardianMark } from '../../components/GuardianMark';
 import { Button } from '../../components/Button';
@@ -25,6 +26,8 @@ export type RecoveryStage =
       /** The candidate whose native confirmation window is open. */
       verifying: string | null;
       verified: readonly string[];
+      /** A candidate the signer could not take, with the number of wallets the list holds at most. */
+      full?: { id: string; max: number };
     }
   | { kind: 'error' }
   | { kind: 'offline' };
@@ -34,6 +37,8 @@ export interface RecoveryViewProps {
   phase: SlowOpPhase;
   onVerify: (id: string) => void;
   onNotMine: (id: string) => void;
+  /** Opens the picker for a wallet to remove, from the full-list notice. */
+  onChooseRemove: () => void;
   onDone: () => void;
   onLater: () => void;
   onRetry: () => void;
@@ -97,6 +102,16 @@ export function RecoveryView(props: RecoveryViewProps) {
                     </View>
                     <RoleChip role={candidate.role} testID={`role-${candidate.id}`} />
                   </View>
+                  {stage.full?.id === candidate.id ? (
+                    <Banner
+                      variant="warning"
+                      title={text.walletsFullTitle}
+                      message={text.walletsFullBody(stage.full.max)}
+                      actionLabel={text.chooseRemove}
+                      onAction={props.onChooseRemove}
+                      testID={`full-${candidate.id}`}
+                    />
+                  ) : null}
                   {confirmed ? (
                     <AppText variant="callout" style={styles.success}>
                       {text.verified}
