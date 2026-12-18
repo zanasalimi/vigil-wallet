@@ -21,6 +21,7 @@ export function vaultSummary(overrides: Partial<VaultSummary> = {}): VaultSummar
     legacyKey: false,
     readAt: 1_000,
     balance: 5n * 10n ** 18n,
+    tokens: [],
     ...overrides,
   };
 }

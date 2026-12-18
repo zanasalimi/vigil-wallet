@@ -1,7 +1,8 @@
 import type { Address } from 'viem';
 
 import { vaultNews } from '../alerts/state';
-import { readBalance, readFees } from '../rpc/crossCheck';
+import { readBalance, readFees, readTokenBalances } from '../rpc/crossCheck';
+import { listedTokensFor } from '../tokens/lists';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import { saveVault } from '../store/persona';
 import { verifyVault } from '../vaults/chainRead';
@@ -17,7 +18,7 @@ import { summarizeBook } from './mapBook';
 import { vaultNetwork, vaultChainId } from './network';
 import { bookRecord } from './records';
 import { normalId, toBookView, vaultAt, type HeldVault } from './signerBook';
-import type { Outcome, QueuedWithdrawal, VaultReading, VaultsSnapshot } from './types';
+import type { HeldToken, Outcome, QueuedWithdrawal, VaultReading, VaultsSnapshot } from './types';
 
 const pollMs = 30_000;
 // Screens that mount together share one read instead of each asking the network.
@@ -127,6 +128,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
         ),
         readBalance(pair, record.config.safe),
       ]);
+      // Decoy slots are read the same way, so the reads do not tell a real vault from a decoy.
+      const inVault = await heldTokens(pair, record.config.safe, balance);
       if (!slot.real || entry === undefined) continue;
       const waiting = queueOf(queue);
       if (waiting === null || balance.kind === 'unavailable') continue;
@@ -134,10 +137,40 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
         queue: waiting,
         readAt: Math.floor(deps.nowMs() / 1000),
         balance: balance.value,
+        tokens: inVault,
       });
       answered = true;
     }
     return answered;
+  }
+
+  async function heldTokens(
+    pair: NonNullable<ReturnType<typeof vaultPair>>,
+    safe: Address,
+    native: Awaited<ReturnType<typeof readBalance>>,
+  ): Promise<HeldToken[]> {
+    if (native.kind === 'unavailable' || native.blockNumber === undefined) return [];
+    const listed = listedTokensFor(vaultChainId);
+    const amounts = await readTokenBalances(
+      pair,
+      safe,
+      listed.map((token) => token.address),
+      native.blockNumber,
+    );
+    return listed.flatMap((token, at) => {
+      const balance = amounts[at];
+      return balance === null || balance === undefined || balance === 0n
+        ? []
+        : [
+            {
+              address: token.address,
+              symbol: token.symbol,
+              name: token.name,
+              decimals: token.decimals,
+              balance,
+            },
+          ];
+    });
   }
 
   async function payerBalances(held: readonly HeldVault[]): Promise<{

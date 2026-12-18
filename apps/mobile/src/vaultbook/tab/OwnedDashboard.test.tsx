@@ -86,6 +86,25 @@ describe('OwnedDashboard', () => {
     expect(props.onRelease).toHaveBeenCalledWith(4n);
   });
 
+  it('lists each token the vault holds under Held in the vault', async () => {
+    await setup({
+      vault: vaultSummary({
+        tokens: [
+          {
+            address: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+            symbol: 'USDC',
+            name: 'USD Coin',
+            decimals: 6,
+            balance: 7_367_880_000n,
+          },
+        ],
+      }),
+    });
+    expect(screen.getByTestId('vault-held-USDC')).toBeOnTheScreen();
+    expect(screen.getByText('USD Coin')).toBeOnTheScreen();
+    expect(screen.getByText('7,367.88 USDC')).toBeOnTheScreen();
+  });
+
   it('opens the guardian change from the Guardian row', async () => {
     const { props } = await setup();
     await fireEvent.press(screen.getByTestId('vault-guardian'));

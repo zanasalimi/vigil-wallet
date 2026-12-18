@@ -5,6 +5,7 @@ import {
   readCode,
   readFees,
   readNonce,
+  readTokenBalances,
   type Reading,
 } from './crossCheck';
 
@@ -131,5 +132,31 @@ describe('readFees', () => {
       reader('b', 10n, 1000n + BigInt(headTolerance) + 1n, 1n, 7n),
     ]);
     expect(result.kind).toBe('disagree');
+  });
+});
+
+describe('readTokenBalances', () => {
+  const tokenA = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+  const tokenB = '0x4200000000000000000000000000000000000006';
+
+  it('keeps the lower answer per token and null where neither source answered', async () => {
+    const high = fakeReader('a', { tokenBalances: () => Promise.resolve([9n, null]) });
+    const low = fakeReader('b', { tokenBalances: () => Promise.resolve([4n, null]) });
+    expect(await readTokenBalances([high, low], account, [tokenA, tokenB], 100n)).toEqual([
+      4n,
+      null,
+    ]);
+  });
+
+  it('uses the one source that answers and gives null when both fail', async () => {
+    const good = fakeReader('a', { tokenBalances: () => Promise.resolve([7n]) });
+    const bad = fakeReader('b');
+    expect(await readTokenBalances([good, bad], account, [tokenA], 100n)).toEqual([7n]);
+    expect(await readTokenBalances([bad, bad], account, [tokenA], 100n)).toEqual([null]);
+  });
+
+  it('asks nothing when there are no tokens', async () => {
+    const bad = fakeReader('b');
+    expect(await readTokenBalances([bad, bad], account, [], 100n)).toEqual([]);
   });
 });

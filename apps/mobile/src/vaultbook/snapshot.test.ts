@@ -1,6 +1,7 @@
 import type { QueueLoad } from '../vaults/queue';
 import {
   adapterDeps,
+  adapterReader,
   bookOf,
   guardianBook,
   ownerBook,
@@ -65,6 +66,25 @@ describe('snapshot', () => {
     expect(result.value.offline).toBe(false);
     expect(result.value.network.name).toBe('Base Sepolia');
     expect(result.value.limits).toEqual({ owned: 4, guarded: 8 });
+  });
+
+  it('reads the listed tokens the vault holds and leaves out empty ones', async () => {
+    const reader = (url: string) =>
+      adapterReader(url, {
+        tokenBalances: (_owner, tokens) =>
+          Promise.resolve(tokens.map((_, at) => (at === 0 ? 7_367_880_000n : 0n))),
+      });
+    const deps = adapterDeps({ book: ownerBook, readers: [reader('a'), reader('b')] });
+    const result = await createSnapshotter(deps).snapshot();
+    const [vault] = result.ok ? result.value.owned : [];
+    expect(vault?.tokens).toEqual([
+      expect.objectContaining({ symbol: 'USDC', decimals: 6, balance: 7_367_880_000n }),
+    ]);
+  });
+
+  it('shows no tokens when the chain could not be asked', async () => {
+    const result = await createSnapshotter(adapterDeps({ book: ownerBook })).snapshot();
+    expect(result.ok && result.value.owned[0]?.tokens).toEqual([]);
   });
 
   it('lists a guarded vault under the guarded segment', async () => {

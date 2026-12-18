@@ -81,6 +81,7 @@ describe('summarizeBook', () => {
       queue: [{ nonce: 3n, value: 10n, to: '0xc', readyAt: 2_000 }],
       readAt: 1_000,
       balance: 5n,
+      tokens: [],
     };
     const found = summarizeBook(view, new Map([[vaultId(vault(2, 'guardian')), reading]]));
     expect(found.guarded[0]).toMatchObject({ status: 'waiting', readAt: 1_000, balance: 5n });

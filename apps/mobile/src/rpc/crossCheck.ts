@@ -41,6 +41,28 @@ export async function readBalance(pair: Pair, address: Address): Promise<Reading
     : { kind: 'disagree', value: first < second ? first : second, blockNumber: common };
 }
 
+/**
+ * Token balances of one owner at a block both sources know, as the lower of the two answers when
+ * both gave one. A token neither source answered for is null: unknown, never zero.
+ */
+export async function readTokenBalances(
+  pair: Pair,
+  owner: Address,
+  tokens: readonly Address[],
+  blockNumber: bigint,
+): Promise<(bigint | null)[]> {
+  if (tokens.length === 0) return [];
+  const answers = await settle(pair, (reader) => reader.tokenBalances(owner, tokens, blockNumber));
+  const lists = answers.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  return tokens.map((_, at) => {
+    const values = lists.flatMap((list) => {
+      const value = list[at];
+      return value === null || value === undefined ? [] : [value];
+    });
+    return values.length === 0 ? null : values.reduce((low, next) => (next < low ? next : low));
+  });
+}
+
 /** Pending transaction count from two sources. The higher one wins so a nonce is never reused. */
 export async function readNonce(pair: Pair, address: Address): Promise<Reading<number>> {
   const counts = await settle(pair, (reader) => reader.transactionCount(address, 'pending'));

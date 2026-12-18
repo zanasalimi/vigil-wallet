@@ -15,9 +15,9 @@ import { Sheet } from '../../components/Sheet';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
-import { formatTokenDetail, formatTokenFixed } from '../../money/amount';
+import { formatTokenDetail, formatTokenFixed, formatTokenList } from '../../money/amount';
 import { theme } from '../../theme';
-import { coinLogo, networkLogoOf } from '../../tokens/logos';
+import { avatarLogos, coinLogo, networkLogoOf } from '../../tokens/logos';
 import { vaultChainId } from '../network';
 import { formatCountdown } from '../../vaults/format';
 import type { QueuedWithdrawal, VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
@@ -204,22 +204,41 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
       {vault.balance === null ? null : (
         <>
           <SectionHeader title={text.heldTitle} />
-          <View style={styles.held} testID="vault-held">
-            <TokenAvatar
-              size="md"
-              symbol={network.symbol}
-              {...(logo === undefined ? {} : { logo })}
-              {...(networkLogo === undefined ? {} : { networkLogo })}
-            />
-            <View style={styles.itemMain}>
-              <AppText variant="headline">{text.heldCoin}</AppText>
-              <AppText variant="callout" color="secondary">
-                {network.name}
+          <View style={styles.heldCard} testID="vault-held">
+            <View style={styles.held}>
+              <TokenAvatar
+                size="md"
+                symbol={network.symbol}
+                {...(logo === undefined ? {} : { logo })}
+                {...(networkLogo === undefined ? {} : { networkLogo })}
+              />
+              <View style={styles.itemMain}>
+                <AppText variant="headline">{text.heldCoin}</AppText>
+                <AppText variant="callout" color="secondary">
+                  {network.name}
+                </AppText>
+              </View>
+              <AppText variant="headline" style={styles.tabular}>
+                {`${balance} ${network.symbol}`}
               </AppText>
             </View>
-            <AppText variant="headline" style={styles.tabular}>
-              {`${balance} ${network.symbol}`}
-            </AppText>
+            {vault.tokens.map((token) => {
+              const art = avatarLogos(vaultChainId, token.address, token.symbol);
+              return (
+                <View key={token.address} style={styles.held} testID={`vault-held-${token.symbol}`}>
+                  <TokenAvatar size="md" symbol={token.symbol} {...art} />
+                  <View style={styles.itemMain}>
+                    <AppText variant="headline">{token.name}</AppText>
+                    <AppText variant="callout" color="secondary">
+                      {network.name}
+                    </AppText>
+                  </View>
+                  <AppText variant="headline" style={styles.tabular}>
+                    {`${formatTokenList(token.balance, token.decimals)} ${token.symbol}`}
+                  </AppText>
+                </View>
+              );
+            })}
           </View>
         </>
       )}
@@ -304,14 +323,13 @@ const styles = StyleSheet.create({
     gap: theme.space['3'],
     padding: theme.space['4'],
   },
-  held: {
-    alignItems: 'center',
+  heldCard: {
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.tile,
-    flexDirection: 'row',
-    gap: theme.space['3'],
+    gap: theme.space['4'],
     padding: theme.space['4'],
   },
+  held: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
   itemMain: { flex: 1, gap: theme.space['0.5'] },
   itemEnd: { alignItems: 'flex-end' },
   sheet: { gap: theme.space['3'] },

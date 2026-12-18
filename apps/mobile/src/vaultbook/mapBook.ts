@@ -69,6 +69,7 @@ export function summarizeBook(
       legacyKey: vault.legacyKey,
       readAt: reading?.readAt ?? null,
       balance: reading?.balance ?? null,
+      tokens: reading?.tokens ?? [],
     });
   }
   return { owned, guarded };

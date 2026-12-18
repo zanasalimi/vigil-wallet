@@ -47,6 +47,17 @@ export interface VaultReading {
   readAt: number;
   /** Balance of the vault in the chain's native coin, wei. */
   balance: bigint;
+  /** The listed tokens the vault holds, never zero. */
+  tokens: readonly HeldToken[];
+}
+
+/** A listed token the vault holds, read from the chain. */
+export interface HeldToken {
+  address: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  balance: bigint;
 }
 
 export interface QueuedWithdrawal {
@@ -83,6 +94,7 @@ export interface VaultSummary {
   /** Unix seconds of the last read, or null before the first. */
   readAt: number | null;
   balance: bigint | null;
+  tokens: readonly HeldToken[];
 }
 
 export type BookHealth = 'ok' | 'conversion-failed';
