@@ -323,7 +323,7 @@ final class TwoStepConfirmTests: XCTestCase {
 final class BiometricSensorTests: XCTestCase {
   func testTheSystemsBiometryTypeIsNamedForTheButton() {
     XCTAssertEqual(BiometricSensor.of(.faceID), .face)
-    XCTAssertEqual(BiometricSensor.of(.opticID), .face)
+    if #available(iOS 17, *) { XCTAssertEqual(BiometricSensor.of(.opticID), .face) }
     XCTAssertEqual(BiometricSensor.of(.touchID), .fingerprint)
     XCTAssertEqual(BiometricSensor.of(.none), .none)
   }
