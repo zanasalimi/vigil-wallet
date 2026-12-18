@@ -103,6 +103,10 @@ export const removeCopy = {
   derived: "Only your recovery phrase can bring it back. Vigil can't.",
   imported: "Only its private key can bring it back. Vigil can't.",
   watch: 'It only stops showing in Vigil. You can add the address again any time.',
+  sessions: (count: number) =>
+    count === 1
+      ? '1 connected app will be disconnected.'
+      : `${String(count)} connected apps will be disconnected.`,
   holdsDerived: (balance: string) => `It holds ${balance}. That money stays there.`,
   holdsImported: (balance: string) =>
     `It holds ${balance}. Without its private key, that money can't be reached again.`,

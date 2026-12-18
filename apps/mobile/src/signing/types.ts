@@ -3,6 +3,8 @@
 // The transaction summary is built by the Rust core from the exact bytes it signs, so nothing
 // here carries a summary and callers never build one.
 
+import type { WalletId } from '../../modules/signer';
+
 export interface DappRequester {
   kind: 'dapp';
   /** Lowercase host, IDNs as A-labels. */
@@ -62,6 +64,8 @@ export interface SendTransactionInput {
   requester: DappRequester;
   /** The session account the request must be signed by. */
   account: string;
+  /** The wallet the request is bound to. The service signs with it only if it still holds `account`. */
+  walletId?: WalletId;
   chainId: number;
   /** The object exactly as the dapp sent it, for the core to decode. Untrusted. */
   transaction: Readonly<Record<string, unknown>>;
@@ -84,6 +88,8 @@ export interface SendTransactionInput {
 export interface SignPersonalMessageInput {
   requester: DappRequester;
   account: string;
+  /** The wallet the request is bound to. The service signs with it only if it still holds `account`. */
+  walletId?: WalletId;
   chainId: number;
   /** Lowercase hex without prefix. The core decides whether it is readable text. */
   messageHex: string;
@@ -102,6 +108,8 @@ export interface SignPersonalMessageInput {
 export interface SignTypedDataInput {
   requester: DappRequester;
   account: string;
+  /** The wallet the request is bound to. The service signs with it only if it still holds `account`. */
+  walletId?: WalletId;
   chainId: number;
   /** The EIP-712 JSON exactly as the dapp sent it. Untrusted; the core parses it strictly. */
   json: string;

@@ -22,7 +22,7 @@ export default function WalletRoute() {
   const { state, refresh } = useWallets();
   const vaults = useVaultEntries();
   const amountOf = useWalletAmounts();
-  const apps = useConnectedApps().sessions.length;
+  const { sessions } = useConnectedApps();
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -37,6 +37,7 @@ export default function WalletRoute() {
   }
   const owned = vaults.find((entry) => entry.owner === wallet.id);
   const vaultName = wallet.ownsVault ? (owned?.name ?? null) : null;
+  const apps = sessions.filter((session) => session.walletId === wallet.id).length;
   const total = amountOf(wallet);
   const balance = total.kind === 'ready' || total.kind === 'stale' ? total.text : null;
 
@@ -87,6 +88,8 @@ export default function WalletRoute() {
         balance={balance}
         vaultName={vaultName}
         pendingTransfer={false}
+        sessions={apps}
+        onEndSessions={() => services.walletConnect.endSessionsFor(wallet.id)}
         onClose={() => {
           setRemoving(false);
         }}

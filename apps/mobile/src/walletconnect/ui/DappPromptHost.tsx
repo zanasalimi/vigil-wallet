@@ -1,8 +1,15 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+
+import type { Wallet, WalletId } from '../../../modules/signer';
 
 import { Toast } from '../../components/Toast';
 import { useStore } from '../../store/store';
 import { useWallet } from '../../wallet/context';
+import { eligibleFor } from '../../wallet/chooseWallet';
+import { ChooseWalletSheet } from '../../wallet/ChooseWalletSheet';
+import { useHomeSelection } from '../../wallet/useHomeSelection';
+import { useWalletAmounts } from '../../wallet/useWalletAmounts';
+import { useWallets } from '../../wallet/useWallets';
 import type { DappBus } from './dappBus';
 import { DappLogo } from './DappLogo';
 import { ConnectSheet } from './ConnectSheet';
@@ -69,25 +76,8 @@ function Card({
           onCancel={prompt.cancel}
         />
       );
-    case 'proposal': {
-      // The manager rechecks that this account is one the wallet can sign with.
-      const account = prompt.assessment.signingAccounts[0] ?? '';
-      return (
-        <ConnectSheet
-          visible
-          assessment={prompt.assessment}
-          proposal={prompt.proposal}
-          account={account}
-          offline={offline}
-          onConnect={() => {
-            prompt.answer({ decision: 'approve', account });
-          }}
-          onCancel={() => {
-            prompt.answer({ decision: 'cancel' });
-          }}
-        />
-      );
-    }
+    case 'proposal':
+      return <ProposalCard prompt={prompt} offline={offline} />;
     case 'refusal':
       return <RefusalSheet visible info={prompt.info} onDismiss={prompt.answer} />;
     case 'watch':
@@ -104,6 +94,84 @@ function Card({
         />
       );
   }
+}
+
+type ProposalPrompt = Extract<NonNullable<ReturnType<DappBus['current']>>, { kind: 'proposal' }>;
+
+/**
+ * The connect sheet with the wallet it would use. With one wallet that can sign there is nothing to
+ * ask; with more, the Account row opens the picker, starting from the wallet last used to sign. The
+ * manager rechecks the choice against the signer's own list, so the screen cannot name any other.
+ */
+function ProposalCard({ prompt, offline }: { prompt: ProposalPrompt; offline: boolean }) {
+  const { state } = useWallets();
+  const selection = useHomeSelection();
+  const amountOf = useWalletAmounts();
+  const [chosen, setChosen] = useState<WalletId | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const listed: readonly Wallet[] =
+    state.status === 'ready' ? state.wallets : state.status === 'unreadable' ? [state.first] : [];
+  const allowed = new Set(
+    prompt.assessment.signingAccounts.map((account) => account.toLowerCase()),
+  );
+  const eligible = eligibleFor('connect', listed).filter((wallet) =>
+    allowed.has(wallet.address.toLowerCase()),
+  );
+  const current =
+    eligible.find((wallet) => wallet.id === chosen) ??
+    eligible.find((wallet) => wallet.id === selection?.lastSigning.id) ??
+    eligible[0];
+  const approve = () => {
+    if (current === undefined) prompt.answer({ decision: 'cancel' });
+    else prompt.answer({ decision: 'approve', walletId: current.id });
+  };
+  return (
+    <>
+      <ConnectSheet
+        visible
+        assessment={prompt.assessment}
+        proposal={prompt.proposal}
+        account={current?.address ?? ''}
+        {...(current === undefined ? {} : { accountName: current.name })}
+        {...(eligible.length > 1
+          ? {
+              onChangeAccount: () => {
+                setChoosing(true);
+              },
+            }
+          : {})}
+        offline={offline}
+        onConnect={approve}
+        onCancel={() => {
+          prompt.answer({ decision: 'cancel' });
+        }}
+      />
+      {state.status === 'ready' && current !== undefined ? (
+        <ChooseWalletSheet
+          visible={choosing}
+          variant="connect"
+          wallets={listed}
+          lastSigning={current.id}
+          limit={state.limit}
+          keysExhausted={state.keysExhausted}
+          amountOf={amountOf}
+          onPick={(wallet) => {
+            setChosen(wallet.id);
+            setChoosing(false);
+          }}
+          onClose={() => {
+            setChoosing(false);
+          }}
+          onAddWallet={() => {
+            setChoosing(false);
+          }}
+          onChooseRemove={() => {
+            setChoosing(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** The prompt host with the device's own connection, so a connect sheet can say it needs one. */

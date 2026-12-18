@@ -204,6 +204,27 @@ describe('signing service, transactions', () => {
     expect(requests).toEqual([]);
   });
 
+  it('signs with the wallet the request is bound to, and names it to the signer', async () => {
+    const { native, requests } = signing();
+    await createSigningService({ signing: native, access }).sendTransaction({
+      ...input({ to: recipient }),
+      walletId: walletIdOf(0),
+    });
+    expect(requests[0]?.walletId).toBe(walletIdOf(0));
+  });
+
+  it('refuses a request bound to a wallet that does not hold the account, or is not listed', async () => {
+    const { native, requests } = signing();
+    const service = createSigningService({ signing: native, access });
+    for (const walletId of [walletIdOf(5)]) {
+      expect(await service.sendTransaction({ ...input({ to: recipient }), walletId })).toEqual({
+        status: 'refused',
+        reason: 'signing_unavailable',
+      });
+    }
+    expect(requests).toEqual([]);
+  });
+
   it('matches the account case-insensitively', async () => {
     const { native } = signing();
     const outcome = await createSigningService({ signing: native, access }).sendTransaction({

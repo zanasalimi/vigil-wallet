@@ -4,7 +4,12 @@ import { ProjectIdMissingError } from './errors';
 import type { SigningService } from '../signing/types';
 import type { ShellSession, WalletConnectHooks } from '../shell/controller';
 import type { AttachableGateway } from './gateway';
-import { WalletConnectManager, type ManagerUi, type WalletKitPort } from './manager';
+import {
+  WalletConnectManager,
+  type ManagerUi,
+  type SignerRef,
+  type WalletKitPort,
+} from './manager';
 import type { PhishingList } from './phishing';
 import { createPersonaSection } from './personaSection';
 import type { PersonaStorage, Scheduler } from './personaStorage';
@@ -19,8 +24,8 @@ export interface WalletConnectRuntimeDeps {
   scheduler: Scheduler;
   phishing(): PhishingList;
   knownDomains: readonly string[];
-  /** The addresses of the unlocked persona that can sign. */
-  accounts(): Promise<readonly string[]>;
+  /** The wallets of the unlocked persona that can sign, with their ids. */
+  accounts(): Promise<readonly SignerRef[]>;
   signing: SigningService;
   tokens(session: ShellSession): TokenGateway;
   ui: ManagerUi;
@@ -42,7 +47,6 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
 
   return {
     start(session) {
-      let accounts: readonly string[] = [];
       const manager = new WalletConnectManager({
         createKit: (storage) => deps.createKit(storage),
         checkPairingUri: (uri) => deps.checkPairingUri(uri),
@@ -56,7 +60,7 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
         },
         phishing: () => deps.phishing(),
         knownDomains: deps.knownDomains,
-        signingAccounts: () => accounts,
+        signers: () => deps.accounts(),
         signing: deps.signing,
         onApproval: (account, note) => {
           session.persona.set((data) =>
@@ -72,12 +76,13 @@ export function createWalletConnectRuntime(deps: WalletConnectRuntimeDeps): Wall
       let notConfigured = false;
       const ready = (async () => {
         try {
-          accounts = await deps.accounts();
           await previous;
           // Locked while waiting for the last client to go: no client is built at all.
           if (state.stopped) return;
           await manager.start(createPersonaSection(session.persona, () => session.flush()));
           usable = true;
+          // Sessions from before wallets were listed are bound now, and ones whose wallet is gone end.
+          await manager.reconcile();
         } catch (error) {
           notConfigured = error instanceof ProjectIdMissingError;
           // Pairing then answers "unreachable"; the wallet itself is unaffected.

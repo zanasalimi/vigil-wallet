@@ -151,10 +151,19 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
   const { signing, access, prompts } = deps;
   const assetsOn = (chainId: number): readonly SigningAsset[] => deps.knownAssets?.(chainId) ?? [];
 
-  async function signerFor(account: string): Promise<WalletId | null> {
+  /**
+   * The wallet to sign with. A request bound to a wallet signs only with that wallet, and only while it
+   * still holds the address the request names; an unbound one is matched by address among the wallets
+   * that can sign. A vault or a watched address is never in that list.
+   */
+  async function signerFor(account: string, bound?: WalletId): Promise<WalletId | null> {
     if (!isAddress(account, { strict: false })) return null;
     const held = await signing.accounts();
-    return held.find((entry) => isAddressEqual(entry.address, account))?.walletId ?? null;
+    const match = held.find((entry) =>
+      bound === undefined ? isAddressEqual(entry.address, account) : entry.walletId === bound,
+    );
+    if (match === undefined || !isAddressEqual(match.address, account)) return null;
+    return match.walletId;
   }
 
   /** Sends nothing if a proxy the simulation saw now points somewhere else. */
@@ -255,7 +264,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       } catch {
         return refusedFor('request_invalid');
       }
-      const signer = await signerFor(input.account);
+      const signer = await signerFor(input.account, input.walletId);
       if (signer === null) return refusedFor('signing_unavailable');
 
       // Prepared before the intent card: a call the chain would reject cannot reach the sheet,
@@ -409,7 +418,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     },
 
     async signPersonalMessage(input: SignPersonalMessageInput): Promise<SigningOutcome> {
-      const signer = await signerFor(input.account);
+      const signer = await signerFor(input.account, input.walletId);
       if (signer === null) return refusedFor('signing_unavailable');
       const head = await readSigningHead(access, input.chainId);
       if (withdrawn(input.signal)) return refused;
@@ -428,7 +437,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
 
     async signTypedData(input: SignTypedDataInput): Promise<SigningOutcome> {
       if (utf8Length(input.json) > maxTypedDataBytes) return refusedFor('request_invalid');
-      const signer = await signerFor(input.account);
+      const signer = await signerFor(input.account, input.walletId);
       if (signer === null) return refusedFor('signing_unavailable');
 
       input.onSheet?.();

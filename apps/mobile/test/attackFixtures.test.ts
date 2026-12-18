@@ -1,3 +1,4 @@
+import { walletIdOf } from './fakes/wallets';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -303,6 +304,7 @@ describe('WalletConnect session requests', () => {
     topic: 'aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9',
     domain: 'app.example.org',
     account: user,
+    walletId: walletIdOf(1),
     chains: [sepolia],
     verified: true,
     verifiedHost: 'app.example.org',
@@ -350,6 +352,7 @@ describe('WalletConnect session requests', () => {
       signTypedData: () => Promise.resolve(signing),
     };
     const coordinator = new RequestCoordinator({
+      signerFor: () => Promise.resolve(walletIdOf(1)),
       nowSeconds: () => nowOf(fixture),
       sessions: {
         get: () => knownChains,

@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../test/fakes/wallets';
 import type { SendTransactionInput, SigningOutcome } from '../signing/types';
 import { PhishingList } from './phishing';
 import {
@@ -15,6 +16,7 @@ const session: SessionView = {
   topic,
   domain: 'app.example.org',
   account,
+  walletId: walletIdOf(1),
   chains: [11155111],
   verified: true,
   verifiedHost: 'app.example.org',
@@ -37,6 +39,7 @@ function build() {
     },
   };
   const coordinator = new RequestCoordinator({
+    signerFor: () => Promise.resolve(walletIdOf(1)),
     nowSeconds: () => 1_000,
     nowMs: () => Date.now(),
     sessions: { get: () => session, switchChain: () => Promise.resolve() },

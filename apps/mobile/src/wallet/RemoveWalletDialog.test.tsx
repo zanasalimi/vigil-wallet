@@ -99,4 +99,64 @@ describe('RemoveWalletDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(remove).not.toHaveBeenCalled();
   });
+
+  it('says how many connected apps will be disconnected, and ends them before it removes', async () => {
+    const order: string[] = [];
+    const remove = jest.fn(() => {
+      order.push('remove');
+      return Promise.resolve<RemoveWalletResult>('removed');
+    });
+    await render(
+      <RemoveWalletDialog
+        visible
+        wallet={wallet('derived')}
+        balance={null}
+        vaultName={null}
+        pendingTransfer={false}
+        sessions={2}
+        onEndSessions={() => {
+          order.push('sessions');
+          return Promise.resolve();
+        }}
+        ops={{ remove }}
+        onClose={jest.fn()}
+        onRemoved={jest.fn()}
+      />,
+    );
+    expect(screen.getByText(/2 connected apps will be disconnected\./)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Remove'));
+    await screen.findByText(/connected apps/);
+    expect(order).toEqual(['sessions', 'remove']);
+  });
+
+  it('uses the singular for one app, and says nothing about apps for a watched address', async () => {
+    const { rerender } = await render(
+      <RemoveWalletDialog
+        visible
+        wallet={wallet('imported')}
+        balance={null}
+        vaultName={null}
+        pendingTransfer={false}
+        sessions={1}
+        ops={{ remove: jest.fn() }}
+        onClose={jest.fn()}
+        onRemoved={jest.fn()}
+      />,
+    );
+    expect(screen.getByText(/1 connected app will be disconnected\./)).toBeOnTheScreen();
+    await rerender(
+      <RemoveWalletDialog
+        visible
+        wallet={wallet('watch')}
+        balance={null}
+        vaultName={null}
+        pendingTransfer={false}
+        sessions={1}
+        ops={{ remove: jest.fn() }}
+        onClose={jest.fn()}
+        onRemoved={jest.fn()}
+      />,
+    );
+    expect(screen.queryByText(/connected app/)).toBeNull();
+  });
 });

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import {
   AppText,
@@ -39,6 +39,10 @@ export interface ConnectSheetProps {
   proposal?: ProposalInput;
   /** The signing account the session would use. */
   account: string;
+  /** The wallet's own name, shown before its address. */
+  accountName?: string;
+  /** Present when more than one wallet could be used: the row opens the wallet picker. */
+  onChangeAccount?: () => void;
   /** Connecting needs the network; offline the way to connect is off and says why. */
   offline?: boolean;
   /** Connects. A caution is held for, a safe app is tapped. */
@@ -71,6 +75,8 @@ export function ConnectSheet({
   assessment,
   proposal,
   account,
+  accountName,
+  onChangeAccount,
   offline = false,
   onConnect,
   onCancel,
@@ -246,7 +252,12 @@ export function ConnectSheet({
                 <View style={styles.card}>
                   <Line
                     label={connectCopy.account}
-                    value={shortAddress(account)}
+                    value={
+                      accountName === undefined
+                        ? shortAddress(account)
+                        : `${sanitizeDappText(accountName, 24)} · ${shortAddress(account)}`
+                    }
+                    {...(onChangeAccount === undefined ? {} : { onPress: onChangeAccount })}
                     lead={
                       <Identicon
                         address={account}
@@ -384,9 +395,19 @@ function NetworkMark({ chain }: { chain: number }) {
   );
 }
 
-function Line({ label, value, lead }: { label: string; value: string; lead?: ReactNode }) {
-  return (
-    <View style={styles.line}>
+function Line({
+  label,
+  value,
+  lead,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  lead?: ReactNode;
+  onPress?: () => void;
+}) {
+  const content = (
+    <>
       {lead}
       <AppText variant="headline" style={styles.lineLabel}>
         {label}
@@ -394,7 +415,21 @@ function Line({ label, value, lead }: { label: string; value: string; lead?: Rea
       <AppText variant="callout" weight="600">
         {value}
       </AppText>
-    </View>
+    </>
+  );
+  if (onPress === undefined) return <View style={styles.line}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value}`}
+      accessibilityHint={connectCopy.changeAccountHint}
+      hitSlop={theme.space['2']}
+      onPress={onPress}
+      style={[styles.line, styles.pressable]}
+      testID="connect-account"
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -412,6 +447,7 @@ const styles = StyleSheet.create({
   },
   centred: { textAlign: 'center' },
   lineLabel: { flex: 1 },
+  pressable: { minHeight: theme.size['row-min'] },
   findings: { gap: theme.space['3'] },
   finding: { gap: theme.space['0.5'] },
   card: {

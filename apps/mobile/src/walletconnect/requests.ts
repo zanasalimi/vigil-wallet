@@ -1,5 +1,6 @@
 import { getAddress, isAddress, isAddressEqual, stringToHex } from 'viem';
 
+import type { WalletId } from '../../modules/signer';
 import type { ApprovalNote, ReadRetry, SigningOutcome, SigningService } from '../signing/types';
 import {
   chainName,
@@ -33,6 +34,8 @@ export interface SessionView {
   /** Lowercase host that identified the dapp when the session was approved. */
   domain: string;
   account: string;
+  /** The wallet the session was approved for. Null when it cannot be told, which ends the session at its next request. */
+  walletId: WalletId | null;
   chains: readonly number[];
   /** Verify confirmed the dapp's origin when the session was approved. */
   verified: boolean;
@@ -141,6 +144,8 @@ export interface CoordinatorDeps {
   nowMs?(): number;
   /** How long the phase before the signing sheet may last. Defaults to 30 seconds. */
   preSheetTimeoutMs?: number;
+  /** The wallet this session may sign with now, or null when it is gone from the list or no longer holds the address. */
+  signerFor(session: SessionView): Promise<WalletId | null>;
   sessions: {
     get(topic: string): SessionView | undefined;
     switchChain(topic: string, chainId: number): Promise<void>;
@@ -438,6 +443,17 @@ export class RequestCoordinator {
         await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
         return;
       }
+      // The wallet must still be listed, able to sign and holding the session's address. If not, the
+      // session ends here and the app is told it is gone, without a sheet.
+      const signer = await this.deps.signerFor(current);
+      if (signer === null) {
+        await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Session not found'));
+        void this.deps.endSession(request.topic).catch(() => undefined);
+        this.dropQueued(request.topic);
+        this.withdraw(request.topic, 'ended');
+        return;
+      }
+      const bound: SessionView = { ...session, walletId: signer };
       const controller = new AbortController();
       const open = this.open.get(request.topic) ?? new Map<AbortController, OpenRequest>();
       open.set(controller, { domain: session.domain, request });
@@ -445,7 +461,7 @@ export class RequestCoordinator {
       const gate = this.watchRead(request, session.domain, controller);
       try {
         await Promise.race([
-          this.dispatch(route.kind, request, session, controller.signal),
+          this.dispatch(route.kind, request, bound, controller.signal),
           gate.ended,
         ]);
       } catch {
@@ -759,6 +775,7 @@ export class RequestCoordinator {
     const outcome = await this.deps.signing.sendTransaction({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
+      ...(session.walletId === null ? {} : { walletId: session.walletId }),
       chainId,
       transaction,
       signal,
@@ -806,6 +823,7 @@ export class RequestCoordinator {
     const outcome = await this.deps.signing.signPersonalMessage({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
+      ...(session.walletId === null ? {} : { walletId: session.walletId }),
       chainId,
       messageHex,
       signal,
@@ -841,6 +859,7 @@ export class RequestCoordinator {
     const outcome = await this.deps.signing.signTypedData({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
+      ...(session.walletId === null ? {} : { walletId: session.walletId }),
       chainId,
       json,
       signal,

@@ -1,5 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { testServices } from '../../../test/fakes/services';
+import { walletIdOf } from '../../../test/fakes/wallets';
+import type { Wallet } from '../../../modules/signer';
+import { WalletProvider } from '../../wallet/context';
+import type { WalletsState } from '../../wallet/useWallets';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import { createDappBus } from './dappBus';
 import { DappPromptHost } from './DappPromptHost';
@@ -13,6 +18,39 @@ jest.mock('../../components/useReducedMotion', () => ({
 }));
 
 const account = '0x52908400098527886E0F7030069857D2E4169EE7';
+const other = '0x1111111111111111111111111111111111111111';
+
+const wallet = (serial: number, address: string, overrides: Partial<Wallet> = {}): Wallet => ({
+  id: walletIdOf(serial),
+  kind: 'derived',
+  name: serial === 1 ? 'Main' : 'Savings',
+  address,
+  canSign: true,
+  ownsVault: false,
+  accountIndex: serial - 1,
+  ...overrides,
+});
+let mockWallets: WalletsState = { status: 'loading' };
+const listed = (wallets: Wallet[]): WalletsState => ({
+  status: 'ready',
+  wallets,
+  limit: 8,
+  keysExhausted: false,
+  discoveryPending: false,
+  backupStale: false,
+  unlisted: 0,
+});
+jest.mock('../../wallet/useWallets', () => ({
+  ...jest.requireActual<typeof import('../../wallet/useWallets')>('../../wallet/useWallets'),
+  useWallets: () => ({ state: mockWallets, refresh: () => undefined }),
+}));
+
+const mount = (bus: ReturnType<typeof createDappBus>) =>
+  render(
+    <WalletProvider services={testServices()}>
+      <DappPromptHost bus={bus} />
+    </WalletProvider>,
+  );
 const assessment: ProposalAssessment = {
   outcome: 'safe',
   host: 'app.example.org',
@@ -33,23 +71,64 @@ const proposal: ProposalInput = {
 };
 
 describe('dapp prompt host', () => {
+  beforeEach(() => {
+    mockWallets = listed([wallet(1, account)]);
+  });
+
   it('shows nothing while nothing is asked', async () => {
-    await render(<DappPromptHost bus={createDappBus()} />);
+    await mount(createDappBus());
     expect(screen.queryByTestId('wc-connect-sheet')).toBeNull();
   });
 
-  it('connects with the first signing account', async () => {
+  it('connects with the only wallet that can sign, without asking', async () => {
     const bus = createDappBus();
     const review = bus.ui.reviewProposal(assessment, proposal);
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     await fireEvent.press(screen.getByRole('button', { name: 'Connect' }));
-    expect(await review).toEqual({ decision: 'approve', account });
+    expect(screen.queryByTestId('connect-account')).toBeNull();
+    expect(await review).toEqual({ decision: 'approve', walletId: walletIdOf(1) });
+  });
+
+  it('lets the person pick which wallet to connect when several can sign', async () => {
+    mockWallets = listed([wallet(1, account), wallet(2, other)]);
+    const bus = createDappBus();
+    const review = bus.ui.reviewProposal(
+      { ...assessment, signingAccounts: [account, other] },
+      proposal,
+    );
+    await mount(bus);
+    await fireEvent.press(screen.getByTestId('connect-account'));
+    await fireEvent.press(await screen.findByTestId('choose-row-2'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Connect' }));
+    expect(await review).toEqual({ decision: 'approve', walletId: walletIdOf(2) });
+  });
+
+  it('never offers a watched wallet, or one the app was not assessed for', async () => {
+    mockWallets = listed([wallet(1, account), wallet(2, other, { kind: 'watch', canSign: false })]);
+    const bus = createDappBus();
+    const review = bus.ui.reviewProposal(
+      { ...assessment, signingAccounts: [account, other] },
+      proposal,
+    );
+    await mount(bus);
+    expect(screen.queryByTestId('connect-account')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Connect' }));
+    expect(await review).toEqual({ decision: 'approve', walletId: walletIdOf(1) });
+  });
+
+  it('cancels instead of connecting when no wallet can sign', async () => {
+    mockWallets = listed([wallet(1, other, { kind: 'watch', canSign: false })]);
+    const bus = createDappBus();
+    const review = bus.ui.reviewProposal(assessment, proposal);
+    await mount(bus);
+    await fireEvent.press(screen.getByRole('button', { name: 'Connect' }));
+    expect(await review).toEqual({ decision: 'cancel' });
   });
 
   it('cancels a proposal', async () => {
     const bus = createDappBus();
     const review = bus.ui.reviewProposal(assessment, proposal);
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     await fireEvent.press(screen.getByText('Cancel'));
     expect(await review).toEqual({ decision: 'cancel' });
   });
@@ -57,7 +136,7 @@ describe('dapp prompt host', () => {
   it('closes a blocked proposal without approving', async () => {
     const bus = createDappBus();
     const review = bus.ui.reviewProposal({ ...assessment, outcome: 'blocked' }, proposal);
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     await fireEvent.press(screen.getByTestId('wc-cancel'));
     expect(await review).toEqual({ decision: 'cancel' });
   });
@@ -66,7 +145,7 @@ describe('dapp prompt host', () => {
     const bus = createDappBus();
     const onCancel = jest.fn();
     const dismiss = bus.ui.checkingApp?.(onCancel);
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     expect(screen.getByTestId('wc-checking')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('wc-cancel'));
     expect(onCancel).toHaveBeenCalledTimes(1);
@@ -80,7 +159,7 @@ describe('dapp prompt host', () => {
       method: 'eth_x',
       domain: 'app.example.org',
     });
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     await fireEvent.press(screen.getByTestId('wc-close'));
     await expect(done).resolves.toBeUndefined();
   });
@@ -95,7 +174,7 @@ describe('dapp prompt host', () => {
       address: '0x1',
       decimals: 6,
     });
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     expect(screen.getByTestId('watch-asset-sheet')).toBeTruthy();
     await fireEvent.press(screen.getByText('Add'));
     expect(await choice).toBe('add');
@@ -114,7 +193,7 @@ describe('dapp prompt host', () => {
 
   it('shows the toast and clears it when it ends', async () => {
     const bus = createDappBus();
-    await render(<DappPromptHost bus={bus} />);
+    await mount(bus);
     await act(() => {
       bus.ui.toast('session_connected', 'app.example.org');
     });

@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../../test/fakes/wallets';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import { createDappBus } from './dappBus';
 
@@ -36,7 +37,7 @@ describe('dapp prompt bus', () => {
     const shown = bus.current();
     if (shown?.kind !== 'proposal') throw new Error('expected a proposal');
     shown.answer({ decision: 'cancel' });
-    shown.answer({ decision: 'approve', account: assessment.signingAccounts[0] ?? '' });
+    shown.answer({ decision: 'approve', walletId: walletIdOf(1) });
     expect(await first).toEqual({ decision: 'cancel' });
     expect(bus.current()?.kind).toBe('watch');
     const watch = bus.current();

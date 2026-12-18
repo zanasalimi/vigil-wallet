@@ -1,3 +1,4 @@
+import type { WalletId } from '../../modules/signer';
 import { SessionGoneError } from './errors';
 import type { ApprovalNote, SigningService } from '../signing/types';
 import type { NetworkContext } from './chains';
@@ -76,7 +77,14 @@ export interface WalletKitPort {
   destroy(): Promise<void>;
 }
 
-export type ReviewResult = { decision: 'approve'; account: string } | { decision: 'cancel' };
+/** A wallet that can sign, as the signer lists it right now. */
+export interface SignerRef {
+  walletId: WalletId;
+  address: string;
+}
+
+/** The person picks a wallet, never an address: the address is read back from the signer's own list. */
+export type ReviewResult = { decision: 'approve'; walletId: WalletId } | { decision: 'cancel' };
 
 export interface ManagerUi extends RequestPresenter {
   /** Resolves with the user's decision; a blocked assessment can only be closed. */
@@ -111,7 +119,8 @@ export interface ManagerDeps {
   network(): NetworkContext;
   phishing(): PhishingList;
   knownDomains: readonly string[];
-  signingAccounts(): readonly string[];
+  /** The wallets that can sign now. Read again for every proposal and every request. */
+  signers(): Promise<readonly SignerRef[]>;
   signing: SigningService;
   onApproval?: (account: string, note: ApprovalNote) => void;
   tokens: TokenGateway;
@@ -123,6 +132,8 @@ export interface SessionSummary {
   topic: string;
   domain: string;
   account: string;
+  /** The wallet the session was approved for, or null when it cannot be told. */
+  walletId: WalletId | null;
   chains: readonly number[];
   connectedAt: number;
   lastUsedAt: number;
@@ -131,6 +142,8 @@ export interface SessionSummary {
 }
 
 interface SessionRecord {
+  /** The wallet this session is bound to. Absent in records written before wallets were listed. */
+  walletId?: WalletId;
   domain: string;
   verified: boolean;
   /** Absent in records written before both hosts were kept. */
@@ -198,6 +211,7 @@ export class WalletConnectManager {
     this.kit = kit;
     this.coordinator = new RequestCoordinator({
       nowSeconds: () => this.deps.nowSeconds(),
+      signerFor: (session) => this.signerFor(session),
       sessions: {
         get: (topic) => this.view(topic),
         switchChain: (topic, chainId) => this.switchChain(topic, chainId),
@@ -436,6 +450,7 @@ export class WalletConnectManager {
         topic: session.topic,
         domain: record?.domain ?? 'unknown',
         account: session.account,
+        walletId: record?.walletId ?? null,
         chains: session.chains,
         connectedAt: record?.connectedAt ?? 0,
         lastUsedAt: record?.lastUsedAt ?? record?.connectedAt ?? 0,
@@ -489,6 +504,59 @@ export class WalletConnectManager {
     if (failed !== undefined) throw failed.reason;
   }
 
+  /**
+   * The wallet a session may sign with right now: the one it was approved for, if the signer still
+   * lists it as able to sign and it still has the session's address. Anything else means the session is gone.
+   */
+  private async signerFor(session: SessionView): Promise<WalletId | null> {
+    if (session.walletId === null) return null;
+    const signers = await this.deps.signers().catch(() => []);
+    const held = signers.find((candidate) => candidate.walletId === session.walletId);
+    return held?.address.toLowerCase() === session.account.toLowerCase() ? held.walletId : null;
+  }
+
+  /** Sessions bound to a wallet, for the removal dialog's count. */
+  sessionsFor(walletId: WalletId): SessionSummary[] {
+    return this.sessions().filter((session) => session.walletId === walletId);
+  }
+
+  /**
+   * Ends every session of a wallet on this phone before the wallet goes. The relay is told on a best
+   * effort basis; the local record goes either way, so a request that still arrives finds no session.
+   */
+  async endSessionsFor(walletId: WalletId): Promise<void> {
+    const kit = this.kit;
+    if (kit === null) return;
+    for (const session of this.sessionsFor(walletId)) {
+      await kit.disconnect(session.topic).catch(() => undefined);
+      await this.forget(session.topic);
+    }
+  }
+
+  /**
+   * Binds sessions made before wallets were listed to the signing wallet that holds their address, and
+   * ends the ones no wallet holds or whose wallet is no longer listed as able to sign.
+   */
+  async reconcile(): Promise<void> {
+    const kit = this.kit;
+    if (kit === null) return;
+    const signers = await this.deps.signers().catch(() => []);
+    for (const session of kit.activeSessions()) {
+      const record = this.records[session.topic];
+      if (record === undefined) continue;
+      const bound =
+        record.walletId === undefined
+          ? signers.find((signer) => signer.address.toLowerCase() === session.account.toLowerCase())
+          : signers.find((signer) => signer.walletId === record.walletId);
+      if (bound?.address.toLowerCase() !== session.account.toLowerCase()) {
+        await kit.disconnect(session.topic).catch(() => undefined);
+        await this.forget(session.topic);
+      } else if (record.walletId === undefined) {
+        await this.record(session.topic, { ...record, walletId: bound.walletId });
+      }
+    }
+  }
+
   private view(topic: string): SessionView | undefined {
     const session = this.kit?.activeSessions().find((candidate) => candidate.topic === topic);
     // A session with no record was never confirmed by Verify. The URL the dapp claims for itself
@@ -499,6 +567,7 @@ export class WalletConnectManager {
       topic,
       domain: record.domain,
       account: session.account,
+      walletId: record.walletId ?? null,
       chains: session.chains,
       verified: record.verified,
       verifiedHost: record.verifiedHost ?? null,
@@ -521,12 +590,13 @@ export class WalletConnectManager {
       await kit.rejectSession(event.id).catch(() => undefined);
       return;
     }
+    const signers = await this.deps.signers().catch(() => []);
     const assessment = assessProposal(event.proposal, {
       now: this.deps.nowSeconds(),
       phishing: this.deps.phishing(),
       knownDomains: this.deps.knownDomains,
       network: this.deps.network(),
-      signingAccounts: this.deps.signingAccounts(),
+      signingAccounts: signers.map((signer) => signer.address),
     });
     const review = await this.deps.ui.reviewProposal(assessment, event.proposal);
     // The outcome is rechecked here: the screen cannot approve what the assessment blocked.
@@ -535,10 +605,14 @@ export class WalletConnectManager {
       return;
     }
     try {
-      const namespaces = buildApproval(assessment, review.account);
+      const signer = signers.find((candidate) => candidate.walletId === review.walletId);
+      // Only a wallet the signer lists as able to sign can be approved; nothing else names an account.
+      if (signer === undefined) throw new Error('wallet');
+      const namespaces = buildApproval(assessment, signer.address);
       const approved = await kit.approveSession({ id: event.id, namespaces });
       const now = this.deps.nowSeconds();
       await this.record(approved.topic, {
+        walletId: signer.walletId,
         domain: assessment.host ?? 'unknown',
         verified: event.proposal.verify.validation === 'VALID',
         verifiedHost: assessment.verifiedHost,

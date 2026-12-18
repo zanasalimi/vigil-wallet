@@ -1,3 +1,4 @@
+import type { WalletId } from '../../modules/signer';
 import type { PairingResult, SessionSummary } from './manager';
 import type { WaitingRead } from './requests';
 
@@ -8,6 +9,8 @@ export interface SessionControl {
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
   disconnectAll(): Promise<void>;
+  /** Ends every session bound to a wallet, locally first. Used before the wallet is removed. */
+  endSessionsFor?(walletId: WalletId): Promise<void>;
   onSessionsChanged(listener: () => void): () => void;
   waiting?(): readonly WaitingRead[];
   handedOver?(): readonly string[];
@@ -22,6 +25,8 @@ export interface WalletConnectGateway {
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
   disconnectAll(): Promise<void>;
+  /** Ends the sessions of a wallet that is about to be removed; a locked wallet has none. */
+  endSessionsFor(walletId: WalletId): Promise<void>;
   /** True once the unlocked wallet's manager is running, so an empty list means no apps. */
   ready(): boolean;
   /** Requests that are still reading the network, to show as waiting on their app. */
@@ -103,6 +108,9 @@ export function createWalletConnectGateway(): AttachableGateway {
       const control = manager?.control;
       if (control === undefined) throw new Error('WalletConnect is not running');
       await control.disconnectAll();
+    },
+    endSessionsFor: async (walletId) => {
+      await manager?.control?.endSessionsFor?.(walletId);
     },
     subscribe(listener) {
       listeners.add(listener);

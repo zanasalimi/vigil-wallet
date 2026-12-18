@@ -14,6 +14,10 @@ export interface RemoveWalletDialogProps {
   vaultName: string | null;
   /** A transfer from this wallet is still pending; the signer refuses and says so. */
   pendingTransfer: boolean;
+  /** Connected apps bound to this wallet. They are disconnected before it goes. */
+  sessions?: number;
+  /** Ends those sessions on this phone. Failing to reach the relay is not a failure here. */
+  onEndSessions?: () => Promise<void>;
   onClose: () => void;
   onRemoved: () => void;
   ops?: Pick<WalletOps, 'remove'>;
@@ -26,6 +30,8 @@ export function RemoveWalletDialog({
   balance,
   vaultName,
   pendingTransfer,
+  sessions = 0,
+  onEndSessions,
   onClose,
   onRemoved,
   ops = signerWalletOps,
@@ -42,13 +48,16 @@ export function RemoveWalletDialog({
         ? removeCopy.holdsImported(balance)
         : removeCopy.holdsDerived(balance);
   const lead = watch ? removeCopy.watch : imported ? removeCopy.imported : removeCopy.derived;
-  const body = [lead, holds, error].filter((line): line is string => line !== null).join(' ');
+  const apps = sessions > 0 && !watch ? removeCopy.sessions(sessions) : null;
+  const body = [lead, holds, apps, error].filter((line): line is string => line !== null).join(' ');
 
   async function remove() {
     if (running) return;
     setRunning(true);
     setError(null);
     try {
+      // The sessions go first and stay gone even if the removal then fails, so no app keeps asking a wallet that may vanish.
+      await onEndSessions?.();
       const result = await ops.remove(wallet.id, pendingTransfer);
       setRunning(false);
       if (result === 'removed') {

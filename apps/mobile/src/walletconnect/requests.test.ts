@@ -1,3 +1,5 @@
+import type { WalletId } from '../../modules/signer';
+import { walletIdOf } from '../../test/fakes/wallets';
 import type {
   SendTransactionInput,
   SignPersonalMessageInput,
@@ -23,6 +25,7 @@ const session: SessionView = {
   topic,
   domain: 'app.example.org',
   account,
+  walletId: walletIdOf(1),
   chains: [11155111, 84532],
   verified: true,
   verifiedHost: 'app.example.org',
@@ -92,7 +95,10 @@ class Harness {
     },
   };
 
+  /** The wallet the signer says the session may sign with now; null means it is gone from the list. */
+  signer: WalletId | null = walletIdOf(1);
   coordinator = new RequestCoordinator({
+    signerFor: () => Promise.resolve(this.signer),
     nowSeconds: () => this.now,
     sessions: {
       get: (t) => this.sessions.get(t),
@@ -154,6 +160,36 @@ async function settle(): Promise<void> {
 }
 
 const tx = { from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' };
+
+describe('session bound to a wallet', () => {
+  it('ends the session and answers "not found" without a sheet when the wallet is gone', async () => {
+    const h = new Harness();
+    h.signer = null;
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.txCalls).toEqual([]);
+    expect(h.refusals).toEqual([]);
+    expect(h.last()).toEqual({ error: { code: 4100, message: 'Session not found' } });
+    expect(h.ended).toEqual([topic]);
+  });
+
+  it('signs with the bound wallet for every signing method', async () => {
+    const h = new Harness();
+    await h.send({ method: 'personal_sign', params: ['0x48', account] });
+    await h.send({ method: 'eth_signTypedData_v4', params: [account, '{}'] });
+    expect([...h.messageCalls, ...h.typedCalls].map((call) => call.walletId)).toEqual([
+      walletIdOf(1),
+      walletIdOf(1),
+    ]);
+  });
+
+  it('refuses a request that names a vault address instead of the connected account', async () => {
+    const h = new Harness();
+    const safe = '0x00000000000000000000000000000000000000aa';
+    await h.send({ method: 'eth_sendTransaction', params: [{ ...tx, from: safe }] });
+    expect(h.txCalls).toEqual([]);
+    expect(h.refusals.map((refusal) => refusal.code)).toEqual(['account_not_connected']);
+  });
+});
 
 describe('verification status', () => {
   it('passes the session verification to the signing service with every request', async () => {
@@ -256,6 +292,7 @@ describe('eth_sendTransaction', () => {
       {
         requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
+        walletId: walletIdOf(1),
         chainId: 11155111,
         transaction: tx,
         signal: expect.any(AbortSignal) as AbortSignal,
@@ -488,6 +525,7 @@ describe('personal_sign', () => {
       {
         requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
+        walletId: walletIdOf(1),
         chainId: 11155111,
         messageHex: '48656c6c6f',
         signal: expect.any(AbortSignal) as AbortSignal,
@@ -1251,6 +1289,7 @@ describe('eth_signTypedData_v4', () => {
       {
         requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
+        walletId: walletIdOf(1),
         chainId: 11155111,
         json,
         signal: expect.any(AbortSignal) as AbortSignal,

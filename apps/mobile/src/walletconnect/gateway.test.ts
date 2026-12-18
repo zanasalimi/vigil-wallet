@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../test/fakes/wallets';
 import { createWalletConnectGateway, type SessionControl } from './gateway';
 import type { SessionSummary } from './manager';
 
@@ -5,6 +6,7 @@ const session: SessionSummary = {
   topic: 'a',
   domain: 'app.example.org',
   account: '0x0000000000000000000000000000000000000001',
+  walletId: null,
   chains: [11155111],
   connectedAt: 1,
   lastUsedAt: 2,
@@ -172,5 +174,15 @@ describe('WalletConnect gateway request waiting', () => {
     gateway.attach({ pairAndWait, control: { ...fakeControl().control, retryRead } });
     gateway.retryRead('a', 3);
     expect(retryRead).toHaveBeenCalledWith('a', 3);
+  });
+
+  it('ends the sessions of a wallet through the manager, and does nothing while locked', async () => {
+    const gateway = createWalletConnectGateway();
+    await expect(gateway.endSessionsFor(walletIdOf(1))).resolves.toBeUndefined();
+    const { control } = fakeControl();
+    const endSessionsFor = jest.fn(() => Promise.resolve());
+    gateway.attach({ pairAndWait, control: { ...control, endSessionsFor } });
+    await gateway.endSessionsFor(walletIdOf(1));
+    expect(endSessionsFor).toHaveBeenCalledWith(walletIdOf(1));
   });
 });

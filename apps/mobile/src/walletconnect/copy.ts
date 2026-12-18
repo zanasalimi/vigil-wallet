@@ -310,6 +310,7 @@ export const appsCopy = {
 
 /** Words of the connect sheet. */
 export const connectCopy = {
+  changeAccountHint: 'Opens the list of wallets to connect',
   title: (app: string) => `${app} wants to connect`,
   intro:
     "It will see your address and balances and can ask you to sign. It can't move anything without your approval.",

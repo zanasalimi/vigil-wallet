@@ -98,7 +98,11 @@ export function createApp(): App {
     },
     phishing: () => base.backend.phishing.store.get(),
     knownDomains: knownDappDomains,
-    accounts: async () => (await nativeSigning.accounts()).map((account) => account.address),
+    accounts: async () =>
+      (await nativeSigning.accounts()).map((account) => ({
+        walletId: account.walletId,
+        address: account.address,
+      })),
     signing,
     tokens: (session) => createTokenGateway({ access: base.access, persona: session.persona }),
     ui: dappPrompts.ui,
