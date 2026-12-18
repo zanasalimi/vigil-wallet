@@ -37,8 +37,10 @@ export interface SuccessStepProps {
   view: SuccessView;
   /** "0.2500 ETH". */
   amount: string;
-  /** "0x71C7…976F (Ana)" or just the short address. */
+  /** The name the person gave, or the short address. */
   to: string;
+  /** The dollar value of the amount, null when the network has no price. */
+  fiat: string | null;
   networkName: string;
   chainId: number;
   fee: NetworkFeeText;
@@ -61,6 +63,7 @@ export function SuccessStep({
   view,
   amount,
   to,
+  fiat,
   networkName,
   chainId,
   fee,
@@ -147,7 +150,7 @@ export function SuccessStep({
           {amount}
         </AppText>
         <AppText variant="body" color="secondary" style={styles.centre} testID="sent-to">
-          {sendCopy.sent.to(to)}
+          {fiat === null ? sendCopy.sent.to(to) : sendCopy.sent.fiatTo(fiat, to)}
         </AppText>
       </View>
       <View style={styles.card} testID="sent-card">

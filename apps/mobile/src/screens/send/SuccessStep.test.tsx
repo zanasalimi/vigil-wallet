@@ -17,7 +17,8 @@ function setup(props: Partial<SuccessStepProps> = {}) {
       <SuccessStep
         view={{ kind: 'sent' }}
         amount="0.2500 ETH"
-        to={'0x71C7…976F (Ana)'}
+        fiat="$184.31"
+        to="Ana"
         networkName="Sepolia"
         chainId={11155111}
         fee={{
@@ -70,8 +71,8 @@ describe('SuccessStep', () => {
     await render(setup().view);
     expect(screen.getByText('On its way')).toBeOnTheScreen();
     expect(screen.getByTestId('sent-amount')).toHaveTextContent('0.2500 ETH');
-    expect(screen.getByTestId('sent-to')).toHaveTextContent('to 0x71C7…976F (Ana)');
-    expect(screen.getByText('It can take about 15 seconds to confirm.')).toBeOnTheScreen();
+    expect(screen.getByTestId('sent-to')).toHaveTextContent('$184.31 to Ana');
+    expect(screen.getByText('Usually confirmed in a few seconds')).toBeOnTheScreen();
     expect(haptic).toHaveBeenCalledWith('success');
   });
 
@@ -140,5 +141,10 @@ describe('SuccessStep', () => {
   it('adds the connection hint when offline', async () => {
     await render(setup({ view: { kind: 'error', offline: true } }).view);
     expect(screen.getByText('Connect to the internet and try again.')).toBeOnTheScreen();
+  });
+
+  it('leaves the dollar value out on a network with no price', async () => {
+    await render(setup({ fiat: null }).view);
+    expect(screen.getByTestId('sent-to')).toHaveTextContent(/^to Ana$/);
   });
 });

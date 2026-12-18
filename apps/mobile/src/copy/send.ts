@@ -138,10 +138,11 @@ export const sendCopy = {
   },
   sent: {
     to: (who: string) => `to ${who}`,
+    fiatTo: (fiat: string, who: string) => `${fiat} to ${who}`,
     body: (amount: string, who: string) => `${amount} to ${who}.`,
     status: 'On its way',
     fee: 'Fee',
-    pendingHint: 'It can take about 15 seconds to confirm.',
+    pendingHint: 'Usually confirmed in a few seconds',
     done: 'Done',
     sending: 'Sending…',
     explain: 'Waiting for the network…',

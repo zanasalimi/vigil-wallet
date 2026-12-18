@@ -508,11 +508,8 @@ export function SendScreen({
           <SuccessStep
             view={stage.view}
             amount={`${formatTokenDetail(stage.job.value, stage.job.asset.decimals)} ${stage.job.asset.symbol}`}
-            to={
-              stage.job.recipientName === null
-                ? shortAddress(stage.job.draft.recipient)
-                : `${shortAddress(stage.job.draft.recipient)} (${stage.job.recipientName})`
-            }
+            to={stage.job.recipientName ?? shortAddress(stage.job.draft.recipient)}
+            fiat={summaryOf(stage.job).fiat}
             networkName={chain.name}
             chainId={chain.id}
             fee={summaryOf(stage.job).fee}
