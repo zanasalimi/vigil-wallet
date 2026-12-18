@@ -290,6 +290,9 @@ export const appsCopy = {
   disconnecting: 'Disconnecting...',
   disconnectingStuck: 'Still disconnecting. Nothing else about the app changed.',
   keepWaiting: 'Keep waiting',
+  tryAgain: 'Try again',
+  stillWaiting: 'Still waiting',
+  checking: (domain: string) => `Checking ${domain}\u2019s request`,
   decline: 'Cancel',
   waiting: (network: string | null) =>
     `Waiting for ${network ?? 'the network'} to answer. Nothing has been signed.`,

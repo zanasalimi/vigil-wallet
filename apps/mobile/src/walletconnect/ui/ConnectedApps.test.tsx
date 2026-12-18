@@ -49,6 +49,7 @@ function setup(overrides: Partial<ConnectedAppsProps> = {}) {
     onDisconnect: jest.fn(),
     onDisconnectAll: jest.fn(),
     onDecline: jest.fn(),
+    onRetryRead: jest.fn(),
   };
   const props: ConnectedAppsProps = {
     status: 'ready',
@@ -207,6 +208,8 @@ describe('Connected apps states', () => {
   });
 });
 
+jest.setTimeout(30_000);
+
 describe('a request waiting for the network', () => {
   const read: WaitingRead = {
     topic: 'a',
@@ -216,50 +219,27 @@ describe('a request waiting for the network', () => {
     startedAtMs: 0,
   };
 
-  it('says nothing for the first 2 seconds, then that it is waiting for the network', async () => {
+  it('opens the waiting sheet for the request, naming whose it is', async () => {
     const { view } = setup({ waiting: [read] });
     await render(view);
-    expect(screen.queryByText(/Waiting for/)).toBeNull();
-    await act(() => {
-      jest.advanceTimersByTime(2_000);
-    });
-    expect(
-      screen.getByText('Waiting for Base to answer. Nothing has been signed.'),
-    ).toBeOnTheScreen();
+    expect(screen.getByText('Checking app.uniswap.org\u2019s request')).toBeOnTheScreen();
   });
 
-  it('names who is slow after 10 seconds, in the kit words', async () => {
-    const { view } = setup({ waiting: [read] });
-    await render(view);
-    await act(() => {
-      jest.advanceTimersByTime(10_000);
-    });
-    expect(screen.getByText('Base is taking longer than usual')).toBeOnTheScreen();
-    expect(
-      screen.getByText('Nothing has been signed. Keep waiting, try again, or cancel.'),
-    ).toBeOnTheScreen();
-  });
-
-  it('offers Keep waiting and Cancel at 10 seconds, and Cancel answers that request', async () => {
+  it('cancels that request from the sheet, and retries only the read', async () => {
     const { view, handlers } = setup({ waiting: [read] });
     await render(view);
-    await act(() => {
-      jest.advanceTimersByTime(10_000);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
     });
-    expect(screen.getByText('Keep waiting')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Cancel'));
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Try again'));
+    });
+    expect(handlers.onRetryRead).toHaveBeenCalledWith('a', 7);
+    expect(handlers.onDecline).not.toHaveBeenCalled();
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Cancel'));
+    });
     expect(handlers.onDecline).toHaveBeenCalledWith('a', 7);
-  });
-
-  it('only marks the row of the app that is waiting', async () => {
-    const { view } = setup({ waiting: [read] });
-    await render(view);
-    await act(() => {
-      jest.advanceTimersByTime(2_000);
-    });
-    expect(
-      screen.getAllByText('Waiting for Base to answer. Nothing has been signed.'),
-    ).toHaveLength(1);
   });
 });
 

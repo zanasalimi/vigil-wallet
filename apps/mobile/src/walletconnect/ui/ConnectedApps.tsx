@@ -16,11 +16,12 @@ import { riseOut } from '../../motion/rise';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
-import { chainName, knownChainName } from '../chains';
+import { chainName } from '../chains';
 import { appsCopy, connectCopy } from '../copy';
 import { agoWords } from '../format';
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
+import { RequestWaitingSheet } from './RequestWaitingSheet';
 import type { ConnectedAppsStatus } from '../useConnectedApps';
 import { DappLogo } from './DappLogo';
 
@@ -43,6 +44,8 @@ export interface ConnectedAppsProps {
   onDisconnect: (topic: string) => void;
   onDisconnectAll: () => void;
   onDecline: (topic: string, id: number) => void;
+  /** Runs the read a waiting request is stuck on again; it never repeats a signing request. */
+  onRetryRead: (topic: string, id: number) => void;
 }
 
 interface Removed {
@@ -68,6 +71,7 @@ export function ConnectedApps({
   onDisconnect,
   onDisconnectAll,
   onDecline,
+  onRetryRead,
 }: ConnectedAppsProps) {
   const [confirmingAll, setConfirmingAll] = useState(false);
   const [removed, setRemoved] = useState<Removed | null>(null);
@@ -166,11 +170,9 @@ export function ConnectedApps({
                   now={now}
                   disconnecting={disconnecting.has(session.topic)}
                   busy={disconnectingAll}
-                  waiting={waiting.find((item) => item.topic === session.topic) ?? null}
                   onDisconnect={() => {
                     remove(session);
                   }}
-                  onDecline={onDecline}
                 />
               ))}
             </View>
@@ -226,6 +228,14 @@ export function ConnectedApps({
           setRemoved(null);
         }}
       />
+      {waiting[0] === undefined ? null : (
+        <RequestWaitingSheet
+          key={`${waiting[0].topic}:${String(waiting[0].id)}`}
+          read={waiting[0]}
+          onCancel={onDecline}
+          onRetry={onRetryRead}
+        />
+      )}
     </Screen>
   );
 }
@@ -256,20 +266,10 @@ interface AppRowProps {
   disconnecting: boolean;
   /** Every app is being disconnected: the spinner shows, the one line lives under the button. */
   busy: boolean;
-  waiting: WaitingRead | null;
   onDisconnect: () => void;
-  onDecline: (topic: string, id: number) => void;
 }
 
-function AppRow({
-  session,
-  now,
-  disconnecting,
-  busy,
-  waiting,
-  onDisconnect,
-  onDecline,
-}: AppRowProps) {
+function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps) {
   const subtitle = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
   const label = [
     session.domain,
@@ -310,7 +310,6 @@ function AppRow({
         )}
       </View>
       {disconnecting ? <DisconnectingLine /> : null}
-      {waiting === null ? null : <WaitingLine read={waiting} onDecline={onDecline} />}
     </Animated.View>
   );
 }
@@ -332,41 +331,6 @@ function DisconnectingLine() {
         },
       ]}
       testID="disconnecting-line"
-    />
-  );
-}
-
-function WaitingLine({
-  read,
-  onDecline,
-}: {
-  read: WaitingRead;
-  onDecline: (topic: string, id: number) => void;
-}) {
-  const [attempt, setAttempt] = useState(0);
-  const phase = useSlowOp({ running: true, attempt });
-  const network = read.chainId === undefined ? null : knownChainName(read.chainId);
-  return (
-    <ProgressLine
-      phase={phase}
-      words={appsCopy.waiting(network)}
-      stuckTitle={appsCopy.waitingSlow(network)}
-      stuckWords={appsCopy.waitingStuck}
-      actions={[
-        {
-          label: appsCopy.keepWaiting,
-          onPress: () => {
-            setAttempt((value) => value + 1);
-          },
-        },
-        {
-          label: appsCopy.decline,
-          onPress: () => {
-            onDecline(read.topic, read.id);
-          },
-        },
-      ]}
-      testID={`waiting-${String(read.id)}`}
     />
   );
 }

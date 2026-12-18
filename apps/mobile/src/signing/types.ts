@@ -52,6 +52,12 @@ export interface ApprovalNote {
   hash: string | null;
 }
 
+/** Lets the person ask for the read before the sheet to be run again; nothing is signed or sent. */
+export interface ReadRetry {
+  /** Calls `listener` each time they ask; returns a function that stops listening. */
+  subscribe(listener: () => void): () => void;
+}
+
 export interface SendTransactionInput {
   requester: DappRequester;
   /** The session account the request must be signed by. */
@@ -59,6 +65,8 @@ export interface SendTransactionInput {
   chainId: number;
   /** The object exactly as the dapp sent it, for the core to decode. Untrusted. */
   transaction: Readonly<Record<string, unknown>>;
+  /** Re-runs the chain read that comes before the sheet. Never reaches a signature. */
+  retry?: ReadRetry;
   /**
    * Aborted when the session the request came from is flagged or ended. The service checks it
    * before it asks for a signature and again before it returns one or broadcasts.

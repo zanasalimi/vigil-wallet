@@ -261,6 +261,7 @@ describe('eth_sendTransaction', () => {
         signal: expect.any(AbortSignal) as AbortSignal,
         onSheet: expect.any(Function) as () => void,
         onApproval: expect.any(Function) as () => void,
+        retry: expect.any(Object) as object,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -291,6 +292,26 @@ describe('eth_sendTransaction', () => {
       { domain: 'app.example.org', amount: 'up to 100 USDC' },
       { domain: 'app.example.org', amount: 'no limit on USDC' },
     ]);
+  });
+
+  it('hands the signing service a way to run the read again, and only while it is reading', async () => {
+    const h = new Harness();
+    let release: (value: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise((resolve) => {
+      release = resolve;
+    });
+    const pending = h.send({ method: 'eth_sendTransaction', params: [tx] });
+    while (h.txCalls.length === 0) await Promise.resolve();
+    const asked = jest.fn();
+    h.txCalls[0]?.retry?.subscribe(asked);
+    const [waiting] = h.coordinator.waiting();
+    expect(waiting).toBeDefined();
+    h.coordinator.retry(waiting?.topic ?? '', waiting?.id ?? 0);
+    expect(asked).toHaveBeenCalledTimes(1);
+    h.coordinator.retry('nobody', 1);
+    expect(asked).toHaveBeenCalledTimes(1);
+    release({ status: 'signed', result: '0xhash' });
+    await pending;
   });
 
   it('answers 4001 when the user rejects', async () => {

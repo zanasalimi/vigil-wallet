@@ -35,6 +35,7 @@ export default function ConnectedAppsRoute() {
         onDisconnect={data.disconnect}
         onDisconnectAll={data.disconnectAll}
         onDecline={data.decline}
+        onRetryRead={data.retryRead}
       />
       <Toast
         visible={data.failure !== null}

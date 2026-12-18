@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isAddressEqual, stringToHex } from 'viem';
 
-import type { ApprovalNote, SigningOutcome, SigningService } from '../signing/types';
+import type { ApprovalNote, ReadRetry, SigningOutcome, SigningService } from '../signing/types';
 import {
   chainName,
   chainStatus,
@@ -282,9 +282,10 @@ export class RequestCoordinator {
   /** Requests in the phase before the sheet, with how to end each one early. */
   private readonly reading = new Map<
     string,
-    { info: WaitingRead; end: (why: 'declined') => void }
+    { info: WaitingRead; end: (why: 'declined') => void; retry: () => void }
   >();
   private readonly handOvers = new WeakMap<AbortSignal, () => void>();
+  private readonly retries = new WeakMap<AbortSignal, ReadRetry>();
   private readonly waitingListeners = new Set<() => void>();
 
   constructor(private readonly deps: CoordinatorDeps) {}
@@ -473,6 +474,11 @@ export class RequestCoordinator {
     return () => this.waitingListeners.delete(listener);
   }
 
+  /** The user's choice to run the chain read again. Nothing is signed or sent twice by it. */
+  retry(topic: string, id: number): void {
+    this.reading.get(`${topic}:${String(id)}`)?.retry();
+  }
+
   /** The user's own choice to stop waiting: the app is told it was rejected and the queue moves on. */
   decline(topic: string, id: number): void {
     this.reading.get(`${topic}:${String(id)}`)?.end('declined');
@@ -515,7 +521,19 @@ export class RequestCoordinator {
       if (why === 'timeout') this.deps.presenter.toast('request_timed_out', domain);
       finish();
     };
+    const retryListeners = new Set<() => void>();
+    this.retries.set(controller.signal, {
+      subscribe: (listener) => {
+        retryListeners.add(listener);
+        return () => retryListeners.delete(listener);
+      },
+    });
     this.reading.set(key, {
+      retry: () => {
+        [...retryListeners].forEach((listener) => {
+          listener();
+        });
+      },
       info: {
         topic: request.topic,
         id: request.id,
@@ -724,6 +742,7 @@ export class RequestCoordinator {
         },
       );
     }
+    const retry = this.retries.get(signal);
     const outcome = await this.deps.signing.sendTransaction({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
@@ -731,6 +750,7 @@ export class RequestCoordinator {
       transaction,
       signal,
       onSheet: this.handOvers.get(signal) ?? noop,
+      ...(retry === undefined ? {} : { retry }),
       onApproval: (note: ApprovalNote) => {
         this.deps.onApproval?.(session.account, note);
         if (note.outcome === 'granted') {

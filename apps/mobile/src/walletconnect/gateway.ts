@@ -11,6 +11,7 @@ export interface SessionControl {
   onSessionsChanged(listener: () => void): () => void;
   waiting?(): readonly WaitingRead[];
   declineRequest?(topic: string, id: number): void;
+  retryRead?(topic: string, id: number): void;
 }
 
 export interface WalletConnectGateway {
@@ -26,6 +27,8 @@ export interface WalletConnectGateway {
   waiting(): readonly WaitingRead[];
   /** The user's choice to stop waiting on one request. */
   declineRequest(topic: string, id: number): void;
+  /** Runs the read a waiting request is stuck on again; nothing is signed or sent by it. */
+  retryRead(topic: string, id: number): void;
   /** Calls the listener when the sessions, or whether they can be read at all, change. */
   subscribe(listener: () => void): () => void;
 }
@@ -81,6 +84,9 @@ export function createWalletConnectGateway(): AttachableGateway {
     waiting: () => manager?.control?.waiting?.() ?? [],
     declineRequest: (topic, id) => {
       manager?.control?.declineRequest?.(topic, id);
+    },
+    retryRead: (topic, id) => {
+      manager?.control?.retryRead?.(topic, id);
     },
     // A locked wallet has no client, so nothing could be disconnected; saying so beats a
     // silent success that leaves the app connected.

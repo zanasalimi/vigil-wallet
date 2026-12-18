@@ -26,6 +26,8 @@ export interface ConnectedAppsData {
   disconnectAll: () => void;
   /** Stops waiting on one request; its app is told it was rejected. */
   decline: (topic: string, id: number) => void;
+  /** Runs the read a waiting request is stuck on again. */
+  retryRead: (topic: string, id: number) => void;
   retry: () => void;
   /** Why the last disconnect did not go through, until dismissed. */
   failure: string | null;
@@ -94,6 +96,9 @@ export function useConnectedApps(): ConnectedAppsData {
     retry: refresh,
     decline: (topic, id) => {
       walletConnect.declineRequest(topic, id);
+    },
+    retryRead: (topic, id) => {
+      walletConnect.retryRead(topic, id);
     },
     // A failed disconnect leaves the session listed, which is the truthful state to show.
     disconnect: (topic) => {

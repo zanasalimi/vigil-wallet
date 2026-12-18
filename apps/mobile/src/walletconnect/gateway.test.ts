@@ -164,4 +164,13 @@ describe('WalletConnect gateway request waiting', () => {
     gateway.declineRequest('a', 3);
     expect(declineRequest).toHaveBeenCalledWith('a', 3);
   });
+
+  it('passes a retry of the pending read to the attached manager, and ignores it when none is attached', () => {
+    const gateway = createWalletConnectGateway();
+    gateway.retryRead('a', 3);
+    const retryRead = jest.fn();
+    gateway.attach({ pairAndWait, control: { ...fakeControl().control, retryRead } });
+    gateway.retryRead('a', 3);
+    expect(retryRead).toHaveBeenCalledWith('a', 3);
+  });
 });

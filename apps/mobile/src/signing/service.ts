@@ -21,6 +21,7 @@ import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './s
 import { readTokenDecimals } from './tokenDecimals';
 import type {
   DappRequester,
+  ReadRetry,
   RefusedReason,
   SendTransactionInput,
   SignPersonalMessageInput,
@@ -119,6 +120,32 @@ function messageResult(outcome: MessageOutcome): SigningOutcome {
 
 function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length;
+}
+
+const retried = Symbol('retried');
+
+/**
+ * Runs a read and, each time the person asks to try again, starts it over and drops the answer of
+ * the one before. Only reads that come before the sheet go through here, so a retry can never
+ * repeat a signature or a broadcast.
+ */
+async function rerunnable<T>(retry: ReadRetry | undefined, run: () => Promise<T>): Promise<T> {
+  if (retry === undefined) return run();
+  for (;;) {
+    let asked: () => void = () => undefined;
+    const again = new Promise<typeof retried>((resolve) => {
+      asked = () => {
+        resolve(retried);
+      };
+    });
+    const stop = retry.subscribe(asked);
+    try {
+      const result = await Promise.race([run(), again]);
+      if (result !== retried) return result;
+    } finally {
+      stop();
+    }
+  }
 }
 
 /**
@@ -259,14 +286,16 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
 
       // Prepared before the intent card: a call the chain would reject cannot reach the sheet,
       // so asking what the user meant first would only end in a refusal they did not expect.
-      const prepared = await prepareCall(access, {
-        chain,
-        from: input.account as `0x${string}`,
-        call,
-        nativeToPlainAddress: false,
-        assets: assetsOn(chain.id),
-        cautions: [],
-      });
+      const prepared = await rerunnable(input.retry, () =>
+        prepareCall(access, {
+          chain,
+          from: input.account as `0x${string}`,
+          call,
+          nativeToPlainAddress: false,
+          assets: assetsOn(chain.id),
+          cautions: [],
+        }),
+      );
       if (!prepared.ok) {
         return refusedFor(
           prepared.reason.kind === 'would-fail' ? 'would_fail' : 'network_unreachable',

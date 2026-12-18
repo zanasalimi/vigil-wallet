@@ -94,6 +94,42 @@ describe('signing service, transactions', () => {
     expect(requests[0]?.signer).toEqual({ kind: 'derived', index: 0 });
   });
 
+  it('starts the read before the sheet again when asked, and signs once', async () => {
+    const { native, requests } = signing();
+    let ask: () => void = () => undefined;
+    let stopped = 0;
+    const retry = {
+      subscribe: (listener: () => void) => {
+        ask = listener;
+        return () => {
+          stopped += 1;
+        };
+      },
+    };
+    let release: (value: Awaited<ReturnType<typeof prepareCall>>) => void = () => undefined;
+    prepare.mockReset();
+    prepare.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    prepare.mockResolvedValue({ ok: true, prepared });
+    const pending = createSigningService({ signing: native, access }).sendTransaction({
+      ...input({ to: recipient }),
+      retry,
+    });
+    while (prepare.mock.calls.length === 0) await Promise.resolve();
+    ask();
+    const outcome = await pending;
+    release({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    expect(outcome).toEqual({ status: 'signed', result: '0xhash' });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(1);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(stopped).toBeGreaterThan(0);
+  });
+
   it('ignores the fees and gas the dapp suggested', async () => {
     const { native } = signing();
     await createSigningService({ signing: native, access }).sendTransaction(

@@ -449,6 +449,11 @@ export class WalletConnectManager {
     return this.coordinator?.waiting() ?? [];
   }
 
+  /** The user chose to run the pending chain read again. */
+  retryRead(topic: string, id: number): void {
+    this.coordinator?.retry(topic, id);
+  }
+
   /** The user chose to stop waiting on one request. */
   declineRequest(topic: string, id: number): void {
     this.coordinator?.decline(topic, id);
