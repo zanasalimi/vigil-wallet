@@ -176,7 +176,7 @@ export function RecoveryView(props: RecoveryViewProps) {
     }
   })();
   return (
-    <Screen padded title={text.title}>
+    <Screen padded title={text.title} onBack={props.onLater}>
       {body}
     </Screen>
   );

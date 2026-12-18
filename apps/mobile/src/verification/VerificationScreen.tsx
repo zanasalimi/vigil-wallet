@@ -1,6 +1,6 @@
 import { FlatList, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '../screens/Screen';
 import { theme } from '../theme';
 import type { Check } from './checks';
 
@@ -31,16 +31,19 @@ function Message({ text }: { text: string }) {
   return <Text style={styles.message}>{text}</Text>;
 }
 
-export function VerificationScreen({ state }: { state: VerificationState }) {
+export function VerificationScreen({
+  state,
+  onBack,
+}: {
+  state: VerificationState;
+  onBack: () => void;
+}) {
   const summary =
     state.kind === 'ready'
       ? `${String(state.checks.filter((check) => check.outcome.kind === 'accepted').length)} of ${String(state.checks.length)} accepted by the Rust verifier`
       : null;
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Signed response checks
-      </Text>
+    <Screen padded title="Signed response checks" onBack={onBack}>
       {state.kind === 'unavailable' ? (
         <Message text="Development fixtures are not part of this build, so there is nothing to verify." />
       ) : (
@@ -53,21 +56,11 @@ export function VerificationScreen({ state }: { state: VerificationState }) {
           contentContainerStyle={styles.list}
         />
       )}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: theme.color.background.canvas,
-    paddingHorizontal: theme.space['screen-gutter'],
-  },
-  title: {
-    ...theme.typography['title-2'],
-    color: theme.color.text.primary,
-    marginVertical: theme.space['section-gap'],
-  },
   list: { gap: theme.space[1], paddingBottom: theme.space['section-gap'] },
   message: {
     ...theme.typography.footnote,
