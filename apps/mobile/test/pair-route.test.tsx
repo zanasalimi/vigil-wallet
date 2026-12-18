@@ -28,10 +28,20 @@ jest.mock('expo-camera', () => ({
 jest.mock('../src/wallet/context', () => ({
   useWallet: () => ({ platform: { readText: jest.fn() } }),
 }));
+const mockGate = jest.fn();
+jest.mock('../src/wallet/WalletChoiceGate', () => ({
+  WalletChoiceGate: (props: {
+    needed?: boolean;
+    children: (walletId: string | null) => React.ReactNode;
+  }) => {
+    mockGate(props.needed);
+    return props.children('wallet-2');
+  },
+}));
 jest.mock('../src/vaultbook/pair/PairingScreen', () => ({
-  PairingScreen: (props: { kind: string; hours?: number }) => {
+  PairingScreen: (props: { kind: string; hours?: number; owner?: string }) => {
     const { Text: Label } = jest.requireActual<typeof import('react-native')>('react-native');
-    return <Label>{`pairing:${props.kind}:${String(props.hours)}`}</Label>;
+    return <Label>{`pairing:${props.kind}:${String(props.hours)}:${String(props.owner)}`}</Label>;
   },
 }));
 
@@ -53,13 +63,24 @@ describe('pair route', () => {
     cooldownHandoff.put(48);
     mockParams = { role: 'main', hours: '24' };
     await render(<PairRoute />);
-    expect(screen.getByText('pairing:owner:48')).toBeTruthy();
+    expect(screen.getByText('pairing:owner:48:wallet-2')).toBeTruthy();
   });
 
   it('lets a guardian pair without a waiting time of its own', async () => {
     mockParams = { role: 'guardian', hours: '24' };
     await render(<PairRoute />);
-    expect(screen.getByText('pairing:guardian:undefined')).toBeTruthy();
+    expect(screen.getByText('pairing:guardian:undefined:wallet-2')).toBeTruthy();
+  });
+
+  it('asks which wallet owns the vault for an owner, and not for a guardian', async () => {
+    cooldownHandoff.put(48);
+    mockParams = { role: 'main' };
+    await render(<PairRoute />);
+    expect(mockGate).toHaveBeenLastCalledWith(true);
+    cooldownHandoff.clear();
+    mockParams = { role: 'guardian' };
+    await render(<PairRoute />);
+    expect(mockGate).toHaveBeenLastCalledWith(false);
   });
 
   it('turns the iOS swipe back off while pairing', async () => {
