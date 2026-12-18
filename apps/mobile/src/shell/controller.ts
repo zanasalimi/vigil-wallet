@@ -20,7 +20,8 @@ export interface ShellSession {
 
 export type ShellPhase =
   | { kind: 'booting' }
-  | { kind: 'onboarding'; entry: 'welcome' | 'restore' }
+  /** `erased` is set when the phone was just wiped: the page that says so comes before setup. */
+  | { kind: 'onboarding'; entry: 'welcome' | 'restore'; erased?: boolean }
   | { kind: 'locked' }
   | { kind: 'unlocking' }
   | { kind: 'unlocked'; session: ShellSession }
@@ -236,7 +237,7 @@ export function createShell(deps: ShellDeps): Shell {
       if ((await vault.erase(auth)) === 'cancelled') return;
       await teardown(false);
       pendingSetup = null;
-      phase.set({ kind: 'onboarding', entry: then });
+      phase.set({ kind: 'onboarding', entry: then, erased: true });
     },
   };
 }

@@ -275,7 +275,11 @@ describe('app shell', () => {
       await parts.shell.unlock();
       await parts.shell.erase('password', 'welcome');
       expect(parts.vault.calls).toContain('erase:password');
-      expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'welcome' });
+      expect(parts.shell.phase.get()).toEqual({
+        kind: 'onboarding',
+        entry: 'welcome',
+        erased: true,
+      });
       expect(parts.walletConnect.stop).toHaveBeenCalled();
     });
 
@@ -284,7 +288,11 @@ describe('app shell', () => {
       parts.shell.start();
       await parts.shell.erase('device', 'restore');
       expect(parts.vault.calls).toEqual(['erase:device']);
-      expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'restore' });
+      expect(parts.shell.phase.get()).toEqual({
+        kind: 'onboarding',
+        entry: 'restore',
+        erased: true,
+      });
     });
 
     it('stays put when the user cancels the credential prompt', async () => {

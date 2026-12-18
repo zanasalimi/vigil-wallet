@@ -125,6 +125,19 @@ describe('AppRoot', () => {
     expect(await screen.findByText(copy.onboarding.welcomeTitle)).toBeOnTheScreen();
   });
 
+  it('says the wallet is erased before setup starts again, once', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    const { shell } = await mount(vault);
+    await screen.findByTestId('wallet');
+    await act(async () => {
+      await shell.erase('password', 'welcome');
+    });
+    expect(await screen.findByTestId('wallet-erased')).toBeOnTheScreen();
+    expect(screen.queryByText(copy.onboarding.welcomeTitle)).toBeNull();
+    await fireEvent.press(screen.getByTestId('erased-continue'));
+    expect(await screen.findByText(copy.onboarding.welcomeTitle)).toBeOnTheScreen();
+  });
+
   it('shows the lock screen, then the wallet with the unlocked persona', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
     await mount(vault);

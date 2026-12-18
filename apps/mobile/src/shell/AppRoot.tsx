@@ -20,6 +20,7 @@ import { linkInbox, type LinkInbox } from '../walletconnect/links';
 import { PasswordMigration } from '../onboarding/PasswordMigration';
 import type { AppActivity, Shell } from './controller';
 import { DeviceWarning, SigningUnavailable, WalletUnreadable } from './DeviceStates';
+import { ErasedPage } from './ErasedPage';
 import { nativeDeviceFacts, useDeviceGate, type DeviceFacts } from './deviceNotice';
 import { ForgotSheet } from './ForgotSheet';
 import { LockScreen } from './LockScreen';
@@ -169,6 +170,7 @@ function Content({
   children,
 }: ContentProps) {
   const [restoring, setRestoring] = useState(false);
+  const [erasedSeen, setErasedSeen] = useState(false);
   const warned = gate.interstitial && gate.notice !== null;
 
   if (timedOut) {
@@ -198,6 +200,15 @@ function Content({
     case 'booting':
       return null;
     case 'onboarding':
+      if (phase.erased === true && !erasedSeen) {
+        return (
+          <ErasedPage
+            onContinue={() => {
+              setErasedSeen(true);
+            }}
+          />
+        );
+      }
       if (warned && gate.notice !== null) {
         return (
           <DeviceWarning
