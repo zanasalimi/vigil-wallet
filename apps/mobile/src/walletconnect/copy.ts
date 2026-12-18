@@ -272,7 +272,7 @@ export const appsCopy = {
   loading: 'Loading your connected apps',
   lastUsed: (age: string) => age,
   disconnectAll: 'Disconnect all',
-  disconnected: (app: string) => `Disconnected ${app}`,
+  disconnectedCaption: 'Disconnected',
   undo: 'Undo',
   disconnectRow: (app: string) => `Disconnect ${app}`,
   cancel: 'Cancel',

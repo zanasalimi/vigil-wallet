@@ -318,4 +318,36 @@ describe('Toast leaving', () => {
     await rerender(<Toast visible={false} message="Hi" onDismiss={jest.fn()} />);
     expect(screen.getByText('Hi')).toBeOnTheScreen();
   });
+
+  it('puts a small caption above the message in the capsule, as the island does', async () => {
+    await render(
+      <Toast
+        visible
+        appearance="capsule"
+        caption="Disconnected"
+        message="Uniswap"
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('toast-caption')).toHaveTextContent('Disconnected');
+    expect(screen.getByText('Uniswap')).toBeOnTheScreen();
+  });
+
+  it('joins the caption and the message in one line on the snackbar', async () => {
+    await render(
+      <Toast
+        visible
+        appearance="snackbar"
+        caption="Disconnected"
+        message="Uniswap"
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('Disconnected Uniswap')).toBeOnTheScreen();
+  });
+
+  it('draws no caption line when none is given', async () => {
+    await render(<Toast visible appearance="capsule" message="Hi" onDismiss={jest.fn()} />);
+    expect(screen.queryByTestId('toast-caption')).toBeNull();
+  });
 });

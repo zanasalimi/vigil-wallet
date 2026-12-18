@@ -243,10 +243,10 @@ describe('Connected apps disconnect', () => {
     expect(handlers.onDisconnect).toHaveBeenCalledWith('a');
     expect(screen.queryByTestId('dialog-confirm')).toBeNull();
     // The toast waits for the list to confirm the app is gone.
-    expect(screen.queryByText('Disconnected app.uniswap.org')).toBeNull();
+    expect(screen.queryByTestId('toast-caption')).toBeNull();
     const rest = sessions.filter((session) => session.topic !== 'a');
     await rendered.rerender(setup({ sessions: rest }).view);
-    expect(screen.getByText('Disconnected app.uniswap.org')).toBeOnTheScreen();
+    expect(screen.getByTestId('toast-caption')).toHaveTextContent('Disconnected');
     expect(screen.queryByText('Undo')).toBeNull();
   });
 

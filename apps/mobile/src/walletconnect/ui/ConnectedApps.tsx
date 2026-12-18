@@ -208,7 +208,8 @@ export function ConnectedApps({
 
       <Toast
         visible={removed !== null && (removed.pending || !listedTopics.has(removed.topic))}
-        message={removed === null ? '' : appsCopy.disconnected(removed.domain)}
+        caption={appsCopy.disconnectedCaption}
+        message={removed === null ? '' : removed.domain}
         {...(removed?.pending === true
           ? {
               actionLabel: appsCopy.undo,

@@ -81,7 +81,7 @@ describe('connected apps route', () => {
     await fireEvent.press(await screen.findByTestId('disconnect-a'));
     expect(disconnect).toHaveBeenCalledWith('a');
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
-    expect(screen.getByText('Disconnected app.example.org')).toBeOnTheScreen();
+    expect(screen.getByTestId('toast-caption')).toHaveTextContent('Disconnected');
   });
 
   it('says so when a disconnect fails and keeps the session listed', async () => {
@@ -98,7 +98,7 @@ describe('connected apps route', () => {
       ),
     ).toBeOnTheScreen();
     expect(screen.queryByText('No apps connected')).toBeNull();
-    expect(screen.queryByText('Disconnected app.example.org')).toBeNull();
+    expect(screen.queryByTestId('toast-caption')).toBeNull();
   });
 
   it('says it is reconnecting while the device is offline, and stops once it is back', async () => {

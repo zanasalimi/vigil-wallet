@@ -41,6 +41,8 @@ export interface ToastProps {
   /** Height of a tab bar the snackbar must clear, from the measured bar. */
   bottomOffset?: number;
   message: string;
+  /** A small line above the message in the capsule, as the island's label above its bold line. */
+  caption?: string;
   /** Replaces the platform default, for previews. */
   appearance?: ToastAppearance;
   /** A snackbar action such as Undo. Capsules on iOS stay passive. */
@@ -81,6 +83,7 @@ export function Toast({
   kind = 'success',
   bottomOffset = 0,
   message,
+  caption,
   appearance = defaultAppearance(),
   actionLabel,
   onAction,
@@ -240,9 +243,21 @@ export function Toast({
             <View style={[styles.disc, { backgroundColor: look.fill }]}>
               <Icon name={look.icon} size={theme.size['icon-field']} color={look.ink} />
             </View>
-            <AppText variant="callout" weight="600" numberOfLines={2} style={styles.capsuleText}>
-              {message}
-            </AppText>
+            <View style={styles.capsuleText}>
+              {caption === undefined ? null : (
+                <AppText
+                  variant="caption"
+                  color="tertiary"
+                  numberOfLines={1}
+                  testID="toast-caption"
+                >
+                  {caption}
+                </AppText>
+              )}
+              <AppText variant="callout" weight="600" numberOfLines={caption === undefined ? 2 : 1}>
+                {message}
+              </AppText>
+            </View>
           </Animated.View>
         </Animated.View>
       ) : (
@@ -252,7 +267,7 @@ export function Toast({
             style={[styles.snackbar, { maxWidth: maxContentWidth('sheet') }, snackbarStyle]}
           >
             <AppText variant="message" weight="500" style={styles.snackbarText}>
-              {message}
+              {caption === undefined ? message : `${caption} ${message}`}
             </AppText>
             {hasAction ? <SnackbarAction label={actionLabel} onPress={onAction} /> : null}
           </Animated.View>
