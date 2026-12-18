@@ -12,4 +12,10 @@ export const onboardingMetrics = {
   centredTitleGap: 34,
   /** The gap between the welcome mark and its headline. */
   welcomeMarkBelow: 54,
+  /** The kit's plate sits 36 below the page top area and 28 above the heading. */
+  plateTop: 36,
+  plateBottom: 28,
+  /** The kit's eyes on a centred page: 34 above and 22 below. */
+  eyesTop: 34,
+  eyesBottom: 22,
 } as const;

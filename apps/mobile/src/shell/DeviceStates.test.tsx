@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AppState, BackHandler } from 'react-native';
+import { AppState, BackHandler, Platform } from 'react-native';
 
 import { fakeVault } from '../../test/fakes/vault';
 import { lockCopy } from '../copy/lock';
@@ -24,20 +24,62 @@ afterEach(() => {
 });
 
 describe('S05 no screen lock', () => {
-  it('opens settings and says nothing is wrong until a recheck fails', async () => {
+  it('draws the plate page and opens settings', async () => {
     const openSettings = jest.fn();
     await render(
       <NoScreenLock openSettings={openSettings} check={() => false} onResolved={jest.fn()} />,
     );
     expect(screen.getByText(lockCopy.noScreenLock.title)).toBeOnTheScreen();
-    expect(screen.queryByTestId('no-screen-lock-error')).toBeNull();
+    expect(screen.getByText(lockCopy.noScreenLock.body(true))).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('open-settings'));
     expect(openSettings).toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('recheck-screen-lock'));
-    expect(screen.getByText(lockCopy.noScreenLock.stillNone)).toBeOnTheScreen();
   });
 
-  it('carries on once a lock is set, by the button or on returning to the app', async () => {
+  it('names the screen lock the platform calls it', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(
+      <NoScreenLock openSettings={jest.fn()} check={() => false} onResolved={jest.fn()} />,
+    );
+    expect(screen.getByText(lockCopy.noScreenLock.body(false))).toBeOnTheScreen();
+    expect(lockCopy.noScreenLock.body(false)).toContain('PIN, pattern or password');
+    expect(lockCopy.noScreenLock.body(true)).toContain('passcode');
+  });
+
+  it('morphs Checking then says the lock was not found, and can be tried again', async () => {
+    jest.useFakeTimers();
+    const onResolved = jest.fn();
+    await render(
+      <NoScreenLock openSettings={jest.fn()} check={() => false} onResolved={onResolved} />,
+    );
+    await fireEvent.press(screen.getByTestId('recheck-screen-lock'));
+    expect(screen.getByLabelText(lockCopy.noScreenLock.recheck.busy)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByLabelText(lockCopy.noScreenLock.recheck.error)).toBeOnTheScreen();
+    expect(onResolved).not.toHaveBeenCalled();
+    expect(screen.getByTestId('recheck-screen-lock')).toBeEnabled();
+  });
+
+  it('shows the lock was found and then carries on', async () => {
+    jest.useFakeTimers();
+    const onResolved = jest.fn();
+    await render(
+      <NoScreenLock openSettings={jest.fn()} check={() => true} onResolved={onResolved} />,
+    );
+    await fireEvent.press(screen.getByTestId('recheck-screen-lock'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByLabelText(lockCopy.noScreenLock.recheck.done)).toBeOnTheScreen();
+    expect(onResolved).not.toHaveBeenCalled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    expect(onResolved).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on at once when the person returns from settings with a lock set', async () => {
     const onResolved = jest.fn();
     let locked = false;
     let change: ((next: string) => void) | undefined;
@@ -48,46 +90,46 @@ describe('S05 no screen lock', () => {
     await render(
       <NoScreenLock openSettings={jest.fn()} check={() => locked} onResolved={onResolved} />,
     );
+    await act(() => {
+      change?.('active');
+    });
+    expect(onResolved).not.toHaveBeenCalled();
     locked = true;
     await act(() => {
       change?.('active');
     });
     expect(onResolved).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByTestId('recheck-screen-lock'));
-    expect(onResolved).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('S06 signing unavailable', () => {
-  it('retries, and opens the learn sheet', async () => {
+  it('lists what to try and retries with a morphing button', async () => {
+    jest.useFakeTimers();
     const onRetry = jest.fn();
     await render(<SigningUnavailable onRetry={onRetry} />);
     expect(screen.getByText(lockCopy.unavailable.title)).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.unavailable.steps[0].title)).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.unavailable.steps[1].hint)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('unavailable-retry'));
     expect(onRetry).toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('unavailable-learn'));
-    expect(await screen.findByText(lockCopy.unavailable.learnBody)).toBeOnTheScreen();
+    expect(screen.getByLabelText(lockCopy.unavailable.retry.busy)).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1200);
+    });
+    expect(screen.getByLabelText(lockCopy.unavailable.retry.error)).toBeOnTheScreen();
   });
 });
 
 describe('S07 wallet unreadable', () => {
-  it('shows the retry as loading while it works and the slow line after two seconds', async () => {
+  it('says Opening while it works and that it still cannot read them if the screen stays', async () => {
     jest.useFakeTimers();
-    let finish: (() => void) | undefined;
-    const onRetry = () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    await render(<WalletUnreadable onRetry={onRetry} onRestore={jest.fn()} />);
+    await render(<WalletUnreadable onRetry={() => Promise.resolve()} onRestore={jest.fn()} />);
     await fireEvent.press(screen.getByTestId('unreadable-retry'));
+    expect(screen.getByLabelText(lockCopy.unreadable.retry.busy)).toBeOnTheScreen();
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2500);
+      await jest.advanceTimersByTimeAsync(1200);
     });
-    expect(screen.getByTestId('unreadable-slow')).toBeOnTheScreen();
-    await act(() => {
-      finish?.();
-    });
-    expect(screen.queryByTestId('unreadable-slow')).toBeNull();
+    expect(screen.getByLabelText(lockCopy.unreadable.retry.error)).toBeOnTheScreen();
   });
 
   it('offers restore without needing the retry', async () => {
@@ -111,6 +153,7 @@ describe('S09 device warning', () => {
       />,
     );
     expect(screen.getByText(lockCopy.deviceWarning.compromisedTitle)).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.deviceWarning.compromisedBody(true))).toBeOnTheScreen();
     expect(
       findingsFor('compromised', ['su_binary', 'magisk', 'test_keys', 'writable_system']),
     ).toHaveLength(3);
@@ -118,6 +161,18 @@ describe('S09 device warning', () => {
     await fireEvent.press(screen.getByTestId('device-understand'));
     expect(onContinue).toHaveBeenCalled();
     expect(vault.calls).toContain('setScreenSecure:true');
+  });
+
+  it('draws the kit page for a rooted phone with the expander closed until asked', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(
+      <DeviceWarning vault={fakeVault()} kind="compromised" signals={[]} onContinue={jest.fn()} />,
+    );
+    expect(screen.getByText(lockCopy.deviceWarning.compromisedBody(false))).toBeOnTheScreen();
+    expect(screen.queryByText(lockCopy.deviceWarning.compromisedDetail(false))).toBeNull();
+    await fireEvent.press(screen.getByLabelText(lockCopy.deviceWarning.whatThisMeans));
+    expect(screen.getByText(lockCopy.deviceWarning.compromisedDetail(false))).toBeOnTheScreen();
+    expect(screen.queryByTestId('device-safety')).toBeNull();
   });
 
   it('treats Android Back as continue, and opens the safety tips', async () => {

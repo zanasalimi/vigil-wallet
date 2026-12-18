@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppState, BackHandler, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, Platform, StyleSheet, View } from 'react-native';
 
 import type { DeviceIntegrity, IntegritySignal } from '../../modules/signer';
 import { Announce } from '../components/Announce';
@@ -7,12 +7,16 @@ import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
 import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
+import { Disclosure } from '../components/Disclosure';
 import { Icon } from '../components/Icon';
-import { ProgressLine } from '../components/ProgressLine';
+import { IconPlate } from '../components/IconPlate';
+import { MorphButton } from '../components/MorphButton';
+import { NumberedSteps } from '../components/NumberedSteps';
 import { Sheet } from '../components/Sheet';
-import { useSlowOp } from '../components/useSlowOp';
+import { useMorphAction } from '../components/useMorphAction';
 import { componentCopy } from '../copy/components';
 import { lockCopy } from '../copy/lock';
+import { onboardingMetrics } from '../onboarding/metrics';
 import { StepLayout } from '../onboarding/StepLayout';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
@@ -25,47 +29,67 @@ export interface NoScreenLockProps {
   onResolved: () => void;
 }
 
+// How long "Checking" shows, so a check that answers at once still reads as one.
+const checkingMs = 900;
+// The found state stays visible this long before the flow carries on.
+const foundMs = 700;
+
+const platformIsIos = () => Platform.OS === 'ios';
+
 /** The phone has no screen lock, so keys cannot be kept behind it. It continues by itself once one is set. */
 export function NoScreenLock({ openSettings, check, onResolved }: NoScreenLockProps) {
-  const [still, setStill] = useState(false);
   const copy = lockCopy.noScreenLock;
-
-  function recheck(showError: boolean) {
-    if (check()) onResolved();
-    else if (showError) setStill(true);
-  }
+  const { phase, run } = useMorphAction(checkingMs);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') recheck(false);
+      if (next === 'active' && check()) onResolved();
     });
     return () => {
       subscription.remove();
     };
   });
 
+  useEffect(() => {
+    if (phase !== 'done') return;
+    const timer = setTimeout(onResolved, foundMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [phase, onResolved]);
+
   return (
     <StepLayout
       align="center"
+      anchor="top"
       testID="no-screen-lock"
-      mark={<GuardianMark size="lg" mood="sleep" decorative />}
+      mark={<IconPlate icon="lockPw" tone="warning" />}
+      markTop={onboardingMetrics.plateTop}
+      markGap={onboardingMetrics.plateBottom}
       title={copy.title}
-      body={copy.body}
+      body={copy.body(platformIsIos())}
       actions={
         <>
-          {still ? (
-            <AppText color="secondary" style={styles.center} testID="no-screen-lock-error">
-              {copy.stillNone}
-            </AppText>
-          ) : null}
-          <Announce message={still ? copy.stillNone : null} />
-          <Button label={copy.openSettings} testID="open-settings" onPress={openSettings} />
+          <Announce message={phase === 'error' ? copy.recheck.error : null} />
           <Button
-            label={copy.recheck}
-            variant="ghost"
+            label={copy.openSettings}
+            icon={
+              <Icon
+                name="external"
+                size={theme.size['icon-md']}
+                color={theme.color.action['on-primary']}
+              />
+            }
+            testID="open-settings"
+            onPress={openSettings}
+          />
+          <MorphButton
+            variant="secondary"
+            phase={phase}
+            labels={copy.recheck}
             testID="recheck-screen-lock"
             onPress={() => {
-              recheck(true);
+              void run(check);
             }}
           />
         </>
@@ -75,107 +99,82 @@ export function NoScreenLock({ openSettings, check, onResolved }: NoScreenLockPr
 }
 
 export interface SigningUnavailableProps {
-  onRetry: () => void;
+  /** Starts the check again; the screen goes away by itself when the phone can keep keys. */
+  onRetry: () => void | Promise<void>;
 }
+
+// A check that has not moved the app on by now has failed, as far as the person can tell.
+const retryMs = 1100;
 
 /** Secure key storage is missing. There is no way to carry on without it. */
 export function SigningUnavailable({ onRetry }: SigningUnavailableProps) {
-  const [learn, setLearn] = useState(false);
   const copy = lockCopy.unavailable;
+  const { phase, run } = useMorphAction(retryMs);
   return (
-    <>
-      <StepLayout
-        align="center"
-        testID="shell-unavailable"
-        mark={<GuardianMark size="lg" mood="sleep" decorative />}
-        title={copy.title}
-        body={copy.body}
-        actions={
-          <>
-            <Button label={copy.retry} testID="unavailable-retry" onPress={onRetry} />
-            <Button
-              label={copy.learn}
-              variant="ghost"
-              testID="unavailable-learn"
-              onPress={() => {
-                setLearn(true);
-              }}
-            />
-          </>
-        }
-      />
-      <Sheet
-        visible={learn}
-        title={copy.learn}
-        onDismiss={() => {
-          setLearn(false);
-        }}
-      >
-        <AppText color="secondary">{copy.learnBody}</AppText>
-      </Sheet>
-    </>
+    <StepLayout
+      align="center"
+      anchor="top"
+      testID="shell-unavailable"
+      mark={<IconPlate icon="secWarn" tone="danger" />}
+      markTop={onboardingMetrics.plateTop}
+      markGap={onboardingMetrics.plateBottom}
+      title={copy.title}
+      body={copy.body}
+      actions={
+        <MorphButton
+          phase={phase}
+          labels={copy.retry}
+          testID="unavailable-retry"
+          onPress={() => {
+            void run(async () => {
+              await onRetry();
+              return false;
+            });
+          }}
+        />
+      }
+    >
+      <NumberedSteps steps={copy.steps} testID="unavailable-steps" />
+    </StepLayout>
   );
 }
 
 export interface WalletUnreadableProps {
-  /** Resolves when the attempt has finished; a retry that fails shows this screen again. */
-  onRetry: () => Promise<void>;
+  /** Starts the read again; the screen goes away by itself when the keys open. */
+  onRetry: () => void | Promise<void>;
   onRestore: () => void;
 }
 
 /** The sealed data did not open. The keys are safe; retrying is always allowed. */
 export function WalletUnreadable({ onRetry, onRestore }: WalletUnreadableProps) {
-  const [retrying, setRetrying] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const slow = useSlowOp({ running: retrying, attempt });
   const copy = lockCopy.unreadable;
-
-  async function retry() {
-    setRetrying(true);
-    try {
-      await onRetry();
-    } finally {
-      setRetrying(false);
-    }
-  }
-
+  const { phase, run } = useMorphAction(retryMs);
   return (
     <StepLayout
       align="center"
+      anchor="top"
       testID="shell-unreadable"
-      mark={<GuardianMark size="lg" mood="warn" decorative />}
+      mark={<IconPlate icon="key" tone="warning" />}
+      markTop={onboardingMetrics.plateTop}
+      markGap={onboardingMetrics.plateBottom}
       title={copy.title}
       body={copy.body}
       actions={
         <>
-          {retrying ? (
-            <ProgressLine
-              phase={slow}
-              words={copy.opening}
-              stuckWords={copy.openingStuck}
-              actions={[
-                {
-                  label: copy.retry,
-                  onPress: () => {
-                    setAttempt((count) => count + 1);
-                  },
-                },
-                { label: copy.restore, onPress: onRestore },
-              ]}
-              testID="unreadable-slow"
-            />
-          ) : null}
-          <Button
-            label={copy.retry}
-            state={retrying ? 'loading' : 'default'}
+          <MorphButton
+            phase={phase}
+            labels={copy.retry}
             testID="unreadable-retry"
             onPress={() => {
-              void retry();
+              void run(async () => {
+                await onRetry();
+                return false;
+              });
             }}
           />
           <Button
             label={copy.restore}
-            variant="ghost"
+            variant="secondary"
             testID="unreadable-restore"
             onPress={onRestore}
           />
@@ -232,15 +231,39 @@ export function DeviceWarning({ vault, kind, signals, onContinue }: DeviceWarnin
     };
   }, [onContinue]);
 
-  const title = kind === 'tampered' ? copy.tamperedTitle : copy.compromisedTitle;
-  const body = kind === 'tampered' ? copy.tamperedBody : copy.compromisedBody;
+  if (kind === 'compromised') {
+    const ios = platformIsIos();
+    return (
+      <StepLayout
+        align="center"
+        anchor="top"
+        testID="device-warning"
+        mark={<GuardianMark size="lg" mood="warn" decorative />}
+        markTop={onboardingMetrics.eyesTop}
+        markGap={onboardingMetrics.eyesBottom}
+        title={copy.compromisedTitle}
+        body={copy.compromisedBody(ios)}
+        actions={<Button label={copy.understand} testID="device-understand" onPress={onContinue} />}
+      >
+        <Announce message={`${copy.compromisedTitle}. ${copy.compromisedBody(ios)}`} />
+        <View style={styles.expander}>
+          <Disclosure label={copy.whatThisMeans} testID="device-detail">
+            <AppText variant="body" color="secondary" style={styles.center}>
+              {copy.compromisedDetail(ios)}
+            </AppText>
+          </Disclosure>
+        </View>
+      </StepLayout>
+    );
+  }
+
   return (
     <>
       <StepLayout
         testID="device-warning"
         mark={<GuardianMark size="lg" mood="warn" decorative />}
-        title={title}
-        body={body}
+        title={copy.tamperedTitle}
+        body={copy.tamperedBody}
         actions={
           <>
             <Button label={copy.understand} testID="device-understand" onPress={onContinue} />
@@ -255,7 +278,7 @@ export function DeviceWarning({ vault, kind, signals, onContinue }: DeviceWarnin
           </>
         }
       >
-        <Announce message={`${title}. ${body}`} />
+        <Announce message={`${copy.tamperedTitle}. ${copy.tamperedBody}`} />
         <View style={styles.findings} accessibilityLabel={copy.findingsTitle}>
           {findings.map((line) => (
             <View key={line} style={styles.finding}>
@@ -297,6 +320,7 @@ export function DeviceWarning({ vault, kind, signals, onContinue }: DeviceWarnin
 
 const styles = StyleSheet.create({
   center: { textAlign: 'center' },
+  expander: { alignSelf: 'center' },
   findings: { gap: theme.space['2.5'], marginTop: theme.space['2'] },
   finding: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2.5'] },
   findingText: { flex: 1 },

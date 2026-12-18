@@ -54,31 +54,48 @@ export const lockCopy = {
   },
   noScreenLock: {
     title: 'Set a screen lock first',
-    body: "Vigil keeps your keys behind your phone's lock. Add a PIN, pattern or password in your phone settings, then come back.",
-    openSettings: 'Open settings',
-    recheck: "I've set one",
-    stillNone: 'Still no screen lock on this phone.',
+    body: (ios: boolean) =>
+      `Vigil keeps your keys in this phone's secure chip, which only works when the phone has a ${ios ? 'passcode' : 'PIN, pattern or password'}.`,
+    openSettings: 'Open Settings',
+    recheck: {
+      idle: "I've set one",
+      busy: 'Checking',
+      done: 'Screen lock found',
+      error: 'Still no screen lock',
+    },
   },
   unavailable: {
-    title: "Vigil can't protect your keys on this phone",
-    body: "Secure key storage isn't available. Restart your phone and try again. If it keeps happening, restore your wallet on another phone from your recovery phrase.",
-    retry: 'Try again',
-    learn: 'Learn how to restore',
-    learnBody:
-      'On another phone, install Vigil, choose I already have a wallet, then enter your recovery phrase or open your backup file.',
+    title: "This phone can't keep keys safe",
+    body: "Its secure storage isn't working, so Vigil can't create or open a wallet here.",
+    steps: [
+      { title: 'Restart the phone', hint: 'Then open Vigil again' },
+      { title: 'Still stuck?', hint: 'Restore your wallet on another phone with your backup' },
+    ],
+    retry: {
+      idle: 'Try again',
+      busy: 'Checking',
+      done: 'Working again',
+      error: 'Still not working',
+    },
   },
   unreadable: {
-    title: "Couldn't open your wallet data",
-    body: "Your keys are safe, but Vigil couldn't read its saved data. Close and reopen the app, or try again.",
-    retry: 'Try again',
+    title: "Vigil can't open your keys",
+    body: "They're still on this phone but couldn't be read just now. This sometimes happens right after a system update.",
+    retry: {
+      idle: 'Try again',
+      busy: 'Opening',
+      done: 'Opened',
+      error: "Still can't read them",
+    },
     restore: 'Restore from backup',
-    opening: 'Opening your wallet data...',
-    openingStuck: 'Opening is taking longer than usual.',
   },
   deviceWarning: {
-    compromisedTitle: 'This phone may be modified',
-    compromisedBody:
-      'Vigil found signs that this phone is rooted or jailbroken. Other apps on it could read your screen or tap for you. You can keep using Vigil, but keep only small amounts here and move the rest to a phone you trust.',
+    compromisedTitle: "This phone's protections are off",
+    compromisedBody: (ios: boolean) =>
+      `${ios ? "It's jailbroken." : "It's rooted."} Other apps could see what Vigil shows or tap for you. Vigil still works, but keep only small amounts on this phone.`,
+    whatThisMeans: 'What this means',
+    compromisedDetail: (ios: boolean) =>
+      `Apps on a ${ios ? 'jailbroken' : 'rooted'} phone can get around the walls that keep them apart. Vigil still checks every transaction and signing still works; it just can't promise that nothing else is watching.`,
     tamperedTitle: 'This copy of Vigil may have been changed',
     tamperedBody:
       "It doesn't match the version we published. Don't enter your password or recovery phrase here. Delete it and install Vigil again from the official page.",

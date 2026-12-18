@@ -25,6 +25,10 @@ export interface StepLayoutProps {
   mark?: ReactNode;
   /** Overrides the gap between the mark and the heading. */
   markGap?: number;
+  /** Space above the mark; the kit's plates and eyes start a little below the page top. */
+  markTop?: number;
+  /** Centred steps sit mid-screen by default; `top` starts them at the top like the kit's device pages. */
+  anchor?: 'middle' | 'top';
   /** The large headline of the welcome step instead of a step title. */
   headline?: boolean;
   progress?: StepProgressProps;
@@ -46,6 +50,8 @@ export function StepLayout({
   align = 'start',
   mark,
   markGap,
+  markTop,
+  anchor = 'middle',
   headline = false,
   progress,
   barTitle,
@@ -73,6 +79,7 @@ export function StepLayout({
           style={[
             styles.mark,
             {
+              paddingTop: markTop ?? 0,
               paddingBottom:
                 markGap ??
                 (centered ? onboardingMetrics.centredTitleGap : onboardingMetrics.welcomeMarkBelow),
@@ -148,7 +155,8 @@ export function StepLayout({
           contentContainerStyle={[
             styles.content,
             bar ? styles.contentBelowBar : styles.contentWithoutBar,
-            centered ? styles.contentCentered : undefined,
+            centered && anchor === 'middle' ? styles.contentCentered : undefined,
+            centered ? styles.contentCenteredItems : undefined,
           ]}
         >
           {pieces}
@@ -183,7 +191,8 @@ const styles = StyleSheet.create({
   },
   contentBelowBar: { paddingTop: onboardingMetrics.contentBelowBar },
   contentWithoutBar: { paddingTop: onboardingMetrics.contentWithoutBar },
-  contentCentered: { alignItems: 'center', justifyContent: 'center', paddingTop: 0 },
+  contentCentered: { justifyContent: 'center', paddingTop: 0 },
+  contentCenteredItems: { alignItems: 'center' },
   centerText: { textAlign: 'center' },
   mark: { alignItems: 'center', alignSelf: 'center' },
   children: { alignSelf: 'stretch', gap: theme.space['2.5'] },
