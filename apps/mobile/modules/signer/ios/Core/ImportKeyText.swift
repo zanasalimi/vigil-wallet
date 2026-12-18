@@ -23,6 +23,17 @@ enum ImportKeyText {
     return Data(key)
   }
 
+  /// Whether `typed` already holds a character no key can have, so the window can say so while it is typed. A key that
+  /// is merely short or long is incomplete, not malformed.
+  static func hasNonHex(_ typed: Data) -> Bool {
+    var bytes = [UInt8](typed)
+    defer { for index in bytes.indices { bytes[index] = 0 } }
+    while let first = bytes.first, isSpace(first) { bytes.removeFirst() }
+    while let last = bytes.last, isSpace(last) { bytes.removeLast() }
+    if bytes.count >= 2, bytes[0] == 0x30, bytes[1] == 0x78 || bytes[1] == 0x58 { bytes.removeFirst(2) }
+    return bytes.contains { digit($0) == nil }
+  }
+
   private static func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x0a || byte == 0x0d || byte == 0x09 }
 
   private static func digit(_ byte: UInt8) -> UInt8? {

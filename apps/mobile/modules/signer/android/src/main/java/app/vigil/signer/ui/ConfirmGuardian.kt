@@ -13,13 +13,12 @@ import kotlinx.coroutines.channels.Channel
 
 internal enum class GuardianEvent { Confirm, Decline }
 
-/** The same window asks three questions about an address: a guardian, the main phone, a vault to forget or remove, or the wallet a typed key opens. */
+/** The same window asks three questions about an address: a guardian, the main phone, a vault to forget or remove. */
 internal enum class GuardianWords(val title: String, val body: String, val confirm: String, val decline: String) {
   Guardian(Copy.GUARDIAN_TITLE, Copy.GUARDIAN_BODY, Copy.GUARDIAN_CONFIRM, Copy.GUARDIAN_DECLINE),
   Owner(Copy.OWNER_TITLE, Copy.OWNER_BODY, Copy.OWNER_CONFIRM, Copy.GUARDIAN_DECLINE),
   Forget(Copy.FORGET_TITLE, Copy.FORGET_BODY, Copy.FORGET_CONFIRM, Copy.FORGET_DECLINE),
   Remove(Copy.REMOVE_TITLE, Copy.REMOVE_BODY, Copy.REMOVE_CONFIRM, Copy.FORGET_DECLINE),
-  Import(Copy.IMPORT_CONFIRM_TITLE, Copy.IMPORT_CONFIRM_BODY, Copy.IMPORT_CONFIRM, Copy.IMPORT_DECLINE),
 }
 
 /**

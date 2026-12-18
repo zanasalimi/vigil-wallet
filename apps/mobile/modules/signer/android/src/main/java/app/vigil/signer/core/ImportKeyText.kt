@@ -26,6 +26,20 @@ object ImportKeyText {
     return key
   }
 
+  /**
+   * Whether [typed] already holds a character no key can have, so the window can say so while it is typed.
+   * A key that is merely short or long is incomplete, not malformed.
+   */
+  fun hasNonHex(typed: ByteArray): Boolean {
+    var start = 0
+    var end = typed.size
+    while (start < end && isSpace(typed[start])) start++
+    while (end > start && isSpace(typed[end - 1])) end--
+    if (end - start >= 2 && typed[start] == ZERO && (typed[start + 1] == LOWER_X || typed[start + 1] == UPPER_X)) start += 2
+    for (index in start until end) if (digit(typed[index]) < 0) return true
+    return false
+  }
+
   private fun isSpace(byte: Byte): Boolean = byte == SPACE || byte == NEWLINE || byte == RETURN || byte == TAB
 
   private fun digit(byte: Byte): Int =

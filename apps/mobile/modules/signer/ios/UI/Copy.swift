@@ -82,6 +82,14 @@ enum Copy {
   static let importKeyTitle = "Enter the private key"
   static let importKeyBody = "64 characters, 0 to 9 and a to f, with or without 0x."
   static let importKeyLabel = "Private key"
+  static let importKeyChip = "Screenshots blocked"
+  static let importKeyPaste = "Paste"
+  static let importKeyPasteNote = "The clipboard is cleared after pasting"
+  static let importKeyShow = "Show key"
+  static let importKeyHide = "Hide key"
+  static let importKeyInvalid = "That isn't a valid private key. It should be 64 characters, 0 to 9 and a to f."
+  static let importKeyBusy = "Importing..."
+  static let importKeyHeld = "That key is already in Vigil."
 
   static let passwordGuardianWordsTitle = "Enter your password to see your guardian words"
 
@@ -190,9 +198,7 @@ enum Copy {
 
   static let passwordImportKeyTitle = "Enter your password to add a key"
   static let importConfirmTitle = "This is the wallet it would add"
-  static let importConfirmBody = "Check it is the one you expect. Vigil keeps the key on this phone only."
   static let importConfirm = "Import"
-  static let importDecline = "Cancel"
 
   static let forgetTitle = "Forget this vault?"
   static let forgetBody = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."

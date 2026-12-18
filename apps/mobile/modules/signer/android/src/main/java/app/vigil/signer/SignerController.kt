@@ -124,6 +124,8 @@ import app.vigil.signer.ui.SeedCheck
 import app.vigil.signer.ui.SeedEvent
 import app.vigil.signer.ui.CompareEvent
 import app.vigil.signer.ui.ConfirmGuardian
+import app.vigil.signer.ui.ImportKeyEvent
+import app.vigil.signer.ui.ImportKeyWindow
 import app.vigil.signer.ui.GuardianWords
 import app.vigil.signer.ui.GuardianEvent
 import app.vigil.signer.ui.PairCompare
@@ -1671,25 +1673,27 @@ class SignerController(
       // Adding a key is a sensitive act, so the password is asked before the key window opens.
       val slot = session?.slot() ?: return@withLock ImportBegin.Refused("locked")
       if (!askCurrentPassword(slot, Copy.PASSWORD_IMPORT_KEY_TITLE)) return@withLock ImportBegin.Refused("cancelled")
-      var result: ImportBegin = ImportBegin.Refused("cancelled")
       try {
-        askPassword(SecretWindowSpec(Copy.IMPORT_KEY_TITLE, Copy.IMPORT_KEY_BODY, Copy.IMPORT_KEY_LABEL, SecretPurpose.ImportKey, SubmitLabel.Continue, SecretEncoding.Ascii)) { typed ->
-          result = importPreview(typed)
-          SecretOutcome.Done
-        }
+        askKey()
       } finally {
         onMain { ClipboardWipe.run(context) }
       }
-      result
     }
 
-  private suspend fun importPreview(typed: ByteArray): ImportBegin {
-    val key = ImportKeyText.parse(typed) ?: return ImportBegin.Refused("invalid")
-    val address = try {
-      withContext(Dispatchers.Default) { wallets.previewImport(key) }
+  private sealed interface KeyCheck {
+    /** The key bytes belong to the caller, who wipes them. */
+    class Valid(val key: ByteArray, val address: String) : KeyCheck
+
+    class Refused(val status: String) : KeyCheck
+  }
+
+  private suspend fun checkKey(typed: ByteArray): KeyCheck {
+    val key = ImportKeyText.parse(typed) ?: return KeyCheck.Refused("invalid")
+    return try {
+      KeyCheck.Valid(key, withContext(Dispatchers.Default) { wallets.previewImport(key) })
     } catch (failure: WalletFailure) {
       key.wipe()
-      return ImportBegin.Refused(
+      KeyCheck.Refused(
         when (failure.code) {
           WalletFailureCode.InvalidKey -> "invalid"
           WalletFailureCode.KeyHeld -> "key_held"
@@ -1700,15 +1704,66 @@ class SignerController(
         },
       )
     }
-    // The address is shown in a window the app cannot answer, so what is imported is what the user saw.
-    if (!askAboutAddress(address, GuardianWords.Import)) {
-      key.wipe()
-      return ImportBegin.Refused("cancelled")
+  }
+
+  /**
+   * The key window. The wallet a key opens is worked out while it is typed and shown inside the same
+   * window, and the Import press is only accepted for that same wallet, so what is imported is what was read.
+   */
+  private suspend fun askKey(): ImportBegin {
+    val window = onMain { ImportKeyWindow(requireActivity(), this@SignerController).also { it.show() } }
+    val unregister = register { window.events.trySend(ImportKeyEvent.Cancel) }
+    var shown: String? = null
+    try {
+      while (true) {
+        when (val event = window.events.receive()) {
+          ImportKeyEvent.Cancel -> return ImportBegin.Refused("cancelled")
+          is ImportKeyEvent.Typed -> {
+            val check = withWiped(event.text) { checkKey(it) }
+            when (check) {
+              is KeyCheck.Valid -> {
+                check.key.wipe()
+                shown = check.address
+                onMain { window.showWallet(event.generation, check.address) }
+              }
+              is KeyCheck.Refused -> when (check.status) {
+                "invalid" -> Unit
+                "key_held" -> onMain { window.showRefusal(event.generation, Copy.IMPORT_KEY_HELD) }
+                else -> return ImportBegin.Refused(check.status)
+              }
+            }
+          }
+          is ImportKeyEvent.Submit -> {
+            val check = withWiped(event.text) { checkKey(it) }
+            when (check) {
+              is KeyCheck.Refused -> return ImportBegin.Refused(check.status)
+              is KeyCheck.Valid -> {
+                if (check.address != shown) {
+                  check.key.wipe()
+                  onMain { window.reset() }
+                  continue
+                }
+                val handle = Encoding.toHex(ByteArray(HANDLE_BYTES).also(random::nextBytes))
+                importHold.put(ImportHold(handle, check.key, check.address))
+                screenTimer.postDelayed(importExpiry, IMPORT_HOLD_MILLIS)
+                return ImportBegin.Ready(handle, check.address)
+              }
+            }
+          }
+        }
+      }
+    } finally {
+      unregister()
+      // Whatever was typed and not yet read is wiped with the window.
+      while (true) {
+        when (val left = window.events.tryReceive().getOrNull() ?: break) {
+          is ImportKeyEvent.Typed -> left.text.wipe()
+          is ImportKeyEvent.Submit -> left.text.wipe()
+          ImportKeyEvent.Cancel -> Unit
+        }
+      }
+      onMain { window.dismiss() }
     }
-    val handle = Encoding.toHex(ByteArray(HANDLE_BYTES).also(random::nextBytes))
-    importHold.put(ImportHold(handle, key, address))
-    screenTimer.postDelayed(importExpiry, IMPORT_HOLD_MILLIS)
-    return ImportBegin.Ready(handle, address)
   }
 
   /** Stores the held key as a wallet named [name]. A name the core refuses keeps the key for another try. */

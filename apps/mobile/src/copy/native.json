@@ -97,6 +97,14 @@
   "import_key.title": "Enter the private key",
   "import_key.body": "64 characters, 0 to 9 and a to f, with or without 0x.",
   "import_key.label": "Private key",
+  "import_key.chip": "Screenshots blocked",
+  "import_key.paste": "Paste",
+  "import_key.paste_note": "The clipboard is cleared after pasting",
+  "import_key.show": "Show key",
+  "import_key.hide": "Hide key",
+  "import_key.invalid": "That isn't a valid private key. It should be 64 characters, 0 to 9 and a to f.",
+  "import_key.busy": "Importing...",
+  "import_key.held": "That key is already in Vigil.",
   "password.guardian_words_title": "Enter your password to see your guardian words",
   "duress.second_title": "Second password",
   "duress.second_body": "A second password opens a different wallet on this phone.",
@@ -388,20 +396,10 @@
     "kotlin": "IMPORT_CONFIRM_TITLE",
     "swift": "importConfirmTitle"
   },
-  "import_key.confirm_body": {
-    "text": "Check it is the one you expect. Vigil keeps the key on this phone only.",
-    "kotlin": "IMPORT_CONFIRM_BODY",
-    "swift": "importConfirmBody"
-  },
   "import_key.confirm": {
     "text": "Import",
     "kotlin": "IMPORT_CONFIRM",
     "swift": "importConfirm"
-  },
-  "import_key.confirm_decline": {
-    "text": "Cancel",
-    "kotlin": "IMPORT_DECLINE",
-    "swift": "importDecline"
   },
   "vault.forget_title": {
     "text": "Forget this vault?",

@@ -1540,54 +1540,87 @@ final class SignerController: SecretHost, PhraseHost {
     }
     // Adding a key is a sensitive act, so the password is asked before the key window opens.
     guard await askCurrentPassword(Copy.passwordImportKeyTitle) else { return ("cancelled", nil, nil) }
-    var outcome: (status: String, handle: String?, address: String?) = ("cancelled", nil, nil)
-    let spec = SecretWindowSpec(
-      title: Copy.importKeyTitle, body: Copy.importKeyBody, label: Copy.importKeyLabel, purpose: .importKey,
-      encoding: .ascii)
-    _ = await askSecret(spec, counted: false) { [self] typed in
-      outcome = await importPreview(typed)
-      return .accepted
+    let shown = ShownWallet()
+    let outcome = await presenter.run(cancelValue: ImportKeyOutcome.cancelled) { [self] finish in
+      ImportKeyView(
+        rules: self,
+        preview: { [self] typed in
+          switch checkKey(typed) {
+          case .valid(var key, let address):
+            wipe(&key)
+            shown.address = address
+            return .wallet(address)
+          case let .refused(status):
+            switch status {
+            case "invalid": return .incomplete
+            case "key_held": return .refusal(Copy.importKeyHeld)
+            default: return .end(status)
+            }
+          }
+        },
+        submit: { [self] typed in holdKey(typed, shown: shown) },
+        finish: finish)
     }
     UIPasteboard.general.items = []
-    return outcome
+    return (outcome.status, outcome.handle, outcome.address)
   }
 
-  private func importPreview(_ typed: Data) async -> (status: String, handle: String?, address: String?) {
-    guard var key = ImportKeyText.parse(typed) else { return ("invalid", nil, nil) }
-    let address: String
+  /// The address the key window last showed, so the Import press is only taken for that wallet.
+  private final class ShownWallet {
+    var address: String?
+  }
+
+  private enum KeyCheck {
+    /// The key bytes belong to the caller, who wipes them.
+    case valid(key: Data, address: String)
+    case refused(String)
+  }
+
+  private func checkKey(_ typed: Data) -> KeyCheck {
+    guard var key = ImportKeyText.parse(typed) else { return .refused("invalid") }
     do {
-      address = try wallets().previewImport(key)
+      let address = try wallets().previewImport(key)
+      return .valid(key: key, address: address)
     } catch let failure as WalletFailure {
       wipe(&key)
       switch failure.code {
-      case .invalidKey: return ("invalid", nil, nil)
-      case .keyHeld: return ("key_held", nil, nil)
-      case .watchExists: return ("watch_exists", nil, nil)
-      case .full: return ("full", nil, nil)
-      case .locked: return ("locked", nil, nil)
-      default: return ("failed", nil, nil)
+      case .invalidKey: return .refused("invalid")
+      case .keyHeld: return .refused("key_held")
+      case .watchExists: return .refused("watch_exists")
+      case .full: return .refused("full")
+      case .locked: return .refused("locked")
+      default: return .refused("failed")
       }
     } catch {
       wipe(&key)
-      return ("failed", nil, nil)
+      return .refused("failed")
     }
-    // The address is shown in a window the app cannot answer, so what is imported is what the user saw.
-    guard await askAbout(address, .importKey) else {
-      wipe(&key)
-      return ("cancelled", nil, nil)
+  }
+
+  /// Keeps the key for `importKeyCommit` when the Import press is for the wallet the window showed; nil when it is not,
+  /// so the window starts over.
+  private func holdKey(_ typed: Data, shown: ShownWallet) -> ImportKeyOutcome? {
+    switch checkKey(typed) {
+    case let .refused(status):
+      return ImportKeyOutcome(status: status)
+    case .valid(var key, let address):
+      guard address == shown.address else {
+        wipe(&key)
+        return nil
+      }
+      var random = [UInt8](repeating: 0, count: 16)
+      guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else {
+        wipe(&key)
+        return ImportKeyOutcome(status: "failed")
+      }
+      let handle = random.map { String(format: "%02x", $0) }.joined()
+      importHold = ImportHold(handle: handle, key: key, address: address)
+      importExpiry = Task { [weak self] in
+        try? await Task.sleep(nanoseconds: Self.importHoldSeconds * 1_000_000_000)
+        if !Task.isCancelled { self?.discardImport() }
+      }
+      return ImportKeyOutcome(status: "ready", handle: handle, address: address)
     }
-    var random = [UInt8](repeating: 0, count: 16)
-    guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else {
-      wipe(&key)
-      return ("failed", nil, nil)
-    }
-    let handle = random.map { String(format: "%02x", $0) }.joined()
-    importHold = ImportHold(handle: handle, key: key, address: address)
-    importExpiry = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: Self.importHoldSeconds * 1_000_000_000)
-      if !Task.isCancelled { self?.discardImport() }
-    }
-    return ("ready", handle, address)
   }
 
   /// Stores the held key as a wallet named `name`; nil when the handle is not the held one. A name the core refuses

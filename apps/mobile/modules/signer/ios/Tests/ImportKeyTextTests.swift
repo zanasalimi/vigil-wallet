@@ -36,4 +36,19 @@ final class ImportKeyTextTests: XCTestCase {
     XCTAssertNil(parse("0x0x" + digits))
     XCTAssertNil(parse(String(digits.prefix(31)) + " " + String(digits.dropFirst(32))))
   }
+
+  private func malformed(_ text: String) -> Bool { ImportKeyText.hasNonHex(Data(text.utf8)) }
+
+  func testACharacterThatCanNeverBePartOfAKeyIsCalledOutWhileTyping() {
+    XCTAssertTrue(malformed("zzz"))
+    XCTAssertTrue(malformed("0x12g4"))
+    XCTAssertTrue(malformed(String(digits.prefix(10)) + "-" + String(digits.dropFirst(11))))
+  }
+
+  func testAShortOrUnfinishedKeyIsNotMalformedOnlyIncomplete() {
+    XCTAssertFalse(malformed(""))
+    XCTAssertFalse(malformed("0x"))
+    XCTAssertFalse(malformed("0x12ab"))
+    XCTAssertFalse(malformed("  " + digits + "\r\n"))
+  }
 }

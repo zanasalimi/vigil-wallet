@@ -73,6 +73,14 @@ internal object Copy {
   const val IMPORT_KEY_TITLE = "Enter the private key"
   const val IMPORT_KEY_BODY = "64 characters, 0 to 9 and a to f, with or without 0x."
   const val IMPORT_KEY_LABEL = "Private key"
+  const val IMPORT_KEY_CHIP = "Screenshots blocked"
+  const val IMPORT_KEY_PASTE = "Paste"
+  const val IMPORT_KEY_PASTE_NOTE = "The clipboard is cleared after pasting"
+  const val IMPORT_KEY_SHOW = "Show key"
+  const val IMPORT_KEY_HIDE = "Hide key"
+  const val IMPORT_KEY_INVALID = "That isn't a valid private key. It should be 64 characters, 0 to 9 and a to f."
+  const val IMPORT_KEY_BUSY = "Importing..."
+  const val IMPORT_KEY_HELD = "That key is already in Vigil."
 
   const val PASSWORD_GUARDIAN_WORDS_TITLE = "Enter your password to see your guardian words"
 
@@ -165,9 +173,7 @@ internal object Copy {
 
   const val PASSWORD_IMPORT_KEY_TITLE = "Enter your password to add a key"
   const val IMPORT_CONFIRM_TITLE = "This is the wallet it would add"
-  const val IMPORT_CONFIRM_BODY = "Check it is the one you expect. Vigil keeps the key on this phone only."
   const val IMPORT_CONFIRM = "Import"
-  const val IMPORT_DECLINE = "Cancel"
 
   const val FORGET_TITLE = "Forget this vault?"
   const val FORGET_BODY = "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first."

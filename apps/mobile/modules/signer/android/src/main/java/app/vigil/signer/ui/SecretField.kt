@@ -117,6 +117,8 @@ internal class SecretField(
     current.fill(0)
     next.fill(0)
   },
+  /** A key field reports every change to its text, as bytes the receiver owns and wipes, so a window can check it as it is typed. */
+  private val onKeyTyped: (ByteArray) -> Unit = { it.fill(0) },
 ) : LinearLayout(context) {
   private val keyboardWarning = keyboardWarning()
   private val current = if (askCurrent) Entry(Copy.PASSWORD_CURRENT, last = false) else null
@@ -136,7 +138,8 @@ internal class SecretField(
   private val go: View? = submitLabel?.takeIf { inline }?.let { goButton(submitText) }
   private var state: FieldState = FieldState.Idle
   private var empty = true
-  private var ready = !repeat
+  // A key waits for the window to say it checks out; a password is ready as soon as it is typed.
+  private var ready = !repeat && purpose != SecretPurpose.ImportKey
   private var acceptable = false
   private var spokenStrength: PasswordStrength? = null
   private var clearing = false
@@ -186,6 +189,18 @@ internal class SecretField(
     val target = (current ?: first).field
     target.requestFocus()
     context.getSystemService(InputMethodManager::class.java)?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+  }
+
+  /** For a window that draws its own submit button: lets the button's press through once the typed key checks out. */
+  fun setSubmitReady(value: Boolean) = setReady(value)
+
+  fun submit() = submitNow()
+
+  /** Puts pasted text at the cursor, as the system paste does, without the text passing anywhere else. */
+  fun insert(text: CharSequence) {
+    val editable = first.field.text ?: return
+    val at = first.field.selectionEnd.coerceIn(0, editable.length)
+    editable.insert(at, text)
   }
 
   fun setLabel(text: String) {
@@ -324,6 +339,8 @@ internal class SecretField(
     private var shown = false
     private val eyeGlyph = GlyphView(context, Glyph.Eye, Palette.textTertiary, Sizes.ICON_FIELD)
     private val eye = FrameLayout(context)
+    private val showWord = if (purpose == SecretPurpose.ImportKey) Copy.IMPORT_KEY_SHOW else Copy.PASSWORD_SHOW
+    private val hideWord = if (purpose == SecretPurpose.ImportKey) Copy.IMPORT_KEY_HIDE else Copy.PASSWORD_HIDE
 
     init {
       field.apply {
@@ -378,6 +395,7 @@ internal class SecretField(
             // The lock screen's eyes follow the length, natively; the characters stay in this field.
             if (this@Entry === first && purpose == SecretPurpose.Unlock && !clearing) unlockGaze.typed(s?.length ?: 0)
             if (this@Entry === first && onScore != null) reportScore(s)
+            if (this@Entry === first && purpose == SecretPurpose.ImportKey && s != null) readOut(s)?.let(onKeyTyped)
             if (purpose.choosesPassword) {
               removeCallbacks(checkRules)
               postDelayed(checkRules, RULES_DELAY_MILLIS)
@@ -388,7 +406,7 @@ internal class SecretField(
       eye.apply {
         isClickable = true
         isFocusable = true
-        contentDescription = Copy.PASSWORD_SHOW
+        contentDescription = showWord
         asButton()
         setOnClickListener {
           setShown(!shown)
@@ -408,7 +426,7 @@ internal class SecretField(
           context.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
         }
         setPadding(context.dp(Space.S5), 0, context.dp(Space.S1), 0)
-        addView(GlyphView(context, Glyph.Lock, Palette.textTertiary, Sizes.ICON_FIELD))
+        addView(GlyphView(context, if (purpose == SecretPurpose.ImportKey) Glyph.Key else Glyph.Lock, Palette.textTertiary, Sizes.ICON_FIELD))
         addView(field, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = context.dp(Space.S2_5) })
         addView(eye, LayoutParams(context.dp(Sizes.TOUCH_MIN), context.dp(Sizes.TOUCH_MIN)).apply { marginStart = context.dp(Space.S2_5) })
       }
@@ -421,7 +439,7 @@ internal class SecretField(
       field.transformationMethod = if (show) null else PasswordTransformationMethod.getInstance()
       if (selection >= 0) field.setSelection(selection.coerceAtMost(field.length()))
       eyeGlyph.glyph = if (show) Glyph.EyeOff else Glyph.Eye
-      eye.contentDescription = if (show) Copy.PASSWORD_HIDE else Copy.PASSWORD_SHOW
+      eye.contentDescription = if (show) hideWord else showWord
     }
 
     // Raised while focused, red with a ring after a miss; the ring sits inside the pill so nothing grows.

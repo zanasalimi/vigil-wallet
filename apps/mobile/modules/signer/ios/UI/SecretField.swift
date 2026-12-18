@@ -47,6 +47,10 @@ final class SecretFieldModel: ObservableObject {
   /// Called after every edit with how many characters there are now, for what is drawn beside the
   /// field. It is native only: the characters are not passed and nothing reaches JavaScript.
   var onLengthChanged: (Int) -> Void = { _ in }
+  /// A key field reports its text after every edit so the window can check it as it is typed. Native only.
+  var onKeyTyped: (String) -> Void = { _ in }
+  /// A window with its own submit button holds the return key back until what was typed checks out.
+  var submitGate: () -> Bool = { true }
 
   let purpose: SecretPurpose
   @Published private(set) var label: String
@@ -63,6 +67,8 @@ final class SecretFieldModel: ObservableObject {
   var readInput: () -> String = { "" }
   var clearInput: () -> Void = {}
   var focusInput: () -> Void = {}
+  /// Puts text at the cursor, as a paste does, through the same checks as typing.
+  var insertInput: (String) -> Void = { _ in }
 
   private var ruleTask: Task<Void, Never>?
   private var revealTask: Task<Void, Never>?
@@ -106,6 +112,7 @@ final class SecretFieldModel: ObservableObject {
     onTextChanged()
     onLengthChanged(text.count)
     onScore?(BackupMeter.score(text))
+    if purpose == .importKey { onKeyTyped(text) }
     guard purpose.choosesPassword else { return }
     ruleTask?.cancel()
     ruleTask = Task { [weak self] in
@@ -212,7 +219,7 @@ final class SecretFieldModel: ObservableObject {
   /// Takes the text once. The field is cleared before the owner sees the bytes, and the bytes are
   /// wiped here once the owner has answered; an owner that keeps them keeps its own copy.
   func submit(_ text: String) {
-    guard acceptsInput, !text.isEmpty else { return }
+    guard acceptsInput, !text.isEmpty, submitGate() else { return }
     clearInput()
     setEmpty(true)
     ruleTask?.cancel()
@@ -388,6 +395,7 @@ struct SecretInput: UIViewRepresentable {
       guard let field, let model, model.acceptsInput, !model.revealed else { return }
       field.becomeFirstResponder()
     }
+    model.insertInput = { [weak field] text in field?.insertText(text) }
     if autoFocus { DispatchQueue.main.async { model.focusInput() } }
     return field
   }
@@ -552,8 +560,12 @@ private struct SecretPill: View {
 
   var body: some View {
     HStack(spacing: Space.s2_5) {
-      Image(systemName: "lock").font(.system(size: Size.iconField, weight: .light))
-        .foregroundColor(Palette.textTertiary).accessibilityHidden(true)
+      if model.purpose == .importKey {
+        GlyphView(glyph: .key, color: Palette.textTertiary, size: Size.iconField)
+      } else {
+        Image(systemName: "lock").font(.system(size: Size.iconField, weight: .light))
+          .foregroundColor(Palette.textTertiary).accessibilityHidden(true)
+      }
       SecretInput(model: model, autoFocus: autoFocus)
       Button { model.toggleReveal() } label: {
         Image(systemName: model.revealed ? "eye.slash" : "eye")
@@ -561,7 +573,7 @@ private struct SecretPill: View {
           .frame(width: Size.touchMin, height: Size.touchMin)
       }
       .foregroundColor(Palette.textTertiary)
-      .accessibilityLabel(model.revealed ? Copy.passwordHide : Copy.passwordShow)
+      .accessibilityLabel(model.purpose == .importKey ? importEyeLabel : (model.revealed ? Copy.passwordHide : Copy.passwordShow))
     }
     .padding(.leading, Space.s5)
     .padding(.trailing, Space.s1)
@@ -574,6 +586,8 @@ private struct SecretPill: View {
     .animation(reduceMotion ? nil : Motion.shakePin, value: model.shakes)
     .opacity(model.acceptsInput || inline ? 1 : Size.disabledOpacity)
   }
+
+  private var importEyeLabel: String { model.revealed ? Copy.importKeyHide : Copy.importKeyShow }
 
   // Raised while focused, red after a miss; the ring is inside the pill so nothing grows.
   private var fill: Color {

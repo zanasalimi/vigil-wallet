@@ -215,17 +215,21 @@ struct IconButton: View {
 struct Badge: View {
   let label: String
   let glyph: Glyph
+  /// The kit's small chip, for a note beside a heading, instead of the tall one.
+  var compact = false
 
   private static let height: CGFloat = 34
+  private static let compactHeight: CGFloat = 26
+  private static let compactIcon: CGFloat = 14
   private static let gap = Space.s1_5
 
   var body: some View {
     HStack(spacing: Self.gap) {
-      GlyphView(glyph: glyph, color: Palette.textSecondary, size: Size.iconSm)
+      GlyphView(glyph: glyph, color: Palette.textSecondary, size: compact ? Self.compactIcon : Size.iconSm)
       Text(label).kit(KitType.badge).foregroundColor(Palette.textSecondary)
     }
-    .padding(.horizontal, Space.s3_5)
-    .frame(minHeight: Self.height)
+    .padding(.horizontal, compact ? Space.s2_5 : Space.s3_5)
+    .frame(minHeight: compact ? Self.compactHeight : Self.height)
     .background(Capsule().fill(Palette.surface2))
   }
 }
