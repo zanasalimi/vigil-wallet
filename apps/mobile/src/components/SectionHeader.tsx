@@ -14,7 +14,7 @@ export function SectionHeader({ title, testID }: SectionHeaderProps) {
     <AppText
       variant="footnote"
       weight="600"
-      color="secondary"
+      color="tertiary"
       accessibilityRole="header"
       style={styles.header}
       {...(testID === undefined ? {} : { testID })}
@@ -28,6 +28,7 @@ const styles = StyleSheet.create({
   header: {
     paddingBottom: theme.space['2'],
     paddingHorizontal: theme.space['1'],
-    paddingTop: theme.space['4'],
+    // The kit sets a section label 24 below the group above and 8 over its own.
+    paddingTop: theme.space['6'],
   },
 });
