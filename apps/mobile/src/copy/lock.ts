@@ -12,13 +12,10 @@ export const lockCopy = {
   checking: 'Checking your password...',
   checkingStuck: 'Checking is taking longer than usual.',
   tryAgain: 'Try again',
-  wrong: "That password isn't right.",
+  wrong: 'Wrong password',
   failed: "Couldn't check that. Try again.",
-  triesLeft: (count: number) => `${String(count)} tries left before a short wait.`,
-  lockedOutTitle: 'Too many tries',
-  lockedOut: (time: string) => `Try again in ${time}.`,
-  reauth:
-    'Vigil asks for your password every 3 days, after your phone restarts, and before sensitive actions.',
+  triesLeft: (count: number) => `${String(count)} ${count === 1 ? 'try' : 'tries'} before a pause`,
+  lockedOut: (time: string) => `Too many tries � wait ${time}`,
   connectionNotice: 'Opening a connection request after you unlock.',
   deviceNotice: 'This phone may be modified.',
   deviceDetails: 'Details',
@@ -32,24 +29,43 @@ export const lockCopy = {
       generic: 'Use biometrics',
     })[kind],
   guardianLabel: "Vigil's guardian",
-  changed: {
-    title: 'Biometrics changed',
-    body: "For your safety, biometric unlock is off until you confirm it's you. Use your password, then turn it back on in Settings.",
-    action: 'Use password',
-    afterUnlock: 'Biometric unlock is off. Turn it on in Settings.',
+  changedNote: (kind: BiometricKind) =>
+    ({
+      'face-id': 'Face ID changed on this phone. Use your password, then turn Face ID on again.',
+      'touch-id': 'Touch ID changed on this phone. Use your password, then turn Touch ID on again.',
+      fingerprint:
+        'Fingerprints changed on this phone. Use your password, then turn fingerprint unlock on again.',
+      face: 'Face unlock changed on this phone. Use your password, then turn face unlock on again.',
+      generic:
+        'Biometrics changed on this phone. Use your password, then turn biometric unlock on again.',
+    })[kind],
+  again: {
+    title: (kind: BiometricKind) =>
+      ({
+        'face-id': 'Turn Face ID on again?',
+        'touch-id': 'Turn Touch ID on again?',
+        fingerprint: 'Turn fingerprint unlock on again?',
+        face: 'Turn face unlock on again?',
+        generic: 'Turn biometric unlock on again?',
+      })[kind],
+    body: (kind: BiometricKind) =>
+      `It uses the ${{ 'face-id': 'faces', 'touch-id': 'fingerprints', fingerprint: 'fingerprints', face: 'faces', generic: 'biometrics' }[kind]} saved on this phone right now.`,
+    notNow: 'Not now',
+    turnOn: 'Turn on',
+    turnedOn: 'Turned on',
   },
   forgotSheet: {
     title: 'Forgot your password?',
-    body: "Vigil can't reset your password, and nobody else can. You can erase Vigil on this phone and restore your wallet from your recovery phrase or backup file.",
-    bannerTitle: 'Do you have your recovery phrase or backup file?',
-    bannerBody: 'Without one, erasing means this wallet is lost for good.',
-    checkbox: 'I understand I can only restore with my recovery phrase or backup file',
-    checkboxRequired: 'Tick the box to continue.',
-    hold: 'Hold to erase and restore',
-    holdVerb: 'erase',
-    back: 'Try my password again',
-    erasing: 'Erasing Vigil...',
-    erasingStuck: 'Erasing is taking longer than usual. It will finish, even if it takes a while.',
+    body: 'Nobody can reset it, including us. You can erase Vigil from this phone and restore it with your backup file or your 12 words.',
+    keepTryingNote:
+      "If you have neither, keep trying. After a few misses there's a short wait, but Vigil never erases on its own.",
+    keepTrying: 'Keep trying',
+    erase: 'Erase and restore',
+    dialogTitle: 'Erase Vigil from this phone?',
+    dialogBody:
+      'Only your 12 words or your backup file can bring it back. Without them, the money in it is lost.',
+    dialogConfirm: 'Erase',
+    dialogCancel: 'Cancel',
     failed: "Couldn't erase Vigil. Close the app, open it again and try once more.",
   },
   noScreenLock: {

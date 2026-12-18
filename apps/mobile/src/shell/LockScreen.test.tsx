@@ -119,13 +119,13 @@ describe('S02 lock, biometric kind', () => {
 });
 
 describe('S02 lock, password required', () => {
-  it('hides the biometric button and keeps the prompt, with the longer line as a note under the title', async () => {
+  it('hides the biometric button and keeps the prompt, with no extra line about why', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
     vault.passwordNeeded = true;
     await setup(vault);
     expect(screen.queryByTestId('lock-biometric')).toBeNull();
     expect(screen.getByTestId('lock-message')).toHaveTextContent(lockCopy.prompt);
-    expect(screen.getByTestId('lock-reauth')).toHaveTextContent(lockCopy.reauth);
+    expect(screen.queryByTestId('lock-reauth')).toBeNull();
     expect(vault.calls).not.toContain('unlock');
   });
 });
@@ -166,13 +166,10 @@ describe('S02 lock, error', () => {
     expectFace('warn');
   });
 
-  it('draws the status line in the danger colour after a wrong password, and not before', async () => {
+  it('keeps the status line in the secondary colour, as the design does; the words say what went wrong', async () => {
     await setup();
-    expect(screen.getByTestId('lock-message')).not.toHaveStyle({
-      color: theme.color.status.danger,
-    });
     await answer({ outcome: 'wrong' });
-    expect(screen.getByTestId('lock-message')).toHaveStyle({ color: theme.color.status.danger });
+    expect(screen.getByTestId('lock-message')).toHaveStyle({ color: theme.color.text.secondary });
   });
 
   it('says the password is wrong and names no count at first', async () => {
@@ -185,20 +182,20 @@ describe('S02 lock, error', () => {
     const { vault } = await setup();
     vault.triesLeftValue = 2;
     await answer({ outcome: 'wrong' });
-    expect(screen.getByText(`${lockCopy.wrong} ${lockCopy.triesLeft(2)}`)).toBeOnTheScreen();
+    expect(screen.getByText(`${lockCopy.wrong} · ${lockCopy.triesLeft(2)}`)).toBeOnTheScreen();
   });
 
   it('counts a restart too: the signer, not the screen, knows the earlier misses', async () => {
     const { vault } = await setup();
     vault.triesLeftValue = 1;
     await answer({ outcome: 'wrong' });
-    expect(screen.getByText(`${lockCopy.wrong} ${lockCopy.triesLeft(1)}`)).toBeOnTheScreen();
+    expect(screen.getByText(`${lockCopy.wrong} · ${lockCopy.triesLeft(1)}`)).toBeOnTheScreen();
   });
 
   it('names no count while the signer has none to tell', async () => {
     await setup();
     await answer({ outcome: 'wrong' });
-    expect(screen.queryByText(/tries left/)).toBeNull();
+    expect(screen.queryByText(/before a pause/)).toBeNull();
   });
 
   it('fails closed on an unknown answer without claiming the password was wrong', async () => {
@@ -215,11 +212,12 @@ describe('S02 lock, lock-out', () => {
     await setup(vault);
     await answer({ outcome: 'locked_out', remainingMs: 65_000 });
     expect(screen.getByText(lockCopy.lockedOut('1:05'))).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.title)).toBeOnTheScreen();
     expect(screen.getByTestId('lock-biometric')).toBeDisabled();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(66_000);
     });
-    expect(screen.queryByText(/Try again in/)).toBeNull();
+    expect(screen.queryByText(/wait/)).toBeNull();
     expect(screen.getByTestId('lock-biometric')).toBeEnabled();
   });
 
@@ -257,17 +255,70 @@ describe('S02 lock, notices and S04 card', () => {
     expect(screen.getByText(lockCopy.connectionNotice)).toBeOnTheScreen();
   });
 
-  it('shows the biometrics changed card and removes the biometric button when the signer says so', async () => {
+  it('says why above the field, with no card, and removes the biometric button', async () => {
     const vault = fakeVault({ stores: { A: document, B: document } });
     vault.biometricsChangedFlag = true;
     await setup(vault);
-    expect(screen.getByTestId('lock-biometrics-changed')).toBeOnTheScreen();
+    expect(screen.getByTestId('lock-biometrics-changed')).toHaveTextContent(
+      lockCopy.changedNote('face-id'),
+    );
+    expect(screen.queryByTestId('lock-use-password')).toBeNull();
     expect(screen.queryByTestId('lock-biometric')).toBeNull();
   });
 
-  it('shows no card when the biometrics are as they were', async () => {
+  it('shows no note when the biometrics are as they were', async () => {
     await setup();
     expect(screen.queryByTestId('lock-biometrics-changed')).toBeNull();
+  });
+});
+
+describe('S04 turn biometrics on again', () => {
+  async function unlockAfterChange() {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.biometricsChangedFlag = true;
+    const parts = await setup(vault);
+    await answer({ outcome: 'unlocked', mustSetPassword: false });
+    return parts;
+  }
+
+  it('asks after the password unlock and holds the home screen until it is answered', async () => {
+    const { vault } = await unlockAfterChange();
+    expect(await screen.findByText(lockCopy.again.title('face-id'))).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.again.body('face-id'))).toBeOnTheScreen();
+    expect(vault.calls).not.toContain('openStore');
+  });
+
+  it('Not now opens the wallet without turning anything on', async () => {
+    const { vault } = await unlockAfterChange();
+    await fireEvent.press(await screen.findByTestId('again-not-now'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(400);
+    });
+    expect(vault.calls).toContain('openStore');
+    expect(vault.calls).not.toContain('enrolBiometrics');
+  });
+
+  it('Turn on enrols, says Turned on, then opens the wallet', async () => {
+    const { vault } = await unlockAfterChange();
+    await fireEvent.press(await screen.findByTestId('again-turn-on'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2500);
+    });
+    expect(vault.calls).toContain('enrolBiometrics');
+    expect(vault.calls).toContain('openStore');
+  });
+
+  it('opens the wallet anyway when the phone refuses, since the password already worked', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.biometricsChangedFlag = true;
+    vault.results.enrol = 'cancelled';
+    const { vault: used } = await setup(vault);
+    await answer({ outcome: 'unlocked', mustSetPassword: false });
+    await fireEvent.press(await screen.findByTestId('again-turn-on'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2500);
+    });
+    expect(used.calls).toContain('openStore');
   });
 });
 
@@ -289,25 +340,34 @@ describe('S03 forgot password', () => {
     return parts;
   }
 
-  it('warns about the recovery phrase and file, and keeps erase disabled until the box is ticked', async () => {
+  it('says nobody can reset it, that the fix is to keep trying, and shows no backup state', async () => {
     await openSheet();
-    expect(screen.getByText(lockCopy.forgotSheet.bannerTitle)).toBeOnTheScreen();
-    expect(screen.getByTestId('erase-hold')).toBeDisabled();
-    await fireEvent.press(screen.getByTestId('forgot-understood'));
-    expect(screen.getByTestId('erase-hold')).toBeEnabled();
+    expect(screen.getByText(lockCopy.forgotSheet.body)).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.forgotSheet.keepTrying)).toBeOnTheScreen();
+    expect(screen.getByTestId('forgot-erase')).toBeEnabled();
+    expect(screen.queryByTestId('forgot-understood')).toBeNull();
+    expect(screen.queryByTestId('erase-hold')).toBeNull();
   });
 
-  it('erases behind the device credential only after a full hold', async () => {
+  it('asks once more in a dialog and erases behind the device credential only on Erase', async () => {
     const { vault } = await openSheet();
-    await fireEvent.press(screen.getByTestId('forgot-understood'));
-    await fireEvent.press(screen.getByTestId('erase-hold'));
+    await fireEvent.press(screen.getByTestId('forgot-erase'));
+    expect(await screen.findByText(lockCopy.forgotSheet.dialogTitle)).toBeOnTheScreen();
+    expect(screen.getByText(lockCopy.forgotSheet.dialogBody)).toBeOnTheScreen();
     expect(vault.calls).not.toContain('erase:device');
-    await fireEvent(screen.getByTestId('erase-hold'), 'pressIn');
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(1300);
+      await jest.advanceTimersByTimeAsync(100);
     });
     expect(vault.calls).toContain('erase:device');
     expect(vault.calls).not.toContain('erase:password');
+  });
+
+  it('Cancel in the dialog erases nothing', async () => {
+    const { vault } = await openSheet();
+    await fireEvent.press(screen.getByTestId('forgot-erase'));
+    await fireEvent.press(await screen.findByTestId('dialog-cancel'));
+    expect(vault.calls.some((call) => call.startsWith('erase'))).toBe(false);
   });
 
   it('can be dismissed without erasing', async () => {

@@ -2,15 +2,10 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
-import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
-import { Checkbox } from '../components/Checkbox';
+import { Dialog } from '../components/Dialog';
 import { haptic } from '../components/haptics';
-import { HoldButton } from '../components/HoldButton';
-import { ProgressLine } from '../components/ProgressLine';
 import { Sheet } from '../components/Sheet';
-import { useSlowOp } from '../components/useSlowOp';
-import { componentCopy } from '../copy/components';
 import { lockCopy } from '../copy/lock';
 import { theme } from '../theme';
 import type { Shell } from './controller';
@@ -23,19 +18,17 @@ export interface ForgotSheetProps {
 
 /**
  * The way out for a forgotten password. It reads nothing before the unlock, so it is the same for
- * every phone and both wallets, and it always warns that a restore needs a recovery phrase or file.
+ * every phone and both wallets and never says whether a backup exists. The main action is to keep
+ * trying; erasing asks once more in a dialog, and the phone's own credential is checked inside it.
  */
 export function ForgotSheet({ visible, shell, onDismiss }: ForgotSheetProps) {
-  const [understood, setUnderstood] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [erasing, setErasing] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const slow = useSlowOp({ running: erasing, attempt });
 
   useEffect(() => {
-    if (visible) haptic('warning');
-    else {
-      setUnderstood(false);
+    if (!visible) {
+      setAsking(false);
       setFailed(false);
     }
   }, [visible]);
@@ -49,81 +42,71 @@ export function ForgotSheet({ visible, shell, onDismiss }: ForgotSheetProps) {
       setFailed(true);
     } finally {
       setErasing(false);
+      setAsking(false);
     }
   }
 
   const copy = lockCopy.forgotSheet;
   return (
-    <Sheet
-      visible={visible}
-      title={copy.title}
-      onDismiss={onDismiss}
-      mustDecide={erasing}
-      testID="forgot-sheet"
-      actions={
-        <>
-          <HoldButton
-            variant="destructive"
-            label={copy.hold}
-            verb={copy.holdVerb}
-            state={erasing ? 'loading' : understood ? 'default' : 'disabled'}
-            testID="erase-hold"
-            onConfirm={() => {
-              void erase();
-            }}
-          />
-          <Button label={copy.back} variant="ghost" testID="forgot-back" onPress={onDismiss} />
-        </>
-      }
-    >
-      <View style={styles.body}>
-        <AppText color="secondary">{copy.body}</AppText>
-        <Banner variant="danger" title={copy.bannerTitle} message={copy.bannerBody} />
-        <Checkbox
-          label={copy.checkbox}
-          checked={understood}
-          onChange={setUnderstood}
-          testID="forgot-understood"
-        />
-        {erasing ? (
-          <ProgressLine
-            phase={slow}
-            words={copy.erasing}
-            stuckWords={copy.erasingStuck}
-            actions={[
-              {
-                label: componentCopy.slowOp.keepWaiting,
-                onPress: () => {
-                  setAttempt((count) => count + 1);
-                },
-              },
-            ]}
-            testID="forgot-slow"
-          />
-        ) : null}
-        {failed ? (
-          <View style={styles.failed}>
-            <AppText color="secondary" testID="forgot-error">
-              {copy.failed}
-            </AppText>
+    <>
+      <Sheet
+        visible={visible}
+        title={copy.title}
+        onDismiss={onDismiss}
+        mustDecide={erasing}
+        testID="forgot-sheet"
+        actions={
+          <>
+            <Button label={copy.keepTrying} testID="forgot-back" onPress={onDismiss} />
             <Button
-              label={lockCopy.tryAgain}
-              variant="secondary"
-              size="sm"
-              width="auto"
-              testID="forgot-retry"
+              label={copy.erase}
+              variant="destructive-soft"
+              testID="forgot-erase"
               onPress={() => {
-                void erase();
+                haptic('warning');
+                setAsking(true);
               }}
             />
-          </View>
-        ) : null}
-      </View>
-    </Sheet>
+          </>
+        }
+      >
+        <View style={styles.body}>
+          <AppText variant="sub" color="secondary">
+            {copy.body}
+          </AppText>
+          <AppText variant="sub" color="secondary">
+            {copy.keepTryingNote}
+          </AppText>
+          {failed ? (
+            <AppText variant="sub" color="secondary" testID="forgot-error">
+              {copy.failed}
+            </AppText>
+          ) : null}
+        </View>
+      </Sheet>
+      <Dialog
+        visible={asking}
+        variant="destructive"
+        title={copy.dialogTitle}
+        body={copy.dialogBody}
+        confirm={{
+          label: copy.dialogConfirm,
+          onPress: () => {
+            void erase();
+          },
+        }}
+        cancel={{
+          label: copy.dialogCancel,
+          onPress: () => {
+            if (!erasing) setAsking(false);
+          },
+        }}
+        confirmState={erasing ? 'loading' : 'default'}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { gap: theme.space['4'] },
-  failed: { gap: theme.space['2'] },
+  body: { gap: theme.space['2.5'] },
 });

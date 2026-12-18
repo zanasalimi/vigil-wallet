@@ -1,21 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type HostInstance,
-} from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VigilSecretField, type SecretOutcome } from '../../modules/signer';
-import { focusNode, liveRegion } from '../components/a11y';
+import { liveRegion } from '../components/a11y';
 import { Announce } from '../components/Announce';
 import { AppText } from '../components/AppText';
-import { Button } from '../components/Button';
-import { GuardianMark } from '../components/GuardianMark';
 import { haptic } from '../components/haptics';
 import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
@@ -29,6 +20,7 @@ import type { Vault } from '../vault/vault';
 import { biometricKind as sensorKind } from './biometricKind';
 import { formatCountdown } from './autoLock';
 import type { Shell } from './controller';
+import { BiometricsAgainSheet } from './BiometricsAgainSheet';
 import { ForgotSheet } from './ForgotSheet';
 import { LockFace } from './LockFace';
 import {
@@ -81,7 +73,8 @@ export function LockScreen({
   const [mood, setMood] = useState<'idle' | 'happy' | 'warn'>('idle');
   const [forgot, setForgot] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const field = useRef<HostInstance>(null);
+  // After a password unlock that followed a biometrics change, the wallet waits for this answer.
+  const [offerAgain, setOfferAgain] = useState<{ mustSetPassword: boolean } | null>(null);
 
   useEffect(() => {
     if (localWait === null) return undefined;
@@ -134,6 +127,14 @@ export function LockScreen({
         setMood('happy');
         setWrong(0);
         setTriesLeft(null);
+        if (
+          biometricsChanged &&
+          !result.mustSetPassword &&
+          vault.capabilities().biometrics !== 'none'
+        ) {
+          setOfferAgain({ mustSetPassword: result.mustSetPassword });
+          return;
+        }
         fade.value = withTiming(0, { duration: theme.motion.duration.fade });
         void shell.opened(result.mustSetPassword);
         return;
@@ -161,12 +162,11 @@ export function LockScreen({
     }
   }
 
-  const problem = lockedOut || wrong > 0 || failedOnce;
   const message = lockedOut
     ? lockCopy.lockedOut(formatCountdown(remaining))
     : wrong > 0 && !failedOnce
       ? triesLeft !== null
-        ? `${lockCopy.wrong} ${lockCopy.triesLeft(triesLeft)}`
+        ? `${lockCopy.wrong} � ${lockCopy.triesLeft(triesLeft)}`
         : lockCopy.wrong
       : failedOnce
         ? lockCopy.failed
@@ -174,6 +174,7 @@ export function LockScreen({
 
   const kind = sensorKind(vault);
   const faceMood = lockedOut ? 'sleep' : mood;
+  const enrolAgain = async () => (await vault.enrolBiometrics()) === 'enrolled';
   const noticeText =
     notice === 'connection'
       ? lockCopy.connectionNotice
@@ -215,7 +216,7 @@ export function LockScreen({
               accessibilityRole="header"
               style={[styles.center, styles.title]}
             >
-              {lockedOut ? lockCopy.lockedOutTitle : lockCopy.title}
+              {lockCopy.title}
             </AppText>
             {noticeText === null ? null : (
               <View style={styles.notice} testID="lock-notice">
@@ -237,44 +238,19 @@ export function LockScreen({
               </View>
             )}
             {biometricsChanged ? (
-              <View style={styles.changed} testID="lock-biometrics-changed">
-                <GuardianMark size="sm" mood="warn" decorative />
-                <View style={styles.changedText}>
-                  <AppText variant="headline" accessibilityRole="header">
-                    {lockCopy.changed.title}
-                  </AppText>
-                  <AppText variant="callout" color="secondary">
-                    {lockCopy.changed.body}
-                  </AppText>
-                  <Button
-                    label={lockCopy.changed.action}
-                    variant="secondary"
-                    size="sm"
-                    width="auto"
-                    testID="lock-use-password"
-                    onPress={() => {
-                      focusNode(field.current);
-                    }}
-                  />
-                </View>
-                <Announce message={`${lockCopy.changed.title}. ${lockCopy.changed.body}`} />
-              </View>
-            ) : null}
-            {passwordNeeded ? (
               <AppText
-                variant="callout"
-                color="secondary"
-                style={[styles.center, styles.note]}
-                testID="lock-reauth"
+                variant="message"
+                style={[styles.center, styles.changedNote]}
+                testID="lock-biometrics-changed"
               >
-                {lockCopy.reauth}
+                {lockCopy.changedNote(kind)}
               </AppText>
             ) : null}
             <AppText
               variant="callout"
               weight="400"
               color="secondary"
-              style={[styles.center, styles.message, problem ? styles.problem : undefined]}
+              style={[styles.center, styles.message]}
               {...liveRegion(wrong > 0 || lockedOut ? 'assertive' : 'polite')}
               testID="lock-message"
             >
@@ -293,14 +269,12 @@ export function LockScreen({
               pointerEvents={lockedOut ? 'none' : 'auto'}
               style={[styles.field, fadeStyle, lockedOut ? styles.fieldOff : undefined]}
             >
-              <View ref={field} collapsable={false}>
-                <VigilSecretField
-                  purpose="unlock"
-                  submitLabel="unlock"
-                  style={styles.native}
-                  onResult={onResult}
-                />
-              </View>
+              <VigilSecretField
+                purpose="unlock"
+                submitLabel="unlock"
+                style={styles.native}
+                onResult={onResult}
+              />
             </Animated.View>
             {unlocking ? (
               <ProgressLine
@@ -354,21 +328,32 @@ export function LockScreen({
                 )}
               </Pressable>
             ) : null}
-            <View style={styles.forgot}>
-              <Button
-                label={lockCopy.forgot}
-                variant="ghost"
-                size="sm"
-                width="auto"
-                testID="forgot-password"
-                onPress={() => {
-                  setForgot(true);
-                }}
-              />
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={lockCopy.forgot}
+              hitSlop={theme.space['2']}
+              onPress={() => {
+                setForgot(true);
+              }}
+              style={({ pressed }) => [styles.forgot, pressed ? styles.forgotPressed : undefined]}
+              testID="forgot-password"
+            >
+              <AppText variant="subhead" weight="600" color="secondary">
+                {lockCopy.forgot}
+              </AppText>
+            </Pressable>
           </Reveal>
         </View>
       </ScrollView>
+      <BiometricsAgainSheet
+        visible={offerAgain !== null}
+        kind={kind}
+        onTurnOn={enrolAgain}
+        onDone={() => {
+          fade.value = withTiming(0, { duration: theme.motion.duration.fade });
+          void shell.opened(offerAgain?.mustSetPassword ?? false);
+        }}
+      />
       <ForgotSheet
         visible={forgot}
         shell={shell}
@@ -399,20 +384,12 @@ const styles = StyleSheet.create({
   title: { marginBottom: theme.space['6'] + theme.space['1'] },
   center: { textAlign: 'center' },
   message: { paddingHorizontal: theme.space['6'] },
-  note: { paddingHorizontal: theme.space['6'] },
-  problem: { color: theme.color.status.danger },
   notice: { alignItems: 'center', gap: theme.space['0.5'], marginHorizontal: theme.space['6'] },
   noticeText: { color: theme.color.status.warning, textAlign: 'center' },
-  changed: {
-    alignItems: 'center',
-    backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
-    flexDirection: 'row',
-    gap: theme.space['3'],
-    marginHorizontal: theme.space['4'],
-    padding: theme.space['4'],
+  changedNote: {
+    color: theme.color.status.warning,
+    marginHorizontal: theme.space['6'] + theme.space['1'],
   },
-  changedText: { flex: 1, gap: theme.space['1.5'] },
   fieldBlock: {
     gap: theme.space['3'],
     marginTop: theme.space['6'] + theme.space['0.5'],
@@ -429,7 +406,15 @@ const styles = StyleSheet.create({
     marginTop: theme.space['6'],
     width: '100%',
   },
-  forgot: { alignSelf: 'center' },
+  forgot: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    borderRadius: theme.space['4'],
+    height: theme.space['8'],
+    justifyContent: 'center',
+    paddingHorizontal: theme.space['3'],
+  },
+  forgotPressed: { backgroundColor: theme.color.background['surface-1'] },
   bio: { alignItems: 'center', gap: theme.space['2.5'], minHeight: theme.size['touch-min-ios'] },
   bioPlatePressed: { backgroundColor: theme.color.background['surface-3'] },
   bioPlate: {
