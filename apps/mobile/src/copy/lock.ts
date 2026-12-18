@@ -15,7 +15,7 @@ export const lockCopy = {
   wrong: 'Wrong password',
   failed: "Couldn't check that. Try again.",
   triesLeft: (count: number) => `${String(count)} ${count === 1 ? 'try' : 'tries'} before a pause`,
-  lockedOut: (time: string) => `Too many tries � wait ${time}`,
+  lockedOut: (time: string) => `Too many tries · wait ${time}`,
   connectionNotice: 'Opening a connection request after you unlock.',
   deviceNotice: 'This phone may be modified.',
   deviceDetails: 'Details',

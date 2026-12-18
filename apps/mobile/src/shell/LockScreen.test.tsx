@@ -182,14 +182,14 @@ describe('S02 lock, error', () => {
     const { vault } = await setup();
     vault.triesLeftValue = 2;
     await answer({ outcome: 'wrong' });
-    expect(screen.getByText(`${lockCopy.wrong} · ${lockCopy.triesLeft(2)}`)).toBeOnTheScreen();
+    expect(screen.getByText(`${lockCopy.wrong} Â· ${lockCopy.triesLeft(2)}`)).toBeOnTheScreen();
   });
 
   it('counts a restart too: the signer, not the screen, knows the earlier misses', async () => {
     const { vault } = await setup();
     vault.triesLeftValue = 1;
     await answer({ outcome: 'wrong' });
-    expect(screen.getByText(`${lockCopy.wrong} · ${lockCopy.triesLeft(1)}`)).toBeOnTheScreen();
+    expect(screen.getByText(`${lockCopy.wrong} Â· ${lockCopy.triesLeft(1)}`)).toBeOnTheScreen();
   });
 
   it('names no count while the signer has none to tell', async () => {

@@ -166,7 +166,7 @@ export function LockScreen({
     ? lockCopy.lockedOut(formatCountdown(remaining))
     : wrong > 0 && !failedOnce
       ? triesLeft !== null
-        ? `${lockCopy.wrong} � ${lockCopy.triesLeft(triesLeft)}`
+        ? `${lockCopy.wrong} · ${lockCopy.triesLeft(triesLeft)}`
         : lockCopy.wrong
       : failedOnce
         ? lockCopy.failed
