@@ -96,7 +96,7 @@ class Harness {
   };
 
   /** The wallet the signer says the session may sign with now; null means it is gone from the list. */
-  signer: WalletId | null = walletIdOf(1);
+  signer: WalletId | null | 'unavailable' = walletIdOf(1);
   coordinator = new RequestCoordinator({
     signerFor: () => Promise.resolve(this.signer),
     nowSeconds: () => this.now,
@@ -170,6 +170,18 @@ describe('session bound to a wallet', () => {
     expect(h.refusals).toEqual([]);
     expect(h.last()).toEqual({ error: { code: 4100, message: 'Session not found' } });
     expect(h.ended).toEqual([topic]);
+  });
+
+  it('refuses only this request, and keeps the session, when the signer could not be read', async () => {
+    const h = new Harness();
+    h.signer = 'unavailable';
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.txCalls).toEqual([]);
+    expect(h.ended).toEqual([]);
+    expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
+    h.signer = walletIdOf(1);
+    await h.send({ method: 'personal_sign', params: ['0x48', account] });
+    expect(h.messageCalls).toHaveLength(1);
   });
 
   it('signs with the bound wallet for every signing method', async () => {

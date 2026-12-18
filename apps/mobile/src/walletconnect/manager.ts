@@ -508,11 +508,27 @@ export class WalletConnectManager {
    * The wallet a session may sign with right now: the one it was approved for, if the signer still
    * lists it as able to sign and it still has the session's address. Anything else means the session is gone.
    */
-  private async signerFor(session: SessionView): Promise<WalletId | null> {
+  private async signerFor(session: SessionView): Promise<WalletId | null | 'unavailable'> {
     if (session.walletId === null) return null;
-    const signers = await this.deps.signers().catch(() => []);
+    const signers = await this.readSigners();
+    if (signers === null) return 'unavailable';
     const held = signers.find((candidate) => candidate.walletId === session.walletId);
     return held?.address.toLowerCase() === session.account.toLowerCase() ? held.walletId : null;
+  }
+
+  /**
+   * The signer's list, read again once when the first read fails. Null means it could not be read: that
+   * is not the same as a wallet being gone, so callers must not end a session on it.
+   */
+  private async readSigners(): Promise<readonly SignerRef[] | null> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await this.deps.signers();
+      } catch {
+        // Read once more; a second failure leaves the answer unknown.
+      }
+    }
+    return null;
   }
 
   /** Sessions bound to a wallet, for the removal dialog's count. */
@@ -540,7 +556,9 @@ export class WalletConnectManager {
   async reconcile(): Promise<void> {
     const kit = this.kit;
     if (kit === null) return;
-    const signers = await this.deps.signers().catch(() => []);
+    const signers = await this.readSigners();
+    // An unreadable list says nothing about the wallets, so every session stays as it is.
+    if (signers === null) return;
     for (const session of kit.activeSessions()) {
       const record = this.records[session.topic];
       if (record === undefined) continue;
@@ -590,7 +608,7 @@ export class WalletConnectManager {
       await kit.rejectSession(event.id).catch(() => undefined);
       return;
     }
-    const signers = await this.deps.signers().catch(() => []);
+    const signers = (await this.readSigners()) ?? [];
     const assessment = assessProposal(event.proposal, {
       now: this.deps.nowSeconds(),
       phishing: this.deps.phishing(),

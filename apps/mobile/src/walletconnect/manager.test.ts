@@ -1244,6 +1244,28 @@ describe('sessions bound to a wallet', () => {
     expect(kits[0]?.disconnected).toEqual(['topic-new']);
   });
 
+  it('reads the list again once when it fails, and keeps the session when the second read works', async () => {
+    let calls = 0;
+    const { manager, kits } = await connected(() => {
+      calls += 1;
+      return calls === 2 ? Promise.reject(new Error('busy')) : Promise.resolve(listed);
+    });
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual([]);
+    expect(manager.sessions()).toHaveLength(1);
+  });
+
+  it('ends nothing when the list cannot be read at all', async () => {
+    let failing = false;
+    const { manager, kits } = await connected(() =>
+      failing ? Promise.reject(new Error('down')) : Promise.resolve(listed),
+    );
+    failing = true;
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual([]);
+    expect(manager.sessions()).toHaveLength(1);
+  });
+
   it('keeps a session whose wallet is still listed', async () => {
     const { manager, kits } = await connected(() => Promise.resolve(listed));
     await manager.reconcile();

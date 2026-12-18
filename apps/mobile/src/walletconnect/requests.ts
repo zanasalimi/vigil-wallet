@@ -145,7 +145,7 @@ export interface CoordinatorDeps {
   /** How long the phase before the signing sheet may last. Defaults to 30 seconds. */
   preSheetTimeoutMs?: number;
   /** The wallet this session may sign with now, or null when it is gone from the list or no longer holds the address. */
-  signerFor(session: SessionView): Promise<WalletId | null>;
+  signerFor(session: SessionView): Promise<WalletId | null | 'unavailable'>;
   sessions: {
     get(topic: string): SessionView | undefined;
     switchChain(topic: string, chainId: number): Promise<void>;
@@ -446,6 +446,12 @@ export class RequestCoordinator {
       // The wallet must still be listed, able to sign and holding the session's address. If not, the
       // session ends here and the app is told it is gone, without a sheet.
       const signer = await this.deps.signerFor(current);
+      if (signer === 'unavailable') {
+        // The list could not be read, which does not mean the wallet is gone: this request fails closed and
+        // the session stays for the next one.
+        await this.reply(request, rejected);
+        return;
+      }
       if (signer === null) {
         await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Session not found'));
         void this.deps.endSession(request.topic).catch(() => undefined);
