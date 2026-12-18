@@ -89,6 +89,91 @@ describe('session document', () => {
     expect(read.settings).toEqual(defaultSettings);
   });
 
+  describe('wallet fields', () => {
+    const docWith = (persona: unknown) => base64(JSON.stringify({ v: 1, persona, settings: {} }));
+
+    it('starts with no selection, no notices and no restore note', () => {
+      expect(emptyPersona.walletSelection).toBeNull();
+      expect(emptyPersona.guardianNoticeSeen).toEqual([]);
+      expect(emptyPersona.restoreNote).toBeNull();
+      expect(decodeDocument(docWith({})).persona.walletSelection).toBeNull();
+    });
+
+    it('keeps a stored selection, a notice list and a restore note', () => {
+      const persona = {
+        walletSelection: {
+          selection: {
+            kind: 'vault',
+            vault: { chainId: 84532, safe: '0x1111111111111111111111111111111111111111' },
+          },
+          lastWallet: 2,
+          lastSigning: 3,
+        },
+        guardianNoticeSeen: [4, 5],
+        restoreNote: 'pending',
+      };
+      const read = decodeDocument(docWith(persona)).persona;
+      expect(read.walletSelection).toEqual(persona.walletSelection);
+      expect(read.guardianNoticeSeen).toEqual([4, 5]);
+      expect(read.restoreNote).toBe('pending');
+    });
+
+    it('round-trips a wallet selection', () => {
+      const document: SessionDocument = {
+        persona: {
+          ...emptyPersona,
+          walletSelection: {
+            selection: { kind: 'wallet', id: 1 as never },
+            lastWallet: 1 as never,
+            lastSigning: 1 as never,
+          },
+          restoreNote: 'seen',
+        },
+        settings: defaultSettings,
+      };
+      expect(decodeDocument(encodeDocument(document))).toEqual(document);
+    });
+
+    it.each([
+      ['a selection that is a string', { walletSelection: 'x' }],
+      [
+        'a selection with no kind',
+        { walletSelection: { selection: {}, lastWallet: 1, lastSigning: 1 } },
+      ],
+      [
+        'a wallet id that is negative',
+        {
+          walletSelection: { selection: { kind: 'wallet', id: -1 }, lastWallet: 1, lastSigning: 1 },
+        },
+      ],
+      [
+        'a wallet id that is a fraction',
+        {
+          walletSelection: {
+            selection: { kind: 'wallet', id: 1.5 },
+            lastWallet: 1,
+            lastSigning: 1,
+          },
+        },
+      ],
+      [
+        'a vault with a bad address',
+        {
+          walletSelection: {
+            selection: { kind: 'vault', vault: { chainId: 1, safe: 'nope' } },
+            lastWallet: 1,
+            lastSigning: 1,
+          },
+        },
+      ],
+      ['notices that are not ids', { guardianNoticeSeen: ['a'] }],
+      ['a restore note that is unknown', { restoreNote: 'maybe' }],
+      ['a restore note that is a number', { restoreNote: 3 }],
+    ])('refuses %s', (_name, persona) => {
+      expect(() => decodeDocument(docWith(persona))).toThrow(DocumentError);
+    });
+  });
+
   it.each([
     ['not base64', '%%%'],
     ['not JSON', base64('hello')],

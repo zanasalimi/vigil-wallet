@@ -11,7 +11,10 @@ import {
   recordApproval,
   recordSend,
   rememberResolution,
+  markGuardianNoticeSeen,
   rpcUrlsByChain,
+  setRestoreNote,
+  setWalletSelection,
   saveVault,
   setRpcUrl,
   setPendingVault,
@@ -226,6 +229,29 @@ describe('own node address', () => {
       'https://b.example',
     );
     expect(rpcUrlsByChain(setRpcUrl(set, 1, null))).toEqual({ 84532: 'https://b.example' });
+  });
+
+  describe('wallet fields', () => {
+    it('stores the selection without touching anything else', () => {
+      const next = { selection: { kind: 'wallet', id: 2 }, lastWallet: 2, lastSigning: 2 } as never;
+      const set = setWalletSelection(emptyPersona, next);
+      expect(set.walletSelection).toBe(next);
+      expect({ ...set, walletSelection: null }).toEqual(emptyPersona);
+    });
+
+    it('says a guardian notice once for each wallet', () => {
+      const once = markGuardianNoticeSeen(emptyPersona, 4);
+      expect(once.guardianNoticeSeen).toEqual([4]);
+      expect(markGuardianNoticeSeen(once, 4)).toBe(once);
+      expect(markGuardianNoticeSeen(once, 5).guardianNoticeSeen).toEqual([4, 5]);
+    });
+
+    it('closes the restore note only after it was pending', () => {
+      expect(setRestoreNote(emptyPersona, 'seen').restoreNote).toBeNull();
+      const pending = setRestoreNote(emptyPersona, 'pending');
+      expect(pending.restoreNote).toBe('pending');
+      expect(setRestoreNote(pending, 'seen').restoreNote).toBe('seen');
+    });
   });
 });
 

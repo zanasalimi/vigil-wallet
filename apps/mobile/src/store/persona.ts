@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import type { WalletSelectionData } from '../wallet/selection';
 import { emptyAlerts, type AlertsData } from '../alerts/types';
 import type { ApprovalsSnapshot } from '../approvals/types';
 import type { BalanceSnapshot } from '../balances/types';
@@ -168,6 +169,15 @@ export interface PersonaData {
   vaultSegment: 'owned' | 'guarded';
   /** The person's own node address per network, by chain id. Kept per persona like every other choice. */
   rpcUrls: Readonly<Record<string, string>>;
+  /** What the Home pill shows and the wallets the other tabs act for. Null until the first list read. */
+  walletSelection: WalletSelectionData | null;
+  /** The wallets whose "became a guardian account" notice was shown, so it is said once for each. */
+  guardianNoticeSeen: readonly number[];
+  /**
+   * Set to 'pending' by the phrase restore, which the app itself ran, and to 'seen' once its note was closed.
+   * Only that restore sets it: a new, decoy, backup-file or upgraded persona keeps null, so a decoy never shows it.
+   */
+  restoreNote: 'pending' | 'seen' | null;
 }
 
 export interface PushEvent {
@@ -207,7 +217,26 @@ export const emptyPersona: PersonaData = {
   delayNoteDismissed: false,
   vaultSegment: 'owned',
   rpcUrls: {},
+  walletSelection: null,
+  guardianNoticeSeen: [],
+  restoreNote: null,
 };
+
+export function setWalletSelection(data: PersonaData, next: WalletSelectionData): PersonaData {
+  return { ...data, walletSelection: next };
+}
+
+/** Remembers that the notice for a wallet that became a guardian account was shown. */
+export function markGuardianNoticeSeen(data: PersonaData, walletId: number): PersonaData {
+  if (data.guardianNoticeSeen.includes(walletId)) return data;
+  return { ...data, guardianNoticeSeen: [...data.guardianNoticeSeen, walletId] };
+}
+
+/** Moves the restore note on: 'pending' is only ever set by the phrase restore, 'seen' only closes a pending one. */
+export function setRestoreNote(data: PersonaData, note: 'pending' | 'seen'): PersonaData {
+  if (note === 'seen' && data.restoreNote !== 'pending') return data;
+  return { ...data, restoreNote: note };
+}
 
 /** Sets or, with null, clears the own node address of one network. */
 export function setRpcUrl(data: PersonaData, chainId: number, url: string | null): PersonaData {
