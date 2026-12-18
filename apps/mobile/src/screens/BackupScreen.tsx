@@ -111,8 +111,8 @@ export function BackupScreen({
       : fileStale
         ? backupCopy.file.stale
         : status.file === null
-        ? backupCopy.file.none
-        : backupCopy.file.saved(fullDate(status.file.atMs));
+          ? backupCopy.file.none
+          : backupCopy.file.saved(fullDate(status.file.atMs));
   const guardianLine = guardianDone
     ? backupCopy.guardian.ok(fullDate(guardianWords.atMs))
     : guarding

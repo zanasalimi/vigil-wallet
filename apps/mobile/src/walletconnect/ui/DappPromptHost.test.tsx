@@ -173,7 +173,9 @@ describe('dapp prompt host', () => {
       account,
     });
     await mount(bus);
-    expect(screen.getByLabelText(`From, Main · ${account.slice(0, 6)}…${account.slice(-4)}`)).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText(`From, Main · ${account.slice(0, 6)}…${account.slice(-4)}`),
+    ).toBeOnTheScreen();
   });
 
   it('shows only the short address when the wallet is not in the list', async () => {
@@ -186,7 +188,9 @@ describe('dapp prompt host', () => {
       account,
     });
     await mount(bus);
-    expect(screen.getByLabelText(`From, ${account.slice(0, 6)}…${account.slice(-4)}`)).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText(`From, ${account.slice(0, 6)}…${account.slice(-4)}`),
+    ).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^From, Main/)).toBeNull();
   });
 

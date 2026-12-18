@@ -56,7 +56,7 @@ function build(outcome: SigningOutcome, limit?: LimitBuilder) {
 const input = {
   chain,
   from: testAccount.address,
-  signer: testAccount.signer,
+  walletId: testAccount.walletId,
   record,
   symbol: 'TKN',
   decimals: 6,

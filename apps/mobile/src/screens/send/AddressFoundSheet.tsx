@@ -4,6 +4,7 @@ import { AppText } from '../../components/AppText';
 import { Button, ButtonRow } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Identicon } from '../../components/Identicon';
+import { identiconSizes } from '../../components/metrics';
 import { Sheet } from '../../components/Sheet';
 import { scanCopy } from '../../copy/scan';
 import { theme } from '../../theme';

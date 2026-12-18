@@ -571,7 +571,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
         {
           chain,
           from: deps.account,
-          signer: deps.signerRef,
+          walletId: deps.walletId,
           record,
           symbol: row.symbol,
           decimals: row.decimals,

@@ -14,6 +14,7 @@ import {
 import { ButtonRow } from '../../components/Button';
 import { Icon, type IconName } from '../../components/Icon';
 import { Identicon } from '../../components/Identicon';
+import { identiconSizes } from '../../components/metrics';
 import { ProgressLine } from '../../components/ProgressLine';
 import { SectionHeader } from '../../components/SectionHeader';
 import { SheetHero } from '../../components/SheetHero';
@@ -258,9 +259,7 @@ export function ConnectSheet({
                         : `${sanitizeDappText(accountName, 24)} · ${shortAddress(account)}`
                     }
                     {...(onChangeAccount === undefined ? {} : { onPress: onChangeAccount })}
-                    lead={
-                      <Identicon address={account} size={identiconSizes.menu} />
-                    }
+                    lead={<Identicon address={account} size={identiconSizes.menu} />}
                   />
                   {assessment.approvedChains.map((chain, index) => (
                     <Line
