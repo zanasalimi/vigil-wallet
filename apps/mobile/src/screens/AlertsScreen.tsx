@@ -6,13 +6,16 @@ import { AlertActivity } from '../alerts/AlertActivity';
 import { shortAge } from '../alerts/age';
 import { segmentEnter } from '../alerts/enter';
 import { presentAlert } from '../alerts/present';
+import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { handledAlerts, openAlerts } from '../alerts/state';
+import { approvalsController } from '../approvals/useApprovals';
 import type { Alert } from '../alerts/types';
 import { useAlerts } from '../alerts/useAlerts';
 import { useActivity } from '../history/useActivity';
-import { AlertCard, type AlertCardVariant } from '../components/AlertCard';
+import { AlertCard, type AlertCardProps, type AlertCardVariant } from '../components/AlertCard';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
+import { Sheet } from '../components/Sheet';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardPill } from '../components/GuardPill';
@@ -24,6 +27,8 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton } from '../components/Skeleton';
 import { useSlowOp } from '../components/useSlowOp';
 import { alertsCopy } from '../copy/alerts';
+import { copy } from '../copy/copy';
+import { chainById } from '../chains/chains';
 import { protectionBanner } from '../protection/banner';
 import { networkNameOf } from '../protection/networkName';
 import { ProtectionLine } from '../protection/ProtectionLine';
@@ -66,12 +71,13 @@ function variantOf(alert: Alert): AlertCardVariant {
 
 interface AlertItemProps {
   alert: Alert;
+  action: AlertCardProps['action'] | undefined;
   now: number;
   onOpen: (key: string) => void;
   onUndo: (key: string) => void;
 }
 
-const AlertItem = memo(function AlertItem({ alert, now, onOpen, onUndo }: AlertItemProps) {
+const AlertItem = memo(function AlertItem({ alert, action, now, onOpen, onUndo }: AlertItemProps) {
   const view = presentAlert(alert, null);
   const variant = variantOf(alert);
   const until = alert.expectedUntilMs;
@@ -86,6 +92,7 @@ const AlertItem = memo(function AlertItem({ alert, now, onOpen, onUndo }: AlertI
         {...(variant === 'expected' && until !== null
           ? { note: alertsCopy.expectedUntil(formatAbsolute(until)) }
           : {})}
+        {...(action === undefined ? {} : { action })}
         testID={`alert-card-${alert.key}`}
         onOpen={() => {
           onOpen(alert.key);
@@ -124,6 +131,9 @@ export function AlertsScreen({
   const [prompting, setPrompting] = useState(false);
   const [promptLater, setPromptLater] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
+  const [guardianSheet, setGuardianSheet] = useState(false);
+  const approvals = approvalsController(wallet, account);
+  const approvalState = useStore(approvals.state, (value) => value);
   const now = wallet.nowMs();
   const { notifications } = wallet.alerts;
 
@@ -155,6 +165,59 @@ export function AlertsScreen({
   const failedFirst = !state.loaded && state.feed !== 'ok' && data.items.length === 0;
   const loading = !state.loaded && state.checking && data.items.length === 0;
   const phase = useSlowOp({ running: loading });
+
+  useEffect(() => {
+    void approvals.load();
+  }, [approvals]);
+
+  // The button only starts the same review the detail screen starts: the signer's own sheet shows
+  // what is signed, and a refusal sends the user to the detail, which explains it.
+  const revokeFromCard = async (alert: Alert) => {
+    const [next] = orderByExposure(
+      rowsForAlert(
+        approvalState.chains.flatMap((view) => view.rows),
+        alert,
+      ),
+      null,
+    );
+    if (next === undefined) return;
+    await approvals.revoke(next);
+    const left = rowsForAlert(
+      approvals.state.get().chains.flatMap((view) => view.rows),
+      alert,
+    );
+    if (approvals.state.get().notice !== null) onOpenAlert(alert.key);
+    else if (left.length === 0) await controller.acknowledge(alert.key, false);
+  };
+
+  const actionFor = (alert: Alert): AlertCardProps['action'] | undefined => {
+    if (alert.state !== 'open') return undefined;
+    if (alert.kind === 'vault_withdrawal_queued') {
+      return {
+        label: alertsCopy.vault.cancelGuardian,
+        icon: 'guardian',
+        tone: 'soft',
+        onPress: () => {
+          setGuardianSheet(true);
+        },
+      };
+    }
+    if (alert.kind !== 'contract_hacked' || alert.role !== 'spender') return undefined;
+    const rows = rowsForAlert(
+      approvalState.chains.flatMap((view) => view.rows),
+      alert,
+    );
+    if (rows.length === 0) return undefined;
+    const busy = rows.some((row) => approvalState.revoking.has(row.key));
+    return {
+      label: busy ? alertsCopy.revokingOn(chainById(alert.chainId).name) : alertsCopy.revokeOneTap,
+      icon: 'revoke',
+      busy,
+      onPress: () => {
+        void revokeFromCard(alert);
+      },
+    };
+  };
 
   const refresh = useCallback(() => {
     void controller.refresh('pull');
@@ -331,7 +394,13 @@ export function AlertsScreen({
               onOpen={onOpenActivity}
             />
           ) : (
-            <AlertItem alert={item.alert} now={now} onOpen={onOpenAlert} onUndo={undo} />
+            <AlertItem
+              alert={item.alert}
+              action={actionFor(item.alert)}
+              now={now}
+              onOpen={onOpenAlert}
+              onUndo={undo}
+            />
           )
         }
         ListHeaderComponent={header}
@@ -351,6 +420,26 @@ export function AlertsScreen({
           void activity.refresh();
         }}
       />
+      <Sheet
+        visible={guardianSheet}
+        title={copy.vault.cancelSheetTitle}
+        onDismiss={() => {
+          setGuardianSheet(false);
+        }}
+        actions={
+          <Button
+            label={copy.vault.cancelSheetOk}
+            width="full"
+            onPress={() => {
+              setGuardianSheet(false);
+            }}
+            testID="alerts-guardian-ok"
+          />
+        }
+        testID="alerts-guardian-sheet"
+      >
+        <AppText variant="body">{copy.vault.cancelSheetBody}</AppText>
+      </Sheet>
       <NotificationPrePrompt
         visible={prompting}
         onDone={(outcome) => {

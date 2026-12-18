@@ -24,7 +24,14 @@ export interface AlertCardProps {
   /** The glyph in the round plate; critical and warning cards default to the ones the design draws. */
   icon?: IconName;
   /** At most one action, as the design system allows. */
-  action?: { label: string; onPress: () => void; busy?: boolean };
+  action?: {
+    label: string;
+    onPress: () => void;
+    busy?: boolean;
+    icon?: IconName;
+    /** `soft` is the kit's red-text button for stopping something; the default fills on a critical card. */
+    tone?: 'default' | 'soft';
+  };
   testID?: string;
 }
 
@@ -142,7 +149,28 @@ export function AlertCard({
         <View style={styles.action}>
           <Button
             label={action.label}
-            variant={variant === 'critical' ? 'destructive' : 'secondary'}
+            variant={
+              action.tone === 'soft'
+                ? 'destructive-soft'
+                : variant === 'critical'
+                  ? 'destructive'
+                  : 'secondary'
+            }
+            {...(action.icon === undefined
+              ? {}
+              : {
+                  icon: (
+                    <Icon
+                      name={action.icon}
+                      size={theme.size['icon-sm']}
+                      color={
+                        action.tone === 'soft' || variant !== 'critical'
+                          ? theme.color.status.danger
+                          : theme.color.action['on-destructive']
+                      }
+                    />
+                  ),
+                })}
             size="md"
             width="full"
             state={action.busy === true ? 'loading' : 'default'}

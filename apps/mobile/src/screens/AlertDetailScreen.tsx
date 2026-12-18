@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { isAddressEqual } from 'viem';
 
 import { chainExposureDeps, readExposure, type ExposureRead } from '../alerts/exposure';
@@ -18,7 +19,11 @@ import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardianMark } from '../components/GuardianMark';
+import { GuardPill } from '../components/GuardPill';
+import { haptic } from '../components/haptics';
 import { Icon } from '../components/Icon';
+import { MorphText } from '../components/MorphText';
+import { useShake } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
 import { SectionHeader } from '../components/SectionHeader';
@@ -97,6 +102,15 @@ export function AlertDetailScreen({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [done, setDone] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const shaker = useShake();
+  const { shake } = shaker;
+  const refused = approvalState.notice?.kind === 'revoke-failed';
+  // A refused revoke answers with the kit's "no": the head shakes once and the phone says so.
+  useEffect(() => {
+    if (!refused) return;
+    shake();
+    haptic('error');
+  }, [refused, shake]);
   // Alerts that were already there when this one opened are not news.
   const seenAtOpen = useRef<ReadonlySet<string>>(new Set(data.items.map((item) => item.key)));
 
@@ -254,15 +268,28 @@ export function AlertDetailScreen({
             testID="alert-new"
           />
         )}
-        <View style={styles.hero}>
+        {open || removed ? (
+          <View style={styles.pill}>
+            <GuardPill
+              tone={removed ? 'safe' : 'danger'}
+              label={
+                removed
+                  ? alertsCopy.pill.clear
+                  : alertsCopy.pill.needsYou(Math.max(1, openAlerts(data).length))
+              }
+              testID="alert-pill"
+            />
+          </View>
+        ) : null}
+        <Animated.View style={[styles.hero, shaker.style]} testID="alert-hero">
           <GuardianMark size="md" mood={removed ? 'ok' : critical ? 'alarm' : 'warn'} decorative />
-          <AppText variant="title-2" style={styles.center} accessibilityRole="header">
-            {title}
-          </AppText>
+          <MorphText variant="title-2" style={styles.center} accessibilityRole="header">
+            {removed ? alertsCopy.detail.safeTitle : title}
+          </MorphText>
           <AppText variant="footnote" color="secondary" testID="alert-when">
             {`${formatUpdated(alert.lastSeenMs, now)} · ${networkName}`}
           </AppText>
-        </View>
+        </Animated.View>
 
         {spender ? <SectionHeader title={alertsCopy.detail.whatHappened} /> : null}
         {spender ? (
@@ -318,7 +345,9 @@ export function AlertDetailScreen({
 
         <SectionHeader title={alertsCopy.detail.whatToDo} />
         <AppText variant="body" color="secondary">
-          {body}
+          {removed
+            ? alertsCopy.detail.removedBody(knownName ?? alertsCopy.detail.unnamedApp, symbol)
+            : body}
         </AppText>
 
         {removed ? (
@@ -560,6 +589,7 @@ const styles = StyleSheet.create({
     paddingBottom: theme.space['6'],
     gap: theme.space['4'],
   },
+  pill: { alignItems: 'center' },
   hero: { alignItems: 'center', gap: theme.space['3'], paddingTop: theme.space['2'] },
   center: { textAlign: 'center' },
   card: {

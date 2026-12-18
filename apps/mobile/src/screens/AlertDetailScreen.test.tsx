@@ -153,6 +153,12 @@ describe('AlertDetailScreen, hack alert', () => {
     expect(screen.getByTestId('alert-notice')).toHaveTextContent(/is busy/);
   });
 
+  it('says the alert needs you in a pill while it is open', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    expect(screen.getByTestId('alert-pill')).toHaveTextContent(alertsCopy.pill.needsYou(1));
+  });
+
   it('marks the alert handled and goes back when nothing is exposed', async () => {
     const { services, alert } = setup();
     const { onBack } = await show(services, alert.key);
@@ -327,6 +333,8 @@ describe('AlertDetailScreen, revoke states', () => {
     }));
     await show(services, alert.key);
     expect(screen.getByText(alertsCopy.detail.removed)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.safeTitle)).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-pill')).toHaveTextContent(alertsCopy.pill.clear);
     expect(screen.queryByTestId('alert-revoke')).toBeNull();
     await fireEvent.press(screen.getByTestId('alert-tx-link'));
     expect(open).toHaveBeenCalledWith('https://sepolia.etherscan.io/tx/0xabc');

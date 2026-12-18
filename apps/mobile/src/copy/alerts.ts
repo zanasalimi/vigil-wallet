@@ -68,6 +68,8 @@ export const alertsCopy = {
     canSpend: 'Can spend it',
     revokeAccess: 'Revoke now',
     whatToDo: 'What to do',
+    safeTitle: "You're safe",
+    removedBody: (app: string, symbol: string) => `${app} can no longer touch your ${symbol}.`,
     markSeen: 'Mark as seen',
     details: 'Details',
     revoking: 'Revoking...',
@@ -113,6 +115,8 @@ export const alertsCopy = {
   expectedUntil: (date: string) => `Expected until ${date}`,
   undo: 'Undo',
   revokeNow: 'Revoke now',
+  revokeOneTap: 'Revoke · one tap',
+  revokingOn: (network: string) => `Revoking on ${network}`,
   revokeOf: (k: number, n: number) => `Revoke ${String(k)} of ${String(n)}`,
   revoking: 'Revoking…',
   stillActive: {

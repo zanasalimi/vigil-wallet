@@ -4,7 +4,10 @@ import { Platform } from 'react-native';
 import { applyDrafts, acknowledge, markExpected } from '../alerts/state';
 import { emptyAlerts, type AlertDraft, type AlertsData } from '../alerts/types';
 import { alertsController } from '../alerts/useAlerts';
+import { approvalsController } from '../approvals/useApprovals';
+import type { ApprovalRow } from '../approvals/rows';
 import { alertsCopy } from '../copy/alerts';
+import { copy } from '../copy/copy';
 import { prePromptCopy } from '../copy/approvals';
 import { componentCopy } from '../copy/components';
 import type { NotificationPermission, NotificationsPort } from '../push/port';
@@ -159,6 +162,96 @@ describe('AlertsScreen header', () => {
     const handlers = await show(testServices());
     await fireEvent.press(screen.getByTestId('nav-back'));
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+const hackedRow: ApprovalRow = {
+  key: '1|erc20|0xdac17f958d2ee523a2206206994597c13d831ec7|0x52908400098527886e0f7030069857d2e4169ee7|',
+  chainId: 1,
+  token: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+  spender: '0x52908400098527886E0F7030069857D2E4169EE7',
+  standard: 'erc20',
+  tokenId: null,
+  amount: 2n ** 255n,
+  confirmed: true,
+  revocable: true,
+  tokenListed: true,
+  approvedAtMs: null,
+  risk: { level: 'red', badge: 'hacked', reasons: [] },
+  symbol: 'USDT',
+  decimals: 6,
+};
+
+function withApprovals(services: WalletServices, rows: ApprovalRow[]) {
+  const approvals = approvalsController(services, { ...testAccount, name: 'Account 1' });
+  jest.spyOn(approvals, 'load').mockResolvedValue();
+  approvals.state.set((value) => ({
+    ...value,
+    chains: [
+      {
+        chainId: 1,
+        name: 'Ethereum',
+        status: 'ready',
+        rows,
+        cached: false,
+        riskComplete: true,
+        updatedAtMs: 1,
+      },
+    ],
+  }));
+  return approvals;
+}
+
+describe('AlertsScreen card actions', () => {
+  it('puts Revoke · one tap on a hack card and starts the same signer review', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    const approvals = withApprovals(services, [hackedRow]);
+    const revoke = jest.spyOn(approvals, 'revoke').mockResolvedValue();
+    await show(services);
+    await fireEvent.press(screen.getByText(alertsCopy.revokeOneTap));
+    expect(revoke).toHaveBeenCalledWith(hackedRow);
+  });
+
+  it('offers no revoke button when the app holds no approval to revoke', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    withApprovals(services, []);
+    await show(services);
+    expect(screen.queryByText(alertsCopy.revokeOneTap)).toBeNull();
+  });
+
+  it('opens the detail when the revoke is refused, which explains why', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    const approvals = withApprovals(services, [hackedRow]);
+    jest.spyOn(approvals, 'revoke').mockImplementation(() => {
+      approvals.state.set((value) => ({ ...value, notice: { kind: 'revoke-failed' } }));
+      return Promise.resolve();
+    });
+    const handlers = await show(services);
+    await fireEvent.press(screen.getByText(alertsCopy.revokeOneTap));
+    expect(handlers.onOpenAlert).toHaveBeenCalledWith(hacked.key);
+  });
+
+  it('shows Cancel from guardian on a queued withdrawal and signs nothing', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    const queued: AlertDraft = {
+      ...hacked,
+      key: 'vault_withdrawal_queued|x',
+      kind: 'vault_withdrawal_queued',
+      role: 'vault',
+      facts: {},
+    };
+    seed(services, (data, now) => applyDrafts(data, [queued], now).data);
+    withApprovals(services, []);
+    await show(services);
+    await fireEvent.press(screen.getByText(alertsCopy.vault.cancelGuardian));
+    expect(screen.getByText(copy.vault.cancelSheetBody)).toBeOnTheScreen();
   });
 });
 
