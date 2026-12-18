@@ -36,6 +36,28 @@ describe('MorphText', () => {
     expect(screen.getByText('Copied')).toBeOnTheScreen();
   });
 
+  it('trades one name for the next with the name morph, then drops the old one', async () => {
+    jest.useFakeTimers();
+    const { rerender } = await render(<MorphText kind="name">Main</MorphText>);
+    await rerender(<MorphText kind="name">Savings</MorphText>);
+    expect(screen.getByText('Savings')).toBeOnTheScreen();
+    expect(screen.getByTestId('morph-previous', { includeHiddenElements: true })).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.queryByTestId('morph-previous', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('swaps a name by fading only under reduced motion', async () => {
+    await act(() => {
+      setReduceMotion(true);
+    });
+    const { rerender } = await render(<MorphText kind="name">Main</MorphText>);
+    await rerender(<MorphText kind="name">Savings</MorphText>);
+    expect(screen.getByText('Savings')).toBeOnTheScreen();
+    expect(screen.getByText('Main', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
   it('passes its type styling to both layers', async () => {
     const { rerender } = await render(
       <MorphText variant="headline" weight="600">

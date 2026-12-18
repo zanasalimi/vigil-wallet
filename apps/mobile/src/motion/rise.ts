@@ -15,6 +15,13 @@ import { reduceMotion } from './reduceMotion';
 /** How far a message or banner starts above its place, and how long its fade takes. */
 export const riseDistance = 6;
 export const riseFadeMs = 250;
+/**
+ * The kit's name morph: the new name rises from 55 percent of a line below, the old one leaves 55 percent
+ * above, both through a 5 point blur, and the old one is gone in 70 percent of the time.
+ */
+export const nameMorphTravel = 0.55;
+export const nameMorphBlur = 5;
+export const nameMorphLeaveShare = 0.7;
 /** The kit fades a morphing layer in 220 ms while it moves on the smooth spring. */
 const morphFadeMs = 220;
 

@@ -75,7 +75,7 @@ export const AccountPill = forwardRef<HostInstance, AccountPillProps>(function A
             <Identicon address={address} size={identiconSmall} />
           )}
         </Animated.View>
-        <MorphText variant="subhead" weight="600" numberOfLines={1} style={styles.name}>
+        <MorphText kind="name" variant="subhead" weight="600" numberOfLines={1} style={styles.name}>
           {name}
         </MorphText>
         <Animated.View style={chevron}>

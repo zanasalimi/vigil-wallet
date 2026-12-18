@@ -3,12 +3,23 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { reduceMotion } from '../motion/reduceMotion';
-import { morphDistance, morphScale } from '../motion/rise';
+import {
+  morphDistance,
+  morphScale,
+  nameMorphBlur,
+  nameMorphLeaveShare,
+  nameMorphTravel,
+} from '../motion/rise';
 import { AppText, type AppTextProps } from './AppText';
 import { settle } from './motion';
 
 export interface MorphTextProps extends Omit<AppTextProps, 'children'> {
   children: string;
+  /**
+   * `button` is the label swap of the kit's morph buttons. `name` is its name morph: the words trade places
+   * through a blur, as the wallet name does when the wallet changes.
+   */
+  kind?: 'button' | 'name';
 }
 
 /**
@@ -16,13 +27,15 @@ export interface MorphTextProps extends Omit<AppTextProps, 'children'> {
  * into view while they scale up from 96 percent, and the old ones lift away. It starts settled,
  * so a screen that mounts is not animated, and under reduced motion the swap is a cross-fade.
  */
-export function MorphText({ children, style, ...rest }: MorphTextProps) {
+export function MorphText({ children, style, kind = 'button', ...rest }: MorphTextProps) {
   const [layers, setLayers] = useState<{ current: string; previous: string | null }>({
     current: children,
     previous: null,
   });
   const progress = useSharedValue(1);
   const shown = useRef(children);
+  // The travel of the name morph is a share of the line, so the line is measured.
+  const lineHeight = useSharedValue(0);
 
   useEffect(() => {
     if (shown.current === children) return;
@@ -45,6 +58,15 @@ export function MorphText({ children, style, ...rest }: MorphTextProps) {
   }, [layers]);
 
   const incoming = useAnimatedStyle(() => {
+    if (kind === 'name') {
+      if (reduceMotion.value) return { opacity: progress.value };
+      const left = 1 - progress.value;
+      return {
+        opacity: progress.value,
+        transform: [{ translateY: left * nameMorphTravel * lineHeight.value }],
+        filter: left > 0.01 ? [{ blur: left * nameMorphBlur }] : [],
+      };
+    }
     if (reduceMotion.value) return { opacity: progress.value };
     return {
       opacity: progress.value,
@@ -55,6 +77,15 @@ export function MorphText({ children, style, ...rest }: MorphTextProps) {
     };
   });
   const outgoing = useAnimatedStyle(() => {
+    if (kind === 'name') {
+      if (reduceMotion.value) return { opacity: 1 - progress.value };
+      const gone = Math.min(1, progress.value / nameMorphLeaveShare);
+      return {
+        opacity: 1 - gone,
+        transform: [{ translateY: -gone * nameMorphTravel * lineHeight.value }],
+        filter: gone > 0.01 ? [{ blur: gone * nameMorphBlur }] : [],
+      };
+    }
     if (reduceMotion.value) return { opacity: 1 - progress.value };
     return {
       opacity: 1 - progress.value,
@@ -80,7 +111,12 @@ export function MorphText({ children, style, ...rest }: MorphTextProps) {
           </AppText>
         </Animated.View>
       )}
-      <Animated.View style={incoming}>
+      <Animated.View
+        style={incoming}
+        onLayout={(event) => {
+          lineHeight.value = event.nativeEvent.layout.height;
+        }}
+      >
         <AppText {...rest} style={style}>
           {layers.current}
         </AppText>
