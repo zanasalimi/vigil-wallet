@@ -104,6 +104,7 @@ export const vaultTabCopy = {
       queued: 'Queued',
       ready: 'Ready',
       unlocksIn: 'Unlocks in',
+      queuedAt: (when: string) => `Queued ${when}`,
     },
     release: 'Release',
     lowGas: (amount: string, symbol: string) =>

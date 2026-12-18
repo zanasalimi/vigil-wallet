@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { QueueCard, tickCount, unlockClock } from './QueueCard';
+import { QueueCard, dayTime, tickCount, unlockClock } from './QueueCard';
 
 const eth = 10n ** 18n;
 const entry = (readyAt: number) => ({
@@ -33,6 +33,12 @@ describe('unlockClock', () => {
   });
 });
 
+describe('dayTime', () => {
+  it('names the weekday and the 24-hour time', () => {
+    expect(dayTime(0)).toMatch(/^(Wed|Thu) \d{2}:\d{2}$/);
+  });
+});
+
 describe('QueueCard', () => {
   it('shows the amount, route, queued pill and the unlock clock', async () => {
     await setup(100_000 + 31 * 3600 + 40 * 60 + 56);
@@ -40,7 +46,8 @@ describe('QueueCard', () => {
     expect(screen.getByText('Vault to your wallet · Base Sepolia')).toBeOnTheScreen();
     expect(screen.getByText('Queued')).toBeOnTheScreen();
     expect(screen.getByText('Unlocks in')).toBeOnTheScreen();
-    expect(screen.getByText('31h 40m 56s')).toBeOnTheScreen();
+    expect(screen.getByLabelText('31h 40m 56s')).toBeOnTheScreen();
+    expect(screen.getByText(/^Queued \w{3} \d{2}:\d{2}$/)).toBeOnTheScreen();
   });
 
   it('draws 48 ticks, the elapsed share filled', async () => {

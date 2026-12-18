@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { AppText } from '../../components/AppText';
+import { Odometer, type CellStyle } from '../../components/Odometer';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { useReducedMotion } from '../../components/useReducedMotion';
@@ -34,6 +35,14 @@ export function unlockClock(seconds: number): string {
   const h = Math.floor(left / 3600);
   const m = Math.floor((left % 3600) / 60);
   return `${pad(h)}h ${pad(m)}m ${pad(left % 60)}s`;
+}
+
+const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+/** Weekday and 24-hour time in the phone's zone, as the kit's "Mon 21:04". */
+export function dayTime(unixSeconds: number): string {
+  const d = new Date(unixSeconds * 1000);
+  return `${days[d.getDay()] ?? ''} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export interface QueueCardProps {
@@ -96,9 +105,15 @@ export function QueueCard({
           <AppText variant="callout" color="secondary">
             {text.unlocksIn}
           </AppText>
-          <AppText variant="display" style={styles.clock}>
-            {unlockClock(left)}
-          </AppText>
+          <View testID="queue-clock">
+            <Odometer
+              text={unlockClock(left)}
+              variant="display"
+              tracking={-2}
+              styleFor={unitStyle}
+              flash={false}
+            />
+          </View>
         </View>
       )}
       <View style={styles.ticks} accessible={false}>
@@ -107,9 +122,23 @@ export function QueueCard({
           return <Tick key={i} state={state} major={i % 6 === 0} />;
         })}
       </View>
+      <View style={styles.ends}>
+        <AppText variant="caption" color="tertiary">
+          {text.queuedAt(dayTime(entry.readyAt - total))}
+        </AppText>
+        <AppText variant="caption" color="tertiary">
+          {dayTime(entry.readyAt)}
+        </AppText>
+      </View>
     </View>
   );
 }
+
+// h, m and s sit small and quiet beside the digits, as the kit sets them.
+const unitStyle = (char: string): CellStyle =>
+  /[hms]/.test(char)
+    ? { color: 'tertiary', style: { fontSize: 18, lineHeight: 44, letterSpacing: 0 } }
+    : {};
 
 type TickState = 'done' | 'now' | 'todo';
 
@@ -154,7 +183,7 @@ const styles = StyleSheet.create({
   main: { flex: 1, gap: theme.space['0.5'] },
   time: { gap: theme.space['1'], marginTop: theme.space['6'] },
   release: { marginTop: theme.space['4'] },
-  clock: { fontVariant: ['tabular-nums'] },
+  ends: { flexDirection: 'row', justifyContent: 'space-between', marginTop: theme.space['2'] },
   ticks: {
     alignItems: 'flex-end',
     flexDirection: 'row',
