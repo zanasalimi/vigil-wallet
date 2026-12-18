@@ -153,7 +153,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       isClickable = true
       isFocusable = true
       asButton()
-      testId("phrase-key-$letter")
+      testId("word-key-$letter")
       setOnClickListener { typed(letter) }
     }
 
@@ -165,7 +165,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       isClickable = true
       isFocusable = true
       asButton()
-      testId("phrase-key-delete")
+      testId("word-key-${Copy.DELETE}")
       setOnClickListener {
         val current = picker ?: return@setOnClickListener
         current.backspace()
@@ -250,7 +250,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
           isClickable = true
           isFocusable = true
           asButton()
-          testId("phrase-suggestion-${words.word(word)}")
+          testId("word-suggestion-${words.word(word)}")
           setOnClickListener { choose(word) }
         },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(Space.S2) },

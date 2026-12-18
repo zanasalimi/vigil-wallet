@@ -1,0 +1,38 @@
+# Fills the phrase field on the import page one word at a time from the first four letters and
+# its suggestion, tapping the field's own keys, so the system keyboard and the clipboard are never
+# involved. The field moves to the next slot by itself and starts a 24 word phrase when typing
+# goes on past the twelfth. Pass MNEMONIC.
+appId: app.vigil.wallet
+---
+- evalScript: ${output.words = MNEMONIC.split(' '); output.at = 0}
+- repeat:
+    times: ${output.words.length}
+    commands:
+      - tapOn:
+          id: word-key-${output.words[output.at].charAt(0)}
+          waitToSettleTimeoutMs: 200
+      - tapOn:
+          id: word-key-${output.words[output.at].charAt(1)}
+          waitToSettleTimeoutMs: 200
+      - tapOn:
+          id: word-key-${output.words[output.at].charAt(2)}
+          waitToSettleTimeoutMs: 200
+      # Three-letter words have no fourth key to press.
+      - runFlow:
+          when:
+            true: ${output.words[output.at].length > 3}
+          commands:
+            - tapOn:
+                id: word-key-${output.words[output.at].charAt(3)}
+                waitToSettleTimeoutMs: 200
+      # The iOS field takes a word as soon as its first four letters name only one; Android
+      # waits for the suggestion to be tapped.
+      - runFlow:
+          when:
+            visible:
+              id: word-suggestion-${output.words[output.at]}
+          commands:
+            - tapOn:
+                id: word-suggestion-${output.words[output.at]}
+                waitToSettleTimeoutMs: 200
+      - evalScript: ${output.at = output.at + 1}

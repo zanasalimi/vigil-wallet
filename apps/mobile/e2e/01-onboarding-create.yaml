@@ -30,17 +30,11 @@ env:
 - assertVisible:
     id: step-password
 
-- runFlow:
-    file: subflows/enter-password.yaml
-    env:
-      LABEL: New password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Next
-- extendedWaitUntil:
-    visible:
-      id: step-password-repeat
+- tapOn: New password
+- inputText: ${PASSWORD}
+- hideKeyboard
 
-# A mismatch says so and stays on the repeat step.
+# A mismatch says so and stays on the password page.
 - runFlow:
     file: subflows/enter-password.yaml
     env:
@@ -49,7 +43,7 @@ env:
       SUBMIT: Continue
 - assertVisible: Those passwords don't match.
 - assertVisible:
-    id: step-password-repeat
+    id: step-password
 
 # Back from the repeat step returns to the first, and leaving asks before it discards the keys
 # (Android).
@@ -69,15 +63,9 @@ env:
       - assertVisible:
           id: step-password
 
-- runFlow:
-    file: subflows/enter-password.yaml
-    env:
-      LABEL: New password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Next
-- extendedWaitUntil:
-    visible:
-      id: step-password-repeat
+- tapOn: New password
+- inputText: ${PASSWORD}
+- hideKeyboard
 - runFlow:
     file: subflows/enter-password.yaml
     env:

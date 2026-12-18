@@ -31,15 +31,9 @@ env:
       PASSWORD: 'password'
       SUBMIT: Next
 - takeScreenshot: password-weak
-- runFlow:
-    file: subflows/enter-password.yaml
-    env:
-      LABEL: New password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Next
-- extendedWaitUntil:
-    visible:
-      id: step-password-repeat
+- tapOn: New password
+- inputText: ${PASSWORD}
+- hideKeyboard
 - takeScreenshot: password-repeat
 - runFlow:
     file: subflows/enter-password.yaml

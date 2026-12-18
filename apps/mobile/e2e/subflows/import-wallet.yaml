@@ -1,5 +1,5 @@
 # Welcome to Home through "I already have a wallet" with a recovery phrase. A restored wallet is
-# not offered a backup. Pass MNEMONIC, WORD_COUNT (12 or 24) and PASSWORD. With REVIEW: stay the flow ends on the list of vaults that the
+# not offered a backup. Pass MNEMONIC (12 or 24 words) and PASSWORD. With REVIEW: stay the flow ends on the list of vaults that the
 # restore found, if there is one, instead of leaving it.
 appId: app.vigil.wallet
 ---
@@ -10,29 +10,21 @@ appId: app.vigil.wallet
     id: source-phrase
 - tapOn:
     id: source-continue
-- tapOn:
-    id: phrase-enter
 - extendedWaitUntil:
-    visible: Enter your recovery phrase
+    visible: Import a wallet
 - runFlow:
-    file: enter-phrase.yaml
+    file: type-phrase.yaml
     env:
       MNEMONIC: ${MNEMONIC}
-      WORD_COUNT: ${WORD_COUNT}
-- tapOn: Import
+- tapOn:
+    id: phrase-enter
 - extendedWaitUntil:
     visible:
       id: step-password
     timeout: 60000
-- runFlow:
-    file: enter-password.yaml
-    env:
-      LABEL: New password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Next
-- extendedWaitUntil:
-    visible:
-      id: step-password-repeat
+- tapOn: New password
+- inputText: ${PASSWORD}
+- hideKeyboard
 - runFlow:
     file: enter-password.yaml
     env:

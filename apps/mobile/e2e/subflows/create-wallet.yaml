@@ -8,15 +8,9 @@ appId: app.vigil.wallet
     visible:
       id: step-password
     timeout: 60000
-- runFlow:
-    file: enter-password.yaml
-    env:
-      LABEL: New password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Next
-- extendedWaitUntil:
-    visible:
-      id: step-password-repeat
+- tapOn: New password
+- inputText: ${PASSWORD}
+- hideKeyboard
 - runFlow:
     file: enter-password.yaml
     env:
