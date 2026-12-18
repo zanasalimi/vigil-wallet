@@ -40,6 +40,16 @@ object WalletWire {
   fun dropped(dropped: List<DroppedWallet>): Map<String, Any?> =
     mapOf("dropped" to dropped.map { mapOf("id" to it.id.toLong(), "name" to it.name) })
 
+  /** A removal's wire status. An id that is no wallet id is an unknown wallet, never an uncaught error. */
+  inline fun removalStatus(block: () -> String): String =
+    try {
+      block()
+    } catch (failure: WalletFailure) {
+      status(failure.code)
+    } catch (invalid: InvalidSignInput) {
+      "unknown"
+    }
+
   /** The status a refused wallet call reports. Anything the app has no sentence for is `failed`. */
   fun status(code: WalletFailureCode): String =
     when (code) {

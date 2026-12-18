@@ -60,4 +60,15 @@ class WalletWireTest {
     "full", "keys_exhausted", "name_empty", "name_too_long", "name_address_like", "name_taken", "address_taken", "own_address",
     "unreadable", "unknown", "not_pending", "locked",
   )
+
+  @Test
+  fun `a removal with an id that is no wallet id answers unknown instead of throwing`() {
+    assertEquals("unknown", WalletWire.removalStatus { throw InvalidSignInput("wallet id") })
+  }
+
+  @Test
+  fun `a removal refused by the wallet list answers with that status`() {
+    assertEquals("locked", WalletWire.removalStatus { throw WalletFailure(WalletFailureCode.Locked) })
+    assertEquals("removed", WalletWire.removalStatus { "removed" })
+  }
 }

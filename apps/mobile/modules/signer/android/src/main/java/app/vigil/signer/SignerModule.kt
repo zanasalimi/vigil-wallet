@@ -212,11 +212,7 @@ class SignerModule : Module() {
     }
 
     AsyncFunction("removeWallet") Coroutine { id: Double, pending: Boolean ->
-      try {
-        controller.removeWallet(walletIdOf(id), pending)
-      } catch (invalid: WalletFailure) {
-        WalletWire.status(invalid.code)
-      }
+      WalletWire.removalStatus { controller.removeWallet(walletIdOf(id), pending) }
     }
 
     AsyncFunction("walletAddressesForRefresh") {
