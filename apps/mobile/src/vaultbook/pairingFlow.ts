@@ -127,7 +127,7 @@ export function createPairingFlow(
       return;
     }
     if (input.kind === 'owner') {
-      const account = await pickOwnerAccount(deps);
+      const account = await pickOwnerAccount(deps, input.owner);
       if (account === null) {
         stop('owned-full');
         return;

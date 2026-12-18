@@ -360,7 +360,10 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const held = await heldVault(deps, target.vaultId, guardianSide ? 'guardian' : 'owner');
     if (held === null) return null;
     if (guardianSide) {
-      const account = await pickWalletAccount(deps);
+      const account = await pickWalletAccount(
+        deps,
+        target.kind === 'guardian' ? target.payer : undefined,
+      );
       if (account === null) return null;
       return {
         held,

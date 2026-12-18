@@ -1,3 +1,4 @@
+import type { WalletId } from '../../signing/signer';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useSlowOp } from '../../components/useSlowOp';
@@ -11,6 +12,8 @@ export interface PairingScreenProps {
   kind: PairingKind;
   /** Owner side: the waiting time chosen when the vault was set up. */
   hours?: DelayHours;
+  /** Owner side: the wallet the vault is made with, when the person chose one. */
+  owner?: WalletId;
   /** Replace: the vault whose guardian changes, and the name this owner shows. */
   vaultId?: string;
   defaultVaultName: string;
@@ -47,10 +50,11 @@ export function PairingScreen(props: PairingScreenProps) {
         ownerName: names.ownerName,
         vaultName: names.vaultName,
         hours: props.hours ?? 48,
+        ...(props.owner === undefined ? {} : { owner: props.owner }),
       };
     }
     return { kind: 'replace', vaultId: props.vaultId ?? '', ownerName: names.ownerName };
-  }, [kind, names, props.hours, props.vaultId]);
+  }, [kind, names, props.hours, props.owner, props.vaultId]);
 
   useEffect(() => {
     const wanted = input();

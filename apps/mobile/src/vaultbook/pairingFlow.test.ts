@@ -1,7 +1,7 @@
 import { getAddress } from 'viem';
 
 import type { SignerAccount } from '../signing/signer';
-import { signerAccount } from '../../test/fakes/wallets';
+import { signerAccount, walletIdOf } from '../../test/fakes/wallets';
 import type { PairFramesResult } from '../../modules/signer';
 import {
   adapterDeps,
@@ -184,6 +184,45 @@ describe('owner pairing', () => {
     const flow = createPairingFlow(
       deps,
       { kind: 'owner', ownerName: 'Ana', vaultName: 'Savings', hours: 24 },
+      hooks(),
+    );
+    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'owned-full' });
+  });
+
+  it('makes the vault with the wallet the person chose', async () => {
+    const { deps, calls } = ownerVault({}, [
+      signerAccount(1, testAccount.address),
+      signerAccount(2, '0x00000000000000000000000000000000000000a2'),
+    ]);
+    const flow = createPairingFlow(
+      deps,
+      {
+        kind: 'owner',
+        ownerName: 'Ana',
+        vaultName: 'Savings',
+        hours: 24,
+        owner: walletIdOf(2),
+      },
+      hooks(),
+    );
+    await until(flow, 'show');
+    expect(calls[0]).toMatch(/^begin:2:/);
+  });
+
+  it('stops when the chosen wallet already owns a vault', async () => {
+    const { deps } = ownerVault({}, [
+      signerAccount(1, testAccount.address),
+      signerAccount(2, '0x00000000000000000000000000000000000000a2', { ownsVault: true }),
+    ]);
+    const flow = createPairingFlow(
+      deps,
+      {
+        kind: 'owner',
+        ownerName: 'Ana',
+        vaultName: 'Savings',
+        hours: 24,
+        owner: walletIdOf(2),
+      },
       hooks(),
     );
     expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'owned-full' });

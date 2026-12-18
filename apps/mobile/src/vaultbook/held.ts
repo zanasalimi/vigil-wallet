@@ -42,17 +42,27 @@ export interface FreeAccount {
  */
 export async function pickOwnerAccount(
   deps: Pick<AdapterDeps, 'signer'>,
+  preferred?: WalletId,
 ): Promise<FreeAccount | null> {
   const accounts = await deps.signer.accounts();
-  const free = accounts.find((account) => account.kind === 'derived' && !account.ownsVault);
+  const free = accounts.find(
+    (account) =>
+      account.kind === 'derived' &&
+      !account.ownsVault &&
+      (preferred === undefined || account.walletId === preferred),
+  );
   return free === undefined ? null : { walletId: free.walletId, address: free.address };
 }
 
 /** The wallet a guardian's fees come from and its leftovers return to. */
 export async function pickWalletAccount(
   deps: Pick<AdapterDeps, 'signer'>,
+  preferred?: WalletId,
 ): Promise<FreeAccount | null> {
   const accounts = await deps.signer.accounts();
-  const first = accounts.find((account) => account.kind === 'derived');
+  const first = accounts.find(
+    (account) =>
+      account.kind === 'derived' && (preferred === undefined || account.walletId === preferred),
+  );
   return first === undefined ? null : { walletId: first.walletId, address: first.address };
 }

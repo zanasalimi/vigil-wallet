@@ -9,6 +9,36 @@ import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
 import { GuardingDetailScreen } from './GuardingDetailScreen';
 
+jest.mock('../../wallet/useWallets', () => ({
+  ...jest.requireActual<typeof import('../../wallet/useWallets')>('../../wallet/useWallets'),
+  useWallets: () => ({
+    state: {
+      status: 'ready',
+      wallets: [
+        {
+          id: jest
+            .requireActual<typeof import('../../../test/fakes/wallets')>(
+              '../../../test/fakes/wallets',
+            )
+            .walletIdOf(1),
+          kind: 'derived',
+          name: 'Main',
+          address: '0x00000000000000000000000000000000000000a1',
+          canSign: true,
+          ownsVault: false,
+          accountIndex: 0,
+        },
+      ],
+      limit: 8,
+      keysExhausted: false,
+      discoveryPending: false,
+      backupStale: false,
+      unlisted: 0,
+    },
+    dropped: [],
+    refresh: () => undefined,
+  }),
+}));
 jest.mock('../../components/haptics', () => ({ haptic: jest.fn() }));
 
 const waiting = vaultSummary({
@@ -23,7 +53,7 @@ const waiting = vaultSummary({
 async function setup(service: Partial<VaultsService> = {}) {
   const vault = fakeVault();
   const setScreenSecure = jest.spyOn(vault, 'setScreenSecure');
-  const nav = { back: jest.fn(), receive: jest.fn(), release: jest.fn() };
+  const nav = { back: jest.fn(), receive: jest.fn(), release: jest.fn(), wallet: jest.fn() };
   await render(
     <WalletProvider services={testServices({ vault })}>
       <VaultsProvider
@@ -175,6 +205,6 @@ describe('GuardingDetailScreen', () => {
     });
     await fireEvent.press(screen.getByText('Top up'));
     await act(() => undefined);
-    expect(screen.getByText('Add fees')).toBeOnTheScreen();
+    expect(await screen.findByText('Add fees')).toBeOnTheScreen();
   });
 });

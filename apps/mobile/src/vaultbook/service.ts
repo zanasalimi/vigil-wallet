@@ -1,3 +1,4 @@
+import type { WalletId } from '../signing/signer';
 import type { FailReason, Outcome, VaultsSnapshot } from './types';
 
 /**
@@ -65,7 +66,7 @@ export interface PairingFlow {
 }
 
 export type PairingInput =
-  | { kind: 'owner'; ownerName: string; vaultName: string; hours: DelayHours }
+  | { kind: 'owner'; ownerName: string; vaultName: string; hours: DelayHours; owner?: WalletId }
   | { kind: 'guardian' }
   | { kind: 'replace'; vaultId: string; ownerName: string };
 
@@ -79,7 +80,7 @@ export interface WithdrawQuote {
 }
 
 export type TopUpTarget =
-  { kind: 'vault'; vaultId: string } | { kind: 'guardian'; vaultId: string };
+  { kind: 'vault'; vaultId: string } | { kind: 'guardian'; vaultId: string; payer?: WalletId };
 
 export interface TopUpPlan {
   /** Wei this phone's wallet holds on the vault network. */

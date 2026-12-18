@@ -8,12 +8,15 @@ import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { StopRequest, StopStep } from '../service';
 import { useNowSeconds } from '../useNowSeconds';
 import { GuardingDetailView, type StopProgress, type VaultCodeState } from './GuardingDetailView';
+import { WalletChoiceGate } from '../../wallet/WalletChoiceGate';
+import type { WalletId } from '../../signing/signer';
 import { TopUpHost } from './TopUpHost';
 
 export interface GuardingDetailNav {
   back: () => void;
   receive: () => void;
   release: () => void;
+  wallet: (id: WalletId) => void;
 }
 
 /** One guarded vault. Stopping uses this wallet's own balance for the fee, topping up first if short. */
@@ -113,19 +116,32 @@ export function GuardingDetailScreen({
         onBack={nav.back}
       />
       {topUp && snapshot !== null ? (
-        <TopUpHost
-          target={{ kind: 'guardian', vaultId }}
-          symbol={snapshot.network.symbol}
-          decimals={snapshot.network.decimals}
-          onClose={() => {
+        <WalletChoiceGate
+          variant="payer"
+          onCancel={() => {
             setTopUp(false);
-            reload();
           }}
-          onReceive={() => {
+          onOpenWallet={(id) => {
             setTopUp(false);
-            nav.receive();
+            nav.wallet(id);
           }}
-        />
+        >
+          {(payer) => (
+            <TopUpHost
+              target={{ kind: 'guardian', vaultId, ...(payer === null ? {} : { payer }) }}
+              symbol={snapshot.network.symbol}
+              decimals={snapshot.network.decimals}
+              onClose={() => {
+                setTopUp(false);
+                reload();
+              }}
+              onReceive={() => {
+                setTopUp(false);
+                nav.receive();
+              }}
+            />
+          )}
+        </WalletChoiceGate>
       ) : null}
     </>
   );

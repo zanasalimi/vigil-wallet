@@ -4,8 +4,11 @@ import { Linking } from 'react-native';
 
 import { cooldownHandoff } from '../src/pairing/handoff';
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
+import type { WalletId } from '../src/signing/signer';
 import { PairingScreen } from '../src/vaultbook/pair/PairingScreen';
+import { WalletChoiceGate } from '../src/wallet/WalletChoiceGate';
 import { useWallet } from '../src/wallet/context';
+import { withParams } from '../src/nav/routes';
 import { useNav } from '../src/nav/useNav';
 
 export default function PairRoute() {
@@ -32,13 +35,14 @@ export default function PairRoute() {
   const close = () => {
     nav.back();
   };
-  return (
+  const screen = (walletId: WalletId | null) => (
     <>
       {/* Swiping back must not abandon a pairing half way. */}
       <Stack.Screen options={{ gestureEnabled: false }} />
       <PairingScreen
         kind={owner ? 'owner' : 'guardian'}
         {...(chosen === null ? {} : { hours: chosen })}
+        {...(walletId === null ? {} : { owner: walletId })}
         {...(entry === 'code' ? { entry: 'code' as const } : {})}
         defaultVaultName={name === undefined || name === '' ? 'My vault' : name}
         permission={camera.permission}
@@ -56,5 +60,17 @@ export default function PairRoute() {
         onDone={close}
       />
     </>
+  );
+  return (
+    <WalletChoiceGate
+      variant="owner"
+      needed={owner}
+      onCancel={close}
+      onOpenWallet={(id) => {
+        nav.open(withParams('/wallet', { id: String(id) }));
+      }}
+    >
+      {screen}
+    </WalletChoiceGate>
   );
 }
