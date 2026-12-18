@@ -257,7 +257,7 @@ final class AttemptCounterTests: XCTestCase {
 
   func testANegativeOldCountIsNotAnOldRecord() {
     store.state = legacyRecord(attempts: -1)
-    XCTAssertEqual(counter.failedAttempts, Int.max)
+    XCTAssertEqual(counter.failedAttempts, Int(UInt32.max))
   }
 }
 
