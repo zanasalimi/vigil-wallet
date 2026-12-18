@@ -4,6 +4,9 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
+import { Icon, type IconName } from '../../components/Icon';
+import { Row } from '../../components/Row';
+import { SettingsGroup } from '../../components/SettingsGroup';
 import { ProgressLine } from '../../components/ProgressLine';
 import { RoleChip } from '../../components/RoleChip';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -52,6 +55,9 @@ function age(now: number, then: number): string {
 export function OwnedDashboard(props: OwnedDashboardProps) {
   const { vault, network, gas, now } = props;
   const [more, setMore] = useState(false);
+  const glyph = (name: IconName) => (
+    <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
+  );
   const balance = vault.balance === null ? '' : formatTokenDetail(vault.balance, network.decimals);
   const noGuardian = vault.status === 'no-guardian';
   const mismatch = vault.status === 'mismatch';
@@ -115,10 +121,6 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
       <AppText variant="callout" color="secondary">
         {text.waitsFor(vault.delayHours)}
       </AppText>
-      <AppText variant="callout" color="secondary">
-        {text.concept}
-      </AppText>
-
       {mismatch ? (
         <Banner
           variant="danger"
@@ -126,32 +128,59 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
           message={text.mismatchBody}
           testID="mismatch-banner"
         />
-      ) : null}
-
-      {mismatch ? null : (
-        <View style={styles.guardian}>
+      ) : (
+        <SettingsGroup testID="vault-actions">
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('send')}
+            title={text.withdraw}
+            {...(reason === undefined
+              ? { value: text.waitsShort(vault.delayHours) }
+              : { subtitle: reason })}
+            state={props.busy || reason !== undefined ? 'disabled' : 'default'}
+            onPress={props.onWithdraw}
+            testID="vault-withdraw"
+          />
           {noGuardian ? (
-            <View style={styles.guardianRow}>
-              <AppText variant="callout" style={styles.name}>
-                {text.noGuardian}
-              </AppText>
-              <Button
-                label={text.addGuardian}
-                variant="secondary"
-                size="sm"
-                width="auto"
-                onPress={props.onAddGuardian}
-              />
-            </View>
+            <Row
+              variant="setting"
+              surface="card"
+              control="chevron"
+              leading={glyph('guardian')}
+              title={text.addGuardian}
+              subtitle={text.noGuardian}
+              onPress={props.onAddGuardian}
+              testID="vault-guardian"
+            />
           ) : (
-            <AppText variant="callout">{text.guardianLine(vault.peerName)}</AppText>
+            <Row
+              variant="setting"
+              surface="card"
+              leading={glyph('guardian')}
+              title={text.guardianRow}
+              value={vault.peerName}
+              testID="vault-guardian"
+            />
           )}
-          {quiet === null ? null : (
-            <AppText variant="callout" color="secondary">
-              {quiet}
-            </AppText>
-          )}
-        </View>
+          <Row
+            variant="setting"
+            surface="card"
+            control="chevron"
+            leading={glyph('more')}
+            title={text.more}
+            onPress={() => {
+              setMore(true);
+            }}
+            testID="vault-more"
+          />
+        </SettingsGroup>
+      )}
+      {mismatch || quiet === null ? null : (
+        <AppText variant="callout" color="secondary">
+          {quiet}
+        </AppText>
       )}
 
       {props.offline && props.checkedAt !== null ? (
@@ -172,32 +201,15 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
         vault.queue.map(item)
       )}
 
-      {mismatch ? null : (
-        <View style={styles.actions}>
-          <Button
-            label={text.withdraw}
-            state={props.busy ? 'loading' : reason === undefined ? 'default' : 'disabled'}
-            {...(reason === undefined ? {} : { reason })}
-            onPress={props.onWithdraw}
-          />
-          <ProgressLine
-            phase={props.busy ? props.phase : 'idle'}
-            words={text.sending}
-            stuckWords={text.sending}
-            actions={[
-              { label: text.keepWaiting, onPress: props.onKeepWaiting },
-              { label: text.checkLater, onPress: props.onCheckLater },
-            ]}
-          />
-          <Button
-            label={text.more}
-            variant="ghost"
-            onPress={() => {
-              setMore(true);
-            }}
-          />
-        </View>
-      )}
+      <ProgressLine
+        phase={props.busy ? props.phase : 'idle'}
+        words={text.sending}
+        stuckWords={text.sending}
+        actions={[
+          { label: text.keepWaiting, onPress: props.onKeepWaiting },
+          { label: text.checkLater, onPress: props.onCheckLater },
+        ]}
+      />
       <AppText variant="footnote" color="secondary">
         {text.gasLine}
       </AppText>
@@ -248,8 +260,6 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   name: { flex: 1 },
   tabular: { fontVariant: ['tabular-nums'] },
-  guardian: { gap: theme.space['1'] },
-  guardianRow: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
   empty: { gap: theme.space['1'] },
   item: {
     alignItems: 'center',
@@ -261,6 +271,5 @@ const styles = StyleSheet.create({
   },
   itemMain: { flex: 1, gap: theme.space['0.5'] },
   itemEnd: { alignItems: 'flex-end' },
-  actions: { gap: theme.space['3'] },
   sheet: { gap: theme.space['3'] },
 });

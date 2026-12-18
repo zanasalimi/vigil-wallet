@@ -170,6 +170,11 @@ describe('Row content by variant', () => {
     });
   });
 
+  it('lets a short value sit beside the title inside a group card', async () => {
+    await render(<Row variant="setting" surface="card" title="Withdraw" value="Waits 48 hours" />);
+    expect(screen.getByTestId('row-main')).toHaveStyle({ minWidth: '45%' });
+  });
+
   it('is 60 high when dense, as the rows of the review card are', async () => {
     await render(<Row variant="transaction" title="Title" dense />);
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 60 });

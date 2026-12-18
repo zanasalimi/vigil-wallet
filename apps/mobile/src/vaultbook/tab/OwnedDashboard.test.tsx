@@ -37,11 +37,20 @@ describe('OwnedDashboard', () => {
     expect(screen.getByText('Savings')).toBeOnTheScreen();
     expect(screen.getByText('Owner')).toBeOnTheScreen();
     expect(screen.getByText('5 ETH')).toBeOnTheScreen();
-    expect(screen.getByText('Guardian: Sam')).toBeOnTheScreen();
+    expect(screen.getByText('Guardian')).toBeOnTheScreen();
+    expect(screen.getByText('Sam')).toBeOnTheScreen();
     expect(screen.getByText('Fees come from this wallet.')).toBeOnTheScreen();
   });
 
-  it('shows the concept line and an empty queue', async () => {
+  it('holds the actions in one grouped card, with the wait on the Withdraw row', async () => {
+    await setup();
+    expect(screen.getByTestId('vault-actions')).toBeOnTheScreen();
+    expect(screen.getByTestId('vault-withdraw')).toHaveTextContent('Waits 48 hours', {
+      exact: false,
+    });
+  });
+
+  it('shows an empty queue', async () => {
     await setup();
     expect(screen.getByText('No withdrawals waiting')).toBeOnTheScreen();
     expect(
@@ -49,7 +58,7 @@ describe('OwnedDashboard', () => {
     ).toBeOnTheScreen();
   });
 
-  it('starts a withdrawal from the one primary button', async () => {
+  it('starts a withdrawal from the Withdraw row', async () => {
     const { props } = await setup();
     await fireEvent.press(screen.getByText('Withdraw'));
     expect(props.onWithdraw).toHaveBeenCalledTimes(1);

@@ -78,7 +78,8 @@ export const vaultTabCopy = {
   dashboard: {
     concept:
       "A vault holds your main funds. Withdrawals wait a while, so you can stop one you didn't start.",
-    guardianLine: (name: string) => `Guardian: ${name}`,
+    guardianRow: 'Guardian',
+    waitsShort: (hours: number) => `Waits ${String(hours)} hours`,
     noGuardian: 'No guardian yet',
     addGuardian: 'Add a guardian',
     guardianQuiet: (age: string) => `Your guardian's phone hasn't checked in for ${age}.`,

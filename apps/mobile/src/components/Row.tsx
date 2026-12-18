@@ -313,7 +313,7 @@ export function Row({
     </>
   ) : (
     <>
-      <View style={styles.main}>
+      <View testID="row-main" style={[styles.main, grouped ? styles.mainGrouped : null]}>
         {leading === undefined ? null : (
           <View
             testID="row-leading"
@@ -544,6 +544,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minWidth: '60%',
   },
+  // A settings card is the kit's one-line row: a short value stays beside the title, and only a
+  // long one or large text wraps under it.
+  mainGrouped: { minWidth: '45%' },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
   trail: {
     alignItems: 'center',
