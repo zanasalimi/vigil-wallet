@@ -29,19 +29,16 @@ describe('Switch states', () => {
       borderWidth: 1.5,
     });
     expect(track).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
-    expect(
-      screen.getByTestId('switch-glyph-off', { includeHiddenElements: true }),
-    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('switch-glyph-off', { includeHiddenElements: true })).toBeNull();
   });
 
-  it('on is the safe colour with an on glyph, so colour is not the only cue', async () => {
+  it('on is the safe colour and the knob sits at the end', async () => {
     await render(<Switch label="Alerts" value onValueChange={jest.fn()} />);
     const track = screen.getByRole('switch');
     expect(track).toHaveStyle({ backgroundColor: theme.color.status.safe });
     expect(track).toHaveProp('accessibilityState', expect.objectContaining({ checked: true }));
-    expect(
-      screen.getByTestId('switch-glyph-on', { includeHiddenElements: true }),
-    ).toBeOnTheScreen();
+    // The kit's knob is plain: the side it sits on and the spoken value carry the state.
+    expect(screen.queryByTestId('switch-glyph-on', { includeHiddenElements: true })).toBeNull();
   });
 
   it('speaks its value as On or Off', async () => {

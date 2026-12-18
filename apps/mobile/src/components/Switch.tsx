@@ -9,7 +9,6 @@ import { rubber, switchCommit } from '../motion/physics';
 import { spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
-import { Icon } from './Icon';
 import { settle } from './motion';
 
 export const switchStates = ['default', 'pressed', 'disabled'] as const;
@@ -35,7 +34,6 @@ const border = 1.5;
 const travel = trackWidth - knobInset * 2 - knobSize;
 // The knob gets a little wider while pressed, as if getting ready to move.
 const widen = 6;
-const glyphSize = 14;
 
 /**
  * The kit's switch, never the platform one. The knob rides the `jelly` spring on the UI thread,
@@ -136,19 +134,7 @@ export function Switch({
           <Animated.View
             testID={`${testID}-knob`}
             style={[styles.knob, { backgroundColor: theme.color.text.primary }, knobStyle]}
-          >
-            <View
-              testID={value ? 'switch-glyph-on' : 'switch-glyph-off'}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              <Icon
-                name={value ? 'check' : 'close'}
-                size={glyphSize}
-                color={theme.color.text.inverse}
-              />
-            </View>
-          </Animated.View>
+          />
         </Pressable>
       </GestureDetector>
       {disabled && reason !== undefined ? (
