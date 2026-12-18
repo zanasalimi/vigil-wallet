@@ -29,8 +29,8 @@ export default function ScanRoute() {
       onPaired={() => {
         nav.goTo('/');
       }}
-      onPaste={() => {
-        nav.goTo('/send');
+      onName={(name) => {
+        nav.goTo(withParams('/send', { recipient: name }));
       }}
       onBack={() => {
         nav.back();

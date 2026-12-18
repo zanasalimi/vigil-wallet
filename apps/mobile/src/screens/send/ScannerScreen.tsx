@@ -24,6 +24,7 @@ import { useStore } from '../../store/store';
 import { sameAddress } from '../../address/address';
 import { useSettings, useWallet } from '../../wallet/context';
 import { AddressFoundSheet } from './AddressFoundSheet';
+import { PasteCodeScreen, type PasteState } from './PasteCodeScreen';
 import { ScanBrackets, type ScanBracketState } from './ScanBrackets';
 
 export interface ScanProgress {
@@ -43,13 +44,16 @@ export interface ScannerScreenProps {
   onResult: (outcome: Extract<ScanOutcome, { kind: 'send' }>) => void;
   /** The dapp's proposal arrived; its connect sheet takes over from here. */
   onPaired: () => void;
-  onPaste: () => void;
+  /** A typed name goes to the send flow, which looks it up and checks it. */
+  onName: (name: string) => void;
   onBack: () => void;
   /** The live preview; the route supplies the camera so this screen stays testable. */
   renderCamera: (onCode: (data: string) => void, torch: boolean, onReady: () => void) => ReactNode;
 }
 
 const unusableMs = 3200;
+// A name such as sara.eth has no scheme or prefix; the send flow resolves and checks it.
+const looksLikeName = (text: string) => /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u.test(text);
 
 interface Found {
   outcome: Extract<ScanOutcome, { kind: 'send' }>;
@@ -64,7 +68,7 @@ export function ScannerScreen({
   onRequestPermission,
   onResult,
   onPaired,
-  onPaste,
+  onName,
   onBack,
   renderCamera,
 }: ScannerScreenProps) {
@@ -78,6 +82,9 @@ export function ScannerScreen({
   const [cameraReady, setCameraReady] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
   const [copied, setCopied] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const [pasted, setPasted] = useState('');
+  const [pasteProblem, setPasteProblem] = useState<string | null>(null);
   const handled = useRef(false);
   const lastRejected = useRef<string | null>(null);
   const unusableTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,20 +116,28 @@ export function ScannerScreen({
       return;
     }
     if (outcome.kind === 'walletconnect') {
-      haptic('selection');
-      handled.current = true;
-      void wallet.walletConnect.pair(outcome.uri).then((paired) => {
-        if (paired.ok) {
-          onPaired();
-          return;
-        }
-        // Scanning resumes so the user can refresh the dapp's code and try again.
-        handled.current = false;
-        lastRejected.current = null;
-        setError(pairingFailureCopy[paired.code]);
-      });
+      pair(outcome.uri, setError);
       return;
     }
+    accept(outcome);
+  }
+
+  function pair(uri: string, fail: (message: string) => void) {
+    haptic('selection');
+    handled.current = true;
+    void wallet.walletConnect.pair(uri).then((paired) => {
+      if (paired.ok) {
+        onPaired();
+        return;
+      }
+      // Scanning resumes so the user can refresh the dapp's code and try again.
+      handled.current = false;
+      lastRejected.current = null;
+      fail(pairingFailureCopy[paired.code]);
+    });
+  }
+
+  function accept(outcome: Extract<ScanOutcome, { kind: 'send' }>) {
     handled.current = true;
     const address = outcome.prefill.recipient;
     // An address is shown for what it is before anything is sent to it. A code with no address
@@ -136,11 +151,68 @@ export function ScannerScreen({
     setFound({ outcome, address });
   }
 
+  const pasteOutcome = pasted.trim() === '' ? null : interpretScan(pasted.trim(), mode);
+  const pasteState: PasteState =
+    pasteOutcome === null
+      ? 'idle'
+      : pasteOutcome.kind !== 'error' || looksLikeName(pasted.trim())
+        ? 'ready'
+        : 'invalid';
+
+  function continuePaste() {
+    const text = pasted.trim();
+    if (pasteOutcome === null || handled.current) return;
+    if (pasteOutcome.kind === 'walletconnect') {
+      pair(pasteOutcome.uri, setPasteProblem);
+    } else if (pasteOutcome.kind === 'send') {
+      accept(pasteOutcome);
+    } else if (looksLikeName(text)) {
+      onName(text);
+    }
+  }
+
+  function pasteFromClipboard() {
+    void wallet.platform.readText().then((text) => {
+      wallet.clipboard.notePaste(text);
+      setPasteProblem(null);
+      setPasted(text);
+    });
+  }
+
+  function openPaste() {
+    setPasteProblem(null);
+    setPasting(true);
+  }
+
   const bracket: ScanBracketState = found !== null ? 'found' : unusable ? 'unusable' : 'looking';
   const contact =
     found === null
       ? undefined
       : contacts.find((entry) => sameAddress(entry.address, found.address));
+
+  const foundSheet = (
+    <AddressFoundSheet
+      visible={found !== null}
+      address={found?.address ?? ''}
+      name={contact?.name ?? null}
+      copied={copied}
+      onCopy={() => {
+        if (found === null) return;
+        void wallet.platform.copyText(found.address).then(() => {
+          setCopied(true);
+        });
+      }}
+      onSend={() => {
+        if (found !== null) onResult(found.outcome);
+      }}
+      onDismiss={() => {
+        setFound(null);
+        setCopied(false);
+        handled.current = false;
+        lastRejected.current = null;
+      }}
+    />
+  );
 
   const bar = (
     <View style={[styles.bar, { paddingTop: insets.top + theme.space['2'] }]}>
@@ -162,6 +234,36 @@ export function ScannerScreen({
       )}
     </View>
   );
+
+  if (pasting) {
+    // The generic line covers text that is no code at all; a code with a specific problem says so.
+    const specific =
+      pasteState === 'invalid' &&
+      pasteOutcome?.kind === 'error' &&
+      pasteOutcome.message !== copy.send.scanNotUsable
+        ? pasteOutcome.message
+        : undefined;
+    const message = pasteProblem ?? specific;
+    return (
+      <View style={styles.screen}>
+        <PasteCodeScreen
+          value={pasted}
+          state={pasteProblem === null ? pasteState : 'invalid'}
+          {...(message === undefined ? {} : { message })}
+          onChangeText={(text) => {
+            setPasteProblem(null);
+            setPasted(text);
+          }}
+          onPaste={pasteFromClipboard}
+          onContinue={continuePaste}
+          onBack={() => {
+            setPasting(false);
+          }}
+        />
+        {foundSheet}
+      </View>
+    );
+  }
 
   if (permission !== 'granted') {
     const blocked = permission === 'denied-blocked';
@@ -202,7 +304,7 @@ export function ScannerScreen({
                 variant={blocked ? 'secondary' : 'ghost'}
                 size="lg"
                 label={scanCopy.pasteInstead}
-                onPress={onPaste}
+                onPress={openPaste}
                 testID="scan-paste"
               />
             </View>
@@ -253,7 +355,7 @@ export function ScannerScreen({
             variant="secondary"
             size="md"
             label={scanCopy.paste}
-            onPress={onPaste}
+            onPress={openPaste}
             testID="scan-paste"
             icon={
               <Icon
@@ -265,27 +367,7 @@ export function ScannerScreen({
           />
         </View>
       </View>
-      <AddressFoundSheet
-        visible={found !== null}
-        address={found?.address ?? ''}
-        name={contact?.name ?? null}
-        copied={copied}
-        onCopy={() => {
-          if (found === null) return;
-          void wallet.platform.copyText(found.address).then(() => {
-            setCopied(true);
-          });
-        }}
-        onSend={() => {
-          if (found !== null) onResult(found.outcome);
-        }}
-        onDismiss={() => {
-          setFound(null);
-          setCopied(false);
-          handled.current = false;
-          lastRejected.current = null;
-        }}
-      />
+      {foundSheet}
       <Toast
         visible={error !== null}
         kind="error"

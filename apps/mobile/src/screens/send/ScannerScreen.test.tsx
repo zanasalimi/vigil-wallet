@@ -62,7 +62,7 @@ async function show(
     onRequestPermission: jest.fn(),
     onResult: jest.fn(),
     onPaired: jest.fn(),
-    onPaste: jest.fn(),
+    onName: jest.fn(),
     onBack: jest.fn(),
     renderCamera: (onCode: (data: string) => void, torch: boolean, onReady: () => void) => (
       <FakeCamera onCode={onCode} torch={torch} onReady={onReady} scanned={scanned} />
@@ -90,7 +90,7 @@ describe('ScannerScreen', () => {
       await fireEvent.press(screen.getByText('Continue'));
       expect(props.onRequestPermission).toHaveBeenCalledTimes(1);
       await fireEvent.press(screen.getByText('Paste instead'));
-      expect(props.onPaste).toHaveBeenCalledTimes(1);
+      expect(screen.getByPlaceholderText('Address, name or code')).toBeOnTheScreen();
     });
 
     it('asks again after a first refusal the system still allows asking about', async () => {
@@ -106,7 +106,7 @@ describe('ScannerScreen', () => {
       'says where to turn the camera on for %s, opens settings and offers paste',
       async (os, path) => {
         Platform.OS = os;
-        const { opened, props } = await show('denied-blocked');
+        const { opened } = await show('denied-blocked');
         expect(screen.getByText('The camera is off for Vigil')).toBeOnTheScreen();
         expect(
           screen.getByText(`Turn it on in ${path} to scan codes. You can still paste an address.`),
@@ -114,7 +114,7 @@ describe('ScannerScreen', () => {
         await fireEvent.press(screen.getByText('Open Settings'));
         expect(opened).toHaveBeenCalledTimes(1);
         await fireEvent.press(screen.getByText('Paste instead'));
-        expect(props.onPaste).toHaveBeenCalledTimes(1);
+        expect(screen.getByPlaceholderText('Address, name or code')).toBeOnTheScreen();
       },
     );
 
@@ -145,9 +145,11 @@ describe('ScannerScreen', () => {
     });
 
     it('keeps Paste within reach', async () => {
-      const { props } = await show('granted');
+      await show('granted');
       await fireEvent.press(screen.getByText('Paste'));
-      expect(props.onPaste).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByText('Paste an address, a payment link or a WalletConnect code.'),
+      ).toBeOnTheScreen();
     });
 
     it('turns the torch on and off', async () => {
@@ -264,6 +266,45 @@ describe('ScannerScreen', () => {
       expect(corner).toHaveStyle({ borderColor: theme.color.status.warning });
     }
     expect(props.onResult).not.toHaveBeenCalled();
+  });
+
+  describe('paste page', () => {
+    async function openPaste() {
+      const shown = await show('granted');
+      await fireEvent.press(screen.getByText('Paste'));
+      return shown;
+    }
+
+    it('keeps Continue off until the text is a code or a name', async () => {
+      await openPaste();
+      const input = screen.getByPlaceholderText('Address, name or code');
+      await fireEvent.changeText(input, 'hello there');
+      expect(screen.getByText("That's not an address or a name")).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('paste-continue'));
+      expect(screen.queryByText('Address found')).toBeNull();
+    });
+
+    it('opens the Address found sheet for a pasted address', async () => {
+      const { props } = await openPaste();
+      await fireEvent.changeText(screen.getByPlaceholderText('Address, name or code'), to);
+      await fireEvent.press(screen.getByTestId('paste-continue'));
+      expect(screen.getByText('Address found')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Send here'));
+      expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'send' }));
+    });
+
+    it('hands a typed name to the send flow, which looks it up', async () => {
+      const { props } = await openPaste();
+      await fireEvent.changeText(screen.getByPlaceholderText('Address, name or code'), 'sara.eth');
+      await fireEvent.press(screen.getByTestId('paste-continue'));
+      expect(props.onName).toHaveBeenCalledWith('sara.eth');
+    });
+
+    it('goes back to the camera', async () => {
+      await openPaste();
+      await fireEvent.press(screen.getByLabelText('Back'));
+      expect(screen.getByTestId('camera')).toBeOnTheScreen();
+    });
   });
 
   describe('WalletConnect codes', () => {
