@@ -34,8 +34,9 @@ supersedes the old one.
 | [0026](0026-app-lock-and-privacy-cover.md) | App lock and privacy cover | Proposed |
 | [0027](0027-native-tokens-and-copy-from-one-source.md) | Native tokens and copy generated from one source | Proposed |
 | [0028](0028-password-unlock.md) | Password unlock, native entry and the second password | Proposed |
+| [0029](0029-multiple-wallets.md) | Several wallets per persona in a fixed-size list | Proposed |
 | [0030](0030-move-vault-ownership-to-a-new-phone.md) | Moving vault ownership to a new phone | Proposed |
-| [0031](0031-envelope-encryption-for-stored-blobs.md) | Envelope encryption for stored blobs | Proposed |
+| [0031](0031-envelope-encryption-for-stored-blobs.md) | Envelope encryption for stored blobs | Accepted |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.
