@@ -9,6 +9,7 @@ import { fakeVault } from '../../test/fakes/vault';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { emptyPersona, markFileExported, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
+import { theme } from '../theme';
 import { WalletProvider } from '../wallet/context';
 import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen';
 
@@ -373,10 +374,23 @@ describe('SettingsScreen biometrics', () => {
   });
 });
 
-describe('SettingsScreen device check', () => {
-  it('shows nothing on a clean phone', async () => {
+describe('SettingsScreen account card', () => {
+  it('pads the wallet row so the card is 80 points tall', async () => {
     await mount();
-    expect(screen.queryByTestId('settings-device-check')).toBeNull();
+    const row = await screen.findByTestId('settings-account');
+    expect(row).toHaveStyle({ minHeight: 68 });
+    expect(row.parent).toHaveStyle({ paddingVertical: theme.space['1.5'] });
+  });
+});
+
+describe('SettingsScreen device check', () => {
+  it('shows a passed check on a clean phone, named for the platform', async () => {
+    await mount();
+    const row = await screen.findByTestId('settings-device-check');
+    expect(row).toHaveTextContent(settingsCopy.deviceCheck.value.passed, { exact: false });
+    expect(row).toHaveTextContent(settingsCopy.deviceCheck.subtitle.passed(Platform.OS === 'ios'), {
+      exact: false,
+    });
   });
 
   it('says so on a modified phone', async () => {
@@ -389,7 +403,7 @@ describe('SettingsScreen device check', () => {
       }),
     );
     expect(await screen.findByTestId('settings-device-check')).toHaveTextContent(
-      settingsCopy.deviceCheck.modified,
+      settingsCopy.deviceCheck.subtitle.modified(Platform.OS === 'ios'),
       { exact: false },
     );
   });
@@ -402,7 +416,7 @@ describe('SettingsScreen device check', () => {
       }),
     );
     expect(await screen.findByTestId('settings-device-check')).toHaveTextContent(
-      settingsCopy.deviceCheck.tampered,
+      settingsCopy.deviceCheck.subtitle.tampered,
       { exact: false },
     );
   });
@@ -415,7 +429,7 @@ describe('SettingsScreen device check', () => {
       }),
     );
     expect(await screen.findByTestId('settings-device-check')).toHaveTextContent(
-      settingsCopy.deviceCheck.unknown,
+      settingsCopy.deviceCheck.subtitle.unknown,
       { exact: false },
     );
   });

@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import type { Vault } from '../vault/vault';
 import { deviceNoticeFor } from './DeviceStates';
 
-export type DeviceCheck = 'modified' | 'tampered' | 'unknown' | null;
+export type DeviceCheck = 'passed' | 'modified' | 'tampered' | 'unknown' | null;
 
 /**
- * The one line Settings keeps about the device check. A clean phone, an unsigned development build
- * and a check that has not run say nothing; only evidence or a failed check does.
+ * What Settings shows about the device check: the result once it has run, and nothing while it is
+ * still running. An unsigned development build still passes, since the row is about the phone.
  */
 export function useDeviceCheck(vault: Pick<Vault, 'deviceIntegrity'>): DeviceCheck {
   const [check, setCheck] = useState<DeviceCheck>(null);
@@ -18,7 +18,7 @@ export function useDeviceCheck(vault: Pick<Vault, 'deviceIntegrity'>): DeviceChe
       const kind = deviceNoticeFor(integrity);
       if (kind === 'tampered') setCheck('tampered');
       else if (kind === 'compromised') setCheck('modified');
-      else setCheck(integrity.device === 'unknown' ? 'unknown' : null);
+      else setCheck(integrity.device === 'unknown' ? 'unknown' : 'passed');
     });
     return () => {
       live.active = false;

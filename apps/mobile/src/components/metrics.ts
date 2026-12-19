@@ -136,6 +136,8 @@ export const dialogActionsGap = 18;
 
 /** A settings row inside a grouped card is a little shorter than a list row on its own. */
 export const rowSettingHeight = 58;
+/** The wallet row on the Settings card: the kit's 68 point row inside 6 points of card padding. */
+export const rowContactHeight = 68;
 /** Line heights inside a settings card, which sets its title and its note tighter than a list does. */
 export const rowSettingLines = { title: 20, subtitle: 16 } as const;
 /** A list row's touch area reaches this far past its content on each side, so the content lines up with the screen gutter. */

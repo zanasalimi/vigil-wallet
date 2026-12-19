@@ -28,6 +28,7 @@ import {
   rowBleed,
   rowDenseHeight,
   rowPlateHeight,
+  rowContactHeight,
   rowSettingHeight,
   rowSettingLines,
   rowTallHeight,
@@ -291,7 +292,9 @@ export function Row({
     swipeable ? styles.unbled : null,
     {
       minHeight: grouped
-        ? rowSettingHeight
+        ? variant === 'contact'
+          ? rowContactHeight
+          : rowSettingHeight
         : plate
           ? rowPlateHeight
           : dense
@@ -327,7 +330,7 @@ export function Row({
             {leading}
           </View>
         )}
-        <View style={styles.text}>
+        <View style={[styles.text, grouped && variant === 'contact' ? styles.textContact : null]}>
           <AppText
             variant={grouped ? 'body' : 'row-title'}
             weight={grouped && variant !== 'contact' ? '500' : '600'}
@@ -365,7 +368,9 @@ export function Row({
                     color: grouped
                       ? valueTone === 'positive'
                         ? theme.color.status.safe
-                        : theme.color.text.secondary
+                        : valueTone === 'danger'
+                          ? theme.color.status.danger
+                          : theme.color.text.secondary
                       : toneColors[valueTone],
                   },
                 ]}
@@ -559,6 +564,8 @@ const styles = StyleSheet.create({
   // long one or large text wraps under it.
   mainGrouped: { minWidth: '45%' },
   text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
+  // The kit sets the address 3 points under the name on the wallet card, a little looser than a row.
+  textContact: { gap: theme.space['1'] },
   trail: {
     alignItems: 'center',
     columnGap: theme.space['3'],

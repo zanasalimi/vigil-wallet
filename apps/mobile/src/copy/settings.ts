@@ -15,9 +15,15 @@ export const settingsCopy = {
   },
   deviceCheck: {
     title: 'Device check',
-    modified: 'This phone may be modified',
-    tampered: 'This copy of Vigil may have been changed',
-    unknown: "Couldn't check this phone",
+    value: { passed: 'Passed', modified: 'Modified', tampered: 'Changed', unknown: 'Unchecked' },
+    subtitle: {
+      passed: (ios: boolean) =>
+        `${ios ? 'Not jailbroken' : 'Not rooted'} \u00b7 checked when Vigil opens`,
+      modified: (ios: boolean) =>
+        `${ios ? 'Signs of a jailbreak' : 'Signs of root access'} \u00b7 found when Vigil opened`,
+      tampered: 'This copy of Vigil may have been changed',
+      unknown: "Couldn't check this phone",
+    },
   },
   backupRow: 'Backup',
   backupSubtitle: 'Wallet words and backup file',

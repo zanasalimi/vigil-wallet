@@ -205,10 +205,13 @@ describe('Row content by variant', () => {
     expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 60 });
   });
 
-  it.each(rowVariants)('%s is at least 58 high inside a group card', async (variant) => {
-    await render(<Row variant={variant} title="Title" control="chevron" surface="card" />);
-    expect(screen.getByTestId('row')).toHaveStyle({ minHeight: 58 });
-  });
+  it.each(rowVariants)(
+    '%s is at least 58 high inside a group card, 68 for a contact',
+    async (variant) => {
+      await render(<Row variant={variant} title="Title" control="chevron" surface="card" />);
+      expect(screen.getByTestId('row')).toHaveStyle({ minHeight: variant === 'contact' ? 68 : 58 });
+    },
+  );
 
   it.each(rowVariants)('%s is not pressable without a handler', async (variant) => {
     await render(<Row variant={variant} title="Title" />);
@@ -506,5 +509,20 @@ describe('Row sub-value tone and spoken context', () => {
     );
     expect(screen.getByTestId('r')).toHaveProp('accessibilityLabel', 'USD Coin, Base, 12 USDC');
     expect(screen.queryByText('Base')).toBeNull();
+  });
+});
+
+describe('Row grouped value tone', () => {
+  it('reads a danger value in the danger colour on a card row', async () => {
+    await render(
+      <Row
+        variant="setting"
+        surface="card"
+        title="Device check"
+        value="Modified"
+        valueTone="danger"
+      />,
+    );
+    expect(screen.getByText('Modified')).toHaveStyle({ color: theme.color.status.danger });
   });
 });

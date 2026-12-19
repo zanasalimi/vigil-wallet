@@ -230,9 +230,21 @@ export function SettingsScreen({
             <Row
               variant="setting"
               surface="card"
-              leading={glyph('secWarn')}
+              leading={glyph('phone')}
               title={settingsCopy.deviceCheck.title}
-              value={settingsCopy.deviceCheck[deviceCheck]}
+              subtitle={
+                deviceCheck === 'passed' || deviceCheck === 'modified'
+                  ? settingsCopy.deviceCheck.subtitle[deviceCheck](Platform.OS === 'ios')
+                  : settingsCopy.deviceCheck.subtitle[deviceCheck]
+              }
+              value={settingsCopy.deviceCheck.value[deviceCheck]}
+              valueTone={
+                deviceCheck === 'passed'
+                  ? 'positive'
+                  : deviceCheck === 'unknown'
+                    ? 'default'
+                    : 'danger'
+              }
               testID="settings-device-check"
             />
           )}
@@ -377,7 +389,8 @@ function useBackupValue(): string {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.space['screen-gutter'] },
-  account: { justifyContent: 'center' },
+  // The kit's card pads the 68 point wallet row by 6 above and below: 80 in all.
+  account: { justifyContent: 'center', paddingVertical: theme.space['1.5'] },
   // Centred on the row and inset 16, as the kit sets the copy button inside its card.
   copy: {
     position: 'absolute',
