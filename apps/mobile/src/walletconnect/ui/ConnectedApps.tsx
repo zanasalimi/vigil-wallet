@@ -64,6 +64,14 @@ export interface ConnectedAppsProps {
 /** How long "Ready to review" stays before the review sheet takes over, as in the kit. */
 const readyHoldMs = 1300;
 
+/**
+ * A session no wallet could be matched to is listed under every wallet: hiding a connected app would
+ * leave the person unable to see it or disconnect it.
+ */
+function belongsTo(session: SessionSummary, wallet: WalletId): boolean {
+  return session.walletId === null || session.walletId === wallet;
+}
+
 interface Shown {
   read: WaitingRead;
   at: number;
@@ -143,11 +151,11 @@ export function ConnectedApps({
   const scoped =
     walletShown === undefined
       ? sessions
-      : sessions.filter((session) => session.walletId === walletShown.id);
+      : sessions.filter((session) => belongsTo(session, walletShown.id));
   const counts = new Map<WalletId, number>(
     wallets.map((wallet) => [
       wallet.id,
-      sessions.filter((session) => session.walletId === wallet.id).length,
+      sessions.filter((session) => belongsTo(session, wallet.id)).length,
     ]),
   );
   const shown = scoped.filter((session) => !(removed?.pending && removed.topic === session.topic));
@@ -255,6 +263,7 @@ export function ConnectedApps({
                 <AppRow
                   key={session.topic}
                   session={session}
+                  walletUnknown={walletShown !== undefined && session.walletId === null}
                   now={now}
                   disconnecting={disconnecting.has(session.topic)}
                   busy={disconnectingAll}
@@ -367,6 +376,8 @@ function LoadingRows() {
 
 interface AppRowProps {
   session: SessionSummary;
+  /** The wallet list is known and none of its wallets holds this app. */
+  walletUnknown: boolean;
   now: number;
   disconnecting: boolean;
   /** Every app is being disconnected: the spinner shows, the one line lives under the button. */
@@ -374,7 +385,7 @@ interface AppRowProps {
   onDisconnect: () => void;
 }
 
-function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps) {
+function AppRow({ session, walletUnknown, now, disconnecting, busy, onDisconnect }: AppRowProps) {
   const networks = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
   // The kit runs what the app calls itself into the same line as the networks, and lets it wrap.
   const detail =
@@ -384,6 +395,7 @@ function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps
   const label = [
     session.verified ? `${session.domain}, ${connectCopy.verified}` : session.domain,
     detail,
+    ...(walletUnknown ? [appsCopy.wallet.unknown] : []),
   ].join('. ');
   return (
     <Animated.View exiting={riseOut} layout={LinearTransition.springify()}>
@@ -408,6 +420,11 @@ function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps
             <AppText variant="detail" color="secondary" style={styles.detail}>
               {detail}
             </AppText>
+            {walletUnknown ? (
+              <AppText variant="footnote" color="tertiary">
+                {appsCopy.wallet.unknown}
+              </AppText>
+            ) : null}
           </View>
         </View>
         {disconnecting || busy ? (

@@ -493,6 +493,49 @@ describe('ConnectedApps wallet filter', () => {
     expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['m1', 'm2', 'm3']);
   });
 
+  describe('an app whose wallet is unknown', () => {
+    const unknown = { ...forWallet(main.id, 'u1', 'old.example'), walletId: null };
+
+    it.each([
+      ['Main', null],
+      ['Imported 1', 'apps-wallet-2'],
+    ])('is listed under %s with a muted note, so it can be disconnected', async (_name, pick) => {
+      const { view } = setup({ sessions: [...owned, unknown], wallets });
+      await render(view);
+      if (pick !== null) {
+        await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
+        await fireEvent.press(screen.getByTestId(pick));
+      }
+      expect(screen.getByText('old.example')).toBeOnTheScreen();
+      expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
+      expect(screen.getByTestId('disconnect-u1')).toBeOnTheScreen();
+    });
+
+    it('is ended by Disconnect all for any wallet', async () => {
+      const { view, handlers } = setup({ sessions: [...owned, unknown], wallets });
+      await render(view);
+      await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
+      await fireEvent.press(screen.getByTestId('apps-wallet-2'));
+      await fireEvent.press(screen.getByTestId('disconnect-all'));
+      await fireEvent.press(screen.getByTestId('dialog-confirm'));
+      expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['i1', 'u1']);
+    });
+
+    it('counts in every wallet on the sheet', async () => {
+      const { view } = setup({ sessions: [...owned, unknown], wallets });
+      await render(view);
+      await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
+      expect(screen.getByRole('radio', { name: 'Main, 4 apps' })).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: 'Imported 1, 2 apps' })).toBeOnTheScreen();
+    });
+
+    it('is not marked unknown when no wallet list is known', async () => {
+      const { view } = setup({ sessions: [unknown] });
+      await render(view);
+      expect(screen.queryByText('Wallet unknown')).toBeNull();
+    });
+  });
+
   it('shows the empty state for a wallet with no apps', async () => {
     const { view } = setup({ sessions: owned.slice(3), wallets });
     await render(view);
