@@ -9,8 +9,8 @@ use super::chain::{self, Chain};
 use super::chips::{self, Basis};
 use super::types::{
     Amount, ApprovalChange, ApprovalStandard, Asset, AssetInfo, DecodedCall, Delegation,
-    DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
-    Pretext, ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation,
+    DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OperatorGrant, OrderItem, OrderSummary,
+    PolicyOutcome, Pretext, ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation,
     SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
     TypedDataSummary, VaultActionKind, VaultRef, VaultRole, VaultSummary,
 };
@@ -221,6 +221,7 @@ struct Builder<'a> {
     /// collection is all there is to check the payment against.
     bid_collections: Vec<Address>,
     vault: Option<VaultSummary>,
+    operator_grant: Option<OperatorGrant>,
     /// A core-minted ticket covers this exact Safe transaction.
     ticketed: bool,
 }
@@ -259,6 +260,7 @@ impl<'a> Builder<'a> {
             swap_recipients: Vec::new(),
             bid_collections: Vec::new(),
             vault: None,
+            operator_grant: None,
             ticketed: false,
         }
     }
@@ -473,6 +475,9 @@ impl<'a> Builder<'a> {
             _ => None,
         };
         let call = decode_calldata(&fields.data);
+        if let Some(to) = fields.to {
+            self.operator_grant = chips::operator_grant(fields.chain_id, to, fields.value, &call);
+        }
         collect_recipients(
             &call,
             fields.to,
@@ -1598,6 +1603,7 @@ impl<'a> Builder<'a> {
             intent: self.inputs.context.intent.clone(),
             intent_status: self.intent_status,
             vault: self.vault,
+            operator_grant: self.operator_grant,
         };
         (summary, outcome)
     }

@@ -32,8 +32,8 @@ pub use request::{
 pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, DomainSummary,
-    FromRow, Grant, IntentResult, OrderItem, OrderSummary, PolicyOutcome, Prepared, Severity,
-    Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer,
+    FromRow, Grant, IntentResult, OperatorGrant, OrderItem, OrderSummary, PolicyOutcome, Prepared,
+    Severity, Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer,
     TransactionSummary, TypedDataKind, TypedDataSummary, TypedField,
 };
 

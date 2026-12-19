@@ -284,6 +284,41 @@ pub struct Summary {
     pub intent_status: Option<IntentResult>,
     /// Set for a vault creation and for a Safe transaction.
     pub vault: Option<crate::vault::VaultSummary>,
+    /// Set for a `setApprovalForAll` that grants.
+    pub operator_grant: Option<OperatorGrant>,
+}
+
+/// An operator's grant over every item the wallet holds in a collection, read from the call.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OperatorGrant {
+    /// EIP-55.
+    pub operator: String,
+    /// The core registry's brand for the operator, otherwise a shortened address.
+    pub operator_label: String,
+    /// EIP-55.
+    pub collection: String,
+    /// The core's own name for the collection, otherwise a shortened address.
+    pub collection_label: String,
+    /// Always true: this approval has no per-item form.
+    pub all_items: bool,
+    /// "Until you revoke it".
+    pub lasts: String,
+    /// The transaction carries no value, so nothing leaves the wallet with it.
+    pub leaves_nothing_now: bool,
+}
+
+impl From<core::OperatorGrant> for OperatorGrant {
+    fn from(grant: core::OperatorGrant) -> Self {
+        Self {
+            operator: grant.operator.to_string(),
+            operator_label: grant.operator_label,
+            collection: grant.collection.to_string(),
+            collection_label: grant.collection_label,
+            all_items: grant.all_items,
+            lasts: grant.lasts,
+            leaves_nothing_now: grant.leaves_nothing_now,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -516,6 +551,7 @@ impl From<core::Summary> for Summary {
             intent: summary.intent.map(Into::into),
             intent_status: summary.intent_status.map(Into::into),
             vault: summary.vault.map(Into::into),
+            operator_grant: summary.operator_grant.map(Into::into),
         }
     }
 }

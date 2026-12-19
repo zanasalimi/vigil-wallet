@@ -378,6 +378,15 @@ impl Encoder {
                 VaultActionKind::Queue => 4,
             });
         });
+        self.option(summary.operator_grant.as_ref(), |e, g| {
+            e.address(g.operator);
+            e.text(&g.operator_label);
+            e.address(g.collection);
+            e.text(&g.collection_label);
+            e.u8(u8::from(g.all_items));
+            e.text(&g.lasts);
+            e.u8(u8::from(g.leaves_nothing_now));
+        });
     }
 
     fn outcome(&mut self, outcome: &PolicyOutcome) {

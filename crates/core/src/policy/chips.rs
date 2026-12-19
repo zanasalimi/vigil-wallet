@@ -7,7 +7,7 @@ use alloy_primitives::{Address, U256};
 
 use super::chain;
 use super::format;
-use super::types::{Asset, Intent, Pretext, SignError, SignRequest};
+use super::types::{Asset, Intent, OperatorGrant, Pretext, SignError, SignRequest};
 use crate::decode::{self, Call, DecodeContext, decode_calldata, transaction_fields};
 use crate::grants::is_broad_grant;
 use crate::reason::ReasonCode;
@@ -189,11 +189,11 @@ fn derive_permit(chain_id: u64, json: &[u8], from: Address, now: u64) -> Option<
 
 /// A spender or contract is named only by the core's own registry; anything else is its
 /// shortened checksummed address. A name from a dapp's metadata never gets here.
-fn party(chain_id: u64, address: Address) -> String {
+pub(crate) fn party(chain_id: u64, address: Address) -> String {
     decode::contract_name(chain_id, address).map_or_else(|| short(address), str::to_owned)
 }
 
-fn short(address: Address) -> String {
+pub(crate) fn short(address: Address) -> String {
     let full = address.to_checksum(None);
     match (full.get(..6), full.get(full.len().saturating_sub(4)..)) {
         (Some(head), Some(tail)) => format!("{head}\u{2026}{tail}"),
@@ -346,4 +346,34 @@ pub fn intent_for_choice(
             .map(|(pretext, ..)| Intent::Decoy(*pretext))
             .ok_or_else(refused),
     }
+}
+
+/// The card for an operator grant: who, over which collection and for how long. `None` unless
+/// the call is exactly a top-level `setApprovalForAll(operator, true)`.
+pub(crate) fn operator_grant(
+    chain_id: u64,
+    to: Address,
+    value: U256,
+    call: &Call,
+) -> Option<OperatorGrant> {
+    let Call::SetApprovalForAll {
+        operator,
+        approved: true,
+    } = call
+    else {
+        return None;
+    };
+    let collection_label = decode::contract_name(chain_id, to)
+        .map(str::to_owned)
+        .or_else(|| tokens::lookup(chain_id, to).map(|listed| listed.symbol.clone()))
+        .unwrap_or_else(|| short(to));
+    Some(OperatorGrant {
+        operator: *operator,
+        operator_label: party(chain_id, *operator),
+        collection: to,
+        collection_label,
+        all_items: true,
+        lasts: "Until you revoke it".to_owned(),
+        leaves_nothing_now: value.is_zero(),
+    })
 }

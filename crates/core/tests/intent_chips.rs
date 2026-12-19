@@ -533,3 +533,72 @@ fn a_swap_names_an_amount_out_only_when_the_bytes_set_a_minimum() {
         )
     );
 }
+
+fn operator_grant_to(
+    operator: Address,
+    collection: Address,
+    value: u64,
+    approved: u64,
+) -> SignRequest {
+    let data = common::call(
+        common::selector("setApprovalForAll(address,bool)"),
+        &[common::word_addr(operator), common::word_u(approved)],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(collection),
+            value,
+            &data,
+            90_000,
+            3_000_000_000u64,
+        ),
+    }
+}
+
+#[test]
+fn an_operator_grant_carries_its_card_from_the_bytes_alone() {
+    let router = address!("3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E");
+    let p = run(
+        &operator_grant_to(router, COLLECTION, 0, 1),
+        &[],
+        &context(),
+    )
+    .unwrap();
+    let grant = p.summary.operator_grant.unwrap();
+    assert_eq!(grant.operator, router);
+    assert_eq!(grant.operator_label, "Uniswap");
+    assert_eq!(grant.collection, COLLECTION);
+    assert_eq!(grant.collection_label, "0xBC4C\u{2026}f13D");
+    assert!(grant.all_items && grant.leaves_nothing_now);
+    assert_eq!(grant.lasts, "Until you revoke it");
+
+    // An unlisted operator is its short address, and a named collection is its name.
+    let p = run(&operator_grant_to(BOB, PERMIT2, 0, 1), &[], &context()).unwrap();
+    let grant = p.summary.operator_grant.unwrap();
+    assert_eq!(grant.operator_label, "0x0000\u{2026}0B0b");
+    assert_eq!(grant.collection_label, "Permit2");
+}
+
+#[test]
+fn only_a_granting_operator_call_has_the_card() {
+    for request in [
+        operator_grant_to(BOB, COLLECTION, 0, 0),
+        approve_to(BOB, U256::from(5u8)),
+        native_send(5),
+    ] {
+        let p = run(&request, &[], &context()).unwrap();
+        assert_eq!(p.summary.operator_grant, None);
+    }
+    let p = run(&operator_grant_to(BOB, COLLECTION, 7, 1), &[], &context()).unwrap();
+    assert!(!p.summary.operator_grant.unwrap().leaves_nothing_now);
+}
+
+#[test]
+fn the_card_is_part_of_what_the_user_confirms() {
+    let a = run(&operator_grant_to(BOB, COLLECTION, 0, 1), &[], &context()).unwrap();
+    let b = run(&operator_grant_to(ALICE, COLLECTION, 0, 1), &[], &context()).unwrap();
+    assert_ne!(a.confirm_digest, b.confirm_digest);
+}

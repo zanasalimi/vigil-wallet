@@ -382,6 +382,26 @@ pub struct Summary {
     pub intent_status: Option<IntentResult>,
     /// Set for requests that act on a vault.
     pub vault: Option<VaultSummary>,
+    /// Set for a `setApprovalForAll` that grants.
+    pub operator_grant: Option<OperatorGrant>,
+}
+
+/// A grant that lets an operator move every item the wallet holds in one collection. Read from
+/// the decoded call alone, so the names come from the core's own lists and nothing a dapp says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorGrant {
+    pub operator: Address,
+    /// The registry's brand for the operator, otherwise its shortened checksummed address.
+    pub operator_label: String,
+    pub collection: Address,
+    /// The registry's or token list's name for the collection, otherwise its short address.
+    pub collection_label: String,
+    /// Always true: this approval has no per-item form.
+    pub all_items: bool,
+    /// How long it lasts, in words: nothing ends it but a revoke.
+    pub lasts: String,
+    /// True when the transaction carries no value, so nothing leaves the wallet with it.
+    pub leaves_nothing_now: bool,
 }
 
 /// How the stated intent compares with the request, decided by the core so no screen has to
