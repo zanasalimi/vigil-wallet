@@ -87,6 +87,12 @@ function checkWalletFields(persona: PersonaData): void {
   if (!guardianNoticeSeen.every(isSerial)) throw new DocumentError();
   const notes: readonly (string | null)[] = [null, 'pending', 'seen'];
   if (!notes.includes(restoreNote)) throw new DocumentError();
+  // A contact saved before notes existed has none, which is fine; a note that is not text is not.
+  for (const contact of persona.contacts) {
+    if (shapeOf(contact) !== 'object') throw new DocumentError();
+    const { note } = contact as { note?: unknown };
+    if (note !== undefined && typeof note !== 'string') throw new DocumentError();
+  }
 }
 
 /** Overlays the stored keys on the defaults, refusing a key whose kind differs from the default. */

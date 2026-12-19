@@ -10,6 +10,8 @@ import type { PendingVault, VaultRecord } from '../vaults/types';
 export interface Contact {
   name: string;
   address: Address;
+  /** A few words the person keeps about the contact, such as "Ledger". A contact saved earlier has none. */
+  note?: string;
 }
 
 export type SentStatus = 'pending' | 'confirmed' | 'failed' | 'replaced' | 'cancelled' | 'not-sent';

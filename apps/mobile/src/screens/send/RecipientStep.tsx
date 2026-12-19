@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { isAddress, type Address } from 'viem';
+import { getAddress, isAddress, type Address } from 'viem';
 
 import { diffAddresses } from '../../address/address';
 import { Announce } from '../../components/Announce';
@@ -13,7 +13,7 @@ import { Checkbox } from '../../components/Checkbox';
 import { Enter } from '../../components/Enter';
 import { Icon } from '../../components/Icon';
 import { Identicon } from '../../components/Identicon';
-import { identiconSizes } from '../../components/metrics';
+import { identiconSizes, recipientHintHeight } from '../../components/metrics';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Row } from '../../components/Row';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -36,7 +36,7 @@ export interface RecipientStepProps {
   /** Up to five people this account sent to, newest first. */
   recents: readonly RecentPerson[];
   /** `sends` is how often this account has sent to them, shown as the row's second line. */
-  contacts: readonly { name: string; address: string; sends?: number }[];
+  contacts: readonly { name: string; address: string; sends?: number; note?: string }[];
   offline: boolean;
   onPaste: () => void;
   /** Text that arrived in the field in one step, which is how a system paste looks. */
@@ -54,8 +54,14 @@ interface Line {
   message: string;
 }
 
+/** The kit writes every address in checksum case; stored ones may be lower case. */
+function checksummed(address: string): string {
+  return isAddress(address, { strict: false }) ? getAddress(address) : address;
+}
+
 function shortAddress(address: string): string {
-  return `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
+  const shown = checksummed(address);
+  return `${shown.slice(0, 6)}\u2026${shown.slice(-4)}`;
 }
 
 /** The inline row for what is known about the recipient, or null when it is good news. */
@@ -209,6 +215,7 @@ export function RecipientStep({
     onContinue();
   }, [wantsOn, goesOn]);
   const listed = recents.length > 0;
+  const idle = text.trim() === '' && state.kind === 'empty';
   // The kit lists each person once, so the book holds only the contacts not already in Recent.
   const recentKeys = new Set(recents.map((person) => person.address.toLowerCase()));
   const bookOnly = contacts.filter((contact) => !recentKeys.has(contact.address.toLowerCase()));
@@ -249,10 +256,12 @@ export function RecipientStep({
           </AppText>
         )}
 
-        {text.trim() === '' && state.kind === 'empty' ? (
-          <AppText variant="footnote" color="tertiary" style={styles.meta}>
-            {sendCopy.status.idle}
-          </AppText>
+        {idle ? (
+          <View style={styles.hint} testID="send-recipient-hint">
+            <AppText variant="footnote" color="tertiary">
+              {sendCopy.status.idle}
+            </AppText>
+          </View>
         ) : null}
 
         {needsNetwork ? (
@@ -366,7 +375,7 @@ export function RecipientStep({
       ) : null}
 
       {state.kind === 'empty' ? (
-        <View>
+        <View style={idle ? styles.lists : null}>
           <SectionHeader title={sendCopy.recents.title} />
           {listed ? (
             <View accessibilityRole="list" accessibilityLabel={sendCopy.recents.list}>
@@ -374,7 +383,9 @@ export function RecipientStep({
                 <Enter key={person.address} index={index}>
                   <Row
                     variant="contact"
-                    leading={<Identicon address={person.address} size={identiconSizes.card} />}
+                    leading={
+                      <Identicon address={checksummed(person.address)} size={identiconSizes.card} />
+                    }
                     title={person.name ?? shortAddress(person.address)}
                     subtitle={`${shortAddress(person.address)} \u00b7 ${person.when}`}
                     onPress={() => {
@@ -398,11 +409,17 @@ export function RecipientStep({
                 <Enter key={contact.address} index={index}>
                   <Row
                     variant="contact"
-                    leading={<Identicon address={contact.address} size={identiconSizes.card} />}
+                    leading={
+                      <Identicon
+                        address={checksummed(contact.address)}
+                        size={identiconSizes.card}
+                      />
+                    }
                     title={contact.name}
                     subtitle={sendCopy.recents.bookLine(
                       shortAddress(contact.address),
                       contact.sends ?? 0,
+                      contact.note,
                     )}
                     onPress={() => {
                       setWantsOn(true);
@@ -432,6 +449,14 @@ export function RecipientStep({
 const styles = StyleSheet.create({
   step: { gap: theme.space['4'], paddingTop: theme.space['2'] },
   field: { gap: theme.space['2'] },
+  // The kit centres the helper line in a 52 point box, then sets the first label 2 below it.
+  hint: {
+    justifyContent: 'center',
+    minHeight: recipientHintHeight,
+    paddingHorizontal: theme.space['1.5'],
+  },
+  // Takes back the step gap and the label's own top padding, which the box above already supplies.
+  lists: { marginTop: -(theme.space['4'] + theme.space['6'] - theme.space['0.5']) },
   meta: { paddingHorizontal: theme.space['1.5'] },
   looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2.5'] },
   result: {

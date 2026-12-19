@@ -89,6 +89,32 @@ describe('session document', () => {
     expect(read.settings).toEqual(defaultSettings);
   });
 
+  describe('contact notes', () => {
+    const addr = '0x00000000000000000000000000000000000000a1';
+    const docWith = (contacts: unknown) =>
+      base64(JSON.stringify({ v: 1, persona: { contacts }, settings: {} }));
+
+    it('reads a contact saved before notes existed as one with no note', () => {
+      const { persona } = decodeDocument(docWith([{ name: 'Mom', address: addr }]));
+      expect(persona.contacts).toEqual([{ name: 'Mom', address: addr }]);
+      expect(persona.contacts[0]?.note).toBeUndefined();
+    });
+
+    it('keeps a note through a save and a load', () => {
+      const contacts = [{ name: 'Cold storage', address: addr, note: 'Ledger' }] as const;
+      const back = decodeDocument(
+        encodeDocument({ persona: { ...emptyPersona, contacts }, settings: defaultSettings }),
+      );
+      expect(back.persona.contacts).toEqual(contacts);
+    });
+
+    it('refuses a note that is not text', () => {
+      expect(() => decodeDocument(docWith([{ name: 'Mom', address: addr, note: 3 }]))).toThrow(
+        DocumentError,
+      );
+    });
+  });
+
   describe('wallet fields', () => {
     const docWith = (persona: unknown) => base64(JSON.stringify({ v: 1, persona, settings: {} }));
 

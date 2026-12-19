@@ -201,3 +201,6 @@ export const pipRight = 10;
 
 /** The bar under the chosen tab, a little thicker than the hairline it sits on. */
 export const underlineBarHeight = 2.5;
+
+/** The box the kit centres the line under the recipient field in, so a result or a hint fits without the lists below jumping. */
+export const recipientHintHeight = 52;

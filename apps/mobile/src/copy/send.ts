@@ -59,8 +59,12 @@ export const sendCopy = {
     list: 'Recent recipients',
     empty: 'People you send to will appear here.',
     book: 'Address book',
-    bookLine: (short: string, sends: number) =>
-      sends === 0 ? short : `${short} \u00b7 ${String(sends)} ${sends === 1 ? 'send' : 'sends'}`,
+    bookLine: (short: string, sends: number, note?: string) => {
+      if (note !== undefined && note !== '') return `${short} \u00b7 ${note}`;
+      return sends === 0
+        ? short
+        : `${short} \u00b7 ${String(sends)} ${sends === 1 ? 'send' : 'sends'}`;
+    },
   },
   continue: 'Continue',
   sentTo: (name: string) => `Sent to ${name}`,

@@ -81,9 +81,9 @@ describe('RecipientStep empty and recents', () => {
     await render(view);
     expect(screen.getByLabelText('Recent recipients')).toHaveProp('accessibilityRole', 'list');
     expect(screen.getByText('Ana')).toBeOnTheScreen();
-    expect(screen.getByText('0x71C9…8a3F · yesterday')).toBeOnTheScreen();
+    expect(screen.getByText('0x71c9…8a3F · yesterday')).toBeOnTheScreen();
     // A person with no name shows the short address as the title.
-    expect(screen.getByText('0x3Bd2…19aC · last week')).toBeOnTheScreen();
+    expect(screen.getByText('0x3bD2…19AC · last week')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Ana'));
     expect(handlers.onChangeText).toHaveBeenCalledWith(ana);
   });
@@ -322,8 +322,8 @@ describe('RecipientStep moving on', () => {
       }).view,
     );
     expect(screen.getAllByText('Ana')).toHaveLength(1);
-    expect(screen.getByText('0x71C9…8a3F · yesterday')).toBeOnTheScreen();
-    expect(screen.queryByText('0x71C9…8a3F · 2 sends')).toBeNull();
+    expect(screen.getByText('0x71c9…8a3F · yesterday')).toBeOnTheScreen();
+    expect(screen.queryByText('0x71c9…8a3F · 2 sends')).toBeNull();
     expect(screen.getByText('Mom')).toBeOnTheScreen();
   });
 
@@ -344,8 +344,38 @@ describe('RecipientStep moving on', () => {
         contacts: [{ name: 'Mom', address: bo, sends: 1 }],
       }).view,
     );
-    expect(screen.getByText('0x71C9…8a3F · last week')).toBeOnTheScreen();
-    expect(screen.getByText('0x3Bd2…19aC · 1 send')).toBeOnTheScreen();
+    expect(screen.getByText('0x71c9…8a3F · last week')).toBeOnTheScreen();
+    expect(screen.getByText('0x3bD2…19AC · 1 send')).toBeOnTheScreen();
+  });
+
+  it('shows a contact note in place of the send count', async () => {
+    await render(
+      setup({
+        contacts: [
+          { name: 'Cold storage', address: bo, sends: 2, note: 'Ledger' },
+          { name: 'Mom', address: ana, sends: 3, note: '' },
+        ],
+      }).view,
+    );
+    expect(screen.getByText('0x3bD2…19AC · Ledger')).toBeOnTheScreen();
+    expect(screen.getByText('0x71c9…8a3F · 3 sends')).toBeOnTheScreen();
+  });
+
+  it('writes addresses in checksum case even when they were stored in lower case', async () => {
+    await render(
+      setup({
+        recents: [{ address: ana.toLowerCase() as Address, name: 'Ana', when: 'today' }],
+        contacts: [{ name: 'Mom', address: bo.toLowerCase(), sends: 1 }],
+      }).view,
+    );
+    expect(screen.getByText('0x71c9…8a3F · today')).toBeOnTheScreen();
+    expect(screen.getByText('0x3bD2…19AC · 1 send')).toBeOnTheScreen();
+  });
+
+  it('puts the helper line in the kit 52 point box, centred, and tucks the lists under it', async () => {
+    await render(setup().view);
+    const box = screen.getByTestId('send-recipient-hint');
+    expect(box).toHaveStyle({ minHeight: 52, justifyContent: 'center' });
   });
 
   it('draws the address book with the number of sends and a chevron', async () => {
@@ -358,8 +388,8 @@ describe('RecipientStep moving on', () => {
       }).view,
     );
     expect(screen.getByText('Address book')).toBeOnTheScreen();
-    expect(screen.getByText('0x3Bd2…19aC · 3 sends')).toBeOnTheScreen();
-    expect(screen.getByText('0x71C9…8a3F')).toBeOnTheScreen();
+    expect(screen.getByText('0x3bD2…19AC · 3 sends')).toBeOnTheScreen();
+    expect(screen.getByText('0x71c9…8a3F')).toBeOnTheScreen();
     expect(screen.getAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(2);
   });
 });

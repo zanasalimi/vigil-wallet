@@ -98,9 +98,17 @@ export function kitHoldings(chainId: number): {
 export const kitContacts: readonly Contact[] = [
   { name: 'Sara', address: addr('0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F') },
   { name: 'ali.eth', address: addr('0x3Bd2F0a91c77E4b2D10e8aC5b6F4D2e9a01d19aC') },
-  { name: 'Coinbase deposit', address: addr('0x9aE1c4B7d2E3f0A6B85c9D1e2F3a4B5c6D7e77D0') },
+  {
+    name: 'Coinbase deposit',
+    address: addr('0x9aE1c4B7d2E3f0A6B85c9D1e2F3a4B5c6D7e77D0'),
+    note: 'your exchange',
+  },
   { name: 'Mom', address: addr('0x5C2dA8e1F7b04c3D92aE1f6B7c8D9e0F1a2B4e61') },
-  { name: 'Cold storage', address: addr('0xC01d5a7E9b2C4d6E8f0A1b3C5d7E9f1A3b5Cd77e') },
+  {
+    name: 'Cold storage',
+    address: addr('0xC01d5a7E9b2C4d6E8f0A1b3C5d7E9f1A3b5Cd77e'),
+    note: 'Ledger',
+  },
 ];
 
 const hour = 3_600_000;
