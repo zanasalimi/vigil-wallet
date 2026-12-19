@@ -108,7 +108,7 @@ export function VaultRowCard({
           <View style={styles.plate}>
             <Icon name="vault" size={theme.size['icon-md']} color={theme.color.text.primary} />
           </View>
-          <View style={styles.main}>
+          <View testID={`${testID}-heading`} style={styles.heading}>
             <AppText variant="row-title" numberOfLines={1}>
               {shown}
             </AppText>
@@ -259,6 +259,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.space['4'],
   },
   main: { flex: 1, gap: theme.space['1'], minWidth: 0 },
+  // The kit sets the network line 2 points under the name, which keeps the head row at the plate's height.
+  heading: { flex: 1, gap: theme.space['0.5'], minWidth: 0 },
   title: {
     alignItems: 'center',
     columnGap: theme.space['2'],

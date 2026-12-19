@@ -25,6 +25,11 @@ describe('VaultRowCard owner card', () => {
     statusWord: 'Watching',
   } as const;
 
+  it('sets the network line 2 points under the name, as the kit does', async () => {
+    await render(<VaultRowCard {...owner} testID="vc" />);
+    expect(screen.getByTestId('vc-heading')).toHaveStyle({ gap: theme.space['0.5'] });
+  });
+
   it('draws the name, network, balance and guardian footer', async () => {
     await render(<VaultRowCard {...owner} />);
     expect(screen.getByText('Savings')).toBeOnTheScreen();
