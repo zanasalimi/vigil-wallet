@@ -106,6 +106,7 @@ async function show(services: WalletServices) {
     onReviewApprovals: jest.fn(),
     onOpenSettings: jest.fn(),
     onOpenActivity: jest.fn(),
+    onBack: jest.fn(),
   };
   await render(
     <WalletProvider services={services}>
@@ -122,6 +123,13 @@ afterEach(() => {
 });
 
 describe('AlertsScreen header', () => {
+  // The kit's frame leaves the left of the bar empty; a screen pushed from Home still needs a way out.
+  it('has a back button that returns to the previous screen', async () => {
+    const handlers = await show(testServices());
+    await fireEvent.press(screen.getByTestId('nav-back'));
+    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+  });
+
   it('says Checking until the core has said otherwise, never Protected', async () => {
     await show(testServices());
     expect(screen.getByText('Checking...')).toBeOnTheScreen();
@@ -163,11 +171,6 @@ describe('AlertsScreen header', () => {
     Platform.OS = 'android';
     await show(testServices());
     expect(screen.queryByText(alertsCopy.delayNote.title)).toBeNull();
-  });
-
-  it('draws no back button, as the design has none; the system back leaves', async () => {
-    await show(testServices());
-    expect(screen.queryByTestId('nav-back')).toBeNull();
   });
 });
 

@@ -59,6 +59,7 @@ export interface AlertsScreenProps {
   onOpenSettings: () => void;
   /** Opens the full Activity list from a recent transaction. */
   onOpenActivity: () => void;
+  onBack: () => void;
 }
 
 const tabs = ['all', 'security', 'activity'] as const;
@@ -127,6 +128,7 @@ export function AlertsScreen({
   onReviewApprovals,
   onOpenSettings,
   onOpenActivity,
+  onBack,
 }: AlertsScreenProps) {
   const wallet = useWallet();
   const { data, state, controller } = useAlerts();
@@ -417,6 +419,7 @@ export function AlertsScreen({
     <Screen
       title={alertsCopy.title}
       heading="large"
+      onBack={onBack}
       {...(failedFirst || loading
         ? {}
         : {

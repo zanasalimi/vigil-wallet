@@ -22,6 +22,9 @@ export default function AlertsRoute() {
           onOpenActivity={() => {
             nav.goTo('/history');
           }}
+          onBack={() => {
+            nav.back();
+          }}
         />
       )}
     </AccountGate>
