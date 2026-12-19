@@ -143,6 +143,16 @@ describe('reading the vaults over a slow public node', () => {
     expect(elapsed).toBeLessThanOrEqual(fallbackMs);
   });
 
+  it('searches for the start of a slot once, not on every read', async () => {
+    const { meter, snapshotter } = setup(2n, 'checked');
+    await timed(() => snapshotter.snapshot());
+    const searched = meter.byMethod['codeAt'] ?? 0;
+    expect(searched).toBeGreaterThan(0);
+    snapshotter.forget();
+    await timed(() => snapshotter.snapshot());
+    expect(meter.byMethod['codeAt'] ?? 0).toBe(searched);
+  });
+
   it('reads a provisional vault within the screen budget', async () => {
     const { meter, snapshotter } = setup(0n, 'provisional');
     const elapsed = await timed(() => snapshotter.snapshot());

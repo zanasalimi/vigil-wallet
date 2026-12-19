@@ -74,6 +74,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   // that first and only searches, once, when it is still missing.
   const failedStarts = new Map<string, number>();
   const searching = new Map<string, Promise<bigint | null>>();
+  // A start found once does not change, so a later read, which runs every few seconds, never repeats the search.
+  const foundStarts = new Map<string, bigint>();
 
   function startOf(safe: string): Promise<bigint | null> {
     const key = `${String(vaultChainId)}|${safe.toLowerCase()}`;
@@ -81,6 +83,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       .get()
       .alerts.watches.find((watch) => watch.key === key)?.creationBlock;
     if (stored !== undefined && /^[1-9]\d*$/.test(stored)) return Promise.resolve(BigInt(stored));
+    const found = foundStarts.get(key);
+    if (found !== undefined) return Promise.resolve(found);
     const failedAt = failedStarts.get(key);
     if (failedAt !== undefined && deps.nowMs() - failedAt < startRetryMs) {
       return Promise.resolve(null);
@@ -92,6 +96,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     const started = findCreationBlock(pair, safe as Address)
       .then((block) => {
         if (block === null) failedStarts.set(key, deps.nowMs());
+        else foundStarts.set(key, block);
         return block;
       })
       .finally(() => {
