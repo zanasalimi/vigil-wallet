@@ -239,6 +239,34 @@ describe('TokenDetailScreen full page', () => {
   });
 });
 
+describe('TokenDetailScreen on a test network', () => {
+  it('keeps the whole page and swaps only the chart for the no-price note', async () => {
+    const history = jest.fn();
+    const onApprovals = jest.fn();
+    const onHistory = jest.fn();
+    const wallet = testServices({ priceClient: { list: jest.fn(), history } });
+    await show(wallet, row, { onApprovals, onHistory });
+    expect(screen.getByText(words.noPrice)).toBeOnTheScreen();
+    expect(screen.queryByTestId('price-chart')).toBeNull();
+    expect(screen.queryByLabelText(words.priceRange)).toBeNull();
+    expect(history).not.toHaveBeenCalled();
+    expect(screen.getByText(kit.yourBalance)).toBeOnTheScreen();
+    expect(screen.getByText('1.5 ETH')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('tile-approvals'));
+    await fireEvent.press(screen.getByTestId('tile-history'));
+    expect(onApprovals).toHaveBeenCalledTimes(1);
+    expect(onHistory).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(kit.statsHeading)).toBeOnTheScreen();
+  });
+
+  it('shows no stat that needs a price, so no high or low', async () => {
+    await show(testServices(), row);
+    expect(screen.queryByLabelText(/^(1h|24h|7d|30d|1y) high, /)).toBeNull();
+    expect(screen.queryByLabelText(/^(1h|24h|7d|30d|1y) low, /)).toBeNull();
+    expect(screen.getByLabelText('Market cap, —')).toBeOnTheScreen();
+  });
+});
+
 describe('TokenDetailScreen small page', () => {
   it('offers Send and Receive on a test network token', async () => {
     const onSend = jest.fn();

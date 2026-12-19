@@ -236,9 +236,10 @@ function TokenDetail({
   const failed = chart.kind === 'error' || timedOut;
   const starredNow = starred.includes(tokenKey(row.chainId, row.token ?? 'native'));
 
-  // A priced token you hold gets the full page with the chart. The states the design draws as a
-  // small page (unlisted, hidden, added by an app, none held, offline, no price) share one layout.
-  const full = mainnet && !offline && !unlisted && !hidden && !none;
+  // A token you hold gets the full page. On a test network it has no price, so only the chart and
+  // the price above it give way to a note; the balance, actions and stats stay. The states the
+  // design draws as a small page (unlisted, hidden, added by an app, none held, offline) share one layout.
+  const full = !offline && !unlisted && !hidden && !none;
 
   const choose = (next: 'shown' | 'hidden') => {
     const { token } = row;
@@ -508,7 +509,11 @@ function TokenDetail({
     >
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.price}>
-          {shown === undefined ? (
+          {!mainnet ? (
+            <AppText variant="message" color="secondary" testID="token-no-price">
+              {words.noPrice}
+            </AppText>
+          ) : shown === undefined ? (
             chart.kind === 'loading' && !timedOut ? (
               <SkeletonGroup label={copy.common.loading}>
                 <Skeleton text="display-lg" ratio={0.5} radius="md" />
@@ -529,47 +534,51 @@ function TokenDetail({
           )}
         </View>
 
-        <View style={styles.chart}>
-          {chart.kind === 'loading' && !timedOut ? (
-            <SkeletonGroup label={copy.common.loading}>
-              <Skeleton width="100%" height={chartHeight(compactHeight)} radius="md" />
-            </SkeletonGroup>
-          ) : chart.kind === 'ready' ? (
-            <PriceChart
-              points={chart.points}
-              compact={compactHeight}
-              label={words.chartLabel(row.symbol, words.ranges[range])}
-              onScrub={setScrubbed}
+        {mainnet ? (
+          <View style={styles.chart}>
+            {chart.kind === 'loading' && !timedOut ? (
+              <SkeletonGroup label={copy.common.loading}>
+                <Skeleton width="100%" height={chartHeight(compactHeight)} radius="md" />
+              </SkeletonGroup>
+            ) : chart.kind === 'ready' ? (
+              <PriceChart
+                points={chart.points}
+                compact={compactHeight}
+                label={words.chartLabel(row.symbol, words.ranges[range])}
+                onScrub={setScrubbed}
+              />
+            ) : chart.kind === 'empty' ? (
+              <AppText color="secondary" testID="chart-empty">
+                {words.noHistory}
+              </AppText>
+            ) : failed ? (
+              <View style={styles.error}>
+                <AppText color="secondary">{words.priceError}</AppText>
+                <Button variant="secondary" label={words.tryAgain} onPress={retry} />
+              </View>
+            ) : null}
+            <ProgressLine
+              phase={phase}
+              words={words.priceSlow}
+              stuckWords={words.priceStuck}
+              actions={[{ label: words.tryAgain, onPress: retry }]}
             />
-          ) : chart.kind === 'empty' ? (
-            <AppText color="secondary" testID="chart-empty">
-              {words.noHistory}
-            </AppText>
-          ) : failed ? (
-            <View style={styles.error}>
-              <AppText color="secondary">{words.priceError}</AppText>
-              <Button variant="secondary" label={words.tryAgain} onPress={retry} />
-            </View>
-          ) : null}
-          <ProgressLine
-            phase={phase}
-            words={words.priceSlow}
-            stuckWords={words.priceStuck}
-            actions={[{ label: words.tryAgain, onPress: retry }]}
-          />
-        </View>
+          </View>
+        ) : null}
 
-        <SegmentedControl
-          tone="dark"
-          label={words.priceRange}
-          value={range}
-          onChange={setRange}
-          options={ranges.map((entryRange) => ({
-            key: entryRange,
-            label: words.ranges[entryRange],
-          }))}
-          testID="token-range"
-        />
+        {mainnet ? (
+          <SegmentedControl
+            tone="dark"
+            label={words.priceRange}
+            value={range}
+            onChange={setRange}
+            options={ranges.map((entryRange) => ({
+              key: entryRange,
+              label: words.ranges[entryRange],
+            }))}
+            testID="token-range"
+          />
+        ) : null}
 
         <View style={styles.balance}>
           <AppText variant="caption" color="tertiary">
