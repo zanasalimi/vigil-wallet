@@ -16,10 +16,20 @@ appId: app.vigil.wallet
           visible: Development Build
           timeout: 60000
       - openLink: exp+vigil://expo-development-client/?url=${encodeURIComponent(METRO_URL)}
-      # iOS asks before a link opens the app.
-      - tapOn:
-          text: Open
-          optional: true
+      # iOS asks before a link opens the app; the prompt can take a few seconds to appear.
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - extendedWaitUntil:
+                visible:
+                  text: Open
+                  enabled: true
+                timeout: 15000
+                optional: true
+            - tapOn:
+                text: Open
+                optional: true
       # The first load of a development build opens the developer menu; close it.
       - extendedWaitUntil:
           visible: This is the developer menu.*

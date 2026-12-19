@@ -1,7 +1,18 @@
-# Opens a link in the app. iOS asks "Open in Vigil?" first; Android does not. Pass URL.
+# Opens a link in the app. iOS asks "Open in Vigil?" first, a moment after the link is sent;
+# Android does not ask. Pass URL.
 appId: app.vigil.wallet
 ---
 - openLink: ${URL}
-- tapOn:
-    text: Open
-    optional: true
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: Open
+            enabled: true
+          timeout: 8000
+          optional: true
+      - tapOn:
+          text: Open
+          optional: true
