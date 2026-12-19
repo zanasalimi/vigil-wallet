@@ -521,6 +521,33 @@ describe('ConnectedApps wallet filter', () => {
       expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['i1', 'u1']);
     });
 
+    describe('with a wallet this list does not hold', () => {
+      // A watch-only wallet, or one removed since, is not in the list the screen is given.
+      const stray = forWallet(99 as WalletId, 's1', 'stray.example');
+
+      it.each([
+        ['Main', null],
+        ['Imported 1', 'apps-wallet-2'],
+      ])('is listed under %s as a wallet unknown', async (_name, pick) => {
+        const { view } = setup({ sessions: [...owned, stray], wallets });
+        await render(view);
+        if (pick !== null) {
+          await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
+          await fireEvent.press(screen.getByTestId(pick));
+        }
+        expect(screen.getByText('stray.example')).toBeOnTheScreen();
+        expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
+      });
+
+      it('is ended by Disconnect all', async () => {
+        const { view, handlers } = setup({ sessions: [...owned, stray], wallets });
+        await render(view);
+        await fireEvent.press(screen.getByTestId('disconnect-all'));
+        await fireEvent.press(screen.getByTestId('dialog-confirm'));
+        expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['m1', 'm2', 'm3', 's1']);
+      });
+    });
+
     it('counts in every wallet on the sheet', async () => {
       const { view } = setup({ sessions: [...owned, unknown], wallets });
       await render(view);

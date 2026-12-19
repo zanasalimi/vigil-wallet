@@ -64,12 +64,22 @@ export interface ConnectedAppsProps {
 /** How long "Ready to review" stays before the review sheet takes over, as in the kit. */
 const readyHoldMs = 1300;
 
+/** True when the session's wallet is one of the wallets this screen lists. */
+function walletKnown(session: SessionSummary, wallets: readonly { id: WalletId }[]): boolean {
+  return wallets.some((wallet) => wallet.id === session.walletId);
+}
+
 /**
- * A session no wallet could be matched to is listed under every wallet: hiding a connected app would
- * leave the person unable to see it or disconnect it.
+ * A session no listed wallet can be matched to, because it has none or its wallet is not in the list,
+ * is shown under every wallet: hiding a connected app would leave the person unable to see it or
+ * disconnect it.
  */
-function belongsTo(session: SessionSummary, wallet: WalletId): boolean {
-  return session.walletId === null || session.walletId === wallet;
+function belongsTo(
+  session: SessionSummary,
+  wallet: WalletId,
+  wallets: readonly { id: WalletId }[],
+): boolean {
+  return session.walletId === wallet || !walletKnown(session, wallets);
 }
 
 interface Shown {
@@ -151,11 +161,11 @@ export function ConnectedApps({
   const scoped =
     walletShown === undefined
       ? sessions
-      : sessions.filter((session) => belongsTo(session, walletShown.id));
+      : sessions.filter((session) => belongsTo(session, walletShown.id, wallets));
   const counts = new Map<WalletId, number>(
     wallets.map((wallet) => [
       wallet.id,
-      sessions.filter((session) => belongsTo(session, wallet.id)).length,
+      sessions.filter((session) => belongsTo(session, wallet.id, wallets)).length,
     ]),
   );
   const shown = scoped.filter((session) => !(removed?.pending && removed.topic === session.topic));
@@ -263,7 +273,7 @@ export function ConnectedApps({
                 <AppRow
                   key={session.topic}
                   session={session}
-                  walletUnknown={walletShown !== undefined && session.walletId === null}
+                  walletUnknown={walletShown !== undefined && !walletKnown(session, wallets)}
                   now={now}
                   disconnecting={disconnecting.has(session.topic)}
                   busy={disconnectingAll}
