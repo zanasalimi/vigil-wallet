@@ -208,6 +208,8 @@ pub enum Intent {
 pub enum Pretext {
     Claim,
     SignIn,
+    /// Moving money to someone, which a signature that moves nothing can never be.
+    Send,
 }
 
 /// Longest token metadata list the policy accepts.

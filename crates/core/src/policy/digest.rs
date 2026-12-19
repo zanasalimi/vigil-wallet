@@ -275,6 +275,7 @@ impl Encoder {
                 self.u8(match pretext {
                     Pretext::Claim => 0,
                     Pretext::SignIn => 1,
+                    Pretext::Send => 2,
                 });
             }
         }

@@ -270,13 +270,51 @@ fn requests_with_no_derivable_option_get_a_something_else_option() {
     ];
     for (request, label) in cases {
         let chips = options(&request);
+        // A message may really be a sign-in, so it is never offered that as a wrong answer.
+        let second = if matches!(request, SignRequest::PersonalMessage { .. }) {
+            "decoy_send"
+        } else {
+            "decoy_sign_in"
+        };
         assert_eq!(
             ids(&chips),
-            ["decoy_claim", "decoy_sign_in", "derived", "not_sure"],
+            ["decoy_claim", second, "derived", "not_sure"],
             "{label}"
         );
         assert_eq!(chips.last().map(|c| c.kind), Some(ChipKind::NotSure));
         assert_eq!(derived_label(&request), label);
+    }
+}
+
+#[test]
+fn a_sign_in_message_never_offers_the_sign_in_decoy() {
+    let request = message();
+    assert!(
+        options(&request)
+            .iter()
+            .all(|chip| chip.id != "decoy_sign_in" && chip.label != "Sign in or verify wallet")
+    );
+    assert!(intent_for_choice(&request, ALICE, NOW, "decoy_sign_in").is_err());
+    // The honest answer works, and the wrong ones still block.
+    let p = status(&request, &[], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+    let p = status(&request, &[], "decoy_send");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Mismatch));
+    assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
+fn requests_that_grant_or_move_value_keep_both_original_decoys() {
+    for request in [
+        native_send(5),
+        approve_to(BOB, U256::from(5u8)),
+        operator_grant(),
+        typed("seaport_listing.json"),
+        unknown_call(),
+    ] {
+        let chips = options(&request);
+        assert!(chips.iter().any(|c| c.id == "decoy_claim"));
+        assert!(chips.iter().any(|c| c.id == "decoy_sign_in"));
     }
 }
 

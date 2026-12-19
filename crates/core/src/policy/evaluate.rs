@@ -1297,7 +1297,7 @@ impl<'a> Builder<'a> {
             Intent::Approve { .. } => self.kind != SummaryKind::TypedData,
             Intent::Send { .. } | Intent::Swap { .. } => true,
             Intent::Derived => match basis {
-                Some(Basis::Other) => false,
+                Some(Basis::Other { .. }) => false,
                 Some(Basis::Approve { .. }) => self.kind != SummaryKind::TypedData,
                 _ => true,
             },
@@ -1360,7 +1360,7 @@ impl<'a> Builder<'a> {
                     };
                     to_other.then_some(MISMATCH)
                 }),
-            Basis::Other => None,
+            Basis::Other { .. } => None,
             Basis::OperatorGrant { token, operator } => {
                 let sim = self.counted_success()?;
                 let [change] = sim.approvals.as_slice() else {
@@ -1619,6 +1619,7 @@ fn decoy_difference(pretext: Pretext) -> &'static str {
             "You said you were claiming an airdrop or minting, but this does something else"
         }
         Pretext::SignIn => "You said you were signing in, but this grants or moves something",
+        Pretext::Send => "You said you were sending money, but this does something else",
     }
 }
 

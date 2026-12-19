@@ -68,8 +68,11 @@ pub(crate) enum Basis {
         operator: Address,
     },
     /// A request the core can describe but not compare: nothing in a simulation would show
-    /// the user's pick to be wrong, so the pick is only ever acknowledged.
-    Other,
+    /// the user's pick to be wrong, so the pick is only ever acknowledged. `signs_in` is set
+    /// for a signature that grants and moves nothing, which may honestly be a sign-in.
+    Other {
+        signs_in: bool,
+    },
 }
 
 pub(crate) struct Derived {
@@ -187,7 +190,9 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
 /// description per kind: the sheet below it carries the detail.
 fn something_else(request: &SignRequest, from: Address, now: u64) -> Option<Derived> {
     let (act, does) = match request {
-        SignRequest::PersonalMessage { .. } => ("sign a message", "signs a message"),
+        SignRequest::PersonalMessage { .. } => {
+            return Some(other("sign a message", "signs a message".to_owned(), true));
+        }
         SignRequest::TypedData { chain_id, json, .. } => {
             let typed = decode::decode_typed_data(&DecodeContext::new(*chain_id, now, from), json)
                 .ok()?
@@ -200,7 +205,11 @@ fn something_else(request: &SignRequest, from: Address, now: u64) -> Option<Deri
                     "approves several tokens at once",
                 )
             } else if typed.grants.is_empty() {
-                ("sign typed data", "signs typed data")
+                return Some(other(
+                    "sign typed data",
+                    "signs typed data".to_owned(),
+                    true,
+                ));
             } else {
                 ("approve a token", "approves a token")
             }
@@ -208,23 +217,28 @@ fn something_else(request: &SignRequest, from: Address, now: u64) -> Option<Deri
         SignRequest::Transaction { chain_id, tx, .. } => {
             let fields = transaction_fields(tx).ok()?;
             let Some(to) = fields.to else {
-                return Some(other("deploy a contract", "deploys a contract".to_owned()));
+                return Some(other(
+                    "deploy a contract",
+                    "deploys a contract".to_owned(),
+                    false,
+                ));
             };
             if matches!(decode_calldata(&fields.data), Call::Multicall { .. }) {
                 return Some(other(
                     "run several calls in one transaction",
                     "runs several calls in one transaction".to_owned(),
+                    false,
                 ));
             }
             let who = party(*chain_id, to);
-            return Some(other(&format!("call {who}"), format!("calls {who}")));
+            return Some(other(&format!("call {who}"), format!("calls {who}"), false));
         }
         SignRequest::SafeTx { .. } | SignRequest::VaultCreate { .. } => return None,
     };
-    Some(other(act, does.to_owned()))
+    Some(other(act, does.to_owned(), false))
 }
 
-fn other(act: &str, does: String) -> Derived {
+fn other(act: &str, does: String, signs_in: bool) -> Derived {
     let mut row = act.to_owned();
     if let Some(first) = row.get_mut(..1) {
         first.make_ascii_uppercase();
@@ -233,7 +247,7 @@ fn other(act: &str, does: String) -> Derived {
         label: format!("Something else: {act}"),
         does: format!("It {does}."),
         row,
-        basis: Basis::Other,
+        basis: Basis::Other { signs_in },
     }
 }
 
@@ -314,12 +328,26 @@ fn send(chain_id: u64, amount: String, recipient: Address, basis: Basis) -> Deri
     }
 }
 
-/// The two pretexts a scam leans on, for every kind of request: the airdrop that needs "just
-/// one signature", and the sign-in that asks the same.
+/// The two pretexts a scam leans on: the airdrop that needs "just one signature", and the
+/// sign-in that asks the same.
 const DECOYS: [(Pretext, &str, &str); 2] = [
     (Pretext::Claim, "decoy_claim", "Claim an airdrop"),
     (Pretext::SignIn, "decoy_sign_in", "Sign in or verify wallet"),
 ];
+
+/// The same for a signature that grants and moves nothing. A message may really be a sign-in,
+/// so offering that as a wrong answer would block the honest one; sending money is never right.
+const SIGNATURE_DECOYS: [(Pretext, &str, &str); 2] = [
+    (Pretext::Claim, "decoy_claim", "Claim an airdrop"),
+    (Pretext::Send, "decoy_send", "Send money to someone"),
+];
+
+fn decoys_for(basis: &Basis) -> &'static [(Pretext, &'static str, &'static str); 2] {
+    match basis {
+        Basis::Other { signs_in: true } => &SIGNATURE_DECOYS,
+        _ => &DECOYS,
+    }
+}
 
 /// The options for `request`, shuffled with `fill`, which has to be the system's secure random
 /// source. `Ok(None)` for a request that gets no options.
@@ -342,11 +370,15 @@ pub fn intent_options_with(
         label: derived.label,
         kind: ChipKind::Derived,
     }];
-    chips.extend(DECOYS.iter().map(|(_, id, label)| IntentChip {
-        id: (*id).to_owned(),
-        label: (*label).to_owned(),
-        kind: ChipKind::Decoy,
-    }));
+    chips.extend(
+        decoys_for(&derived.basis)
+            .iter()
+            .map(|(_, id, label)| IntentChip {
+                id: (*id).to_owned(),
+                label: (*label).to_owned(),
+                kind: ChipKind::Decoy,
+            }),
+    );
     // "Not sure" stays last whatever the shuffle does with the rest.
     for last in (1..chips.len()).rev() {
         let mut bytes = [0u8; 8];
@@ -398,11 +430,11 @@ pub fn intent_for_choice(
     let refused = || SignError::Refused {
         reasons: vec![ReasonCode::MalformedInput],
     };
-    derive(request, from, now).ok_or_else(refused)?;
+    let derived = derive(request, from, now).ok_or_else(refused)?;
     match chip_id {
         ID_DERIVED => Ok(Intent::Derived),
         ID_NOT_SURE => Ok(Intent::NotSure),
-        other => DECOYS
+        other => decoys_for(&derived.basis)
             .iter()
             .find(|(_, id, _)| *id == other)
             .map(|(pretext, ..)| Intent::Decoy(*pretext))
@@ -410,16 +442,18 @@ pub fn intent_for_choice(
     }
 }
 
-/// Whether the app may state `intent` for `request`. Where options are offered the app has only
-/// the core's own to choose from, so any other intent is not one this request can be signed with.
+/// Whether `request` may be signed with `intent`. Where options are offered the question has
+/// to have been answered, and only with the core's own derived option or "Not sure": a missing
+/// or any other intent is not one this request can be signed with.
 #[cfg(feature = "signer")]
 pub(crate) fn intent_is_offered(
     request: &SignRequest,
     from: Address,
     now: u64,
-    intent: &Intent,
+    intent: Option<&Intent>,
 ) -> bool {
-    matches!(intent, Intent::Derived | Intent::NotSure) || derive(request, from, now).is_none()
+    matches!(intent, Some(Intent::Derived | Intent::NotSure))
+        || derive(request, from, now).is_none()
 }
 
 /// The card for an operator grant: who, over which collection and for how long. `None` unless
