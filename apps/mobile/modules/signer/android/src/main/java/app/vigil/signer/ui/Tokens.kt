@@ -91,6 +91,7 @@ internal object Sizes {
   const val BUTTON_SM = 36
   const val ROW_MIN = 60
   const val ICON_SM = 18
+  const val ICON_BASE = 24
   const val ICON_MD = 22
   const val ICON_LG = 26
   const val AVATAR_TOKEN = 40
@@ -168,6 +169,7 @@ internal object Typography {
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
   val body = TypeStyle(16f, 400, 22f, -0.01f)
+  val menuTitle = TypeStyle(15.5f, 600, 22f, -0.015f)
   val rowTitle = TypeStyle(16.5f, 500, 23f, -0.015f)
   val callout = TypeStyle(15f, 400, 20f, -0.01f)
   val lead = TypeStyle(16f, 400, 23f, -0.01f)

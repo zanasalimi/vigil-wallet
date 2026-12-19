@@ -101,6 +101,7 @@ enum Size {
   static let buttonSm: CGFloat = 36
   static let rowMin: CGFloat = 60
   static let iconSm: CGFloat = 18
+  static let iconBase: CGFloat = 24
   static let iconMd: CGFloat = 22
   static let iconLg: CGFloat = 26
   static let avatarToken: CGFloat = 40
@@ -182,6 +183,7 @@ enum Typography {
   static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
   static let body = TypeStyle(size: 16, weight: .regular, lineHeight: 22, letterSpacing: -0.01, textStyle: .body)
+  static let menuTitle = TypeStyle(size: 15.5, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .callout)
   static let rowTitle = TypeStyle(size: 16.5, weight: .medium, lineHeight: 23, letterSpacing: -0.015, textStyle: .headline)
   static let callout = TypeStyle(size: 15, weight: .regular, lineHeight: 20, letterSpacing: -0.01, textStyle: .callout)
   static let lead = TypeStyle(size: 16, weight: .regular, lineHeight: 23, letterSpacing: -0.01, textStyle: .callout)

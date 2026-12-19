@@ -33,6 +33,8 @@ describe('kit values in the tokens', () => {
     expect(theme.typography['row-title'].fontSize).toBe(16.5);
     expect(theme.typography.message.fontSize).toBe(14.5);
     expect(theme.typography.detail.fontSize).toBe(13.5);
+    expect(theme.typography['menu-title'].fontSize).toBe(15.5);
+    expect(theme.size['icon-base']).toBe(24);
   });
 
   it('sets copy, notes and captions in regular weight, as the kit does by default', () => {

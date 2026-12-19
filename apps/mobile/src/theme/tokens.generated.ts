@@ -216,6 +216,7 @@ export const tokens = {
     'guardian-sheet': 120,
     'guardian-sm': 56,
     'guardian-xl': 200,
+    'icon-base': 24,
     'icon-bio': 28,
     'icon-field': 20,
     'icon-lg': 26,
@@ -324,6 +325,13 @@ export const tokens = {
       fontWeight: '400',
       letterSpacing: -0.16,
       lineHeight: 23,
+    },
+    'menu-title': {
+      fontFamily: 'Geist',
+      fontSize: 15.5,
+      fontWeight: '600',
+      letterSpacing: -0.232,
+      lineHeight: 22,
     },
     message: {
       fontFamily: 'Geist',
