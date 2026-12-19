@@ -1,5 +1,5 @@
 import { useEffect, type ComponentProps } from 'react';
-import { Platform, Pressable } from 'react-native';
+import { Dimensions, Platform, Pressable } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
@@ -120,6 +120,29 @@ describe('ScannerScreen', () => {
       },
     );
 
+    it('hangs the icon from the top, insets the actions and spaces the title as the kit does', async () => {
+      await show('undetermined');
+      expect(screen.getByTestId('scan-page')).toHaveStyle({
+        paddingTop: 164,
+        paddingHorizontal: theme.space['6'],
+      });
+      expect(screen.getByTestId('scan-page-title')).toHaveStyle({
+        marginTop: theme.space['6'] + theme.space['1'],
+        marginBottom: theme.space['8'] + theme.space['1'],
+        letterSpacing: theme.typography['title-1'].fontSize * -0.035,
+      });
+    });
+
+    it('crosses the camera out on the denied page and not on the first ask', async () => {
+      await show('undetermined');
+      expect(screen.queryByTestId('icon-plate-slash', { includeHiddenElements: true })).toBeNull();
+      await screen.unmount();
+      await show('denied-blocked');
+      expect(
+        screen.getByTestId('icon-plate-slash', { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
+    });
+
     it('stays black until the system has answered', async () => {
       await show('undetermined', to, undefined, { ready: false });
       expect(screen.queryByText('Continue')).toBeNull();
@@ -138,6 +161,17 @@ describe('ScannerScreen', () => {
       expect(screen.getByText('Scan a code')).toBeOnTheScreen();
       expect(screen.getByText('Point at a QR code')).toBeOnTheScreen();
       expect(screen.getByText('Addresses, payment links and app connections')).toBeOnTheScreen();
+    });
+
+    it('sits the frame at 44 percent, the footer 34 up and two equal pills across', async () => {
+      await show('granted');
+      const window = Dimensions.get('window');
+      expect(screen.getByTestId('scan-middle')).toHaveStyle({
+        paddingBottom: window.height * 0.12,
+      });
+      expect(screen.getByTestId('scan-foot')).toHaveStyle({ paddingBottom: 34 });
+      expect(screen.getByTestId('scan-paste')).toHaveStyle({ flex: 1 });
+      expect(screen.getByTestId('scan-photos')).toHaveStyle({ flex: 1 });
     });
 
     it('closes from the bar', async () => {
@@ -343,6 +377,17 @@ describe('ScannerScreen', () => {
       await fireEvent.changeText(screen.getByPlaceholderText('Address, name or code'), 'sara.eth');
       await fireEvent.press(screen.getByTestId('paste-continue'));
       expect(props.onName).toHaveBeenCalledWith('sara.eth');
+    });
+
+    it('sets the helper line in a field-high slot under the field, inset 6', async () => {
+      await openPaste();
+      expect(screen.getByTestId('paste-meta')).toHaveStyle({
+        minHeight: theme.size['field-min'],
+        paddingHorizontal: theme.space['1.5'],
+      });
+      expect(screen.getByTestId('paste-sub')).toHaveStyle({
+        marginHorizontal: theme.space['1'],
+      });
     });
 
     it('goes back to the camera', async () => {

@@ -1,12 +1,12 @@
 import { CameraView, scanFromURLAsync } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { useNav } from '../src/nav/useNav';
 import { withParams } from '../src/nav/routes';
 import { readPhotoCode } from '../src/camera/readPhoto';
 import { useCameraAccess } from '../src/camera/useCameraAccess';
+import { useTorchAvailable } from '../src/camera/useTorchAvailable';
 import { ScannerScreen } from '../src/screens/send/ScannerScreen';
 import { useWallet } from '../src/wallet/context';
 import { setActiveChain } from '../src/wallet/settings';
@@ -15,12 +15,7 @@ export default function ScanRoute() {
   const nav = useNav();
   const wallet = useWallet();
   const { access, ready, request } = useCameraAccess();
-  const [torchAvailable, setTorchAvailable] = useState(true);
-
-  useEffect(() => {
-    // A phone without a usable camera has no torch either, so the toggle goes.
-    void CameraView.isAvailableAsync().then(setTorchAvailable);
-  }, []);
+  const torchAvailable = useTorchAvailable();
 
   return (
     <ScannerScreen

@@ -34,6 +34,8 @@ export interface GlassButtonProps {
   label: string;
   onPress: () => void;
   icon?: IconName;
+  /** Shares the row equally with its neighbours instead of hugging its label. */
+  fill?: boolean;
   disabled?: boolean;
   testID?: string;
 }
@@ -43,6 +45,7 @@ export function GlassButton({
   label,
   onPress,
   icon,
+  fill = false,
   disabled = false,
   testID = 'glass-button',
 }: GlassButtonProps) {
@@ -59,7 +62,12 @@ export function GlassButton({
       onLayout={physics.onLayout}
       onPressIn={physics.pressIn}
       onPressOut={physics.pressOut}
-      style={[styles.button, disabled ? styles.disabled : null, physics.style]}
+      style={[
+        styles.button,
+        fill ? styles.grow : null,
+        disabled ? styles.disabled : null,
+        physics.style,
+      ]}
     >
       <Plate />
       {icon === undefined ? null : (
@@ -119,6 +127,7 @@ export function GlassIconButton({
 
 const styles = StyleSheet.create({
   fill: { backgroundColor: theme.color.background.glass },
+  grow: { flex: 1 },
   button: {
     minHeight: theme.size['button-md'],
     borderRadius: theme.size['button-md'] / 2,

@@ -211,6 +211,8 @@ export function Button({
   const background =
     pressed && palette.pressedBackground !== null ? palette.pressedBackground : palette.background;
   const showReason = state === 'disabled' && reason !== undefined;
+  // The kit dims the primary plate alone, so its black label stays black instead of fading with it.
+  const dimsPlate = state === 'disabled' && variant === 'primary';
 
   function handlePress() {
     if (inert) return;
@@ -245,14 +247,28 @@ export function Button({
           borderRadius: height / 2,
           paddingHorizontal: paddingX,
           gap,
-          backgroundColor: background,
+          backgroundColor: dimsPlate ? 'transparent' : background,
           alignSelf: width === 'auto' ? 'flex-start' : 'stretch',
-          opacity: state === 'disabled' ? theme.opacity.disabled : 1,
+          opacity: state === 'disabled' && !dimsPlate ? theme.opacity.disabled : 1,
         },
         width === 'fill' ? styles.fill : null,
         physics.style,
       ]}
     >
+      {dimsPlate ? (
+        <View
+          testID="button-plate"
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: background,
+              borderRadius: height / 2,
+              opacity: theme.opacity.disabled,
+            },
+          ]}
+        />
+      ) : null}
       {icon}
       <Animated.View testID="button-label" style={[styles.label, labelSwap]}>
         <MorphText

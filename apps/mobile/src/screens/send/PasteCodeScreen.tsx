@@ -49,7 +49,7 @@ export function PasteCodeScreen({
         />
       }
     >
-      <AppText variant="callout" color="secondary" style={styles.sub}>
+      <AppText variant="sub" color="secondary" style={styles.sub} testID="paste-sub">
         {scanCopy.pasteScreen.sub}
       </AppText>
       <TextField
@@ -66,30 +66,37 @@ export function PasteCodeScreen({
         testID="paste-input"
       />
       {invalid ? (
-        <View style={styles.meta} accessibilityLiveRegion="polite">
+        <View style={styles.meta} accessibilityLiveRegion="polite" testID="paste-meta">
           <Icon name="alert" size={theme.size['icon-sm']} color={theme.color.status.danger} />
           <AppText variant="footnote" style={styles.danger}>
             {message ?? scanCopy.pasteScreen.invalid}
           </AppText>
         </View>
       ) : (
-        <AppText variant="footnote" color="tertiary" style={styles.metaText}>
-          {scanCopy.pasteScreen.idle}
-        </AppText>
+        <View style={styles.meta} testID="paste-meta">
+          <AppText variant="footnote" color="tertiary">
+            {scanCopy.pasteScreen.idle}
+          </AppText>
+        </View>
       )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  sub: { marginBottom: theme.space['4'] },
+  // The kit insets the line 4 and sets it 2 under the bar.
+  sub: {
+    marginBottom: theme.space['4'],
+    marginHorizontal: theme.space['1'],
+    marginTop: theme.space['0.5'],
+  },
+  // The kit reserves a field-high slot for the line, centred, so it sits 26 under the field.
   meta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.space['2'],
-    marginTop: theme.space['2'],
-    paddingHorizontal: theme.space['3'],
+    minHeight: theme.size['field-min'],
+    paddingHorizontal: theme.space['1.5'],
   },
   danger: { color: theme.color.status.danger },
-  metaText: { marginTop: theme.space['2'], paddingHorizontal: theme.space['3'] },
 });

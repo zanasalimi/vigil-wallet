@@ -11,6 +11,11 @@ describe('GlassButton', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('shares a row equally when asked to fill', async () => {
+    await render(<GlassButton label="Paste" fill onPress={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Paste' })).toHaveStyle({ flex: 1 });
+  });
+
   it('is announced and inert when disabled', async () => {
     const onPress = jest.fn();
     await render(<GlassButton label="Paste" disabled onPress={onPress} />);

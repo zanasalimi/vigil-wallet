@@ -24,6 +24,7 @@ import { theme } from '../../theme';
 import { useStore } from '../../store/store';
 import { sameAddress } from '../../address/address';
 import { useSettings, useWallet } from '../../wallet/context';
+import { useLayout } from '../../layout/useLayout';
 import { AddressFoundSheet } from './AddressFoundSheet';
 import { PasteCodeScreen, type PasteState } from './PasteCodeScreen';
 import {
@@ -65,6 +66,12 @@ export interface ScannerScreenProps {
 }
 
 const unusableMs = 3200;
+// The kit centres the frame at 44 percent of the screen height, a little above the middle.
+const frameCentre = 0.44;
+// The kit keeps the camera footer 34 from the bottom edge, whatever the system inset.
+const footInset = theme.space['8'] + theme.space['0.5'];
+// The kit's centred pages hang the icon 164 from the top edge, not from the middle.
+const pageIconTop = 164;
 // A name such as sara.eth has no scheme or prefix; the send flow resolves and checks it.
 const looksLikeName = (text: string) => /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u.test(text);
 
@@ -89,6 +96,7 @@ export function ScannerScreen({
   const wallet = useWallet();
   const { mode } = useSettings();
   const insets = useSafeAreaInsets();
+  const { top, height } = useLayout();
   const contacts = useStore(wallet.persona, (value) => value.contacts);
   const [error, setError] = useState<string | null>(null);
   const [unusable, setUnusable] = useState(false);
@@ -249,7 +257,7 @@ export function ScannerScreen({
   );
 
   const bar = (
-    <View style={[styles.bar, { paddingTop: insets.top + theme.space['2'] }]}>
+    <View style={[styles.bar, { paddingTop: top + theme.space['1.5'] }]}>
       <GlassIconButton icon="close" label={scanCopy.close} onPress={onBack} testID="scan-close" />
       <AppText variant="sheet-title" accessibilityRole="header" style={styles.title}>
         {scanCopy.title}
@@ -306,10 +314,18 @@ export function ScannerScreen({
     return (
       <View style={styles.screen}>
         {ready ? (
-          <View style={[styles.page, { paddingBottom: insets.bottom + theme.space['4'] }]}>
+          <View
+            style={[styles.page, { paddingBottom: insets.bottom + theme.space['4'] }]}
+            testID="scan-page"
+          >
             <View style={styles.pageBody}>
-              <IconPlate icon={blocked ? 'cameraOff' : 'camera'} testID="scan-plate" />
-              <AppText variant="title-1" accessibilityRole="header" style={styles.center}>
+              <IconPlate icon="camera" crossed={blocked} testID="scan-plate" />
+              <AppText
+                variant="title-1"
+                accessibilityRole="header"
+                style={[styles.center, styles.pageTitle]}
+                testID="scan-page-title"
+              >
                 {blocked ? scanCopy.denied.title : scanCopy.ask.title}
               </AppText>
               <AppText variant="lead" color="secondary" style={styles.center}>
@@ -373,7 +389,11 @@ export function ScannerScreen({
         </View>
       )}
       {bar}
-      <View style={styles.middle} pointerEvents="box-none">
+      <View
+        style={[styles.middle, { paddingBottom: height * (1 - 2 * frameCentre) }]}
+        pointerEvents="box-none"
+        testID="scan-middle"
+      >
         <View
           accessible
           accessibilityLabel={scanCopy.frame}
@@ -385,7 +405,10 @@ export function ScannerScreen({
           <ScanBrackets state={bracket} target={target} />
         </View>
       </View>
-      <View style={[styles.foot, { paddingBottom: insets.bottom + theme.space['4'] }]}>
+      <View
+        style={[styles.foot, { paddingBottom: Math.max(insets.bottom, footInset) }]}
+        testID="scan-foot"
+      >
         <MorphText variant="headline" style={styles.center} testID="scan-hint">
           {line}
         </MorphText>
@@ -397,12 +420,14 @@ export function ScannerScreen({
           <GlassButton
             icon="clipboard"
             label={scanCopy.paste}
+            fill
             onPress={openPaste}
             testID="scan-paste"
           />
           <GlassButton
             icon="image"
             label={scanCopy.photos}
+            fill
             onPress={pickPhoto}
             testID="scan-photos"
           />
@@ -433,7 +458,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: theme.space['screen-gutter'],
-    paddingBottom: theme.space['2'],
   },
   title: { textAlign: 'center' },
   barSpacer: { width: theme.size['touch-min-ios'] },
@@ -457,16 +481,24 @@ const styles = StyleSheet.create({
   },
   footActions: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: theme.space['2'],
-    marginTop: theme.space['3'],
+    alignSelf: 'stretch',
+    gap: theme.space['2.5'],
+    marginTop: theme.space['3.5'],
   },
   center: { textAlign: 'center' },
   page: {
     flex: 1,
     justifyContent: 'space-between',
-    paddingHorizontal: theme.space['screen-gutter'],
+    paddingTop: pageIconTop,
+    paddingHorizontal: theme.space['6'],
   },
-  pageBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.space['3'] },
+  pageBody: { flex: 1, alignItems: 'center' },
+  // The kit sets this title tighter than the token, 28 under the plate and 36 above the body.
+  pageTitle: {
+    letterSpacing: theme.typography['title-1'].fontSize * -0.035,
+    lineHeight: theme.typography['title-1'].fontSize * 1.3,
+    marginTop: theme.space['6'] + theme.space['1'],
+    marginBottom: theme.space['8'] + theme.space['1'],
+  },
   pageActions: { gap: theme.space['2'] },
 });

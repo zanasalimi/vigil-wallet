@@ -9,6 +9,8 @@ export type IconPlateTone = (typeof iconPlateTones)[number];
 export interface IconPlateProps {
   icon: IconName;
   tone?: IconPlateTone;
+  /** Strikes the icon through, as the kit does for something that is switched off. */
+  crossed?: boolean;
   testID?: string;
 }
 
@@ -20,7 +22,7 @@ const looks: Readonly<Record<IconPlateTone, { background: string; ink: string }>
 };
 
 /** The large rounded square behind one icon on a centred step. It is decoration; the words carry the meaning. */
-export function IconPlate({ icon, tone = 'neutral', testID }: IconPlateProps) {
+export function IconPlate({ icon, tone = 'neutral', crossed = false, testID }: IconPlateProps) {
   const look = looks[tone];
   return (
     <View
@@ -30,9 +32,19 @@ export function IconPlate({ icon, tone = 'neutral', testID }: IconPlateProps) {
       {...(testID === undefined ? {} : { testID })}
     >
       <Icon name={icon} size={theme.size['icon-xl']} color={look.ink} />
+      {crossed ? (
+        // The halo is the plate colour, so the slash cuts a clean gap through the icon.
+        <View testID="icon-plate-slash" style={[styles.halo, { backgroundColor: look.background }]}>
+          <View style={[styles.slash, { backgroundColor: look.ink }]} />
+        </View>
+      ) : null}
     </View>
   );
 }
+
+// The kit draws the slash 70 long and 3 thick with a 3 halo, on a 112 plate.
+const slashLength = (theme.size['icon-plate'] * 5) / 8;
+const slashThickness = 3;
 
 const styles = StyleSheet.create({
   plate: {
@@ -43,4 +55,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignSelf: 'center',
   },
+  halo: {
+    position: 'absolute',
+    width: slashLength + slashThickness * 2,
+    height: slashThickness * 3,
+    borderRadius: slashThickness * 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-45deg' }],
+  },
+  slash: { width: slashLength, height: slashThickness, borderRadius: slashThickness / 2 },
 });

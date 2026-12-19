@@ -117,12 +117,27 @@ describe('Button states', () => {
     expect(button).toHaveStyle({ backgroundColor: theme.color.action.secondary });
   });
 
-  it.each(buttonVariants)('%s disabled is dimmed, announced and inert', async (variant) => {
+  it.each(buttonVariants.filter((variant) => variant !== 'primary'))(
+    '%s disabled is dimmed, announced and inert',
+    async (variant) => {
+      const onPress = jest.fn();
+      await render(<Button label="Go" variant={variant} state="disabled" onPress={onPress} />);
+      const button = screen.getByRole('button');
+      expect(button).toHaveStyle({ opacity: theme.opacity.disabled });
+      expect(button).toBeDisabled();
+      await fireEvent.press(button);
+      expect(onPress).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the disabled primary label black and dims only its plate, as the kit does', async () => {
     const onPress = jest.fn();
-    await render(<Button label="Go" variant={variant} state="disabled" onPress={onPress} />);
+    await render(<Button label="Go" state="disabled" onPress={onPress} />);
     const button = screen.getByRole('button');
-    expect(button).toHaveStyle({ opacity: theme.opacity.disabled });
+    expect(button).toHaveStyle({ opacity: 1 });
     expect(button).toBeDisabled();
+    expect(screen.getByTestId('button-plate')).toHaveStyle({ opacity: theme.opacity.disabled });
+    expect(screen.getByText('Go')).toHaveStyle({ color: theme.color.action['on-primary'] });
     await fireEvent.press(button);
     expect(onPress).not.toHaveBeenCalled();
   });
