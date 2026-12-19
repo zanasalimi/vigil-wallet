@@ -17,6 +17,10 @@ export const vaultTabCopy = {
     tryAgain: 'Try again',
   },
   error: "Couldn't load your vaults. Try again.",
+  loadError: {
+    title: "Couldn't load your vaults",
+    body: 'Nothing is lost. Your vaults are safe on the network.',
+  },
   offlineBanner: {
     title: "You're offline",
     message: (age: string) => `Showing what we saw ${age}.`,

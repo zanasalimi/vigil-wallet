@@ -168,11 +168,32 @@ describe('VaultTabView', () => {
     });
   });
 
-  it('shows a plain error with Try again', async () => {
-    const { props } = await setup({}, { stage: { kind: 'error' } });
-    expect(screen.getByText("Couldn't load your vaults. Try again.")).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Try again'));
-    expect(props.onRetry).toHaveBeenCalledTimes(1);
+  describe('when the vaults cannot be loaded', () => {
+    it('shows the kit error with its title, reassurance and Try again', async () => {
+      const { props } = await setup({}, { stage: { kind: 'error' } });
+      expect(screen.getByText("Couldn't load your vaults")).toBeOnTheScreen();
+      expect(
+        screen.getByText('Nothing is lost. Your vaults are safe on the network.'),
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByTestId('empty-action-icon', { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Try again'));
+      expect(props.onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the Test mode chip, the plus button and the footer note', async () => {
+      await setup({}, { stage: { kind: 'error' } });
+      expect(screen.getAllByText('Test mode')).toHaveLength(2);
+      expect(screen.getByTestId('vault-new')).toBeOnTheScreen();
+      expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
+    });
+
+    it('shows the same error under Guarding', async () => {
+      await setup({}, { stage: { kind: 'error' }, segment: 'guarded' });
+      expect(screen.getByText("Couldn't load your vaults")).toBeOnTheScreen();
+      expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
+    });
   });
 
   describe('my vaults', () => {

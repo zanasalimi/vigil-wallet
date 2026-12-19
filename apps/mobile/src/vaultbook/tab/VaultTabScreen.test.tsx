@@ -49,7 +49,7 @@ describe('VaultTabScreen', () => {
       .mockResolvedValueOnce({ ok: false, reason: 'unavailable' })
       .mockResolvedValueOnce({ ok: true, value: snapshotOf() });
     await setup({ snapshot });
-    expect(screen.getByText("Couldn't load your vaults. Try again.")).toBeOnTheScreen();
+    expect(screen.getByText("Couldn't load your vaults")).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Try again'));
     await act(() => undefined);
     expect(snapshot).toHaveBeenCalledTimes(2);

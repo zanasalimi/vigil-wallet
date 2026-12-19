@@ -239,9 +239,10 @@ export function VaultTabView(props: VaultTabViewProps) {
       return (
         <EmptyState
           mood="warn"
-          title={text.error}
-          body=""
+          title={text.loadError.title}
+          body={text.loadError.body}
           actionLabel={text.slow.tryAgain}
+          actionIcon="refresh"
           onAction={props.onRetry}
           testID="vault-error"
         />
@@ -258,18 +259,16 @@ export function VaultTabView(props: VaultTabViewProps) {
     <Screen
       title={text.title}
       heading="large"
-      start={test && snapshot !== null ? <Badge variant="neutral" label={text.testMode} /> : null}
+      start={test ? <Badge variant="neutral" label={text.testMode} /> : null}
       trailing={
-        snapshot === null ? null : (
-          <IconButton
-            icon="plus"
-            label={text.newVault}
-            onPress={() => {
-              setAdding(true);
-            }}
-            testID="vault-new"
-          />
-        )
+        <IconButton
+          icon="plus"
+          label={text.newVault}
+          onPress={() => {
+            setAdding(true);
+          }}
+          testID="vault-new"
+        />
       }
     >
       <AddVaultSheet
@@ -299,8 +298,10 @@ export function VaultTabView(props: VaultTabViewProps) {
           />
           {banners}
           {body}
-          {props.ios && snapshot !== null ? <IosDelayNote /> : null}
-          {test && snapshot !== null && segment === 'owned' ? <TestModeNote /> : null}
+          {props.ios && (snapshot !== null || stage.kind === 'error') ? <IosDelayNote /> : null}
+          {test && (stage.kind === 'error' || (snapshot !== null && segment === 'owned')) ? (
+            <TestModeNote />
+          ) : null}
         </View>
       </ScreenScroll>
     </Screen>
