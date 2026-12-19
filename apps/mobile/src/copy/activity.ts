@@ -32,6 +32,10 @@ export const activityCopy = {
   cancel: 'Cancel',
   needsConnection: 'Needs a connection',
   empty: 'Nothing here yet',
+  homeEmpty: {
+    title: 'No activity yet',
+    body: 'Sends, receipts and approvals show up here.',
+  },
   loading: 'Getting your activity...',
   error: "Couldn't load your activity. Try again.",
   partial: (network: string) => `Couldn't load activity for ${network}. Pull to try again.`,

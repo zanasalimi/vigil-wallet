@@ -83,6 +83,36 @@ async function showActivity(status: SentRecord['status'] = 'pending') {
   return wallet;
 }
 
+describe('Home Activity empty', () => {
+  it('says there is no activity yet and what will show up', async () => {
+    const wallet = testServices({ access: accessWith([node('a'), node('b')]) });
+    const noop = () => undefined;
+    await render(
+      <WalletProvider services={wallet}>
+        <HomeScreen
+          account={{ ...testAccount, name: 'Account 1' }}
+          onSend={noop}
+          onReceive={noop}
+          onApprovals={noop}
+          onVault={noop}
+          onAlerts={noop}
+          onScan={noop}
+          onOpenToken={noop}
+          onOpenActivity={noop}
+          onBackUp={noop}
+          onProtection={noop}
+        />
+      </WalletProvider>,
+    );
+    await fireEvent.press(screen.getByTestId('home-tab-activity'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(screen.getByText('No activity yet')).toBeOnTheScreen();
+    expect(screen.getByText('Sends, receipts and approvals show up here.')).toBeOnTheScreen();
+  });
+});
+
 describe('Home Activity', () => {
   it('lists a send that is still pending as soon as it was made', async () => {
     await showActivity();
@@ -90,20 +120,17 @@ describe('Home Activity', () => {
     expect(screen.getByText(/^Pending \d+ (s|min)/)).toBeOnTheScreen();
   });
 
-  it('groups rows under their day and still names the day in each row', async () => {
+  it('lists rows flat, each naming its own day, with no day headings above them', async () => {
     await showActivity('confirmed');
-    expect(screen.getByText('Today')).toBeOnTheScreen();
+    expect(screen.queryByText('Today')).toBeNull();
     expect(screen.getByText(/^Today, \d\d:\d\d$/)).toBeOnTheScreen();
   });
 
-  it('has the All, Sent, Received and Approvals chips, and filters by them', async () => {
+  it('has no filter chips, as the kit draws the tab: those belong to the Activity screen', async () => {
     await showActivity('confirmed');
     for (const key of ['all', 'sent', 'received', 'approvals']) {
-      expect(screen.getByTestId(`history-filter-${key}`)).toBeOnTheScreen();
+      expect(screen.queryByTestId(`history-filter-${key}`)).toBeNull();
     }
-    await fireEvent.press(screen.getByTestId('history-filter-received'));
-    expect(screen.queryByTestId(`activity-${hash}:local`)).toBeNull();
-    await fireEvent.press(screen.getByTestId('history-filter-sent'));
     expect(screen.getByTestId(`activity-${hash}:local`)).toBeOnTheScreen();
   });
 

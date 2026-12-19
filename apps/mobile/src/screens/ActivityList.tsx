@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
@@ -14,7 +14,8 @@ import type { BadgeVariant } from '../components/Badge';
 import { componentCopy } from '../copy/components';
 import { activityCopy } from '../copy/activity';
 import type { Activity } from '../history/useActivity';
-import { filterEntries, type HistoryEntry, type HistoryFilter } from '../history/build';
+import type { HistoryEntry, HistoryFilter } from '../history/build';
+import type { ActivityItem } from '../history/rows';
 import { entrySubtitle, entryTitle, flattenActivity, pendingSeconds } from '../history/rows';
 import { chainById, nativeInfo } from '../chains/chains';
 import { formatTokenDetail, formatTokenList, minus } from '../money/amount';
@@ -225,8 +226,14 @@ export function ActivityError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function ActivityEmpty() {
-  return <EmptyState mood="sleep" title={activityCopy.empty} body="" testID="activity-empty" />;
+export function ActivityEmpty({
+  title = activityCopy.empty,
+  body = '',
+}: {
+  title?: string;
+  body?: string;
+}) {
+  return <EmptyState mood="sleep" title={title} body={body} testID="activity-empty" />;
 }
 
 export function ActivityPartial({ networks }: { networks: readonly string[] }) {
@@ -272,9 +279,13 @@ export function ActivityFilters({
   );
 }
 
+const isEntry = (item: ActivityItem): item is Extract<ActivityItem, { kind: 'entry' }> =>
+  item.kind === 'entry';
+
 /**
- * The newest-first list on Home: the filter chips, then the rows under their day. Older
- * transactions are on the Activity screen, which reads further back.
+ * The newest-first rows of Home's Activity tab, as the kit draws it: no chips and no day
+ * headings, because each row names its own day. Filters and older transactions are on the
+ * Activity screen.
  */
 export function ActivityList({
   activity,
@@ -286,37 +297,34 @@ export function ActivityList({
   fiatOf,
   feeFiatOf,
 }: ActivityListProps) {
-  const [filter, setFilter] = useState<HistoryFilter>('all');
   const items = useMemo(
-    () => flattenActivity(filterEntries(activity.entries, filter), nowMs, activity.isReplaceable),
-    [activity.entries, activity.isReplaceable, filter, nowMs],
+    () => flattenActivity(activity.entries, nowMs, activity.isReplaceable).filter(isEntry),
+    [activity.entries, activity.isReplaceable, nowMs],
   );
   if (activity.status === 'loading') return <ActivityLoading onRetry={onRetry} />;
   if (activity.status === 'error' && !offline) return <ActivityError onRetry={onRetry} />;
-  if (activity.entries.length === 0) return <ActivityEmpty />;
+  if (activity.entries.length === 0) {
+    return (
+      <ActivityEmpty title={activityCopy.homeEmpty.title} body={activityCopy.homeEmpty.body} />
+    );
+  }
   return (
     <View>
       <ActivityPartial networks={activity.failedChains} />
-      <ActivityFilters value={filter} onChange={setFilter} />
-      {items.length === 0 ? <ActivityEmpty /> : null}
-      {items.map((item) =>
-        item.kind === 'header' ? (
-          <ActivityHeader key={item.key} label={item.label} />
-        ) : (
-          <ActivityRow
-            key={item.key}
-            entry={item.entry}
-            pendingSeconds={pendingSeconds(item.entry, nowMs)}
-            replaceable={item.replaceable}
-            offline={offline}
-            nowMs={nowMs}
-            fiat={fiatOf?.(item.entry) ?? null}
-            feeFiat={feeFiatOf?.(item.entry) ?? null}
-            onOpen={onOpen}
-            {...(account === undefined ? {} : { account, onReplaced: onRetry })}
-          />
-        ),
-      )}
+      {items.map((item) => (
+        <ActivityRow
+          key={item.key}
+          entry={item.entry}
+          pendingSeconds={pendingSeconds(item.entry, nowMs)}
+          replaceable={item.replaceable}
+          offline={offline}
+          nowMs={nowMs}
+          fiat={fiatOf?.(item.entry) ?? null}
+          feeFiat={feeFiatOf?.(item.entry) ?? null}
+          onOpen={onOpen}
+          {...(account === undefined ? {} : { account, onReplaced: onRetry })}
+        />
+      ))}
     </View>
   );
 }
