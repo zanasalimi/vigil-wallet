@@ -386,6 +386,7 @@ export function HomeScreen({
         <ActionTile
           label={copy.home.send}
           icon="send"
+          wide
           state={offline || watching ? 'disabled' : 'default'}
           onPress={onSend}
           testID="tile-send"
@@ -393,6 +394,7 @@ export function HomeScreen({
         <ActionTile
           label={copy.home.receive}
           icon="receive"
+          wide
           state={watching ? 'disabled' : 'default'}
           onPress={onReceive}
           testID="tile-receive"
@@ -400,6 +402,7 @@ export function HomeScreen({
         <ActionTile
           label={copy.home.approvals}
           icon="approvals"
+          wide
           variant="primary"
           onPress={onApprovals}
           testID="tile-approvals"

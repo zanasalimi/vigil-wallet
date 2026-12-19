@@ -133,7 +133,6 @@ describe('a vault on Home', () => {
     alerts: [],
     protection: null,
     backedUp: false,
-    mainnetNetwork: null,
     delayNote: false,
     unreachable: [],
     offline: false,

@@ -9,7 +9,7 @@ import { useProtectionStatus } from '../protection/source';
 import { useNotificationPermission } from '../push/usePermission';
 import { isBackedUp, setRestoreNote } from '../store/persona';
 import { useStore } from '../store/store';
-import { useActiveChain, useEnabledChains, useSettings, useWallet } from '../wallet/context';
+import { useEnabledChains, useWallet } from '../wallet/context';
 import type { WalletsState } from '../wallet/useWallets';
 import { walletNoticeSpecs } from '../wallet/walletNotices';
 import { composeHomeBanners, type HomeBannerSpec } from './banners';
@@ -33,9 +33,7 @@ export function useHomeBanners(
   vaultNotices?: readonly HomeBannerSpec[],
 ): HomeBanners {
   const wallet = useWallet();
-  const settings = useSettings();
   const chains = useEnabledChains();
-  const active = useActiveChain();
   const status = useProtectionStatus();
   const permission = useNotificationPermission();
   const { state: alertState } = useAlerts();
@@ -83,7 +81,6 @@ export function useHomeBanners(
       }),
       protection: protectionBanner(status, { networkName: network }),
       backedUp,
-      mainnetNetwork: settings.mode === 'mainnet' ? active.name : null,
       delayNote: Platform.OS === 'ios' && !delayDismissed,
       unreachable,
       offline,
@@ -96,9 +93,7 @@ export function useHomeBanners(
     permission.permission,
     status,
     backedUp,
-    settings.mode,
     chains,
-    active.name,
     delayDismissed,
     unreachable,
     offline,

@@ -21,12 +21,15 @@ export interface ActionTileProps {
   state?: ActionTileState;
   /** Count shown on the tile, for example requests waiting. */
   badge?: number;
+  /** For a row of three: the box is wider than tall, so the row is no taller than one of four. */
+  wide?: boolean;
   onPress?: () => void;
   testID?: string;
 }
 
 // The glyph box is a little wider than tall, with the label underneath.
 const boxAspect = 1.18;
+const wideBoxAspect = 1.62;
 
 /** A quick action: a rounded glyph box with its label below. The first tile on Home is `primary`. */
 export function ActionTile({
@@ -35,6 +38,7 @@ export function ActionTile({
   variant = 'default',
   state = 'default',
   badge,
+  wide = false,
   onPress,
   testID = 'action-tile',
 }: ActionTileProps) {
@@ -71,6 +75,7 @@ export function ActionTile({
           testID={`${testID}-surface`}
           style={[
             styles.box,
+            wide ? { aspectRatio: wideBoxAspect } : null,
             {
               backgroundColor: primary
                 ? theme.color.action.primary

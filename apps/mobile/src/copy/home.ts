@@ -38,10 +38,6 @@ export const homeCopy = {
       message: 'Takes a minute. Do it before you receive funds.',
       action: 'Back up now',
     },
-    mainnet: (network: string) => ({
-      title: `You're on ${network}`,
-      message: 'Transactions use real money.',
-    }),
     unreachable: (network: string) => ({
       title: `Can't reach ${network}`,
       message: 'Balances for it may be out of date. Try again.',

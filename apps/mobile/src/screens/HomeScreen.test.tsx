@@ -117,15 +117,16 @@ describe('HomeScreen banners', () => {
     expect(screen.queryByLabelText(/dismiss/i)).toBeNull();
   });
 
-  it('shows one banner at a time and folds the rest behind a count', async () => {
+  // The kit's Home never announces the network: real money is confirmed once, in Networks.
+  it('adds no network notice on mainnet', async () => {
     const services = testServices();
     services.settings.set((value) => ({ ...value, mode: 'mainnet' }));
     await show(services);
     expect(await screen.findByText(homeCopy.banners.backup.title)).toBeOnTheScreen();
     expect(screen.queryByText("You're on Ethereum")).toBeNull();
     await fireEvent.press(screen.getByTestId('banner-more'));
-    expect(screen.getByText("You're on Ethereum")).toBeOnTheScreen();
-    expect(screen.getByText('Transactions use real money.')).toBeOnTheScreen();
+    expect(screen.queryByText("You're on Ethereum")).toBeNull();
+    expect(screen.queryByText('Transactions use real money.')).toBeNull();
   });
 
   it('closes the iPhone delay note and remembers it', async () => {

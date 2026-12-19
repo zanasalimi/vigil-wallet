@@ -43,8 +43,6 @@ export interface ComposeInput {
   alerts: readonly AlertBanner[];
   protection: ProtectionBanner | null;
   backedUp: boolean;
-  /** The network's plain name on mainnet, null on a test network. */
-  mainnetNetwork: string | null;
   /** True on iPhone while the note has not been dismissed. */
   delayNote: boolean;
   unreachable: readonly string[];
@@ -102,11 +100,6 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
       message: homeCopy.banners.backup.message,
       action: { label: homeCopy.banners.backup.action, kind: 'back-up' },
     });
-  }
-
-  if (input.mainnetNetwork !== null) {
-    const words = homeCopy.banners.mainnet(input.mainnetNetwork);
-    specs.push({ id: 'mainnet', variant: 'info', ...words });
   }
 
   if (input.delayNote) {

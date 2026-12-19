@@ -6,7 +6,6 @@ const base: ComposeInput = {
   alerts: [],
   protection: null,
   backedUp: true,
-  mainnetNetwork: null,
   delayNote: false,
   unreachable: [],
   offline: false,
@@ -55,24 +54,15 @@ describe('composeHomeBanners', () => {
     expect(banner?.dismiss).toBeUndefined();
   });
 
-  it('names the network on mainnet', () => {
-    const [banner] = composeHomeBanners({ ...base, mainnetNetwork: 'Ethereum' });
-    expect(banner).toMatchObject({
-      title: "You're on Ethereum",
-      message: 'Transactions use real money.',
-    });
-  });
-
-  it('orders banners alerts, backup, mainnet, delay note, unreachable', () => {
+  it('orders banners alerts, backup, delay note, unreachable', () => {
     const ids = composeHomeBanners({
       ...base,
       alerts: [permissionAlert],
       backedUp: false,
-      mainnetNetwork: 'Ethereum',
       delayNote: true,
       unreachable: ['Sepolia'],
     }).map((banner) => banner.id);
-    expect(ids).toEqual(['permission', 'backup', 'mainnet', 'delay-note', 'unreachable-Sepolia']);
+    expect(ids).toEqual(['permission', 'backup', 'delay-note', 'unreachable-Sepolia']);
   });
 
   it('adds the iPhone delay note only when asked', () => {

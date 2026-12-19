@@ -23,6 +23,17 @@ describe('ActionTile', () => {
     expect(screen.getByText('Receive')).toHaveStyle({ color: theme.color.text.secondary });
   });
 
+  // The kit keeps a three-tile row as tall as its four-tile row, so each box is wider, not taller.
+  it('a three-tile row uses the wider box', async () => {
+    await render(<ActionTile label="Send" icon="send" wide />);
+    expect(screen.getByTestId('action-tile-surface')).toHaveStyle({ aspectRatio: 1.62 });
+  });
+
+  it('a four-tile row keeps the taller box', async () => {
+    await render(<ActionTile label="Send" icon="send" />);
+    expect(screen.getByTestId('action-tile-surface')).toHaveStyle({ aspectRatio: 1.18 });
+  });
+
   it('pressed lifts the box to surface-2', async () => {
     await render(<ActionTile label="Receive" icon="receive" state="pressed" />);
     expect(screen.getByTestId('action-tile-surface')).toHaveStyle({
