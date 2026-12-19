@@ -22,6 +22,24 @@ private class RecordingWrapper(private val inner: Wrapper = MaskWrapper()) : Wra
   }
 }
 
+// Like MaskWrapper, but the tag depends on a context, as the Keystore cipher's associated data does.
+private class ContextWrapper(private val context: Byte) : Wrapper {
+  private val inner = MaskWrapper()
+
+  override fun wrap(plain: ByteArray): ByteArray {
+    val blob = inner.wrap(plain)
+    blob.fill(context, blob.size - 16, blob.size)
+    return blob
+  }
+
+  override fun unwrap(wrapped: ByteArray): ByteArray {
+    if (wrapped.size < 28 || wrapped.takeLast(16).any { it != context }) throw VaultCorrupted()
+    val copy = wrapped.copyOf()
+    copy.fill(0, copy.size - 16, copy.size)
+    return inner.unwrap(copy)
+  }
+}
+
 class EnvelopeWrapperTest {
   private val hardware = RecordingWrapper()
   private val envelope = EnvelopeWrapper(hardware)
@@ -75,6 +93,16 @@ class EnvelopeWrapperTest {
     // The mask stand-in has no authentication of the nonce, so the changed bytes still decrypt to something;
     // what matters is that the reader falls back instead of failing on the header.
     assertEquals(plain.size, envelope.unwrap(old).size)
+  }
+
+  @Test
+  fun `a wrapped data key planted as a whole old-format file is refused`() {
+    val split = EnvelopeWrapper(ContextWrapper(1), ContextWrapper(0))
+    val blob = split.wrap(plain)
+    val planted = blob.copyOfRange(6, 6 + 60)
+    assertThrows(VaultCorrupted::class.java) { split.unwrap(planted) }
+    assertArrayEquals(plain, split.unwrap(blob))
+    assertArrayEquals(plain, split.unwrap(ContextWrapper(0).wrap(plain)))
   }
 
   @Test

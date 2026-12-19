@@ -20,12 +20,16 @@ import javax.crypto.spec.SecretKeySpec
  * between saves and no nonce can repeat under one key. The price is one hardware call of 32 bytes
  * per blob, which is cheap.
  *
+ * The data key is wrapped by [hardware] with its own context, so it never opens through [legacy]: a wrapped
+ * data key copied out of a blob and planted as a whole old-format file is refused instead of returned as data.
+ *
  * A blob written before this format is the hardware cipher's own output, which starts with a random
- * nonce and so cannot be told apart by its first bytes. It is read by the hardware wrapper when the
+ * nonce and so cannot be told apart by its first bytes. It is read by [legacy] when the
  * header does not parse or does not authenticate.
  */
 class EnvelopeWrapper(
   private val hardware: Wrapper,
+  private val legacy: Wrapper = hardware,
   private val random: SecureRandom = SecureRandom(),
 ) : Wrapper {
   override fun wrap(plain: ByteArray): ByteArray {
@@ -43,7 +47,7 @@ class EnvelopeWrapper(
     }
   }
 
-  override fun unwrap(wrapped: ByteArray): ByteArray = openEnvelope(wrapped) ?: hardware.unwrap(wrapped)
+  override fun unwrap(wrapped: ByteArray): ByteArray = openEnvelope(wrapped) ?: legacy.unwrap(wrapped)
 
   /** Null when [wrapped] is not a well-formed new-format blob that authenticates. */
   private fun openEnvelope(wrapped: ByteArray): ByteArray? {
