@@ -16,7 +16,7 @@ env:
 - assertVisible:
     id: receive-qr
 # The note under the code says the address works on every network.
-- assertVisible: Works on every network
+- assertVisible: Works on every network.*
 
 # The address is shown whole and checksummed; the label reads it out in groups of four.
 - assertVisible:

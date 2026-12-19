@@ -122,6 +122,3 @@ env:
     id: forgot-password
 - assertVisible: Forgot your password?
 - takeScreenshot: forgot-password
-- tapOn:
-    id: forgot-understood
-- takeScreenshot: forgot-password-ticked

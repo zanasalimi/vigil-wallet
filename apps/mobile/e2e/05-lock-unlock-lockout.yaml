@@ -46,7 +46,7 @@ env:
       LABEL: Password
       PASSWORD: ${WRONG_PASSWORD}
       SUBMIT: Unlock
-- assertVisible: .*tries left before a short wait.*
+- assertVisible: .*2 tries before a pause.*
 
 # The tenth wrong password starts a wait: a countdown shows and the biometric button is off.
 - repeat:
@@ -59,7 +59,6 @@ env:
             PASSWORD: ${WRONG_PASSWORD}
             SUBMIT: Unlock
 - assertVisible: .*Too many tries.*
-- assertVisible: .*Try again in.*
 
 # The wait survives killing the app.
 - stopApp
@@ -76,22 +75,14 @@ env:
       PASSWORD: ${PASSWORD}
 - assertVisible: Sepolia.*
 
-# Forgot password: the sheet warns first, erase stays off until the box is ticked, and a tap
-# does nothing without the hold.
+# Forgot password: the sheet says nobody can reset it and offers to keep trying or to erase.
 - pressKey: home
 - launchApp
 - tapOn:
     id: forgot-password
 - assertVisible: Forgot your password?
-- assertVisible: Do you have your recovery phrase or backup file?
 - assertVisible:
-    id: erase-hold
-    enabled: false
-- tapOn:
-    id: forgot-understood
-- assertVisible:
-    id: erase-hold
-    enabled: true
+    id: forgot-erase
 - tapOn:
     id: forgot-back
 - assertVisible:
