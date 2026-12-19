@@ -9,7 +9,10 @@ env:
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
-- openLink: vigil://dev-scenario?on=1
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://dev-scenario?on=1
 - extendedWaitUntil:
     visible:
       id: home-balance
@@ -20,11 +23,17 @@ env:
     id: tab-approvals
 - takeScreenshot: ${DEVICE}-approvals
 
-- openLink: vigil://history
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://history
 - takeScreenshot: ${DEVICE}-activity
 - pressKey: back
 
-- openLink: vigil://alerts
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://alerts
 - takeScreenshot: ${DEVICE}-alerts
 - runFlow:
     when:
@@ -36,10 +45,16 @@ env:
           index: 0
       - takeScreenshot: ${DEVICE}-alert-detail
 
-- openLink: vigil://send
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://send
 - takeScreenshot: ${DEVICE}-send-recipient
 
-- openLink: vigil://receive
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://receive
 - takeScreenshot: ${DEVICE}-receive
 
 - tapOn:
@@ -50,7 +65,10 @@ env:
     id: tab-settings
 - takeScreenshot: ${DEVICE}-settings
 
-- openLink: vigil://connected-apps
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://connected-apps
 - takeScreenshot: ${DEVICE}-connected-apps
 
 # The lock screen last: the wallet is set to lock at once and the app is sent away and back.

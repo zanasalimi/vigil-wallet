@@ -1,0 +1,7 @@
+# Opens a link in the app. iOS asks "Open in Vigil?" first; Android does not. Pass URL.
+appId: app.vigil.wallet
+---
+- openLink: ${URL}
+- tapOn:
+    text: Open
+    optional: true
