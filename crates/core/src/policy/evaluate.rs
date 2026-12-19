@@ -1610,8 +1610,6 @@ fn decoy_difference(pretext: Pretext) -> &'static str {
             "You said you were claiming an airdrop or minting, but this does something else"
         }
         Pretext::SignIn => "You said you were signing in, but this grants or moves something",
-        Pretext::Send => "You said you were sending, but this does something else",
-        Pretext::Swap => "You said you were swapping, but this does something else",
     }
 }
 

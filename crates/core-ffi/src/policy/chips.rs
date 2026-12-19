@@ -42,8 +42,12 @@ pub struct IntentChip {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct IntentOptions {
-    /// Already in random order. Keep it.
+    /// The derived option and the two decoys in random order, then "Not sure". Keep the order.
     pub chips: Vec<IntentChip>,
+    /// What the request does, as a sentence, for the lines under a decoy or "Not sure".
+    pub does: String,
+    /// The same, short, for the sheet's "What it does" row.
+    pub row: String,
 }
 
 /// What comparing a picked option with the request found.
@@ -82,6 +86,8 @@ pub fn intent_options(
         let request: core::SignRequest = request.to_core(PREVIEW_SIGNER)?;
         let options = core::intent_options(&request, parse_address(&from)?, now()?)?;
         Ok(options.map(|options| IntentOptions {
+            does: options.does,
+            row: options.row,
             chips: options
                 .chips
                 .into_iter()

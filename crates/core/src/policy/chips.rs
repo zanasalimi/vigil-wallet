@@ -35,8 +35,13 @@ pub struct IntentChip {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntentOptions {
-    /// In random order, so no kind sits in a fixed place.
+    /// The derived option, the two decoys and "Not sure" last, the first three in random order
+    /// so the honest one never sits in a fixed place.
     pub chips: Vec<IntentChip>,
+    /// A sentence saying what the request does, for the lines under a decoy or "Not sure".
+    pub does: String,
+    /// The same, short, for the sheet's "What it does" row.
+    pub row: String,
 }
 
 /// What a request does, as far as its own bytes say.
@@ -67,12 +72,8 @@ pub(crate) enum Basis {
 pub(crate) struct Derived {
     pub basis: Basis,
     label: String,
-}
-
-impl Basis {
-    fn grants(&self) -> bool {
-        matches!(self, Self::Approve { .. } | Self::OperatorGrant { .. })
-    }
+    does: String,
+    row: String,
 }
 
 /// Reads the request the way the policy does. `None` for anything that is not a plain send,
@@ -95,14 +96,16 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
             return None;
         }
         let amount = format::units(fields.value, NATIVE_DECIMALS, symbol)?;
-        return Some(Derived {
-            label: format!("Send {amount} to {}", party(chain_id, to)),
-            basis: Basis::Send {
+        return Some(send(
+            chain_id,
+            amount,
+            to,
+            Basis::Send {
                 asset: Asset::Native,
                 recipient: to,
                 amount: fields.value,
             },
-        });
+        ));
     }
     if !fields.value.is_zero() {
         return None;
@@ -111,59 +114,63 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
         Call::Transfer {
             to: recipient,
             amount,
-        } => Some(Derived {
-            label: format!(
-                "Send {} to {}",
-                token_amount(chain_id, to, amount),
-                party(chain_id, recipient)
-            ),
-            basis: Basis::Send {
+        } => Some(send(
+            chain_id,
+            token_amount(chain_id, to, amount),
+            recipient,
+            Basis::Send {
                 asset: Asset::Erc20 { token: to },
                 recipient,
                 amount,
             },
-        }),
-        Call::Approve { spender, value } if !spender.is_zero() => Some(Derived {
-            label: spend_label(chain_id, to, spender, value),
-            basis: Basis::Approve {
-                token: to,
-                spender,
-                amount: value,
-            },
-        }),
+        )),
+        Call::Approve { spender, value } if !spender.is_zero() => {
+            Some(spend(chain_id, to, spender, value))
+        }
         Call::SetApprovalForAll {
             operator,
             approved: true,
-        } if !operator.is_zero() => Some(Derived {
-            label: format!(
-                "Let {} move every item you hold in {}",
-                party(chain_id, operator),
-                party(chain_id, to)
-            ),
-            basis: Basis::OperatorGrant {
-                token: to,
-                operator,
-            },
-        }),
+        } if !operator.is_zero() => {
+            let (who, whose) = (party(chain_id, operator), party(chain_id, to));
+            Some(Derived {
+                label: format!("Let {who} move every item you hold in {whose}"),
+                does: format!("It lets {who} move every item you hold in {whose}, now and later."),
+                row: format!("Every item in {whose}, until you revoke it"),
+                basis: Basis::OperatorGrant {
+                    token: to,
+                    operator,
+                },
+            })
+        }
         Call::Swap {
             token_in,
             token_out,
             amount_in,
             min_out,
             ..
-        } => Some(Derived {
-            label: format!(
-                "Swap {} for {}",
-                token_amount(chain_id, token_in, amount_in),
-                token_name(chain_id, token_out)
-            ),
-            basis: Basis::Swap {
-                sell: Asset::Erc20 { token: token_in },
-                sell_amount: amount_in,
-                buy: Asset::Erc20 { token: token_out },
-                buy_min: min_out,
-            },
-        }),
+        } => {
+            let put_in = token_amount(chain_id, token_in, amount_in);
+            let out = token_name(chain_id, token_out);
+            // The least the router will accept is the only figure in the bytes; with none
+            // set, no amount is promised.
+            let (does_out, row_out) = if min_out.is_zero() {
+                (out.clone(), out.clone())
+            } else {
+                let about = token_amount(chain_id, token_out, min_out);
+                (format!("about {about}"), format!("about {about}"))
+            };
+            Some(Derived {
+                label: format!("Swap {put_in} for {out}"),
+                does: format!("It swaps {put_in} for {does_out}."),
+                row: format!("{put_in} for {row_out}"),
+                basis: Basis::Swap {
+                    sell: Asset::Erc20 { token: token_in },
+                    sell_amount: amount_in,
+                    buy: Asset::Erc20 { token: token_out },
+                    buy_min: min_out,
+                },
+            })
+        }
         _ => None,
     }
 }
@@ -177,14 +184,7 @@ fn derive_permit(chain_id: u64, json: &[u8], from: Address, now: u64) -> Option<
     if typed.order.is_some() || grant.spender.is_zero() {
         return None;
     }
-    Some(Derived {
-        label: spend_label(chain_id, grant.token, grant.spender, grant.amount),
-        basis: Basis::Approve {
-            token: grant.token,
-            spender: grant.spender,
-            amount: grant.amount,
-        },
-    })
+    Some(spend(chain_id, grant.token, grant.spender, grant.amount))
 }
 
 /// A spender or contract is named only by the core's own registry; anything else is its
@@ -214,31 +214,50 @@ fn token_amount(chain_id: u64, token: Address, amount: U256) -> String {
 
 /// "Let Uniswap use 100 USDC", or "Let Uniswap use all your USDC" for a grant of the whole
 /// balance and more.
-fn spend_label(chain_id: u64, token: Address, spender: Address, amount: U256) -> String {
-    let what = if is_broad_grant(chain_id, token, amount) {
-        format!("all your {}", token_name(chain_id, token))
-    } else {
-        token_amount(chain_id, token, amount)
+fn spend(chain_id: u64, token: Address, spender: Address, amount: U256) -> Derived {
+    let who = party(chain_id, spender);
+    let basis = Basis::Approve {
+        token,
+        spender,
+        amount,
     };
-    format!("Let {} use {what}", party(chain_id, spender))
+    if is_broad_grant(chain_id, token, amount) {
+        let all = format!("all your {}", token_name(chain_id, token));
+        return Derived {
+            label: format!("Let {who} use {all}"),
+            does: format!("It lets {who} spend {all}, now and later."),
+            row: format!(
+                "All your {}, until you revoke it",
+                token_name(chain_id, token)
+            ),
+            basis,
+        };
+    }
+    let up_to = token_amount(chain_id, token, amount);
+    Derived {
+        label: format!("Let {who} use {up_to}"),
+        does: format!("It lets {who} spend up to {up_to}."),
+        row: format!("Up to {up_to}"),
+        basis,
+    }
 }
 
-/// The decoys for a request: a pretext that moves nothing for a grant, the one that gets
-/// airdrop hunters to sign anything, and for a send or swap the other everyday kind.
-fn decoys(basis: &Basis) -> Vec<(Pretext, &'static str, &'static str)> {
-    let claim = (Pretext::Claim, "decoy_claim", "Claim an airdrop");
-    if basis.grants() {
-        return vec![
-            claim,
-            (Pretext::SignIn, "decoy_sign_in", "Sign in or verify wallet"),
-        ];
+fn send(chain_id: u64, amount: String, recipient: Address, basis: Basis) -> Derived {
+    let who = party(chain_id, recipient);
+    Derived {
+        label: format!("Send {amount} to {who}"),
+        does: format!("It sends {amount} to {who}."),
+        row: format!("{amount} to {who}"),
+        basis,
     }
-    let other = match basis {
-        Basis::Send { .. } => (Pretext::Swap, "decoy_swap", "Swap tokens"),
-        _ => (Pretext::Send, "decoy_send", "Send tokens"),
-    };
-    vec![claim, other]
 }
+
+/// The two pretexts a scam leans on, for every kind of request: the airdrop that needs "just
+/// one signature", and the sign-in that asks the same.
+const DECOYS: [(Pretext, &str, &str); 2] = [
+    (Pretext::Claim, "decoy_claim", "Claim an airdrop"),
+    (Pretext::SignIn, "decoy_sign_in", "Sign in or verify wallet"),
+];
 
 /// The options for `request`, shuffled with `fill`, which has to be the system's secure random
 /// source. `Ok(None)` for a request that gets no options.
@@ -261,20 +280,12 @@ pub fn intent_options_with(
         label: derived.label,
         kind: ChipKind::Derived,
     }];
-    chips.extend(
-        decoys(&derived.basis)
-            .into_iter()
-            .map(|(_, id, label)| IntentChip {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                kind: ChipKind::Decoy,
-            }),
-    );
-    chips.push(IntentChip {
-        id: ID_NOT_SURE.to_owned(),
-        label: "Not sure".to_owned(),
-        kind: ChipKind::NotSure,
-    });
+    chips.extend(DECOYS.iter().map(|(_, id, label)| IntentChip {
+        id: (*id).to_owned(),
+        label: (*label).to_owned(),
+        kind: ChipKind::Decoy,
+    }));
+    // "Not sure" stays last whatever the shuffle does with the rest.
     for last in (1..chips.len()).rev() {
         let mut bytes = [0u8; 8];
         fill(&mut bytes)?;
@@ -283,7 +294,16 @@ pub fn intent_options_with(
             usize::try_from(u64::from_be_bytes(bytes) % bound).map_err(|_| SignError::Internal)?;
         chips.swap(last, pick);
     }
-    Ok(Some(IntentOptions { chips }))
+    chips.push(IntentChip {
+        id: ID_NOT_SURE.to_owned(),
+        label: "Not sure".to_owned(),
+        kind: ChipKind::NotSure,
+    });
+    Ok(Some(IntentOptions {
+        chips,
+        does: derived.does,
+        row: derived.row,
+    }))
 }
 
 /// [`intent_options_with`] with the operating system's random source.
@@ -316,14 +336,14 @@ pub fn intent_for_choice(
     let refused = || SignError::Refused {
         reasons: vec![ReasonCode::MalformedInput],
     };
-    let derived = derive(request, from, now).ok_or_else(refused)?;
+    derive(request, from, now).ok_or_else(refused)?;
     match chip_id {
         ID_DERIVED => Ok(Intent::Derived),
         ID_NOT_SURE => Ok(Intent::NotSure),
-        other => decoys(&derived.basis)
-            .into_iter()
+        other => DECOYS
+            .iter()
             .find(|(_, id, _)| *id == other)
-            .map(|(pretext, ..)| Intent::Decoy(pretext))
+            .map(|(pretext, ..)| Intent::Decoy(*pretext))
             .ok_or_else(refused),
     }
 }

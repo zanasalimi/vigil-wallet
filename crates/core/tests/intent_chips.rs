@@ -192,18 +192,14 @@ fn a_grant_always_gets_the_airdrop_and_sign_in_decoys() {
 }
 
 #[test]
-fn a_send_or_swap_gets_the_airdrop_decoy_and_one_other_kind() {
-    let send = options(&native_send(5));
-    assert_eq!(
-        ids(&send),
-        ["decoy_claim", "decoy_swap", "derived", "not_sure"]
-    );
-    let swap = options(&swap(ALICE, 1));
-    assert_eq!(
-        ids(&swap),
-        ["decoy_claim", "decoy_send", "derived", "not_sure"]
-    );
-    for chips in [send, swap] {
+fn every_kind_gets_exactly_the_two_decoys_and_not_sure_last() {
+    for request in [native_send(5), token_send(USDC, 5), swap(ALICE, 1)] {
+        let chips = options(&request);
+        assert_eq!(
+            ids(&chips),
+            ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
+        );
+        assert_eq!(chips.last().map(|c| c.kind), Some(ChipKind::NotSure));
         assert_eq!(
             chips.iter().filter(|c| c.kind == ChipKind::Derived).count(),
             1
@@ -211,10 +207,6 @@ fn a_send_or_swap_gets_the_airdrop_decoy_and_one_other_kind() {
         assert_eq!(
             chips.iter().filter(|c| c.kind == ChipKind::Decoy).count(),
             2
-        );
-        assert_eq!(
-            chips.iter().filter(|c| c.kind == ChipKind::NotSure).count(),
-            1
         );
     }
 }
@@ -280,10 +272,10 @@ fn the_order_comes_from_the_injected_random_source() {
     });
     assert_eq!(
         zeros,
-        ["decoy_claim", "decoy_sign_in", "not_sure", "derived"]
+        ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
     );
     // Each draw picks its own position: nothing moves.
-    let mut bound = 4_u64;
+    let mut bound = 3_u64;
     let stay = order_with(&request, &mut |bytes| {
         bound -= 1;
         bytes.copy_from_slice(&bound.to_be_bytes());
@@ -309,6 +301,7 @@ fn the_system_source_keeps_every_option_and_moves_them() {
     for _ in 0..64 {
         let chips = options(&request);
         assert_eq!(chips.len(), 4);
+        assert_eq!(chips.last().map(|c| c.kind), Some(ChipKind::NotSure));
         orders.insert(chips.into_iter().map(|c| c.id).collect::<Vec<_>>());
     }
     assert!(orders.len() > 1, "64 draws never changed the order");
@@ -383,7 +376,7 @@ fn without_a_simulation_the_derived_option_was_not_compared() {
 #[test]
 fn every_decoy_is_a_mismatch_and_blocks() {
     let (request, v) = matching_native(1000);
-    for id in ["decoy_claim", "decoy_swap"] {
+    for id in ["decoy_claim", "decoy_sign_in"] {
         let p = status(&request, std::slice::from_ref(&v), id);
         assert_eq!(
             p.summary.intent_status,
@@ -477,4 +470,66 @@ fn a_spender_from_the_verified_registry_is_named_on_its_own_chain_only() {
     let unnamed = derived_label(&approve_to(mainnet_router, U256::from(5_000_000u64)));
     assert!(!unnamed.contains("Uniswap"), "{unnamed}");
     assert!(unnamed.contains("0x68b3\u{2026}Fc45"), "{unnamed}");
+}
+
+fn does_and_row(request: &SignRequest) -> (String, String) {
+    let options = intent_options(request, ALICE, NOW).unwrap().unwrap();
+    (options.does, options.row)
+}
+
+#[test]
+fn what_the_request_does_is_written_from_its_bytes() {
+    let who = "0x0000\u{2026}0B0b";
+    assert_eq!(
+        does_and_row(&approve_to(BOB, U256::from(5_000_000u64))),
+        (
+            format!("It lets {who} spend up to 5 USDC."),
+            "Up to 5 USDC".to_owned()
+        )
+    );
+    assert_eq!(
+        does_and_row(&approve_to(BOB, U256::MAX)),
+        (
+            format!("It lets {who} spend all your USDC, now and later."),
+            "All your USDC, until you revoke it".to_owned()
+        )
+    );
+    assert_eq!(
+        does_and_row(&native_send(1_000_000_000_000_000_000)),
+        (
+            format!("It sends 1 ETH to {who}."),
+            format!("1 ETH to {who}")
+        )
+    );
+    assert_eq!(
+        does_and_row(&token_send(USDC, 1_500_000)),
+        (
+            format!("It sends 1.5 USDC to {who}."),
+            format!("1.5 USDC to {who}")
+        )
+    );
+}
+
+#[test]
+fn a_swap_names_an_amount_out_only_when_the_bytes_set_a_minimum() {
+    let out = "token 0x0000\u{2026}0B0b";
+    assert_eq!(
+        derived_label(&swap(ALICE, 0)),
+        format!("Swap 0.0001 USDC for {out}")
+    );
+    assert_eq!(
+        does_and_row(&swap(ALICE, 0)),
+        (
+            format!("It swaps 0.0001 USDC for {out}."),
+            format!("0.0001 USDC for {out}")
+        )
+    );
+    let about = format!("about 7 base units of {out}");
+    assert_eq!(
+        does_and_row(&swap(ALICE, 7)),
+        (
+            format!("It swaps 0.0001 USDC for {about}."),
+            format!("0.0001 USDC for {about}")
+        )
+    );
 }

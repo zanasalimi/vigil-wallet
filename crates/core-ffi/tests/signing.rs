@@ -26,9 +26,9 @@ use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
     Asset, ChipKind, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent,
     IntentResult, KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session,
-    SignContext, SignError, SignRequest, SlotId, SummaryKind, TrustAnchor, Verdict,
-    compare_choice, install_trust_anchor, intent_for_choice, intent_options, max_risk_subjects,
-    provision, summarize, unlock,
+    SignContext, SignError, SignRequest, SlotId, SummaryKind, TrustAnchor, Verdict, compare_choice,
+    install_trust_anchor, intent_for_choice, intent_options, max_risk_subjects, provision,
+    summarize, unlock,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";

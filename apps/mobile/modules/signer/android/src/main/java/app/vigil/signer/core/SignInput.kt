@@ -134,7 +134,7 @@ sealed interface IntentData {
   data class Decoy(val pretext: Pretext) : IntentData
 }
 
-enum class Pretext { Claim, SignIn, Send, Swap }
+enum class Pretext { Claim, SignIn }
 
 /** The stored book and the pairing with the new guardian, which the core builds an owner's replacement from. */
 class OwnReplacement(val book: ByteArray, val successor: PairingRecord)

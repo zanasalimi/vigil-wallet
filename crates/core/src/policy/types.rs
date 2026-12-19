@@ -208,8 +208,6 @@ pub enum Intent {
 pub enum Pretext {
     Claim,
     SignIn,
-    Send,
-    Swap,
 }
 
 /// Longest token metadata list the policy accepts.
