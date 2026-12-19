@@ -34,8 +34,23 @@ appId: app.vigil.wallet
       - runFlow:
           when:
             visible: Go home|Reload
+            platform: Android
           commands:
             - pressKey: back
+      # On iOS the menu is a sheet over the app; a drag down closes it.
+      - extendedWaitUntil:
+          visible: Go home|Reload
+          timeout: 20000
+          optional: true
+      - runFlow:
+          when:
+            visible: Go home|Reload
+            platform: iOS
+          commands:
+            - swipe:
+                start: 50%, 60%
+                end: 50%, 98%
+                duration: 300
 # A cleared install always opens on the welcome screen; a development build first loads its
 # bundle from Metro, which takes a while on an emulator.
 - extendedWaitUntil:
