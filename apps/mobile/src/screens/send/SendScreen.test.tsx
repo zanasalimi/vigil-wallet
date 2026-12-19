@@ -15,6 +15,15 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+// Only the contact tests turn it on: the save morph is a timed animation the others do not wait for.
+let mockReducedMotion = false;
+jest.mock('../../components/useReducedMotion', () => ({
+  ...jest.requireActual<typeof import('../../components/useReducedMotion')>(
+    '../../components/useReducedMotion',
+  ),
+  useReducedMotion: () => mockReducedMotion,
+}));
+
 const other = '0x1111111111111111111111111111111111111111';
 const ether = 10n ** 18n;
 const head = { number: 100n, timestamp: 1000n, baseFeePerGas: 10n };
@@ -491,6 +500,13 @@ describe('SendScreen', () => {
   });
 
   describe('contacts', () => {
+    beforeEach(() => {
+      mockReducedMotion = true;
+    });
+    afterEach(() => {
+      mockReducedMotion = false;
+    });
+
     const mom = '0x3Bd2F0a91c77E4b2D10e8aC5b6F4D2e9a01d19aC';
     const sam = '0x1111111111111111111111111111111111111111';
 

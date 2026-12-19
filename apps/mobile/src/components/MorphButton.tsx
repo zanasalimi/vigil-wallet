@@ -15,8 +15,8 @@ export interface MorphButtonProps {
   /** What the button says in each phase; the label morphs between them. */
   labels: Readonly<Record<MorphPhase, string>>;
   onPress: () => void;
-  /** Dims the button while idle, with the reason a screen reader hears. A running or finished button ignores it. */
-  disabled?: { reason: string };
+  /** Dims the button while idle. A reason, when the cause is not obvious, shows under it. A running or finished button ignores it. */
+  disabled?: { reason?: string };
   variant?: Extract<ButtonVariant, 'primary' | 'secondary'>;
   size?: ButtonSize;
   testID?: string;
@@ -57,7 +57,7 @@ export function MorphButton({
         variant={variant}
         size={size}
         state={phase === 'busy' ? 'loading' : off ? 'disabled' : 'default'}
-        {...(off ? { reason: disabled.reason } : {})}
+        {...(off && disabled.reason !== undefined ? { reason: disabled.reason } : {})}
         icon={
           finished ? (
             <Icon

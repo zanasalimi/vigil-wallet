@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { getAddress } from 'viem';
 
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
-import { Button } from '../../components/Button';
 import { HoldButton } from '../../components/HoldButton';
 import { Icon } from '../../components/Icon';
+import { MorphButton, type MorphPhase } from '../../components/MorphButton';
+import { useReducedMotion } from '../../components/useReducedMotion';
 import { Identicon } from '../../components/Identicon';
 import { identiconSizes } from '../../components/metrics';
 import { Row } from '../../components/Row';
@@ -22,6 +23,10 @@ import {
 import { theme } from '../../theme';
 
 const copy = sendCopy.contacts;
+
+// The kit shows Saving for 800 ms, then Saved for a moment, before the sheet closes.
+const savingMs = 800;
+const savedMs = 100;
 
 export interface ContactSheetProps {
   visible: boolean;
@@ -67,8 +72,40 @@ export function ContactSheet({
   const ready = length > 0 && !tooLong && !unchanged;
   const held = mode === 'save' ? lookalike : null;
   const nameError = tooLong ? copy.nameTooLong(maxContactName) : problem;
-  const save = () => {
+  const reduced = useReducedMotion();
+  const [phase, setPhase] = useState<MorphPhase>('idle');
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(
+    () => () => {
+      timers.current.forEach(clearTimeout);
+    },
+    [],
+  );
+  // A refusal from the store leaves the sheet open, so the button is ready to try again.
+  useEffect(() => {
+    if (problem !== undefined) setPhase('idle');
+  }, [problem]);
+  // A hold already shows its own progress, so only the tap path morphs.
+  const saveNow = () => {
     onSave({ name: cleanName, note: cleanNote });
+  };
+  const save = () => {
+    const value = { name: cleanName, note: cleanNote };
+    if (reduced) {
+      onSave(value);
+      return;
+    }
+    setPhase('busy');
+    timers.current.push(
+      setTimeout(() => {
+        setPhase('done');
+        timers.current.push(
+          setTimeout(() => {
+            onSave(value);
+          }, savedMs),
+        );
+      }, savingMs),
+    );
   };
 
   return (
@@ -80,10 +117,15 @@ export function ContactSheet({
       actions={
         <View style={styles.actions}>
           {held === null ? (
-            <Button
-              label={copy.save}
-              size="lg"
-              state={ready ? 'default' : 'disabled'}
+            <MorphButton
+              phase={phase}
+              labels={{
+                idle: copy.save,
+                busy: copy.saving,
+                done: copy.savedLabel,
+                error: copy.saveFailed,
+              }}
+              {...(ready ? {} : { disabled: {} })}
               onPress={save}
               testID="contact-save"
             />
@@ -94,7 +136,7 @@ export function ContactSheet({
               confirmedLabel={copy.saving}
               variant="destructive"
               state={ready ? 'default' : 'disabled'}
-              onConfirm={save}
+              onConfirm={saveNow}
               testID="contact-hold"
             />
           )}

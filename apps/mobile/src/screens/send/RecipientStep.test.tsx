@@ -421,6 +421,18 @@ describe('RecipientStep editing the address book', () => {
     expect(screen.getAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(2);
   });
 
+  it('leaves edit mode when the last address book contact is removed', async () => {
+    const onEditContact = jest.fn();
+    const { view } = setup({ contacts: book, onEditContact });
+    const { rerender } = await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+    await rerender(setup({ contacts: [], onEditContact }).view);
+    expect(screen.queryByText('Address book')).toBeNull();
+    await rerender(setup({ contacts: book, onEditContact }).view);
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeOnTheScreen();
+    expect(screen.queryAllByTestId('row-pencil', { includeHiddenElements: true })).toHaveLength(0);
+  });
+
   it('opens the contact for editing instead of choosing it while editing', async () => {
     const onEditContact = jest.fn();
     const { handlers, view } = setup({ contacts: book, onEditContact });

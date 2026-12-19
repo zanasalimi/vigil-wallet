@@ -237,6 +237,11 @@ export function RecipientStep({
         };
   };
   const bookOnly = contacts.filter((contact) => !recentKeys.has(contact.address.toLowerCase()));
+  // Without book rows there is nothing to edit, and the next contact saved should not arrive in edit mode.
+  const bookEmpty = bookOnly.length === 0;
+  useEffect(() => {
+    if (bookEmpty) setEditing(false);
+  }, [bookEmpty]);
 
   return (
     <View style={styles.step}>

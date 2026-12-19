@@ -8,10 +8,22 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../../components/haptics', () => ({ haptic: jest.fn() }));
+let mockReducedMotion = false;
+jest.mock('../../components/useReducedMotion', () => ({
+  useReducedMotion: () => mockReducedMotion,
+  useScreenReaderEnabled: () => false,
+}));
 
 const address = '0x4ba27CE09d13f5A6b8C2d4e6F8A0B1C3D5E79E1F';
 const copy = sendCopy.contacts;
 const holdMs = theme.motion.duration['hold-to-confirm'];
+// The kit shows Saving for 800 ms, then Saved for 100 ms before the sheet closes.
+const savingMs = 800;
+const savedMs = 100;
+
+beforeEach(() => {
+  mockReducedMotion = false;
+});
 
 function props(over: Partial<ContactSheetProps> = {}): ContactSheetProps {
   return {
@@ -51,14 +63,37 @@ describe('ContactSheet saving a new contact', () => {
     expect(screen.getByText(copy.nameHelp)).toBeOnTheScreen();
   });
 
-  it('counts the characters and saves the name and note', async () => {
+  it('counts the characters, morphs Saving then Saved, and saves the name and note', async () => {
+    jest.useFakeTimers();
     const onSave = jest.fn();
     await render(<ContactSheet {...props({ onSave })} />);
     await fireEvent.changeText(nameField(), '  Coinbase deposit 2 ');
     expect(screen.getByText(copy.nameCount(18, 24))).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByLabelText(copy.note), 'your exchange');
     await fireEvent.press(screen.getByRole('button', { name: copy.save }));
+    expect(screen.getByRole('button', { name: copy.saving })).toBeOnTheScreen();
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(savingMs);
+    });
+    expect(screen.getByRole('button', { name: copy.savedLabel })).toBeOnTheScreen();
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(savedMs);
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith({ name: 'Coinbase deposit 2', note: 'your exchange' });
+    jest.useRealTimers();
+  });
+
+  it('saves at once, with no morph, when motion is reduced', async () => {
+    mockReducedMotion = true;
+    const onSave = jest.fn();
+    await render(<ContactSheet {...props({ onSave })} />);
+    await fireEvent.changeText(nameField(), 'Mom');
+    await fireEvent.press(screen.getByRole('button', { name: copy.save }));
+    expect(onSave).toHaveBeenCalledWith({ name: 'Mom', note: '' });
+    expect(screen.queryByRole('button', { name: copy.saving })).toBeNull();
   });
 
   it('allows exactly 24 characters and refuses 25 with words, not colour alone', async () => {
