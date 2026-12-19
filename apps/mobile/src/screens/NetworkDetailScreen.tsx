@@ -326,7 +326,7 @@ function Line({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
-    paddingTop: theme.space['2'],
+    paddingTop: theme.space['1.5'],
     paddingBottom: theme.size['tab-bar'] + theme.space['6'],
     gap: theme.space['3'],
   },

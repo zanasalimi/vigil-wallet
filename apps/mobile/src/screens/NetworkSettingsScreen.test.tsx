@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
+import { theme } from '../theme';
 import { networksCopy } from '../copy/settings';
 import { emptyPersona, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
@@ -105,6 +106,9 @@ describe('NetworkSettingsScreen server', () => {
   it('says Working when the server answers', async () => {
     await show();
     expect(await screen.findByText(networksCopy.serverWorking)).toBeOnTheScreen();
+    expect(screen.getByText(networksCopy.serverWorking)).toHaveStyle({
+      color: theme.color.status.safe,
+    });
     expect(screen.getByText(networksCopy.serverRow)).toBeOnTheScreen();
     expect(screen.getByText(networksCopy.serverHint)).toBeOnTheScreen();
     expect(screen.queryByText(networksCopy.limitedTitle)).toBeNull();

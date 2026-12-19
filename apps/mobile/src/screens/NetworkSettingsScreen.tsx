@@ -130,6 +130,7 @@ export function NetworkSettingsScreen({
             title={networksCopy.serverRow}
             subtitle={networksCopy.serverHint}
             value={serverWords[server]}
+            valueTone={server === 'reachable' ? 'positive' : 'default'}
             testID="networks-server"
           />
           {onVerification === undefined ? null : (
@@ -186,6 +187,7 @@ export function NetworkSettingsScreen({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
+    paddingTop: theme.space['1.5'],
     paddingBottom: theme.size['tab-bar'] + theme.space['6'],
     gap: theme.space['3'],
   },
