@@ -308,6 +308,7 @@ pub enum Intent {
 pub enum Pretext {
     Claim,
     SignIn,
+    Send,
 }
 
 fn asset_to_core(asset: &Asset) -> Result<core::Asset, SignError> {
@@ -362,6 +363,7 @@ impl TryFrom<&Intent> for core::Intent {
             Intent::Decoy { pretext } => Self::Decoy(match pretext {
                 Pretext::Claim => core::Pretext::Claim,
                 Pretext::SignIn => core::Pretext::SignIn,
+                Pretext::Send => core::Pretext::Send,
             }),
         })
     }
@@ -401,6 +403,7 @@ impl From<core::Intent> for Intent {
                 pretext: match pretext {
                     core::Pretext::Claim => Pretext::Claim,
                     core::Pretext::SignIn => Pretext::SignIn,
+                    core::Pretext::Send => Pretext::Send,
                 },
             },
         }

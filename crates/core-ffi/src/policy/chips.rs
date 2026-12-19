@@ -35,7 +35,7 @@ impl From<core::ChipKind> for ChipKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct IntentChip {
-    /// Opaque; hand it back to `intent_for_choice` or `compare_choice`.
+    /// Opaque; hand it back to `intent_for_choice` or to the session when comparing a pick.
     pub id: String,
     /// Plain text written by the core. Show it as is.
     pub label: String,

@@ -183,14 +183,24 @@ fn tx_of(request: &SignRequest) -> &[u8] {
     }
 }
 
+/// A context with no question answered yet.
 fn context() -> SignContext {
+    SignContext {
+        intent: None,
+        ..answered()
+    }
+}
+
+/// The context of a request whose question was answered with the core's own option, which is
+/// what `sign` requires wherever options are offered.
+fn answered() -> SignContext {
     SignContext {
         requester: Requester::Wallet,
         client_cautions: vec![],
         assets: vec![],
         head: None,
         l1_fee_estimate: None,
-        intent: None,
+        intent: Some(Intent::Derived),
         vaults: vec![],
         permit2_reads: vec![],
     }
@@ -286,7 +296,7 @@ fn sign_with_password(
     session.sign(
         request.clone(),
         verdicts.to_vec(),
-        context(),
+        answered(),
         wallets(session),
         confirmed.to_vec(),
         Confirmation::Password {
@@ -359,7 +369,7 @@ fn a_prepared_sheet_confirmed_with_the_password_signs_a_valid_eip1559_transactio
         .prepare(
             request.clone(),
             vec![verdict.clone(), clean_target_verdict(BOB)],
-            context(),
+            answered(),
             wallets(&w.session),
         )
         .unwrap();
@@ -394,7 +404,7 @@ fn a_presence_confirmation_signs_and_an_empty_or_foreign_one_does_not() {
         .prepare(
             request.clone(),
             vec![verdict.clone()],
-            context(),
+            answered(),
             wallets(&w.session),
         )
         .unwrap();
@@ -402,7 +412,7 @@ fn a_presence_confirmation_signs_and_an_empty_or_foreign_one_does_not() {
         w.session.sign(
             request.clone(),
             vec![verdict.clone()],
-            context(),
+            answered(),
             wallets(&w.session),
             confirmed.to_vec(),
             Confirmation::Presence { signature },
@@ -443,7 +453,7 @@ fn a_missing_wrong_or_empty_password_does_not_sign() {
     let request = send(5);
     let prepared = w
         .session
-        .prepare(request.clone(), vec![], context(), wallets(&w.session))
+        .prepare(request.clone(), vec![], answered(), wallets(&w.session))
         .unwrap();
     for password in [&b""[..], b"000000", b"12345", &[0xff; 64]] {
         assert_eq!(
@@ -470,7 +480,7 @@ fn a_confirmation_for_another_sheet_is_refused() {
         .prepare(
             request.clone(),
             vec![verdict.clone()],
-            context(),
+            answered(),
             wallets(&w.session),
         )
         .unwrap();
@@ -482,7 +492,7 @@ fn a_confirmation_for_another_sheet_is_refused() {
         .prepare(
             other.clone(),
             vec![simulation_verdict(&other, address_of(&w.session), 9_000)],
-            context(),
+            answered(),
             wallets(&w.session),
         )
         .unwrap();
@@ -557,7 +567,7 @@ fn a_refused_request_is_shown_but_never_signed() {
     };
     let prepared = w
         .session
-        .prepare(request.clone(), vec![], context(), wallets(&w.session))
+        .prepare(request.clone(), vec![], answered(), wallets(&w.session))
         .unwrap();
     assert!(matches!(&prepared.outcome, PolicyOutcome::Blocked { .. }));
     assert!(reasons(&prepared.outcome).contains(&ReasonCode::UnknownChain));
@@ -584,7 +594,7 @@ fn a_red_request_is_blocked_whatever_is_confirmed() {
         chain_id: SEPOLIA,
         tx: eip1559(SEPOLIA, BOB, 1, 1_000_000_000_000),
     };
-    let mut context = context();
+    let mut context = answered();
     context.head = Some(vigil_core_ffi::ChainHead {
         base_fee_per_gas: "1000000000".to_owned(),
         gas_limit: 30_000_000,
@@ -643,7 +653,7 @@ fn the_servers_risk_reasons_reach_the_sheet_and_the_gate() {
             .prepare(
                 request.clone(),
                 vec![verdict.clone(), clean_target_verdict(BOB)],
-                context(),
+                answered(),
                 wallets(&w.session),
             )
             .unwrap();
@@ -697,7 +707,7 @@ fn a_permit_is_signed_after_confirmation_over_its_eip712_digest() {
         .prepare(
             request.clone(),
             vec![spender.clone()],
-            context(),
+            answered(),
             wallets(&w.session),
         )
         .unwrap();
@@ -724,7 +734,7 @@ fn an_unlimited_permit_to_an_unchecked_spender_is_blocked_and_never_signed() {
     let request = permit_for(address_of(&w.session), max);
     let prepared = w
         .session
-        .prepare(request.clone(), vec![], context(), wallets(&w.session))
+        .prepare(request.clone(), vec![], answered(), wallets(&w.session))
         .unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
     assert!(matches!(
@@ -806,7 +816,7 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
         .prepare(
             request.clone(),
             vec![foreign.clone()],
-            context(),
+            answered(),
             wallets(&decoy),
         )
         .unwrap();
@@ -818,7 +828,7 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
         .prepare(
             request.clone(),
             vec![own.clone(), clean_target_verdict(BOB)],
-            context(),
+            answered(),
             wallets(&decoy),
         )
         .unwrap();
@@ -832,7 +842,7 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
         .sign(
             request.clone(),
             vec![own.clone(), clean_target_verdict(BOB)],
-            context(),
+            answered(),
             wallets(&decoy),
             prepared.confirm_digest.clone(),
             Confirmation::Password {
@@ -857,7 +867,7 @@ fn the_duress_slot_signs_with_its_own_key_and_its_own_verdicts() {
     );
     let real_prepared = w
         .session
-        .prepare(send(1_000), vec![], context(), wallets(&w.session))
+        .prepare(send(1_000), vec![], answered(), wallets(&w.session))
         .unwrap();
     assert_eq!(
         sign_with_password(
@@ -1163,6 +1173,40 @@ fn a_picked_option_signs_for_a_second_derived_wallet_and_an_imported_key() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_request_with_options_is_not_signed_before_the_question_is_answered() {
+    trust_server();
+    let w = wallet();
+    let request = send(1_000);
+    let verdict = simulation_verdict(&request, address_of(&w.session), 1_000);
+    let prepared = w
+        .session
+        .prepare(
+            request.clone(),
+            vec![verdict.clone()],
+            context(),
+            wallets(&w.session),
+        )
+        .unwrap();
+    let result = w.session.sign(
+        request,
+        vec![verdict],
+        context(),
+        wallets(&w.session),
+        prepared.confirm_digest.clone(),
+        Confirmation::Presence {
+            signature: w.presence.confirm(&prepared.confirm_digest),
+        },
+        hardware(),
+    );
+    assert_eq!(
+        result.err(),
+        Some(SignError::Refused {
+            reasons: vec![ReasonCode::MalformedInput]
+        })
+    );
 }
 
 #[test]

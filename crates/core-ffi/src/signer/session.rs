@@ -280,8 +280,8 @@ impl Session {
     }
 
     /// Picks the option `chip_id` for `request` and prepares the sheet with it, as `prepare`
-    /// does for the same wallet. The sheet therefore has the signer and the wallet's name the
-    /// confirmation digest covers, whichever wallet signs. Put `intent` of the result in the
+    /// does for the same wallet. The sheet therefore has the signer and address the
+    /// confirmation digest covers, whichever wallet signs; the wallet's name is for display only. Put `intent` of the result in the
     /// context for `prepare` and `sign`.
     pub fn compare_choice(
         &self,
