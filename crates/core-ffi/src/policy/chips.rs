@@ -7,9 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::policy as core;
 
-use super::request::{Intent, SignContext, SignRequest, Verdict};
+use super::request::{Intent, SignRequest};
 use super::summary::{IntentResult, PolicyOutcome, Prepared};
-use super::{Inputs, SignError, parse_address};
+use super::{SignError, parse_address};
 use crate::guard::guarded;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -65,10 +65,12 @@ pub struct ChoiceResult {
     pub prepared: Prepared,
 }
 
-// Never signed: the options and the preview only read the request, so any signer fills the slot.
+// The options only read the request, so any signer fills the slot. A comparison is different:
+// the confirmation digest covers the signer, so it runs on `Session::compare_choice`, with the
+// wallet the request names.
 const PREVIEW_SIGNER: core::Signer = core::Signer::Derived { index: 0 };
 
-fn now() -> Result<u64, SignError> {
+pub(crate) fn now() -> Result<u64, SignError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
@@ -114,30 +116,16 @@ pub fn intent_for_choice(
     })
 }
 
-/// Picks `chip_id` and runs the same policy as `summarize` with it as the intent.
-#[uniffi::export]
-pub fn compare_choice(
-    request: SignRequest,
-    verdicts: Vec<Verdict>,
-    context: SignContext,
-    from: String,
-    chip_id: String,
-) -> Result<ChoiceResult, SignError> {
-    guarded(|| {
-        let from = parse_address(&from)?;
-        let mut inputs = Inputs::parse(&request, &verdicts, &context, PREVIEW_SIGNER)?;
-        let intent = core::intent_for_choice(&inputs.request, from, now()?, &chip_id)?;
-        inputs.context.intent = Some(intent.clone());
-        let prepared = inputs.prepare(from)?;
-        Ok(ChoiceResult {
-            intent: intent.into(),
-            status: prepared.summary.intent_status,
-            hold_required: matches!(
-                prepared.outcome,
-                PolicyOutcome::Caution { .. } | PolicyOutcome::Guarded { .. }
-            ),
-            blocked: matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
-            prepared,
-        })
-    })
+/// The result of picking `chip_id`: the same policy as `prepare`, with the pick as the intent.
+pub(crate) fn choice_result(prepared: Prepared, intent: core::Intent) -> ChoiceResult {
+    ChoiceResult {
+        intent: intent.into(),
+        status: prepared.summary.intent_status,
+        hold_required: matches!(
+            prepared.outcome,
+            PolicyOutcome::Caution { .. } | PolicyOutcome::Guarded { .. }
+        ),
+        blocked: matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
+        prepared,
+    }
 }

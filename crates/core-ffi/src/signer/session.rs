@@ -213,6 +213,25 @@ pub(super) fn sign_error(error: GatedSignError<vigil_core::policy::SignError>) -
 }
 
 impl Session {
+    fn prepare_listed(
+        &self,
+        inputs: &Inputs,
+        signer: vigil_core::policy::Signer,
+        entry: &vigil_core::wallets::WalletEntry,
+    ) -> Result<Prepared, SignError> {
+        let from = self.signer_address(signer)?;
+        // The list keeps each entry's address beside its key; one that differs is a list
+        // this persona did not write.
+        if from != entry.address {
+            return Err(SignError::Refused {
+                reasons: vec![policy::ReasonCode::WalletNotListed],
+            });
+        }
+        let mut prepared = inputs.prepare(from)?;
+        prepared.summary.from.name = entry.name.as_str().to_owned();
+        Ok(prepared)
+    }
+
     /// The address the policy names as the sender of `request`.
     fn signer_address(&self, signer: vigil_core::policy::Signer) -> Result<Address, SignError> {
         catch_unwind(AssertUnwindSafe(|| {
@@ -256,17 +275,35 @@ impl Session {
         crate::guard::guarded(|| {
             let (signer, entry) = super::wallets::resolve(&wallets, request.wallet())?;
             let inputs = Inputs::parse(&request, &verdicts, &context, signer)?;
+            self.prepare_listed(&inputs, signer, &entry)
+        })
+    }
+
+    /// Picks the option `chip_id` for `request` and prepares the sheet with it, as `prepare`
+    /// does for the same wallet. The sheet therefore has the signer and the wallet's name the
+    /// confirmation digest covers, whichever wallet signs. Put `intent` of the result in the
+    /// context for `prepare` and `sign`.
+    pub fn compare_choice(
+        &self,
+        request: SignRequest,
+        verdicts: Vec<Verdict>,
+        context: SignContext,
+        wallets: Vec<u8>,
+        chip_id: String,
+    ) -> Result<policy::ChoiceResult, SignError> {
+        crate::guard::guarded(|| {
+            let (signer, entry) = super::wallets::resolve(&wallets, request.wallet())?;
+            let mut inputs = Inputs::parse(&request, &verdicts, &context, signer)?;
             let from = self.signer_address(signer)?;
-            // The list keeps each entry's address beside its key; one that differs is a list
-            // this persona did not write.
-            if from != entry.address {
-                return Err(SignError::Refused {
-                    reasons: vec![policy::ReasonCode::WalletNotListed],
-                });
-            }
-            let mut prepared = inputs.prepare(from)?;
-            prepared.summary.from.name = entry.name.as_str().to_owned();
-            Ok(prepared)
+            let intent = vigil_core::policy::intent_for_choice(
+                &inputs.request,
+                from,
+                policy::now()?,
+                &chip_id,
+            )?;
+            inputs.context.intent = Some(intent.clone());
+            let prepared = self.prepare_listed(&inputs, signer, &entry)?;
+            Ok(policy::choice_result(prepared, intent))
         })
     }
 

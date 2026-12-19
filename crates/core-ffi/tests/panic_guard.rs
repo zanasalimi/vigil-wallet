@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 const INFALLIBLE: &[&str] = &[
     "dev_fixtures",
     "max_risk_subjects",
+    "contract_name",
     "bip39_words",
     "passphrase_strength",
     "normalise_password",

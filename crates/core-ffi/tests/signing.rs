@@ -26,7 +26,7 @@ use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
     Asset, ChipKind, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent,
     IntentResult, KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session,
-    SignContext, SignError, SignRequest, SlotId, SummaryKind, TrustAnchor, Verdict, compare_choice,
+    SignContext, SignError, SignRequest, SlotId, SummaryKind, TrustAnchor, Verdict,
     install_trust_anchor, intent_for_choice, intent_options, max_risk_subjects, provision,
     summarize, unlock,
 };
@@ -1036,34 +1036,24 @@ fn a_picked_option_cannot_be_swapped_between_the_comparison_and_the_signature() 
         ..context()
     };
 
-    let derived = compare_choice(
-        request.clone(),
-        vec![verdict.clone()],
-        context(),
-        from.clone(),
-        id_of(ChipKind::Derived),
-    )
-    .unwrap();
+    let compare = |id: String| {
+        w.session
+            .compare_choice(
+                request.clone(),
+                vec![verdict.clone()],
+                context(),
+                wallets(&w.session),
+                id,
+            )
+            .unwrap()
+    };
+    let derived = compare(id_of(ChipKind::Derived));
     assert_eq!(derived.status, Some(IntentResult::Acknowledged));
     assert!(!derived.blocked);
-    let decoy = compare_choice(
-        request.clone(),
-        vec![verdict.clone()],
-        context(),
-        from.clone(),
-        id_of(ChipKind::Decoy),
-    )
-    .unwrap();
+    let decoy = compare(id_of(ChipKind::Decoy));
     assert_eq!(decoy.status, Some(IntentResult::Mismatch));
     assert!(decoy.blocked && !decoy.hold_required);
-    let unsure = compare_choice(
-        request.clone(),
-        vec![verdict.clone()],
-        context(),
-        from.clone(),
-        id_of(ChipKind::NotSure),
-    )
-    .unwrap();
+    let unsure = compare(id_of(ChipKind::NotSure));
     assert_eq!(unsure.status, Some(IntentResult::Unsure));
     assert!(unsure.hold_required && !unsure.blocked);
 
@@ -1088,6 +1078,134 @@ fn a_picked_option_cannot_be_swapped_between_the_comparison_and_the_signature() 
     assert!(
         intent_for_choice(request, from, "decoy_made_up".to_owned()).is_err(),
         "an id the request was not offered"
+    );
+}
+
+fn send_from(wallet: u32, value: u64) -> SignRequest {
+    SignRequest::Transaction {
+        wallet,
+        chain_id: SEPOLIA,
+        tx: eip1559(SEPOLIA, BOB, value, 3_000_000_000),
+    }
+}
+
+/// A pick compared for any listed wallet must carry that wallet's signer and name, or the
+/// digest the user confirms is not the one `sign` rebuilds.
+#[test]
+fn a_picked_option_signs_for_a_second_derived_wallet_and_an_imported_key() {
+    trust_server();
+    let w = wallet();
+    let second = w
+        .session
+        .wallet_add_derived(wallets(&w.session), "Spending".into())
+        .unwrap();
+    let imported = w
+        .session
+        .wallet_import(second.list.clone(), vec![0x11; 32], "Old key".into())
+        .unwrap();
+    for (entry, name) in [(second.entry, "Spending"), (imported.entry, "Old key")] {
+        let list = imported.list.clone();
+        let request = send_from(entry.id, 1_000);
+        let from: Address = entry.address.parse().unwrap();
+        let verdict = simulation_verdict(&request, from, 1_000);
+        let chips = intent_options(request.clone(), entry.address.clone())
+            .unwrap()
+            .unwrap()
+            .chips;
+        let derived_id = chips
+            .iter()
+            .find(|c| c.kind == ChipKind::Derived)
+            .unwrap()
+            .id
+            .clone();
+        let picked = w
+            .session
+            .compare_choice(
+                request.clone(),
+                vec![verdict.clone()],
+                context(),
+                list.clone(),
+                derived_id,
+            )
+            .unwrap();
+        assert_eq!(picked.prepared.summary.from.name, name);
+        assert_eq!(picked.prepared.summary.from.address, entry.address);
+        let context = SignContext {
+            intent: Some(picked.intent.clone()),
+            ..context()
+        };
+        let confirm = picked.prepared.confirm_digest.clone();
+        // The sheet `prepare` builds for the same context is the one that was compared.
+        let again = w
+            .session
+            .prepare(
+                request.clone(),
+                vec![verdict.clone()],
+                context.clone(),
+                list.clone(),
+            )
+            .unwrap();
+        assert_eq!(again.confirm_digest, confirm);
+        assert!(
+            w.session
+                .sign(
+                    request,
+                    vec![verdict],
+                    context,
+                    list,
+                    confirm.clone(),
+                    Confirmation::Presence {
+                        signature: w.presence.confirm(&confirm),
+                    },
+                    hardware(),
+                )
+                .is_ok(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_intent_the_core_did_not_offer_is_refused_where_options_exist() {
+    trust_server();
+    let w = wallet();
+    let from = address_of(&w.session);
+    let request = send(1_000);
+    let verdict = simulation_verdict(&request, from, 1_000);
+    let said = Intent::Send {
+        asset: Asset::Native,
+        recipient: BOB.to_checksum(None),
+        amount: "1000".to_owned(),
+    };
+    let context = SignContext {
+        intent: Some(said),
+        ..context()
+    };
+    let prepared = w
+        .session
+        .prepare(
+            request.clone(),
+            vec![verdict.clone()],
+            context.clone(),
+            wallets(&w.session),
+        )
+        .unwrap();
+    let result = w.session.sign(
+        request,
+        vec![verdict],
+        context,
+        wallets(&w.session),
+        prepared.confirm_digest.clone(),
+        Confirmation::Presence {
+            signature: w.presence.confirm(&prepared.confirm_digest),
+        },
+        hardware(),
+    );
+    assert_eq!(
+        result.err(),
+        Some(SignError::Refused {
+            reasons: vec![ReasonCode::MalformedInput]
+        })
     );
 }
 

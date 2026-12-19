@@ -21,9 +21,9 @@ pub use approvals::{
     permit2_allowance_reads, permit2_invalidate_call, revoke_call,
 };
 pub use chips::{
-    ChipKind, ChoiceResult, IntentChip, IntentOptions, compare_choice, intent_for_choice,
-    intent_options,
+    ChipKind, ChoiceResult, IntentChip, IntentOptions, intent_for_choice, intent_options,
 };
+pub(crate) use chips::{choice_result, now};
 pub use reason::ReasonCode;
 pub use request::{
     AssetInfo, ChainHead, Intent, Permit2Read, Pretext, Requester, SignContext, SignRequest,
