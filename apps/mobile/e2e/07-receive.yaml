@@ -50,8 +50,10 @@ env:
 - tapOn: Receive
 - tapOn:
     id: receive-share
-# The Android chooser is titled Share; the iOS sheet has no title but a Close button.
+# The Android chooser is titled Share; the iOS sheet has no title but a Close button. The iOS
+# sheet draws in a separate process and on a busy runner it takes well over the default wait.
 - extendedWaitUntil:
     visible: Share|Close
+    timeout: 90000
 - assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertNotVisible: .*https?://.*

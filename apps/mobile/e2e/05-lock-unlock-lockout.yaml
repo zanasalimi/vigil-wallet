@@ -60,6 +60,19 @@ env:
             SUBMIT: Unlock
 - assertVisible: .*Too many tries.*
 
+# The first wait is 30 seconds, which a simulator can spend just relaunching the app. A second
+# miss after it ends starts a 60 second wait, long enough to prove it survives a restart.
+- extendedWaitUntil:
+    notVisible: .*Too many tries.*
+    timeout: 60000
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Password
+      PASSWORD: ${WRONG_PASSWORD}
+      SUBMIT: Unlock
+- assertVisible: .*Too many tries.*
+
 # The wait survives killing the app.
 - stopApp
 - launchApp

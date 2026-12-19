@@ -28,6 +28,14 @@ appId: app.vigil.wallet
           id: biometrics-skip
 - tapOn:
     id: backup-later
+# The Debug build is slow enough that the first tap can land before the button is live.
+- runFlow:
+    when:
+      notVisible:
+        id: leave-dialog-confirm
+    commands:
+      - tapOn:
+          id: backup-later
 - tapOn:
     id: leave-dialog-confirm
 - extendedWaitUntil:
