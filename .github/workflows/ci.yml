@@ -121,6 +121,13 @@ jobs:
       # Rust libraries for the emulator and device ABIs, and the Kotlin bindings the module needs.
       - run: pnpm --filter @vigil/core-ffi bindings:android
 
+      # The kit scenario is a development aid that stubs signing; none of it may ship.
+      - name: Check the release bundle for development-only code
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo export --platform android --no-bytecode --output-dir "$RUNNER_TEMP/release-bundle"
+          node scripts/check-release-bundle.mjs "$RUNNER_TEMP/release-bundle"
+
       - name: Generate the native project
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --no-install
