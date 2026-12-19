@@ -268,6 +268,17 @@ describe('SettingsScreen backup value', () => {
     });
   });
 
+  it('keeps rendering when the backup is made while the screen is open', async () => {
+    const persona = createStore(emptyPersona);
+    await mount({}, testServices({ persona }));
+    await act(() => {
+      persona.set({ ...emptyPersona, backup: markFileExported(emptyPersona.backup, 1) });
+    });
+    expect(screen.getByTestId('settings-backup')).toHaveTextContent(settingsCopy.backupValue.done, {
+      exact: false,
+    });
+  });
+
   it('asks for the guardian words when only those are missing on a guarding phone', async () => {
     const persona = createStore({
       ...emptyPersona,

@@ -402,8 +402,8 @@ function useBackupValue(): string {
   const { persona, book } = useWallet();
   const backup = useStore(persona, (data) => data.backup);
   const guardianWords = useStore(persona, (data) => data.guardianWords);
-  if (!isBackedUp(backup)) return settingsCopy.backupValue.missing;
   const guarding = useStore(book.store, (state) => guardsAVault(state.book));
+  if (!isBackedUp(backup)) return settingsCopy.backupValue.missing;
   if (guarding && guardianWords.state === 'none') return settingsCopy.backupValue.guardian;
   return settingsCopy.backupValue.done;
 }
