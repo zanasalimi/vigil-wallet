@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { confirmHold } from '../../../test/fakes/hold';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
 import { WalletProvider } from '../../wallet/context';
+import { setReduceMotion } from '../../motion/reduceMotion';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
 import { WithdrawScreen, type WithdrawScreenProps } from './WithdrawScreen';
@@ -44,6 +45,10 @@ function setup(over: Partial<VaultsService> = {}, release?: WithdrawScreenProps[
     ),
   };
 }
+
+afterEach(() => {
+  setReduceMotion(false);
+});
 
 describe('WithdrawScreen', () => {
   it('waits for the first read instead of claiming there is no guardian', async () => {
@@ -87,7 +92,9 @@ describe('WithdrawScreen', () => {
   });
 
   it('signs the release for this vault, the reviewed amount and this wallet, and nothing else', async () => {
-    jest.useFakeTimers();
+    // The review's entrance animation is not under test; running it on fake timers made this test take
+    // five seconds, so it runs with reduced motion, which shows the checks at once.
+    setReduceMotion(true);
     const startEarlyRelease = jest.fn(() =>
       Promise.resolve({ ok: false, reason: 'rejected' } as const),
     );
@@ -105,12 +112,8 @@ describe('WithdrawScreen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.press(screen.getByText('Review'));
     await screen.findByText('After the 48-hour wait');
-    await act(() => {
-      jest.advanceTimersByTime(3_000);
-    });
     await fireEvent.press(screen.getByTestId('withdraw-release-now'));
     await confirmHold('early-hold');
     expect(startEarlyRelease).toHaveBeenCalledWith('aa', 10n ** 18n, to);
-    jest.useRealTimers();
   });
 });
