@@ -128,6 +128,12 @@ describe('AlertsScreen header', () => {
     expect(screen.queryByText('Protected')).toBeNull();
   });
 
+  // The kit tucks the status line 6 under the title's own 14 and leaves 14 before the tabs.
+  it('sits the status line close under the title, with 14 before the tabs', async () => {
+    await show(testServices());
+    expect(screen.getByTestId('alerts-header')).toHaveStyle({ marginTop: -6, gap: 14 });
+  });
+
   it('shows the protection status in one row', async () => {
     setProtectionSource(createProtectionSource(status({})));
     await show(testServices());

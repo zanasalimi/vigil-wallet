@@ -302,7 +302,7 @@ export function AlertsScreen({
   };
 
   const header = (
-    <View style={styles.header}>
+    <View testID="alerts-header" style={styles.header}>
       <WatchLine status={status} names={names} nowMs={now} testID="alerts-status" />
       <SegmentedControl
         label={alertsCopy.tabs.label}
@@ -580,7 +580,12 @@ export function AlertsScreen({
 }
 
 const styles = StyleSheet.create({
-  header: { gap: theme.space['3'], paddingBottom: theme.space['3'] },
+  // The kit pulls the status line 6 up under the title's 14 and leaves 14 before the tabs.
+  header: {
+    gap: theme.space['3.5'],
+    marginTop: -theme.space['1.5'],
+    paddingBottom: theme.space['3'],
+  },
   item: { gap: theme.space['1'], alignItems: 'stretch', paddingBottom: theme.space['3'] },
   skeletons: { gap: theme.space['3'] },
   updated: { textAlign: 'center' },
