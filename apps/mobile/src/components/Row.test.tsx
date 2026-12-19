@@ -94,6 +94,14 @@ describe('Row content by variant', () => {
     expect(screen.getByTestId('row-chevron', { includeHiddenElements: true })).toBeTruthy();
   });
 
+  it('contact swaps the chevron for a pencil while it can be edited', async () => {
+    await render(
+      <Row variant="contact" title="Mum" subtitle="0x1234…abcd" onPress={jest.fn()} editable />,
+    );
+    expect(screen.getByTestId('row-pencil', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByTestId('row-chevron', { includeHiddenElements: true })).toBeNull();
+  });
+
   it('navigation shows a chevron and is pressable', async () => {
     const onPress = jest.fn();
     await render(<Row variant="navigation" title="Security" onPress={onPress} />);

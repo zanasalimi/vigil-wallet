@@ -83,6 +83,8 @@ export interface RowProps {
   surface?: 'canvas' | 'card';
   /** Reads the title and the leading icon in the danger colour, for a row that destroys something. */
   destructive?: boolean;
+  /** A contact row in edit mode: a pencil in place of the chevron says a tap changes the contact. */
+  editable?: boolean;
   /** The row sits on its own card, as the kit's approval rows do, and the whole card swipes. */
   plate?: boolean;
   /** A 60 point row for a short list inside a card, where 68 would look loose. */
@@ -143,6 +145,7 @@ export function Row({
   spokenContext,
   badge,
   control,
+  editable = false,
   checked = false,
   onCheckedChange,
   onPress,
@@ -408,7 +411,15 @@ export function Row({
               />
             </View>
           ) : null}
-          {showChevron ? (
+          {showChevron && editable ? (
+            <Icon
+              testID="row-pencil"
+              name="edit"
+              size={theme.size['icon-sm']}
+              color={theme.color.text.secondary}
+            />
+          ) : null}
+          {showChevron && !editable ? (
             <Icon
               testID="row-chevron"
               name="chevR"
