@@ -46,6 +46,58 @@ enum Units {
     return String(out.reversed())
   }
 
+  /// An amount for a glance: `text` is the core's formatted amount rounded to four decimals as the kit
+  /// does. `below` is set when the value is smaller than the last digit shown, so the caller can say
+  /// "less than" instead of letting a real cost read as nothing. The exact figure stays in the details.
+  struct Brief: Equatable {
+    let text: String
+    let below: Bool
+  }
+
+  private static let briefDecimals = 4
+
+  static func brief(_ formatted: String) -> Brief {
+    let unchanged = Brief(text: formatted, below: false)
+    guard let space = formatted.firstIndex(of: " ") else { return unchanged }
+    let number = formatted[..<space]
+    let rest = formatted[space...]
+    let parts = number.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 2, parts[1].count > briefDecimals, let first = parts[0].first, first.isASCII, first.isNumber,
+      parts[0].allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ",") }), parts[1].allSatisfy({ $0.isASCII && $0.isNumber })
+    else { return unchanged }
+    let whole = parts[0].filter { $0 != "," }
+    let fraction = Array(parts[1])
+    let kept = String(fraction[..<briefDecimals])
+    if whole.allSatisfy({ $0 == "0" }) && kept.allSatisfy({ $0 == "0" }) {
+      return Brief(text: "0.\(String(repeating: "0", count: briefDecimals - 1))1\(rest)", below: true)
+    }
+    var digits = String(whole) + kept
+    if fraction[briefDecimals] >= "5" { digits = incremented(digits) }
+    let padded = String(repeating: "0", count: max(0, briefDecimals + 1 - digits.count)) + digits
+    let split = padded.index(padded.endIndex, offsetBy: -briefDecimals)
+    var decimals = String(padded[split...])
+    while decimals.hasSuffix("0") { decimals.removeLast() }
+    let grouped = commas(String(padded[..<split]))
+    return Brief(text: (decimals.isEmpty ? grouped : "\(grouped).\(decimals)") + rest, below: false)
+  }
+
+  /// One added to a string of decimal digits, with the carry, so no width of integer can overflow.
+  private static func incremented(_ digits: String) -> String {
+    var out = Array(digits)
+    var index = out.count - 1
+    while index >= 0 {
+      if out[index] == "9" {
+        out[index] = "0"
+        index -= 1
+      } else {
+        let order = Array("0123456789")
+        out[index] = order[(order.firstIndex(of: out[index]) ?? 0) + 1]
+        return String(out)
+      }
+    }
+    return "1" + String(out)
+  }
+
   /// The symbol an already formatted amount ends with, such as "ETH" for "0.001 ETH".
   static func symbolOf(_ formatted: String) -> String? {
     guard let space = formatted.lastIndex(of: " ") else { return nil }

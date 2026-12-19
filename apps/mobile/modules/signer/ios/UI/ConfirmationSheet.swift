@@ -429,9 +429,6 @@ struct ConfirmationSheetView: View {
   private var content: some View {
     VStack(spacing: 0) {
       header
-      if !model.sheet.from.isEmpty {
-        detail(Copy.from, SheetFacts.fromRow(model.sheet)).padding(.horizontal, Space.gutter - Space.s1)
-      }
       GeometryReader { viewport in
         ScrollViewReader { scroller in
           ScrollView {
@@ -502,11 +499,18 @@ struct ConfirmationSheetView: View {
 
   // MARK: Page
 
+  /// The kit's quiet line under the title: which wallet signs. The whole address is in the details.
+  private var fromLine: some View {
+    Text(Copy.fromLine(SheetFacts.fromRow(model.sheet))).kit(KitType.text).foregroundColor(Palette.textSecondary)
+      .accessibilityIdentifier("sign-from")
+  }
+
   private var page: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(SheetChecks.title(model.sheet)).kit(KitType.pageTitle).foregroundColor(Palette.textPrimary)
         .accessibilityAddTraits(.isHeader)
         .padding(.top, Space.s3).padding(.bottom, Space.s3_5)
+      if !model.sheet.from.isEmpty { fromLine.padding(.bottom, Space.s3_5) }
       warnings
       bodyContent
       if let options = model.options { chipsSection(options.chips).padding(.top, Space.s5) }
@@ -623,7 +627,7 @@ struct ConfirmationSheetView: View {
       }
       if let message = model.sheet.message { messageCard(message) }
       signingCard
-      ForEach(Array(SheetFacts.infoLines(model.sheet).enumerated()), id: \.offset) { _, line in
+      ForEach(Array(SheetFacts.summaryLines(model.sheet).enumerated()), id: \.offset) { _, line in
         Text(line.text).kit(KitType.text).foregroundColor(Palette.textSecondary).padding(.leading, Space.s1)
       }
       if !detailRows.isEmpty { details }
@@ -638,7 +642,7 @@ struct ConfirmationSheetView: View {
 
   /// What moves and where, as the kit's card rows. A verified simulation gives the amounts; with
   /// none, the exact amount still comes from the transaction itself. The party that receives the
-  /// funds is a row of its own, in full.
+  /// funds is a row of its own, in the short form; the whole address is in the details.
   private func transactionCard(_ transaction: TransactionView) -> some View {
     let recipient = SheetFacts.recipient(model.sheet)
     let callsContract = transaction.transfer == nil && recipient != nil && !transaction.dataHex.isEmpty
@@ -648,17 +652,18 @@ struct ConfirmationSheetView: View {
         if deltas.isEmpty && approvals.isEmpty { ListRow(title: Copy.nothingLeaves) }
         ForEach(Array(deltas.enumerated()), id: \.offset) { _, delta in deltaRow(delta) }
       default:
-        ListRow(title: Copy.youSend, value: SheetFacts.shown(SheetFacts.headline(model.sheet) ?? transaction.value))
+        ListRow(
+          title: Copy.youSend, sub: SheetFacts.recipientShort(model.sheet).map(Copy.sendTo),
+          value: SheetFacts.shown(SheetFacts.headline(model.sheet) ?? transaction.value), lead: .send)
       }
       ListRow(
-        title: callsContract ? Copy.contract : Copy.to, sub: recipient ?? Copy.contractCreation, lead: .link
+        title: callsContract ? Copy.contract : Copy.to, value: SheetFacts.recipientShort(model.sheet) ?? Copy.contractCreation,
+        valueSub: model.sheet.chainName, lead: .link
       )
       .accessibilityIdentifier("sign-recipient")
       ListRow(
-        title: Copy.network, sub: Copy.chainId(String(model.sheet.chainId)), value: model.sheet.chainName)
-      ListRow(
-        title: Copy.networkFee, sub: Copy.feePaidTo(model.sheet.chainName), value: transaction.feeCap.text,
-        valueSub: Copy.feeAtMost, lead: .gas)
+        title: Copy.networkFee, sub: Copy.feePaidTo(model.sheet.chainName),
+        value: SheetFacts.feeBrief(model.sheet) ?? transaction.feeCap.text, valueSub: Copy.feeAtMost, lead: .gas)
     }
   }
 

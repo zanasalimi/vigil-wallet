@@ -226,10 +226,16 @@ enum Copy {
   static func feePaidTo(_ network: String) -> String {
     "Paid to \(network), not to Vigil"
   }
-  static let feeAtMost = "at most"
-  static func chainId(_ id: String) -> String {
-    "Chain ID \(id)"
+  static func lessThan(_ amount: String) -> String {
+    "Less than \(amount)"
   }
+  static func sendTo(_ who: String) -> String {
+    "to \(who)"
+  }
+  static func fromLine(_ who: String) -> String {
+    "From \(who)"
+  }
+  static let feeAtMost = "at most"
   static let showFullMessage = "Show full message"
   static let gasLimit = "Gas limit"
   static func nonceRead(_ nonce: String) -> String {

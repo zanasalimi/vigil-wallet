@@ -22,8 +22,8 @@ data class GrantCard(val title: String, val collection: String, val scope: Strin
 
 /**
  * What the sheet states, chosen in one place so the confirmation digest and the screen cannot
- * drift apart: everything the user confirms is drawn, and the party that receives the funds is
- * never behind a toggle.
+ * drift apart: everything the user confirms is drawn, and the party that receives the funds has a
+ * row of its own, short on the card and whole in the details.
  */
 object SheetFacts {
   /** For a token transfer the recipient is inside the calldata; `to` is only the contract. */
@@ -51,6 +51,28 @@ object SheetFacts {
 
   fun infoLines(model: SheetModel): List<SheetLine> = model.lines.filter { it.severity == LineSeverity.Info }
 
+  /**
+   * The core's plain-language lines worth drawing under the card. The fee line repeats the fee row
+   * and the gas and nonce rows of the details, and for a send or transfer the other lines repeat
+   * the amount and recipient rows. A contract call keeps the lines that say what it does.
+   */
+  fun summaryLines(model: SheetModel): List<SheetLine> {
+    val transaction = model.transaction ?: return infoLines(model)
+    if (transaction.transfer != null || transaction.dataHex.isEmpty()) return emptyList()
+    return infoLines(model).filterNot { it.text.startsWith(FEE_LINE_PREFIX) }
+  }
+
+  /** The fee for a glance, rounded the kit's way; the exact cap is in the details. */
+  fun feeBrief(model: SheetModel): String? {
+    val fee = model.transaction?.feeCap ?: return null
+    if (!fee.readable) return fee.text
+    val brief = Units.brief(fee.text)
+    return if (brief.below) Copy.lessThan(brief.text) else brief.text
+  }
+
+  /** The recipient in the short form that is easy to read; the whole address is in the details. */
+  fun recipientShort(model: SheetModel): String? = recipient(model)?.let(IntentText::short)
+
   /** The chain's own unit, read from the amount the core formatted, for amounts native code writes itself. */
   fun nativeSymbol(model: SheetModel): String? =
     model.transaction?.value?.takeIf { it.readable }?.let { Units.symbolOf(it.text) }
@@ -75,7 +97,7 @@ object SheetFacts {
   /** The pinned From row: the wallet's name as a label beside the short address, which is the identity. */
   fun fromRow(model: SheetModel): String {
     val address = IntentText.short(model.from)
-    return if (model.fromName.isEmpty()) address else "${model.fromName}  $address"
+    return if (model.fromName.isEmpty()) address else "${model.fromName} · $address"
   }
 
   fun detailRows(model: SheetModel): List<Pair<DetailField, String>> {
@@ -254,6 +276,8 @@ object SheetFacts {
       Tone.Neutral,
     )
 
+  // The line the core writes for the fee; the card already shows it, so it is not drawn twice.
+  private const val FEE_LINE_PREFIX = "Network fee:"
   const val OVERLAY = "overlay_detected"
   const val DEVICE_INTEGRITY = "device_integrity"
 }

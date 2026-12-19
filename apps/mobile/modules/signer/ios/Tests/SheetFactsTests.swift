@@ -208,6 +208,46 @@ final class SheetFactsTests: XCTestCase {
       XCTAssertTrue(rendered.contains { $0.contains(field) }, "\(field) is not rendered")
     }
   }
+  private let feeLine = SheetLine(
+    severity: .info, code: nil,
+    text: "Network fee: at most 0.00000000000084 ETH (gas limit 21000 at up to 0.00000004 gwei per gas); transaction number 3")
+  private let callLine = SheetLine(severity: .info, code: nil, text: "Calls swap on the router")
+
+  private func plainSend(fee: String = "0.0002 ETH", readable: Bool = true) -> TransactionView {
+    TransactionView(
+      to: recipient, value: amount("0.001 ETH"), transfer: nil, nonce: 3, gasLimit: 21_000,
+      feeCap: SheetAmount(text: fee, readable: readable), l1FeeEstimate: nil, dataHex: "")
+  }
+
+  func testAFeeTooSmallForFourDecimalsReadsAsLessThanNeverAsZero() {
+    XCTAssertEqual(SheetFacts.feeBrief(model(plainSend(fee: "0.00000000000084 ETH"))), "Less than 0.0001 ETH")
+    XCTAssertEqual(SheetFacts.feeBrief(model(plainSend())), "0.0002 ETH")
+  }
+
+  func testAnUnreadableFeeIsLeftAsTheCoreWroteIt() {
+    XCTAssertEqual(SheetFacts.feeBrief(model(plainSend(fee: "84 base units", readable: false))), "84 base units")
+  }
+
+  func testTheFeeLineThatRepeatsTheRowsIsLeftOutAndTheExactNumbersStayInTheDetails() {
+    let sheet = model(plainSend(), lines: [feeLine])
+    XCTAssertTrue(SheetFacts.summaryLines(sheet).isEmpty)
+    XCTAssertTrue(SheetFacts.detailRows(sheet).contains { $0.value == "0.0002 ETH" })
+  }
+
+  func testAContractCallKeepsTheLinesThatSayWhatItDoesAndDropsOnlyTheFeeLine() {
+    let sheet = model(transaction(to: token), lines: [callLine, feeLine])
+    XCTAssertEqual(SheetFacts.summaryLines(sheet), [callLine])
+  }
+
+  func testAMessageWithNoTransactionKeepsAllItsInfoLines() {
+    XCTAssertEqual(SheetFacts.summaryLines(model(nil, lines: [callLine])), [callLine])
+  }
+
+  func testTheRecipientIsShownShortWithTheFullAddressInTheDetails() {
+    let sheet = model(plainSend())
+    XCTAssertEqual(SheetFacts.recipientShort(sheet), IntentText.short(recipient))
+    XCTAssertTrue(SheetFacts.detailRows(sheet).contains { $0.value == recipient })
+  }
 }
 
 final class OperatorGrantTests: XCTestCase {
@@ -252,6 +292,7 @@ final class OperatorGrantTests: XCTestCase {
       [SheetField(path: Copy.operatorTitle, value: operatorAddress), SheetField(path: Copy.collection, value: collectionAddress)])
     XCTAssertTrue(SheetFacts.grantDetailRows(sheet(granting: false)).isEmpty)
   }
+
 }
 
 /// A plain sheet for one request, shared by the sheet and intent tests.
@@ -364,6 +405,6 @@ final class IntentTextTests: XCTestCase {
     XCTAssertEqual(SheetFacts.fromRow(base), IntentText.short(base.from))
     var named = base
     named.fromName = "Savings"
-    XCTAssertEqual(SheetFacts.fromRow(named), "Savings  \(IntentText.short(base.from))")
+    XCTAssertEqual(SheetFacts.fromRow(named), "Savings · \(IntentText.short(base.from))")
   }
 }

@@ -294,6 +294,7 @@ internal class ConfirmationSheet(
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), 0, context.dp(Space.GUTTER), context.dp(BOTTOM_PADDING))
       addView(context.text(SheetChecks.title(model), PAGE_TITLE_SP, tracking = PAGE_TITLE_TRACKING).asHeading().spaced(top = Space.S3, bottom = Space.S3_5))
+      if (model.from.isNotEmpty()) addView(fromLine().spaced(bottom = Space.S3_5))
       addView(warningSlot)
       addBody(this)
       if (options != null && asking) addView(chipsSection(options).spaced(top = Space.S5))
@@ -309,7 +310,6 @@ internal class ConfirmationSheet(
       orientation = LinearLayout.VERTICAL
       setBackgroundColor(Palette.canvas)
       addView(header)
-      if (model.from.isNotEmpty()) addView(kv(Copy.FROM, SheetFacts.fromRow(model)).apply { setPadding(context.dp(Space.GUTTER), paddingTop, context.dp(Space.GUTTER), paddingBottom) })
       addView(
         scroll.apply { addView(body) },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
@@ -317,6 +317,13 @@ internal class ConfirmationSheet(
       testId("sign-sheet")
     }
   }
+
+  /** The kit's quiet line under the title: which wallet signs. The whole address is in the details. */
+  private fun fromLine(): View =
+    context.text(Copy.fromLine(SheetFacts.fromRow(model)), FROM_SP, Palette.textSecondary).apply {
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+      testId("sign-from")
+    }
 
   /** Who is asking, in the kit's domain chip, and the round close button. Both stay on screen. */
   private fun headerRow(): View {
@@ -448,7 +455,7 @@ internal class ConfirmationSheet(
       sections.forEach { into.addView(sectionCard(it).spaced(top = Space.S2)) }
       if (model.typedData != null) into.addView(context.text(Copy.TYPED_CAPTION, 13f, Palette.textSecondary).paragraph().spaced(top = Space.S2, start = Space.S1))
     }
-    SheetFacts.infoLines(model).forEach {
+    SheetFacts.summaryLines(model).forEach {
       into.addView(context.text(it.text, 14f, Palette.textSecondary).paragraph().spaced(top = Space.S2, start = Space.S1))
     }
     val details = SheetFacts.grantDetailRows(model).map { kv(it.path, it.value) } +
@@ -459,7 +466,7 @@ internal class ConfirmationSheet(
   /**
    * What moves and where, as the kit's card rows. A verified simulation gives the amounts; with
    * none, the exact amount still comes from the transaction itself. The party that receives the
-   * funds is a row of its own, in full.
+   * funds is a row of its own, in the short form; the whole address is in the details.
    */
   private fun transactionCard(transaction: TransactionView): View {
     val rows = mutableListOf<View>()
@@ -469,19 +476,25 @@ internal class ConfirmationSheet(
       simulation.deltas.forEach { rows += deltaRow(it) }
     } else {
       val headline = SheetFacts.headline(model) ?: transaction.value
-      rows += context.listRow(Copy.YOU_SEND, value = SheetFacts.shown(headline))
+      rows += context.listRow(
+        Copy.YOU_SEND,
+        sub = SheetFacts.recipientShort(model)?.let(Copy::sendTo),
+        value = SheetFacts.shown(headline),
+        lead = context.rowMark(Glyph.Send),
+      )
     }
-    val recipient = SheetFacts.recipient(model)
+    val recipient = SheetFacts.recipientShort(model)
+    val callsContract = transaction.transfer == null && recipient != null && transaction.dataHex.isNotEmpty()
     rows += context.listRow(
-      if (transaction.transfer == null && recipient != null && transaction.dataHex.isNotEmpty()) Copy.CONTRACT else Copy.TO,
-      sub = recipient ?: Copy.CONTRACT_CREATION,
+      if (callsContract) Copy.CONTRACT else Copy.TO,
+      value = recipient ?: Copy.CONTRACT_CREATION,
+      valueSub = model.chainName,
       lead = context.rowMark(Glyph.Link),
     ).also { it.testId("sign-recipient") }
-    rows += context.listRow(Copy.NETWORK, sub = Copy.chainId(model.chainId.toString()), value = model.chainName)
     rows += context.listRow(
       Copy.NETWORK_FEE,
       sub = Copy.feePaidTo(model.chainName),
-      value = transaction.feeCap.text,
+      value = SheetFacts.feeBrief(model) ?: transaction.feeCap.text,
       valueSub = Copy.FEE_AT_MOST,
       lead = context.rowMark(Glyph.Gas),
     )
@@ -931,6 +944,7 @@ internal class ConfirmationSheet(
     const val FAV_ICON = 14
     const val CHECK_ICON = 16
     const val SECTION_TITLE_SP = 16.5f
+    const val FROM_SP = 14.5f
     const val DETAILS_SP = 14f
     const val KV_SP = 14f
     const val CHEVRON = 16

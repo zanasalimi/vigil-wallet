@@ -29,8 +29,8 @@ struct GrantCard: Equatable {
 }
 
 /// What the sheet states, chosen in one place so the confirmation digest and the screen cannot
-/// drift apart: everything the user confirms is drawn, and the party that receives the funds is
-/// never behind a toggle.
+/// drift apart: everything the user confirms is drawn, and the party that receives the funds has a
+/// row of its own, short on the card and whole in the details.
 enum SheetFacts {
   /// For a token transfer the recipient is inside the calldata; `to` is only the contract.
   static func recipient(_ model: SheetModel) -> String? {
@@ -63,6 +63,31 @@ enum SheetFacts {
     model.lines.filter { $0.severity == .info }
   }
 
+  /// The core's plain-language lines worth drawing under the card. The fee line repeats the fee row
+  /// and the gas and nonce rows of the details, and for a send or transfer the other lines repeat
+  /// the amount and recipient rows. A contract call keeps the lines that say what it does.
+  static func summaryLines(_ model: SheetModel) -> [SheetLine] {
+    guard let transaction = model.transaction else { return infoLines(model) }
+    if transaction.transfer != nil || transaction.dataHex.isEmpty { return [] }
+    return infoLines(model).filter { !$0.text.hasPrefix(feeLinePrefix) }
+  }
+
+  /// The fee for a glance, rounded the kit's way; the exact cap is in the details.
+  static func feeBrief(_ model: SheetModel) -> String? {
+    guard let fee = model.transaction?.feeCap else { return nil }
+    if !fee.readable { return fee.text }
+    let brief = Units.brief(fee.text)
+    return brief.below ? Copy.lessThan(brief.text) : brief.text
+  }
+
+  /// The recipient in the short form that is easy to read; the whole address is in the details.
+  static func recipientShort(_ model: SheetModel) -> String? {
+    recipient(model).map(IntentText.short)
+  }
+
+  // The line the core writes for the fee; the card already shows it, so it is not drawn twice.
+  private static let feeLinePrefix = "Network fee:"
+
   /// The chain's own unit, read from the amount the core formatted, for wording the core leaves in wei.
   static func nativeSymbol(_ model: SheetModel) -> String? {
     guard let value = model.transaction?.value, value.readable else { return nil }
@@ -86,7 +111,7 @@ enum SheetFacts {
   /// The pinned From row: the wallet's name as a label beside the short address, which is the identity.
   static func fromRow(_ model: SheetModel) -> String {
     let address = IntentText.short(model.from)
-    return model.fromName.isEmpty ? address : "\(model.fromName)  \(address)"
+    return model.fromName.isEmpty ? address : "\(model.fromName) · \(address)"
   }
 
   /// Name and value of every row in the details list, in display order.

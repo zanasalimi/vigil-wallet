@@ -123,7 +123,7 @@ class SheetFactsTest {
     val base = model(null)
     val from = base.from
     assertEquals(IntentText.short(from), SheetFacts.fromRow(base))
-    assertEquals("Savings  ${IntentText.short(from)}", SheetFacts.fromRow(base.copy(fromName = "Savings")))
+    assertEquals("Savings · ${IntentText.short(from)}", SheetFacts.fromRow(base.copy(fromName = "Savings")))
   }
 
   @Test
@@ -406,5 +406,48 @@ class SheetFactsTest {
     val rows = SheetFacts.grantDetailRows(model(tokenTransfer).copy(operatorGrant = operatorGrant()))
     assertEquals(listOf(SheetField(Copy.OPERATOR, operator), SheetField(Copy.COLLECTION, collection)), rows)
     assertTrue(SheetFacts.grantDetailRows(model(tokenTransfer)).isEmpty())
+  }
+
+  private val feeLine = SheetLine(LineSeverity.Info, null, "Network fee: at most 0.00000000000084 ETH (gas limit 21000 at up to 0.00000004 gwei per gas); transaction number 3")
+  private val sendLine = SheetLine(LineSeverity.Info, null, "Sends 0.001 ETH to $recipient")
+  private val callLine = SheetLine(LineSeverity.Info, null, "Calls swap on the router")
+
+  @Test
+  fun `a fee too small for four decimals reads as less than, never as zero`() {
+    val tiny = model(transaction(recipient, null).copy(feeCap = SheetAmount("0.00000000000084 ETH", readable = true)))
+    assertEquals("Less than 0.0001 ETH", SheetFacts.feeBrief(tiny))
+    assertEquals("0.0002 ETH", SheetFacts.feeBrief(model(tokenTransfer)))
+  }
+
+  @Test
+  fun `an unreadable fee is left as the core wrote it`() {
+    val odd = model(transaction(recipient, null).copy(feeCap = SheetAmount("84 base units", readable = false)))
+    assertEquals("84 base units", SheetFacts.feeBrief(odd))
+  }
+
+  @Test
+  fun `the fee line that repeats the rows is left out, the exact numbers stay in the details`() {
+    val sheet = model(transaction(recipient, null).copy(dataHex = ""), lines = listOf(feeLine, sendLine))
+    assertTrue(SheetFacts.summaryLines(sheet).isEmpty())
+    assertTrue(SheetFacts.detailRows(sheet).any { it.first == DetailField.NetworkFee })
+  }
+
+  @Test
+  fun `a contract call keeps the lines that say what it does and drops only the fee line`() {
+    val sheet = model(transaction(token, null), lines = listOf(callLine, feeLine))
+    assertEquals(listOf(callLine), SheetFacts.summaryLines(sheet))
+  }
+
+  @Test
+  fun `a message with no transaction keeps all its info lines`() {
+    val sheet = model(null, lines = listOf(callLine))
+    assertEquals(listOf(callLine), SheetFacts.summaryLines(sheet))
+  }
+
+  @Test
+  fun `the recipient is shown short with the full address in the details`() {
+    val sheet = model(transaction(recipient, null))
+    assertEquals(IntentText.short(recipient), SheetFacts.recipientShort(sheet))
+    assertTrue(SheetFacts.detailRows(sheet).any { it.second == recipient })
   }
 }

@@ -516,15 +516,25 @@
     "kotlin": "feePaidTo",
     "swift": "feePaidTo"
   },
+  "sheet.less_than": {
+    "text": "Less than {amount:String}",
+    "kotlin": "lessThan",
+    "swift": "lessThan"
+  },
+  "sheet.send_to": {
+    "text": "to {who:String}",
+    "kotlin": "sendTo",
+    "swift": "sendTo"
+  },
+  "sheet.from_line": {
+    "text": "From {who:String}",
+    "kotlin": "fromLine",
+    "swift": "fromLine"
+  },
   "sheet.fee_at_most": {
     "text": "at most",
     "kotlin": "FEE_AT_MOST",
     "swift": "feeAtMost"
-  },
-  "sheet.chain_id": {
-    "text": "Chain ID {id:String}",
-    "kotlin": "chainId",
-    "swift": "chainId"
   },
   "sheet.show_full_message": {
     "text": "Show full message",
