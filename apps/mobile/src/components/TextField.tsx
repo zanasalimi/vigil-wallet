@@ -62,6 +62,11 @@ export interface TextFieldProps extends Pick<
   state?: TextFieldState;
   /** Paste, scan and similar accessories on the right. */
   trailing?: ReactNode;
+  /**
+   * While the field is not being edited, draws a long value on one line cut with an ellipsis so
+   * its start stays readable. A text input alone would show the end of it, scrolled.
+   */
+  ellipsizeIdle?: boolean;
   testID?: string;
 }
 
@@ -102,6 +107,7 @@ export function TextField({
   disabled = false,
   state: forced,
   trailing,
+  ellipsizeIdle = false,
   testID,
   ...inputProps
 }: TextFieldProps) {
@@ -129,6 +135,7 @@ export function TextField({
   const showError = state === 'error' && error !== undefined;
   useAnnounceChange(showError ? `Error: ${error}` : null);
   const multiline = inputProps.multiline === true;
+  const cutShort = ellipsizeIdle && !focused && !multiline && value !== '';
 
   return (
     <View style={styles.container}>
@@ -161,31 +168,48 @@ export function TextField({
           {icon === undefined ? null : (
             <Icon name={icon} size={theme.size['icon-field']} color={theme.color.text.tertiary} />
           )}
-          <TextInput
-            {...inputProps}
-            ref={input}
-            testID={testID}
-            value={value}
-            onChangeText={onChangeText}
-            placeholder={placeholder ?? label}
-            placeholderTextColor={theme.color.text.tertiary}
-            selectionColor={theme.color.text.primary}
-            cursorColor={theme.color.text.primary}
-            underlineColorAndroid="transparent"
-            editable={!isDisabled}
-            onFocus={() => {
-              setFocused(true);
-            }}
-            onBlur={() => {
-              setFocused(false);
-            }}
-            accessibilityLabel={label}
-            accessibilityHint={
-              message === undefined ? undefined : showError ? `Error: ${message}` : message
-            }
-            accessibilityState={{ disabled: isDisabled }}
-            style={[styles.input, inputText]}
-          />
+          <View style={styles.inputSlot}>
+            <TextInput
+              {...inputProps}
+              ref={input}
+              testID={testID}
+              value={value}
+              onChangeText={onChangeText}
+              placeholder={placeholder ?? label}
+              placeholderTextColor={theme.color.text.tertiary}
+              selectionColor={theme.color.text.primary}
+              cursorColor={theme.color.text.primary}
+              underlineColorAndroid="transparent"
+              editable={!isDisabled}
+              onFocus={() => {
+                setFocused(true);
+              }}
+              onBlur={() => {
+                setFocused(false);
+              }}
+              accessibilityLabel={label}
+              accessibilityHint={
+                message === undefined ? undefined : showError ? `Error: ${message}` : message
+              }
+              accessibilityState={{ disabled: isDisabled }}
+              style={[styles.input, inputText, cutShort ? styles.hiddenText : null]}
+            />
+            {cutShort ? (
+              <View pointerEvents="none" style={styles.idleSlot}>
+                <AppText
+                  testID="text-field-idle"
+                  variant="headline"
+                  weight="400"
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  importantForAccessibility="no-hide-descendants"
+                  accessibilityElementsHidden
+                >
+                  {value}
+                </AppText>
+              </View>
+            ) : null}
+          </View>
           {trailing}
         </AnimatedPressable>
       </Animated.View>
@@ -284,7 +308,11 @@ const styles = StyleSheet.create({
     borderWidth: ringWidth,
     overflow: 'hidden',
   },
-  input: { flex: 1, minWidth: 0, paddingVertical: theme.space['3'] },
+  inputSlot: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  input: { minWidth: 0, paddingVertical: theme.space['3'] },
+  hiddenText: { color: 'transparent' },
+  // Sits over the input, which keeps the touch and the caret but draws nothing while idle.
+  idleSlot: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   message: {
     flexDirection: 'row',
     alignItems: 'center',

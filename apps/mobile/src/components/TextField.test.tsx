@@ -123,6 +123,34 @@ describe('TextField anatomy', () => {
   });
 });
 
+describe('TextField idle truncation', () => {
+  const long = '0x4bA27cE09d13F5a6B8c2D7e01F9a3b5C6d8E2f17';
+
+  it('shows a long value cut with an ellipsis, 0x first, while the field is not focused', async () => {
+    await render(<TextField label="Recipient" value={long} onChangeText={noop} ellipsizeIdle />);
+    const shown = screen.getByTestId('text-field-idle', { includeHiddenElements: true });
+    expect(shown).toHaveTextContent(long);
+    expect(shown).toHaveProp('numberOfLines', 1);
+    expect(shown).toHaveProp('ellipsizeMode', 'tail');
+    expect(shown).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+  });
+
+  it('hands the field back to the input while it is focused', async () => {
+    await render(<TextField label="Recipient" value={long} onChangeText={noop} ellipsizeIdle />);
+    await fireEvent(screen.getByLabelText('Recipient'), 'focus');
+    expect(screen.queryByTestId('text-field-idle', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('draws nothing extra when the option is off or the field is empty', async () => {
+    const { rerender } = await render(
+      <TextField label="Recipient" value={long} onChangeText={noop} />,
+    );
+    expect(screen.queryByTestId('text-field-idle', { includeHiddenElements: true })).toBeNull();
+    await rerender(<TextField label="Recipient" value="" onChangeText={noop} ellipsizeIdle />);
+    expect(screen.queryByTestId('text-field-idle', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
 describe('TextField error announcements', () => {
   it('speaks a new error on iOS, where live regions do nothing', async () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
