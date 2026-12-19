@@ -177,8 +177,9 @@ export function AlertDetailScreen({
   const [revokeFee, setRevokeFee] = useState<string | null>(null);
   const revocable = alert?.role === 'spender' ? alert.state === 'open' : false;
   useEffect(() => {
-    // Testnet coins have no price, so there is no honest dollar figure to promise there.
-    if (!revocable || chain?.mode !== 'mainnet') {
+    // Testnet coins have no price. OP-stack and Arbitrum fees add a layer-one data charge this
+    // estimate cannot see, so a dollar figure there would read low; they get no figure at all.
+    if (!revocable || chain?.mode !== 'mainnet' || chain.feeModel !== 'standard') {
       setRevokeFee(null);
       return;
     }

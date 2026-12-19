@@ -63,8 +63,8 @@ const approvalRow: ApprovalRow = {
   decimals: 6,
 };
 
-function setup(overrides: Partial<AlertDraft> = {}) {
-  const services = testServices({ access: accessWith([fakeReader('a')]) });
+function setup(overrides: Partial<AlertDraft> = {}, reader = fakeReader('a')) {
+  const services = testServices({ access: accessWith([reader]) });
   const alert = draft(overrides);
   services.persona.set((persona) => ({
     ...persona,
@@ -264,6 +264,38 @@ describe('AlertDetailScreen, hack alert', () => {
     await screen.findByTestId('alert-handle').catch(() => undefined);
     expect(onBack).toHaveBeenCalled();
     expect(services.persona.get().alerts.items[0]?.state).not.toBe('open');
+  });
+});
+
+describe('AlertDetailScreen, revoke fee', () => {
+  const feeReader = fakeReader('fee', {
+    head: () => Promise.resolve({ number: 1n, timestamp: 1n, baseFeePerGas: 10n ** 9n }),
+    priorityFee: () => Promise.resolve(10n ** 9n),
+  });
+  const priced = (services: ReturnType<typeof testServices>, chain: number) => {
+    services.settings.set((value) => ({ ...value, mode: 'mainnet' }));
+    services.prices.set({
+      asOfMs: services.clock.now,
+      entries: [{ chainId: chain, token: null, usdE18: 3000n * 10n ** 18n, usd24hAgoE18: null }],
+    });
+  };
+
+  it('promises a dollar fee on a standard network', async () => {
+    const { services, alert } = setup({ chainId: 1, key: 'contract_hacked|1|x|' }, feeReader);
+    priced(services, 1);
+    await show(services, alert.key);
+    expect(
+      await screen.findByText(alertsCopy.detail.hackedBody('An app', 'USDC', 'about $0.59')),
+    ).toBeOnTheScreen();
+  });
+
+  it('gives no figure on OP-stack networks, whose layer-one fee it cannot see', async () => {
+    const { services, alert } = setup({ chainId: 8453, key: 'contract_hacked|8453|x|' }, feeReader);
+    priced(services, 8453);
+    await show(services, alert.key);
+    expect(
+      await screen.findByText(alertsCopy.detail.hackedBody('An app', 'USDC', null)),
+    ).toBeOnTheScreen();
   });
 });
 
