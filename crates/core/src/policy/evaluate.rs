@@ -1296,9 +1296,11 @@ impl<'a> Builder<'a> {
             Intent::SignIn | Intent::NotSure | Intent::Decoy(_) => false,
             Intent::Approve { .. } => self.kind != SummaryKind::TypedData,
             Intent::Send { .. } | Intent::Swap { .. } => true,
-            Intent::Derived => {
-                !matches!(basis, Some(Basis::Approve { .. })) || self.kind != SummaryKind::TypedData
-            }
+            Intent::Derived => match basis {
+                Some(Basis::Other) => false,
+                Some(Basis::Approve { .. }) => self.kind != SummaryKind::TypedData,
+                _ => true,
+            },
         };
         self.intent_status = Some(if difference.is_some() {
             IntentResult::Mismatch
@@ -1358,6 +1360,7 @@ impl<'a> Builder<'a> {
                     };
                     to_other.then_some(MISMATCH)
                 }),
+            Basis::Other => None,
             Basis::OperatorGrant { token, operator } => {
                 let sim = self.counted_success()?;
                 let [change] = sim.approvals.as_slice() else {

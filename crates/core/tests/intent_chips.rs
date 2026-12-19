@@ -211,15 +211,89 @@ fn every_kind_gets_exactly_the_two_decoys_and_not_sure_last() {
     }
 }
 
-#[test]
-fn requests_with_nothing_to_derive_get_no_options() {
-    let message = SignRequest::PersonalMessage {
+/// A fixture on mainnet, where the marketplace order and the batch permit name their contracts,
+/// signed by the test's own account.
+fn typed(name: &str) -> SignRequest {
+    let json = common::json_fixture(name).replace(
+        "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+        &ALICE.to_checksum(None),
+    );
+    SignRequest::TypedData {
+        signer: SIGNER,
+        chain_id: 1,
+        json: json.into_bytes(),
+    }
+}
+
+fn message() -> SignRequest {
+    SignRequest::PersonalMessage {
         signer: SIGNER,
         chain_id: CHAIN,
         message: b"Sign in to Example".to_vec(),
-    };
-    assert_eq!(intent_options(&message, ALICE, NOW).unwrap(), None);
-    assert!(intent_for_choice(&message, ALICE, NOW, "derived").is_err());
+    }
+}
+
+fn unknown_call() -> SignRequest {
+    let data = common::call(
+        common::selector("frobnicate(uint256)"),
+        &[common::word_u(7u64)],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(BOB), 0u64, &data, 90_000, 3_000_000_000u64),
+    }
+}
+
+fn deployment() -> SignRequest {
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, None, 0u64, &[0x60, 0x80], 90_000, 3_000_000_000u64),
+    }
+}
+
+#[test]
+fn requests_with_no_derivable_option_get_a_something_else_option() {
+    let cases = [
+        (message(), "Something else: sign a message"),
+        (
+            typed("seaport_listing.json"),
+            "Something else: sign a marketplace order",
+        ),
+        (
+            typed("permit2_batch.json"),
+            "Something else: approve several tokens at once",
+        ),
+        (unknown_call(), "Something else: call 0x0000\u{2026}0B0b"),
+        (deployment(), "Something else: deploy a contract"),
+    ];
+    for (request, label) in cases {
+        let chips = options(&request);
+        assert_eq!(
+            ids(&chips),
+            ["decoy_claim", "decoy_sign_in", "derived", "not_sure"],
+            "{label}"
+        );
+        assert_eq!(chips.last().map(|c| c.kind), Some(ChipKind::NotSure));
+        assert_eq!(derived_label(&request), label);
+    }
+}
+
+#[test]
+fn the_something_else_option_is_acknowledged_and_never_matched() {
+    for request in [message(), typed("seaport_listing.json"), unknown_call()] {
+        let p = status(&request, &[], "derived");
+        assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+        assert!(!reasons(&p).contains(&R::IntentMismatch));
+    }
+}
+
+#[test]
+fn a_decoy_on_a_something_else_request_still_blocks() {
+    let p = status(&message(), &[], "decoy_claim");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Mismatch));
+    assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
 }
 
 #[test]

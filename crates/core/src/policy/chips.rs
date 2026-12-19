@@ -67,6 +67,9 @@ pub(crate) enum Basis {
         token: Address,
         operator: Address,
     },
+    /// A request the core can describe but not compare: nothing in a simulation would show
+    /// the user's pick to be wrong, so the pick is only ever acknowledged.
+    Other,
 }
 
 pub(crate) struct Derived {
@@ -76,9 +79,14 @@ pub(crate) struct Derived {
     row: String,
 }
 
-/// Reads the request the way the policy does. `None` for anything that is not a plain send,
-/// swap, approval, permit or operator grant: those get no options.
+/// Reads the request the way the policy does. A plain send, swap, approval, permit or operator
+/// grant gets its own option; any other transaction or signature gets "Something else" with
+/// what it is. Vault requests are built by the core itself and get none.
 pub(crate) fn derive(request: &SignRequest, from: Address, now: u64) -> Option<Derived> {
+    derive_exact(request, from, now).or_else(|| something_else(request, from, now))
+}
+
+fn derive_exact(request: &SignRequest, from: Address, now: u64) -> Option<Derived> {
     match request {
         SignRequest::Transaction { chain_id, tx, .. } => derive_transaction(*chain_id, tx),
         SignRequest::TypedData { chain_id, json, .. } => derive_permit(*chain_id, json, from, now),
@@ -172,6 +180,60 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
             })
         }
         _ => None,
+    }
+}
+
+/// What a request is when it is none of the plain kinds, in the core's words. A single
+/// description per kind: the sheet below it carries the detail.
+fn something_else(request: &SignRequest, from: Address, now: u64) -> Option<Derived> {
+    let (act, does) = match request {
+        SignRequest::PersonalMessage { .. } => ("sign a message", "signs a message"),
+        SignRequest::TypedData { chain_id, json, .. } => {
+            let typed = decode::decode_typed_data(&DecodeContext::new(*chain_id, now, from), json)
+                .ok()?
+                .typed_data?;
+            if typed.order.is_some() {
+                ("sign a marketplace order", "signs a marketplace order")
+            } else if typed.grants.len() > 1 {
+                (
+                    "approve several tokens at once",
+                    "approves several tokens at once",
+                )
+            } else if typed.grants.is_empty() {
+                ("sign typed data", "signs typed data")
+            } else {
+                ("approve a token", "approves a token")
+            }
+        }
+        SignRequest::Transaction { chain_id, tx, .. } => {
+            let fields = transaction_fields(tx).ok()?;
+            let Some(to) = fields.to else {
+                return Some(other("deploy a contract", "deploys a contract".to_owned()));
+            };
+            if matches!(decode_calldata(&fields.data), Call::Multicall { .. }) {
+                return Some(other(
+                    "run several calls in one transaction",
+                    "runs several calls in one transaction".to_owned(),
+                ));
+            }
+            let who = party(*chain_id, to);
+            return Some(other(&format!("call {who}"), format!("calls {who}")));
+        }
+        SignRequest::SafeTx { .. } | SignRequest::VaultCreate { .. } => return None,
+    };
+    Some(other(act, does.to_owned()))
+}
+
+fn other(act: &str, does: String) -> Derived {
+    let mut row = act.to_owned();
+    if let Some(first) = row.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    Derived {
+        label: format!("Something else: {act}"),
+        does: format!("It {does}."),
+        row,
+        basis: Basis::Other,
     }
 }
 
@@ -346,6 +408,17 @@ pub fn intent_for_choice(
             .map(|(pretext, ..)| Intent::Decoy(*pretext))
             .ok_or_else(refused),
     }
+}
+
+/// Whether the app may state `intent` for `request`. Where options are offered the app has only
+/// the core's own to choose from, so any other intent is not one this request can be signed with.
+pub(crate) fn intent_is_offered(
+    request: &SignRequest,
+    from: Address,
+    now: u64,
+    intent: &Intent,
+) -> bool {
+    matches!(intent, Intent::Derived | Intent::NotSure) || derive(request, from, now).is_none()
 }
 
 /// The card for an operator grant: who, over which collection and for how long. `None` unless

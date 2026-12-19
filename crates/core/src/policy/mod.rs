@@ -3,7 +3,7 @@
 //! the clock belong to the caller.
 
 pub(crate) mod chain;
-mod chips;
+pub(crate) mod chips;
 mod digest;
 mod evaluate;
 pub(crate) mod format;

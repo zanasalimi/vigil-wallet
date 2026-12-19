@@ -1,8 +1,10 @@
 use alloy_primitives::Address;
 
 use super::ConfirmGate;
+use crate::policy::chips;
 use crate::policy::{
-    PolicyOutcome, PrepareInputs, SignContext, SignError, SignRequest, VaultRef, Verdict, prepare,
+    PolicyOutcome, PrepareInputs, ReasonCode, SignContext, SignError, SignRequest, VaultRef,
+    Verdict, prepare,
 };
 use crate::signed_response::TrustAnchor;
 
@@ -27,6 +29,15 @@ impl ConfirmGate for PolicyGate<'_> {
         request: &SignRequest,
         signer: Address,
     ) -> Result<[u8; 32], SignError> {
+        // Defence in depth: the sheet already marks any other pick as a mismatch, but a
+        // request that is offered options is signed only with one of the core's own.
+        if let Some(intent) = &self.context.intent
+            && !chips::intent_is_offered(request, signer, self.now, intent)
+        {
+            return Err(SignError::Refused {
+                reasons: vec![ReasonCode::MalformedInput],
+            });
+        }
         let prepared = prepare(&PrepareInputs {
             request,
             verdicts: self.verdicts,
