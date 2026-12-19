@@ -42,6 +42,8 @@ export interface RecipientStepProps {
   /** Text that arrived in the field in one step, which is how a system paste looks. */
   onTextPasted: (text: string) => void;
   onContinue: () => void;
+  /** Opens a saved contact for editing. Without it the address book is read only. */
+  onEditContact?: (address: string) => void;
 }
 
 type Ready = Extract<RecipientState, { kind: 'ready' }>;
@@ -176,8 +178,10 @@ export function RecipientStep({
   onPaste,
   onTextPasted,
   onContinue,
+  onEditContact,
 }: RecipientStepProps) {
   const [checked, setChecked] = useState(false);
+  const [editing, setEditing] = useState(false);
   const ready = state.kind === 'ready' ? state : null;
   const line = ready === null ? null : lineFor(ready);
   const lookingUp = state.kind === 'looking-up';
@@ -218,6 +222,20 @@ export function RecipientStep({
   const idle = text.trim() === '' && state.kind === 'empty';
   // The kit lists each person once, so the book holds only the contacts not already in Recent.
   const recentKeys = new Set(recents.map((person) => person.address.toLowerCase()));
+  const savedName = (address: string): string | undefined =>
+    contacts.find((contact) => contact.address.toLowerCase() === address.toLowerCase())?.name;
+  // A saved person opens for editing on a long press wherever they are listed.
+  const editShortcut = (address: string) => {
+    const name = savedName(address);
+    return onEditContact === undefined || name === undefined
+      ? {}
+      : {
+          onLongPress: () => {
+            onEditContact(address);
+          },
+          longPressLabel: sendCopy.contacts.editContact(name),
+        };
+  };
   const bookOnly = contacts.filter((contact) => !recentKeys.has(contact.address.toLowerCase()));
 
   return (
@@ -392,6 +410,7 @@ export function RecipientStep({
                       setWantsOn(true);
                       onChangeText(person.address);
                     }}
+                    {...editShortcut(person.address)}
                     testID={`recent-${person.address}`}
                   />
                 </Enter>
@@ -404,7 +423,19 @@ export function RecipientStep({
           )}
           {bookOnly.length > 0 ? (
             <>
-              <SectionHeader title={sendCopy.recents.book} />
+              <SectionHeader
+                title={sendCopy.recents.book}
+                {...(onEditContact === undefined
+                  ? {}
+                  : {
+                      action: {
+                        label: editing ? sendCopy.contacts.done : sendCopy.contacts.edit,
+                        onPress: () => {
+                          setEditing(!editing);
+                        },
+                      },
+                    })}
+              />
               {bookOnly.map((contact, index) => (
                 <Enter key={contact.address} index={index}>
                   <Row
@@ -421,10 +452,17 @@ export function RecipientStep({
                       contact.sends ?? 0,
                       contact.note,
                     )}
+                    editable={editing}
                     onPress={() => {
+                      if (editing && onEditContact !== undefined) {
+                        onEditContact(contact.address);
+                        return;
+                      }
                       setWantsOn(true);
                       onChangeText(contact.address);
                     }}
+                    {...editShortcut(contact.address)}
+                    testID={`contact-${contact.address}`}
                   />
                 </Enter>
               ))}

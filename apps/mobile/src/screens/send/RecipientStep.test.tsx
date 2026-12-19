@@ -393,3 +393,83 @@ describe('RecipientStep moving on', () => {
     expect(screen.getAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(2);
   });
 });
+
+describe('RecipientStep editing the address book', () => {
+  const book = [
+    { name: 'Mom', address: bo, sends: 3 },
+    { name: 'Cold storage', address: '0xC01d00000000000000000000000000000000d77e', note: 'Ledger' },
+  ];
+
+  it('has no Edit link when the screen cannot edit contacts', async () => {
+    await render(setup({ contacts: book }).view);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('puts an Edit link on the Address book header', async () => {
+    await render(setup({ contacts: book, onEditContact: jest.fn() }).view);
+    expect(screen.getByRole('header', { name: 'Address book' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeOnTheScreen();
+  });
+
+  it('turns the link into Done and swaps the chevrons for pencils', async () => {
+    await render(setup({ contacts: book, onEditContact: jest.fn() }).view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('button', { name: 'Done' })).toBeOnTheScreen();
+    expect(screen.getAllByTestId('row-pencil', { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.queryAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(0);
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getAllByTestId('row-chevron', { includeHiddenElements: true })).toHaveLength(2);
+  });
+
+  it('opens the contact for editing instead of choosing it while editing', async () => {
+    const onEditContact = jest.fn();
+    const { handlers, view } = setup({ contacts: book, onEditContact });
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+    await fireEvent.press(screen.getByText('Mom'));
+    expect(onEditContact).toHaveBeenCalledWith(bo);
+    expect(handlers.onChangeText).not.toHaveBeenCalled();
+  });
+
+  it('still chooses the contact as the recipient when not editing', async () => {
+    const onEditContact = jest.fn();
+    const { handlers, view } = setup({ contacts: book, onEditContact });
+    await render(view);
+    await fireEvent.press(screen.getByText('Mom'));
+    expect(handlers.onChangeText).toHaveBeenCalledWith(bo);
+    expect(onEditContact).not.toHaveBeenCalled();
+  });
+
+  it('opens the contact on a long press, and a screen reader reaches it as an action', async () => {
+    const onEditContact = jest.fn();
+    await render(setup({ contacts: book, onEditContact }).view);
+    const row = screen.getByTestId(`contact-${bo}`);
+    await fireEvent(row, 'longPress');
+    expect(onEditContact).toHaveBeenCalledWith(bo);
+    expect(row.props.accessibilityActions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ label: 'Edit Mom' })]),
+    );
+  });
+
+  it('long press also edits a saved person shown under Recent', async () => {
+    const onEditContact = jest.fn();
+    await render(
+      setup({
+        contacts: [{ name: 'Sara', address: ana }],
+        recents: [{ address: ana, name: 'Sara', when: 'yesterday' }],
+        onEditContact,
+      }).view,
+    );
+    await fireEvent(screen.getByTestId(`recent-${ana}`), 'longPress');
+    expect(onEditContact).toHaveBeenCalledWith(ana);
+  });
+
+  it('does not offer to edit a recent who is not saved', async () => {
+    const onEditContact = jest.fn();
+    await render(
+      setup({ recents: [{ address: ana, name: null, when: 'today' }], onEditContact }).view,
+    );
+    await fireEvent(screen.getByTestId(`recent-${ana}`), 'longPress');
+    expect(onEditContact).not.toHaveBeenCalled();
+  });
+});
