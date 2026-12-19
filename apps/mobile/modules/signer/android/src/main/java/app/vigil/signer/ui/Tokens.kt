@@ -203,6 +203,8 @@ internal object Typography {
   val tokenAmount = TypeStyle(34f, 600, 39f, -0.04f)
   val amountEntrySm = TypeStyle(50f, 600, 53f, -0.05f)
   val amountEntry = TypeStyle(64f, 600, 67f, -0.05f)
+  val address = TypeStyle(17f, 500, 22f, -0.01f)
+  val addressSm = TypeStyle(15.5f, 500, 20f, -0.01f)
   val label = TypeStyle(12.5f, 400, 17f, -0.01f)
   val tag = TypeStyle(11.5f, 600, 16f, -0.01f)
 }

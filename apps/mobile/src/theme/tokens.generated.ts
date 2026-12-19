@@ -274,6 +274,20 @@ export const tokens = {
     'section-gap': 24,
   },
   typography: {
+    address: {
+      fontFamily: 'Geist',
+      fontSize: 17,
+      fontWeight: '500',
+      letterSpacing: -0.17,
+      lineHeight: 22,
+    },
+    'address-sm': {
+      fontFamily: 'Geist',
+      fontSize: 15.5,
+      fontWeight: '500',
+      letterSpacing: -0.155,
+      lineHeight: 20,
+    },
     'amount-entry': {
       fontFamily: 'Geist',
       fontSize: 64,

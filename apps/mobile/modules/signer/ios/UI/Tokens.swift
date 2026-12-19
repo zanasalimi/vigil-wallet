@@ -217,6 +217,8 @@ enum Typography {
   static let tokenAmount = TypeStyle(size: 34, weight: .semibold, lineHeight: 39, letterSpacing: -0.04, textStyle: .largeTitle)
   static let amountEntrySm = TypeStyle(size: 50, weight: .semibold, lineHeight: 53, letterSpacing: -0.05, textStyle: .largeTitle)
   static let amountEntry = TypeStyle(size: 64, weight: .semibold, lineHeight: 67, letterSpacing: -0.05, textStyle: .largeTitle)
+  static let address = TypeStyle(size: 17, weight: .medium, lineHeight: 22, letterSpacing: -0.01, textStyle: .headline)
+  static let addressSm = TypeStyle(size: 15.5, weight: .medium, lineHeight: 20, letterSpacing: -0.01, textStyle: .callout)
   static let label = TypeStyle(size: 12.5, weight: .regular, lineHeight: 17, letterSpacing: -0.01, textStyle: .footnote)
   static let tag = TypeStyle(size: 11.5, weight: .semibold, lineHeight: 16, letterSpacing: -0.01, textStyle: .caption1)
 }
