@@ -38,15 +38,17 @@ env:
 - runFlow:
     file: subflows/enter-password.yaml
     env:
-      LABEL: Repeat password
+      LABEL: Type it again
       PASSWORD: 'vigil e2e password 2'
       SUBMIT: Continue
-- assertVisible: Those passwords don't match.
+- assertVisible: Those don't match. Type it again.
 - takeScreenshot: password-mismatch
+- tapOn: Type it again
+- eraseText: 40
 - runFlow:
     file: subflows/enter-password.yaml
     env:
-      LABEL: Repeat password
+      LABEL: Type it again
       PASSWORD: ${PASSWORD}
       SUBMIT: Continue
 - extendedWaitUntil:

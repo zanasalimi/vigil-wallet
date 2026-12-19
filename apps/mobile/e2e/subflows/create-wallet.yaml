@@ -14,7 +14,7 @@ appId: app.vigil.wallet
 - runFlow:
     file: enter-password.yaml
     env:
-      LABEL: Repeat password
+      LABEL: Type it again
       PASSWORD: ${PASSWORD}
       SUBMIT: Continue
 # Biometrics are offered only when something is enrolled; the backup is offered once.
