@@ -122,6 +122,15 @@ describe('RecipientStep slow, loading and offline', () => {
     expect(screen.getByText("Couldn't look it up. Paste the address instead.")).toBeOnTheScreen();
   });
 
+  it('does not call an address a name lookup while its code is read', async () => {
+    await render(setup({ text: ana, state: { kind: 'looking-up' } }).view);
+    await act(() => {
+      jest.advanceTimersByTime(11000);
+    });
+    expect(screen.queryByText('Looking up name…')).toBeNull();
+    expect(screen.queryByText("Couldn't look it up. Paste the address instead.")).toBeNull();
+  });
+
   it('says a name needs a connection and does not pretend to look it up', async () => {
     await render(setup({ text: 'ana.eth', state: { kind: 'looking-up' }, offline: true }).view);
     expect(

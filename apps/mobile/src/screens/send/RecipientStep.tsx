@@ -184,10 +184,12 @@ export function RecipientStep({
   const [editing, setEditing] = useState(false);
   const ready = state.kind === 'ready' ? state : null;
   const line = ready === null ? null : lineFor(ready);
-  const lookingUp = state.kind === 'looking-up';
+  const isRawAddress = isAddress(text.trim(), { strict: false });
+  // Only a name is looked up by name; an address, such as a tapped recent, is just being read.
+  const lookingUp = state.kind === 'looking-up' && !isRawAddress;
   const phase = useSlowOp({ running: lookingUp, timeoutMs: slowOpTimeouts.chainRead });
   // A name needs the network; a pasted address does not.
-  const needsNetwork = offline && text.trim() !== '' && !isAddress(text.trim(), { strict: false });
+  const needsNetwork = offline && text.trim() !== '' && !isRawAddress;
   const problem =
     state.kind === 'typo' || state.kind === 'invalid' || state.kind === 'name-problem'
       ? problemText(state)
