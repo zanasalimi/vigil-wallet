@@ -256,14 +256,12 @@ describe('TokenDetailScreen on a test network', () => {
     await fireEvent.press(screen.getByTestId('tile-history'));
     expect(onApprovals).toHaveBeenCalledTimes(1);
     expect(onHistory).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(kit.statsHeading)).toBeOnTheScreen();
   });
 
-  it('shows no stat that needs a price, so no high or low', async () => {
+  it('hides the stats section when no stat has a value to show', async () => {
     await show(testServices(), row);
-    expect(screen.queryByLabelText(/^(1h|24h|7d|30d|1y) high, /)).toBeNull();
-    expect(screen.queryByLabelText(/^(1h|24h|7d|30d|1y) low, /)).toBeNull();
-    expect(screen.getByLabelText('Market cap, —')).toBeOnTheScreen();
+    expect(screen.queryByText(kit.statsHeading)).toBeNull();
+    expect(screen.queryByLabelText('Market cap, —')).toBeNull();
   });
 });
 

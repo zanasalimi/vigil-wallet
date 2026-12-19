@@ -624,23 +624,22 @@ function TokenDetail({
           </AppText>
         )}
 
-        <View>
-          <SectionHeader title={kit.statsHeading} />
-          <TokenStats
-            stats={[
-              { label: kit.stats.marketCap, value: kit.stats.unavailable },
-              { label: kit.stats.volume24h, value: kit.stats.unavailable },
-              { label: kit.stats.circulating, value: kit.stats.unavailable },
-              { label: kit.stats.allTimeHigh, value: kit.stats.unavailable },
-              ...(highs === null
-                ? []
-                : [
-                    { label: `${spans[range]} high`, value: formatPrice(highs.high) },
-                    { label: `${spans[range]} low`, value: formatPrice(highs.low) },
-                  ]),
-            ]}
-          />
-        </View>
+        {/* Without a chart there is no stat with a value, and a grid of dashes says nothing. */}
+        {highs === null ? null : (
+          <View>
+            <SectionHeader title={kit.statsHeading} />
+            <TokenStats
+              stats={[
+                { label: kit.stats.marketCap, value: kit.stats.unavailable },
+                { label: kit.stats.volume24h, value: kit.stats.unavailable },
+                { label: kit.stats.circulating, value: kit.stats.unavailable },
+                { label: kit.stats.allTimeHigh, value: kit.stats.unavailable },
+                { label: `${spans[range]} high`, value: formatPrice(highs.high) },
+                { label: `${spans[range]} low`, value: formatPrice(highs.low) },
+              ]}
+            />
+          </View>
+        )}
 
         {details}
       </ScrollView>
