@@ -6,7 +6,13 @@ import { readBalance, readFees } from '../rpc/crossCheck';
 import { prepareCall } from '../send/prepare';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import { isBackedUp, saveVault, updateVault } from '../store/persona';
-import { awaitReceipt, readSafeNonce, readVaultNonce, receiptPollMs } from '../vaults/chainRead';
+import {
+  awaitReceipt,
+  lookReceipt,
+  readSafeNonce,
+  readVaultNonce,
+  receiptPollMs,
+} from '../vaults/chainRead';
 import {
   sendCall,
   sendTopUp,
@@ -56,6 +62,28 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     riskSubjects: coreRiskSubjects,
   });
   let pending: PendingRelease | null = null;
+  // The last early release sent for each vault, kept so a second one cannot start while the first
+  // may still land: both would carry the same Safe nonce, or the second would spend the first's funds.
+  const sentReleases = new Map<string, { hash: Hex; nonce: bigint }>();
+
+  async function releaseStillOpen(held: Held): Promise<boolean> {
+    const key = held.config.safe.toLowerCase();
+    const last = sentReleases.get(key);
+    if (last === undefined) return false;
+    const pair = vaultPair(deps.access);
+    if (pair === null) return true;
+    const look = await lookReceipt(pair, last.hash);
+    if (look.kind === 'success' || look.kind === 'reverted') {
+      sentReleases.delete(key);
+      return false;
+    }
+    const nonce = await readSafeNonce(pair, held.config.safe);
+    if (nonce !== null && nonce > last.nonce) {
+      sentReleases.delete(key);
+      return false;
+    }
+    return true;
+  }
 
   async function owned(vaultId: string): Promise<Held | null> {
     return heldVault(deps, vaultId, 'owner');
@@ -250,6 +278,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const item = itemFor(to, value);
     if (held === null || signer === null) return fail('not-paired');
     if (item === null) return fail('invalid');
+    if (await releaseStillOpen(held)) return fail('release-pending');
     const sent = await sendVaultOperation(opDeps(), {
       chain: vaultChain(),
       config: held.config,
@@ -284,6 +313,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const signer = held === null ? null : ownerSigner(held.pairing);
     if (held === null || signer === null) return fail('not-paired');
     if (!isAddress(to)) return fail('invalid');
+    if (await releaseStillOpen(held)) return fail('release-pending');
     const pair = vaultPair(deps.access);
     if (pair === null) return fail('offline');
     const nonce = await readVaultNonce(pair, deps.vaultCore, held.config, sleep);
@@ -354,6 +384,9 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       walletId: signer,
       call,
     });
+    if (sent.kind === 'sent') {
+      sentReleases.set(config.safe.toLowerCase(), { hash: sent.hash, nonce: waiting.tx.nonce });
+    }
     const settled = await settle(sent, true);
     return settled.ok ? ok(undefined) : fail(settled.reason);
   }

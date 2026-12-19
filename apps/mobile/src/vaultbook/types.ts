@@ -150,6 +150,8 @@ export type FailReason =
   | 'reverted'
   /** The transaction was sent and the chain has not shown it yet, so it may still land. */
   | 'unconfirmed'
+  /** An earlier release of this vault has not been shown mined yet, so a second could double up. */
+  | 'release-pending'
   | 'unknown';
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: FailReason };

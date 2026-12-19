@@ -29,6 +29,7 @@ jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
 jest.mock('../vaults/chainRead', () => ({
   ...jest.requireActual<object>('../vaults/chainRead'),
   awaitReceipt: jest.fn(),
+  lookReceipt: jest.fn(),
   readVaultNonce: jest.fn(),
   readSafeNonce: jest.fn(),
 }));
@@ -38,7 +39,7 @@ jest.mock('../vaults/setup', () => ({
   checkSetup: jest.fn(),
 }));
 import { prepareCall } from '../send/prepare';
-import { awaitReceipt, readSafeNonce, readVaultNonce } from '../vaults/chainRead';
+import { awaitReceipt, lookReceipt, readSafeNonce, readVaultNonce } from '../vaults/chainRead';
 import { sendCall, sendTopUp, sendVaultOperation } from '../vaults/operations';
 import { loadQueue } from '../vaults/queue';
 import { checkDeployed } from '../vaults/setup';
@@ -49,6 +50,7 @@ const sentTopUp = jest.mocked(sendTopUp);
 const queue = jest.mocked(loadQueue);
 const prepared = jest.mocked(prepareCall);
 const receipt = jest.mocked(awaitReceipt);
+const look = jest.mocked(lookReceipt);
 const vaultNonce = jest.mocked(readVaultNonce);
 const safeNonce = jest.mocked(readSafeNonce);
 const deployed = jest.mocked(checkDeployed);
@@ -68,6 +70,7 @@ function setup(extra: Partial<AdapterDeps> = {}, book = ownerBook) {
 beforeEach(() => {
   jest.resetAllMocks();
   receipt.mockResolvedValue({ kind: 'success', blockNumber: 1n });
+  look.mockResolvedValue({ kind: 'success', blockNumber: 1n });
 });
 
 describe('prerequisites', () => {
@@ -473,6 +476,58 @@ describe('early release', () => {
     expect(await actions.startEarlyRelease(pairingA, 7n, recipient)).toEqual({
       ok: false,
       reason: 'rejected',
+    });
+  });
+
+  describe('a release that is not confirmed', () => {
+    async function unconfirmed() {
+      const parts = early();
+      vaultNonce.mockResolvedValue(6n);
+      safeNonce.mockResolvedValue(6n);
+      sentCall.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+      receipt.mockResolvedValue({ kind: 'pending' });
+      await parts.actions.startEarlyRelease(pairingA, 7n, recipient);
+      await parts.actions.finishEarlyRelease(['vgp1:1/1:BBBB']);
+      return parts.actions;
+    }
+
+    it('blocks a new early release until both nodes show the first one mined', async () => {
+      const actions = await unconfirmed();
+      look.mockResolvedValue({ kind: 'pending' });
+      expect(await actions.startEarlyRelease(pairingA, 7n, recipient)).toEqual({
+        ok: false,
+        reason: 'release-pending',
+      });
+      look.mockResolvedValue({ kind: 'success', blockNumber: 3n });
+      expect((await actions.startEarlyRelease(pairingA, 7n, recipient)).ok).toBe(true);
+    });
+
+    it('blocks a new queue for the same vault', async () => {
+      const actions = await unconfirmed();
+      look.mockResolvedValue({ kind: 'pending' });
+      expect(await actions.startWithdraw(pairingA, 7n, recipient)).toEqual({
+        ok: false,
+        reason: 'release-pending',
+      });
+      expect(sent).not.toHaveBeenCalled();
+    });
+
+    it('lets a new one start once the Safe nonce has moved', async () => {
+      const actions = await unconfirmed();
+      look.mockResolvedValue({ kind: 'pending' });
+      safeNonce.mockResolvedValue(7n);
+      vaultNonce.mockResolvedValue(7n);
+      expect((await actions.startEarlyRelease(pairingA, 7n, recipient)).ok).toBe(true);
+    });
+
+    it('stays blocked when the Safe nonce cannot be read', async () => {
+      const actions = await unconfirmed();
+      look.mockResolvedValue({ kind: 'pending' });
+      safeNonce.mockResolvedValue(null);
+      expect(await actions.startEarlyRelease(pairingA, 7n, recipient)).toEqual({
+        ok: false,
+        reason: 'release-pending',
+      });
     });
   });
 });

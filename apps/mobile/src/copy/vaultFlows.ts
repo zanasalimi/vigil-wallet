@@ -27,6 +27,8 @@ const failures: Readonly<Record<FailReason, string>> = {
   reverted: 'The network refused the change. Nothing changed. Check the vault, then try again.',
   unconfirmed:
     "It was sent, but the network hasn't confirmed it yet. Check your vault before you try again.",
+  'release-pending':
+    "An earlier release from this vault isn't confirmed yet. Wait until the network shows it, then try again. Nothing was sent.",
   unknown: "Couldn't finish. Nothing was shared. Try again.",
 };
 
