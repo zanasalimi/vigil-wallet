@@ -16,6 +16,14 @@ import { useStore } from '../store/store';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import { WalletProvider } from '../wallet/context';
+
+type ScenarioModule = typeof import('../dev/ScenarioProvider');
+
+// Debug builds only: Metro drops this require, and the module with it, from release bundles.
+const Scenario = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('../dev/ScenarioProvider') as ScenarioModule).ScenarioProvider
+  : null;
 import { linkInbox, type LinkInbox } from '../walletconnect/links';
 import { PasswordMigration } from '../onboarding/PasswordMigration';
 import type { AppActivity, Shell } from './controller';
@@ -260,8 +268,11 @@ function Content({
     case 'migrating':
       return <PasswordMigration shell={shell} vault={vault} />;
     case 'unlocked':
-      return services === null ? null : (
+      if (services === null) return null;
+      return Scenario === null ? (
         <WalletProvider services={services}>{children}</WalletProvider>
+      ) : (
+        <Scenario services={services}>{children}</Scenario>
       );
     case 'unavailable':
       return (

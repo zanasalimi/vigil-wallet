@@ -47,3 +47,7 @@ export function useProtectionStatus(): ProtectionStatus {
     () => active.get(),
   );
 }
+
+export function currentProtectionSource(): ProtectionSource {
+  return active;
+}
