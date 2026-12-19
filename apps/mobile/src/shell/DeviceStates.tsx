@@ -16,7 +16,8 @@ import { Sheet } from '../components/Sheet';
 import { useMorphAction } from '../components/useMorphAction';
 import { componentCopy } from '../copy/components';
 import { lockCopy } from '../copy/lock';
-import { onboardingMetrics } from '../onboarding/metrics';
+import { useLayout } from '../layout/useLayout';
+import { useEyesSize, useOnboardingMetrics } from '../onboarding/metrics';
 import { StepLayout } from '../onboarding/StepLayout';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
@@ -38,6 +39,9 @@ const platformIsIos = () => Platform.OS === 'ios';
 
 /** The phone has no screen lock, so keys cannot be kept behind it. It continues by itself once one is set. */
 export function NoScreenLock({ openSettings, check, onResolved }: NoScreenLockProps) {
+  const metrics = useOnboardingMetrics();
+  const { compactHeight } = useLayout();
+
   const copy = lockCopy.noScreenLock;
   const { phase, run } = useMorphAction(checkingMs);
 
@@ -63,9 +67,9 @@ export function NoScreenLock({ openSettings, check, onResolved }: NoScreenLockPr
       align="center"
       anchor="top"
       testID="no-screen-lock"
-      mark={<IconPlate icon="lockPw" tone="warning" />}
-      markTop={onboardingMetrics.plateTop}
-      markGap={onboardingMetrics.plateBottom}
+      mark={<IconPlate icon="lockPw" tone="warning" compact={compactHeight} />}
+      markTop={metrics.plateTop}
+      markGap={metrics.plateBottom}
       title={copy.title}
       body={copy.body(platformIsIos())}
       actions={
@@ -108,6 +112,9 @@ const retryMs = 1100;
 
 /** Secure key storage is missing. There is no way to carry on without it. */
 export function SigningUnavailable({ onRetry }: SigningUnavailableProps) {
+  const metrics = useOnboardingMetrics();
+  const { compactHeight } = useLayout();
+
   const copy = lockCopy.unavailable;
   const { phase, run } = useMorphAction(retryMs);
   return (
@@ -115,9 +122,9 @@ export function SigningUnavailable({ onRetry }: SigningUnavailableProps) {
       align="center"
       anchor="top"
       testID="shell-unavailable"
-      mark={<IconPlate icon="secWarn" tone="danger" />}
-      markTop={onboardingMetrics.plateTop}
-      markGap={onboardingMetrics.plateBottom}
+      mark={<IconPlate icon="secWarn" tone="danger" compact={compactHeight} />}
+      markTop={metrics.plateTop}
+      markGap={metrics.plateBottom}
       title={copy.title}
       body={copy.body}
       actions={
@@ -147,6 +154,9 @@ export interface WalletUnreadableProps {
 
 /** The sealed data did not open. The keys are safe; retrying is always allowed. */
 export function WalletUnreadable({ onRetry, onRestore }: WalletUnreadableProps) {
+  const metrics = useOnboardingMetrics();
+  const { compactHeight } = useLayout();
+
   const copy = lockCopy.unreadable;
   const { phase, run } = useMorphAction(retryMs);
   return (
@@ -154,9 +164,9 @@ export function WalletUnreadable({ onRetry, onRestore }: WalletUnreadableProps) 
       align="center"
       anchor="top"
       testID="shell-unreadable"
-      mark={<IconPlate icon="key" tone="warning" />}
-      markTop={onboardingMetrics.plateTop}
-      markGap={onboardingMetrics.plateBottom}
+      mark={<IconPlate icon="key" tone="warning" compact={compactHeight} />}
+      markTop={metrics.plateTop}
+      markGap={metrics.plateBottom}
       title={copy.title}
       body={copy.body}
       actions={
@@ -215,6 +225,9 @@ export interface DeviceWarningProps {
  * the first button is always enabled and Back on Android skips it. The permanent form is a banner.
  */
 export function DeviceWarning({ vault, kind, signals, onContinue }: DeviceWarningProps) {
+  const metrics = useOnboardingMetrics();
+  const eyes = useEyesSize();
+
   useSecureScreen(vault);
   const [safety, setSafety] = useState(false);
   const copy = lockCopy.deviceWarning;
@@ -238,9 +251,9 @@ export function DeviceWarning({ vault, kind, signals, onContinue }: DeviceWarnin
         align="center"
         anchor="top"
         testID="device-warning"
-        mark={<GuardianMark size="lg" mood="warn" decorative />}
-        markTop={onboardingMetrics.eyesTop}
-        markGap={onboardingMetrics.eyesBottom}
+        mark={<GuardianMark size={eyes} mood="warn" decorative />}
+        markTop={metrics.eyesTop}
+        markGap={metrics.eyesBottom}
         title={copy.compromisedTitle}
         body={copy.compromisedBody(ios)}
         actions={<Button label={copy.understand} testID="device-understand" onPress={onContinue} />}
@@ -261,7 +274,7 @@ export function DeviceWarning({ vault, kind, signals, onContinue }: DeviceWarnin
     <>
       <StepLayout
         testID="device-warning"
-        mark={<GuardianMark size="lg" mood="warn" decorative />}
+        mark={<GuardianMark size={eyes} mood="warn" decorative />}
         title={copy.tamperedTitle}
         body={copy.tamperedBody}
         actions={

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { fireEvent, render, renderHook, screen, within } from '@testing-library/react-native';
 
 import { navBarMinInset, navIndicator } from '../components/metrics';
@@ -112,6 +113,22 @@ describe('TabBar', () => {
 });
 
 describe('useTabBarClearance', () => {
+  const platform = Platform.OS;
+  beforeEach(() => {
+    Platform.OS = 'android';
+  });
+  afterEach(() => {
+    Platform.OS = platform;
+  });
+
+  it('clears the floating bar and its gap from the edge on iOS', async () => {
+    Platform.OS = 'ios';
+    const { result } = await renderHook(() => useTabBarClearance());
+    expect(result.current).toBe(
+      clearanceAboveTabBar(theme.size['tab-bar'] + theme.size['tab-bar-offset'], 0),
+    );
+  });
+
   it('clears the bar and a tall system inset', async () => {
     mockInsetBottom = 34;
     const { result } = await renderHook(() => useTabBarClearance());

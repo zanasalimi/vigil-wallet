@@ -107,5 +107,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: chipSize,
   },
-  text: { flex: 1, gap: theme.space['0.5'] },
+  text: { flex: 1, gap: theme.space['0.75'] },
 });

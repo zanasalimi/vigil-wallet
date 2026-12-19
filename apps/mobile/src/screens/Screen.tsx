@@ -68,7 +68,7 @@ export function Screen({
   footer,
   children,
 }: ScreenProps) {
-  const { side, column, insets, top } = useLayout();
+  const { side, column, insets, top, compactHeight } = useLayout();
   const large = heading === 'large' && title !== undefined;
   const offset = useSharedValue(0);
   const collapsed = useDerivedValue(() => {
@@ -143,7 +143,11 @@ export function Screen({
           )}
           {large ? (
             <Animated.View style={bigTitle}>
-              <AppText variant="page-title" accessibilityRole="header" style={styles.largeTitle}>
+              <AppText
+                variant={compactHeight ? 'page-title-sm' : 'page-title'}
+                accessibilityRole="header"
+                style={[styles.largeTitle, compactHeight ? styles.largeTitleCompact : null]}
+              >
                 {title}
               </AppText>
             </Animated.View>
@@ -192,6 +196,7 @@ const styles = StyleSheet.create({
     paddingTop: theme.space['3'],
   },
   // The kit sets the page title 6 under the bar and 14 above the content.
+  largeTitleCompact: { paddingBottom: theme.space['2.5'], paddingTop: theme.space['0.5'] },
   largeTitle: {
     paddingBottom: theme.space['3.5'],
     paddingHorizontal: theme.space['screen-gutter'],

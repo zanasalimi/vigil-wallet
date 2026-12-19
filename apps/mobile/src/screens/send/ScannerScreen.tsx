@@ -515,7 +515,6 @@ const styles = StyleSheet.create({
   pageBody: { flex: 1, alignItems: 'center' },
   // The kit sets this title tighter than the token, 28 under the plate and 36 above the body.
   pageTitle: {
-    letterSpacing: theme.typography['title-1'].fontSize * -0.035,
     lineHeight: theme.typography['title-1'].fontSize * 1.3,
     marginTop: theme.space['6'] + theme.space['1'],
     marginBottom: theme.space['8'] + theme.space['1'],

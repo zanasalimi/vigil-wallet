@@ -29,7 +29,7 @@ function WelcomeMark() {
   }, [smiling]);
   return (
     <GuardianMark
-      size={compactHeight ? 'lg' : 'hero'}
+      size={compactHeight ? 'xl' : 'hero'}
       mood={smiling ? 'happy' : 'idle'}
       testID="welcome-guardian"
       pressHint={onboardingCopy.guardianTapHint}

@@ -121,7 +121,7 @@ export function SuccessStep({
         <AppText variant="title-2" accessibilityRole="header">
           {sendCopy.sent.sending}
         </AppText>
-        <AppText variant="display" style={styles.amount}>
+        <AppText variant="display-md" style={styles.amount}>
           {amount}
         </AppText>
         <AppText variant="body" color="secondary" style={styles.centre}>

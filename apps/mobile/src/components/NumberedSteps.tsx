@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { useLayout } from '../layout/useLayout';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 
@@ -15,12 +16,13 @@ export interface NumberedStepsProps {
 
 /** What to do, in order: a numbered disc, a short title and a line under it. */
 export function NumberedSteps({ steps, testID }: NumberedStepsProps) {
+  const { compactHeight } = useLayout();
   return (
     <View style={styles.list} testID={testID}>
       {steps.map((step, index) => (
         <View
           key={step.title}
-          style={styles.row}
+          style={[styles.row, compactHeight ? styles.rowCompact : null]}
           accessible
           accessibilityLabel={`${String(index + 1)}. ${step.title}. ${step.hint}`}
         >
@@ -51,6 +53,7 @@ const styles = StyleSheet.create({
     gap: theme.space['3.5'],
     paddingVertical: theme.space['3'],
   },
+  rowCompact: { paddingVertical: theme.space['2'] },
   disc: {
     width: theme.space['8'],
     height: theme.space['8'],

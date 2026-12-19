@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { useLayout } from '../layout/useLayout';
 import { theme } from '../theme';
 import { roundedRectPath } from './roundedRect';
 import {
@@ -46,7 +47,11 @@ function dotsPath(dots: QrGeometry['dots']): string {
 export function QrCode({ value, label, centre, testID = 'qr-code' }: QrCodeProps) {
   const geometry = useMemo(() => qrGeometry(value), [value]);
   const { width } = useWindowDimensions();
-  const side = Math.min(theme.size['qr-code'], width - theme.space['screen-gutter'] * 2);
+  const { compactHeight } = useLayout();
+  const side = Math.min(
+    compactHeight ? theme.size['qr-code-sm'] : theme.size['qr-code'],
+    width - theme.space['screen-gutter'] * 2,
+  );
   const { total, finders, mark } = geometry;
   const path = useMemo(() => dotsPath(geometry.dots), [geometry.dots]);
   const eye = { width: mark.size * 0.2, height: mark.size * 0.36, radius: mark.size * 0.1 };
@@ -57,7 +62,11 @@ export function QrCode({ value, label, centre, testID = 'qr-code' }: QrCodeProps
       accessible
       accessibilityRole="image"
       accessibilityLabel={label}
-      style={[styles.card, { height: side, width: side }]}
+      style={[
+        styles.card,
+        { height: side, width: side },
+        compactHeight ? { borderRadius: theme.radius['qr-sm'] } : null,
+      ]}
     >
       <Svg width="100%" height="100%" viewBox={`0 0 ${String(total)} ${String(total)}`}>
         <Path d={path} fill={ink} />

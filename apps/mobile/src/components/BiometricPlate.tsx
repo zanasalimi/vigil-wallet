@@ -16,6 +16,8 @@ import { Icon } from './Icon';
 /** The page plate on the setup step, and the smaller one on the sheet that offers biometrics again. */
 export const biometricPlateSizes = {
   page: { size: 132, radius: 40 },
+  /** The setup page on a screen under 700 tall. */
+  pageCompact: { size: 112, radius: 40 },
   sheet: { size: 96, radius: 30 },
 } as const;
 

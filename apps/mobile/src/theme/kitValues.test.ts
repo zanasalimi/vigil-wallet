@@ -43,6 +43,20 @@ describe('kit values in the tokens', () => {
     expect(theme.space['1.75']).toBe(7);
   });
 
+  it('tracks the large type as tightly as the kit does', () => {
+    expect(theme.typography['display-lg'].letterSpacing).toBe(-0.05 * 52);
+    expect(theme.typography.display.letterSpacing).toBeCloseTo(-0.045 * 44);
+    expect(theme.typography['title-1'].letterSpacing).toBeCloseTo(-0.035 * 28);
+    expect(theme.typography['title-2'].letterSpacing).toBeCloseTo(-0.03 * 22);
+  });
+
+  it('shrinks the lock title, welcome headline and typed amount on a short screen', () => {
+    expect(theme.typography['title-sm'].fontSize).toBe(24);
+    expect(theme.typography['display-sm'].fontSize).toBe(34);
+    expect(theme.typography['amount-entry-sm'].fontSize).toBe(50);
+    expect(theme.typography['page-title-sm'].fontSize).toBe(28);
+  });
+
   it('sets copy, notes and captions in regular weight, as the kit does by default', () => {
     for (const name of [
       'body',

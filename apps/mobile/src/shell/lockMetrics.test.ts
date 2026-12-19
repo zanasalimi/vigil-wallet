@@ -25,8 +25,8 @@ describe('lock metrics', () => {
   });
 
   it('uses the tighter edges on a compact window', () => {
-    expect(lockFaceTop(24, 'md')).toBe(lockEdge.compact.top);
-    expect(lockBottomOffset(0, 'md')).toBe(lockEdge.compact.bottom);
+    expect(lockFaceTop(24, 'compact')).toBe(lockEdge.compact.top);
+    expect(lockBottomOffset(0, 'compact')).toBe(lockEdge.compact.bottom);
   });
 
   it('rises from the window centre to the face slot centre', () => {
@@ -36,7 +36,7 @@ describe('lock metrics', () => {
   });
 
   it('uses the smaller face on a compact window', () => {
-    expect(lockFaceSize(640)).toBe('md');
-    expect(lockFaceSize(641)).toBe('lg');
+    expect(lockFaceSize(699)).toBe('compact');
+    expect(lockFaceSize(700)).toBe('lg');
   });
 });

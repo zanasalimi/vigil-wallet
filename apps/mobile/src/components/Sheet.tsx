@@ -27,7 +27,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { componentCopy } from '../copy/components';
-import { columnWidth, footerInset, sheetDetentHeight } from '../layout/metrics';
+import { columnWidth, sheetDetentHeight, sheetFooterInset } from '../layout/metrics';
+import { useLayout } from '../layout/useLayout';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
 import { reducedMotionDuration, spring, theme } from '../theme';
@@ -87,6 +88,7 @@ export function Sheet({
   testID = 'sheet',
 }: SheetProps) {
   const insets = useSafeAreaInsets();
+  const { compactHeight } = useLayout();
   const window = useWindowDimensions();
   const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
@@ -242,7 +244,9 @@ export function Sheet({
                 },
                 // Pinned actions carry the inset themselves; without them the content would end
                 // under the gesture bar.
-                actions === undefined ? { paddingBottom: footerInset(insets.bottom) } : null,
+                actions === undefined
+                  ? { paddingBottom: sheetFooterInset(insets.bottom, compactHeight) }
+                  : null,
                 fixedHeight === undefined ? null : { height: fixedHeight },
                 sheetStyle,
               ]}
@@ -306,7 +310,10 @@ export function Sheet({
               {actions === undefined ? null : (
                 <View
                   testID="sheet-actions"
-                  style={[styles.actions, { paddingBottom: footerInset(insets.bottom) }]}
+                  style={[
+                    styles.actions,
+                    { paddingBottom: sheetFooterInset(insets.bottom, compactHeight) },
+                  ]}
                 >
                   {actions}
                 </View>

@@ -97,7 +97,7 @@ export function LockScreen({
   const offerBiometrics = !passwordNeeded && vault.biometricsEnrolled();
   const slow = useSlowOp({ running: unlocking, attempt });
 
-  const small = lockFaceSize(height) === 'md';
+  const small = lockFaceSize(height) === 'compact';
   const hideFace = keyboard && (small || fontScale >= lockKeyboardScale);
 
   useEffect(() => {
@@ -209,10 +209,10 @@ export function LockScreen({
             revealed={revealed}
             start={reveal.lockStart}
             step={reveal.lockStep}
-            style={styles.titleBlock}
+            style={[styles.titleBlock, small ? styles.titleBlockCompact : null]}
           >
             <AppText
-              variant="title-1"
+              variant={small ? 'title-sm' : 'title-1'}
               accessibilityRole="header"
               style={[styles.center, styles.title]}
             >
@@ -263,7 +263,7 @@ export function LockScreen({
             revealed={revealed}
             start={reveal.lockStart}
             step={reveal.lockStep}
-            style={styles.fieldBlock}
+            style={[styles.fieldBlock, small ? styles.fieldBlockCompact : null]}
           >
             <Animated.View
               pointerEvents={lockedOut ? 'none' : 'auto'}
@@ -314,7 +314,13 @@ export function LockScreen({
               >
                 {({ pressed }) => (
                   <>
-                    <View style={[styles.bioPlate, pressed ? styles.bioPlatePressed : undefined]}>
+                    <View
+                      style={[
+                        styles.bioPlate,
+                        small ? styles.bioPlateCompact : null,
+                        pressed ? styles.bioPlatePressed : undefined,
+                      ]}
+                    >
                       <Icon
                         name={kind === 'face-id' || kind === 'face' ? 'faceid' : 'finger'}
                         size={theme.size['icon-bio']}
@@ -380,6 +386,7 @@ const styles = StyleSheet.create({
     marginTop: theme.space['5'] + theme.space['0.5'],
     width: '100%',
   },
+  titleBlockCompact: { marginTop: theme.space['3.5'] },
   // The kit leaves a full line under the title before the message.
   title: { marginBottom: theme.space['6'] + theme.space['1'] },
   center: { textAlign: 'center' },
@@ -395,6 +402,7 @@ const styles = StyleSheet.create({
     marginTop: theme.space['6'] + theme.space['0.5'],
     width: '100%',
   },
+  fieldBlockCompact: { marginTop: theme.space['4'] },
   field: { paddingHorizontal: theme.space['6'] },
   fieldOff: { opacity: theme.opacity.disabled },
   native: { height: theme.size['field-pill'], width: '100%' },
@@ -417,6 +425,11 @@ const styles = StyleSheet.create({
   forgotPressed: { backgroundColor: theme.color.background['surface-1'] },
   bio: { alignItems: 'center', gap: theme.space['2.5'], minHeight: theme.size['touch-min-ios'] },
   bioPlatePressed: { backgroundColor: theme.color.background['surface-3'] },
+  bioPlateCompact: {
+    borderRadius: theme.size['bio-plate-sm'] / 2,
+    height: theme.size['bio-plate-sm'],
+    width: theme.size['bio-plate-sm'],
+  },
   bioPlate: {
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-1'],

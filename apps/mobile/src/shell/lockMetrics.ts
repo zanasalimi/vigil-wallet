@@ -1,4 +1,5 @@
 import { guardianDimensions } from '../components/guardian';
+import { isCompactHeight } from '../layout/metrics';
 import { theme } from '../theme';
 
 /**
@@ -13,28 +14,27 @@ export const lockEdge = {
 /** How long the eyes stay amber after a wrong password before they settle back, as in the kit. */
 export const lockWarnMs = 900;
 
-/** Under this height the face shrinks to `md` and hides while the keyboard is open (R8). */
-export const lockCompactHeight = 640;
+/** At this font scale or a compact window the face hides while the keyboard is open (R8). */
 export const lockKeyboardScale = 1.5;
 
-export function lockFaceSize(windowHeight: number): 'lg' | 'md' {
-  return windowHeight <= lockCompactHeight ? 'md' : 'lg';
+export function lockFaceSize(windowHeight: number): 'lg' | 'compact' {
+  return isCompactHeight(windowHeight) ? 'compact' : 'lg';
 }
 
 /** Top edge of the face on the lock screen, so the splash can land the mark on it. */
-export function lockFaceTop(insetTop: number, size: 'lg' | 'md' = 'lg'): number {
-  const edge = lockEdge[size === 'md' ? 'compact' : 'regular'].top;
+export function lockFaceTop(insetTop: number, size: 'lg' | 'compact' = 'lg'): number {
+  const edge = lockEdge[size === 'compact' ? 'compact' : 'regular'].top;
   return Math.max(edge, insetTop + theme.space['2']);
 }
 
 /** Space left between the safe area and the face once the kit's edge distance is kept. */
-export function lockFaceOffset(insetTop: number, size: 'lg' | 'md' = 'lg'): number {
+export function lockFaceOffset(insetTop: number, size: 'lg' | 'compact' = 'lg'): number {
   return lockFaceTop(insetTop, size) - insetTop;
 }
 
 /** Space left under the last row, as above. */
-export function lockBottomOffset(insetBottom: number, size: 'lg' | 'md' = 'lg'): number {
-  const edge = lockEdge[size === 'md' ? 'compact' : 'regular'].bottom;
+export function lockBottomOffset(insetBottom: number, size: 'lg' | 'compact' = 'lg'): number {
+  const edge = lockEdge[size === 'compact' ? 'compact' : 'regular'].bottom;
   return Math.max(theme.space['2'], edge - insetBottom);
 }
 
@@ -45,7 +45,7 @@ export function lockBottomOffset(insetBottom: number, size: 'lg' | 'md' = 'lg'):
 export function splashRise(
   windowHeight: number,
   insetTop: number,
-  size: 'lg' | 'md' = 'lg',
+  size: 'lg' | 'compact' = 'lg',
 ): number {
   const { height } = guardianDimensions(size);
   return lockFaceTop(insetTop, size) + height / 2 - windowHeight / 2;

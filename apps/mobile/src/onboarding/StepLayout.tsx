@@ -6,10 +6,11 @@ import { AppText } from '../components/AppText';
 import { FocusedHeading } from '../components/FocusedHeading';
 import { IconButton } from '../components/IconButton';
 import { componentCopy } from '../copy/components';
+import { useLayout } from '../layout/useLayout';
 import { Reveal } from '../motion/Reveal';
 import { theme } from '../theme';
 import { Screen } from '../screens/Screen';
-import { onboardingMetrics } from './metrics';
+import { onboardingMetrics, useOnboardingMetrics } from './metrics';
 import { StepProgress, type StepProgressProps } from './StepProgress';
 
 export interface StepLayoutProps {
@@ -58,6 +59,8 @@ export function StepLayout({
   onBack,
   onClose,
 }: StepLayoutProps) {
+  const metrics = useOnboardingMetrics();
+  const { compactHeight } = useLayout();
   const centered = align === 'center';
   // At large text sizes a pinned footer would leave almost no room to read, so it scrolls.
   const scrollActions = useLargeText();
@@ -79,10 +82,9 @@ export function StepLayout({
           style={[
             styles.mark,
             {
-              paddingTop: markTop ?? 0,
+              paddingTop: markTop ?? metrics.welcomeMarkTop,
               paddingBottom:
-                markGap ??
-                (centered ? onboardingMetrics.centredTitleGap : onboardingMetrics.welcomeMarkBelow),
+                markGap ?? (centered ? metrics.centredTitleGap : metrics.welcomeMarkBelow),
             },
           ]}
         >
@@ -90,7 +92,10 @@ export function StepLayout({
         </Reveal>
       )}
       <Reveal index={next()}>
-        <FocusedHeading variant={headline ? 'display-md' : 'title-1'} style={text}>
+        <FocusedHeading
+          variant={headline ? (compactHeight ? 'display-sm' : 'display-md') : 'title-1'}
+          style={text}
+        >
           {title}
         </FocusedHeading>
       </Reveal>
@@ -154,7 +159,9 @@ export function StepLayout({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.content,
-            bar ? styles.contentBelowBar : styles.contentWithoutBar,
+            bar
+              ? { paddingTop: metrics.contentBelowBar }
+              : { paddingTop: metrics.contentWithoutBar },
             centered && anchor === 'middle' ? styles.contentCentered : undefined,
             centered ? styles.contentCenteredItems : undefined,
           ]}
@@ -189,8 +196,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.space['6'],
     gap: theme.space['2.5'],
   },
-  contentBelowBar: { paddingTop: onboardingMetrics.contentBelowBar },
-  contentWithoutBar: { paddingTop: onboardingMetrics.contentWithoutBar },
   contentCentered: { justifyContent: 'center', paddingTop: 0 },
   contentCenteredItems: { alignItems: 'center' },
   centerText: { textAlign: 'center' },

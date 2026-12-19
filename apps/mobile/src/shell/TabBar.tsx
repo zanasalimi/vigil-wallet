@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -47,10 +47,14 @@ const labelMoveMs = 300;
 /** Room a scrolling screen must leave at its end so the last row clears the navigation bar. */
 export function useTabBarClearance(): number {
   const { bottom } = useSafeAreaInsets();
+  // The iOS bar floats above the screen edge instead of sitting on it.
+  if (Platform.OS === 'ios') {
+    return clearanceAboveTabBar(theme.size['tab-bar'] + theme.size['tab-bar-offset'], 0);
+  }
   return clearanceAboveTabBar(theme.size['nav-bar'], navBarInset(bottom));
 }
 
-function spokenLabel(item: TabBarItem, position: number, total: number): string {
+export function spokenLabel(item: TabBarItem, position: number, total: number): string {
   const badge =
     item.badge === undefined || item.badge <= 0
       ? ''

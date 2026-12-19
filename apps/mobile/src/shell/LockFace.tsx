@@ -7,7 +7,7 @@ import { guardianDimensions } from '../components/guardian';
 import { GuardianMark } from '../components/GuardianMark';
 
 export interface LockFaceProps {
-  size: 'lg' | 'md';
+  size: 'lg' | 'compact';
   mood: EyesMood;
   testID: string;
 }

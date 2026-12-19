@@ -15,7 +15,14 @@ import { AppText, useTextStyle } from './AppText';
 import { Button } from './Button';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
-import { altPillHeight, amountLineHeight, padKeyHeight } from './metrics';
+import { useLayout } from '../layout/useLayout';
+import {
+  altPillHeight,
+  amountLineHeight,
+  amountLineHeightCompact,
+  padKeyHeight,
+  padKeyHeightCompact,
+} from './metrics';
 import { settle, useShake } from './motion';
 
 export type AmountPreset = 'quarter' | 'half' | 'max';
@@ -77,7 +84,9 @@ export function AmountPad({
   const text = displayAmount(value);
   const empty = value === '';
   const characters = text.length;
-  const valueStyle = useTextStyle('display-lg');
+  const { compactHeight } = useLayout();
+  const valueStyle = useTextStyle(compactHeight ? 'amount-entry-sm' : 'amount-entry');
+  const lineHeight = compactHeight ? amountLineHeightCompact : amountLineHeight;
   const wasOver = useRef(false);
 
   useEffect(() => {
@@ -132,6 +141,7 @@ export function AmountPad({
               style={[
                 valueStyle,
                 styles.value,
+                { minHeight: lineHeight },
                 {
                   color: empty
                     ? theme.color.text.disabled
@@ -142,7 +152,11 @@ export function AmountPad({
               ]}
             >
               {empty ? '0 ' : `${text} `}
-              <AppText variant="title-2" color="tertiary" style={styles.unit}>
+              <AppText
+                variant="title-2"
+                color="tertiary"
+                style={compactHeight ? styles.unitCompact : styles.unit}
+              >
                 {symbol}
               </AppText>
             </Animated.Text>
@@ -202,6 +216,7 @@ export function AmountPad({
             }}
             style={({ pressed }) => [
               styles.key,
+              compactHeight ? { height: padKeyHeightCompact } : null,
               pressed ? { backgroundColor: theme.color.background['surface-1'] } : null,
             ]}
           >
@@ -225,13 +240,11 @@ const styles = StyleSheet.create({
   column: { gap: theme.space['1.5'] },
   amount: { alignItems: 'center', gap: theme.space['1.5'], paddingTop: theme.space['1'] },
   value: {
-    fontSize: theme.typography['amount-entry'].fontSize,
-    lineHeight: amountLineHeight,
-    minHeight: amountLineHeight,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   unit: { fontSize: theme.typography['amount-entry'].fontSize * 0.7 },
+  unitCompact: { fontSize: theme.typography['amount-entry-sm'].fontSize * 0.7 },
   alt: {
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-1'],

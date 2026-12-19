@@ -65,6 +65,14 @@ export function footerInset(bottomInset: number): number {
   return Math.max(bottomInset, theme.space['4']);
 }
 
+/** Room under a sheet's last row: the kit's 40 from the screen edge, 28 on a short screen. */
+export function sheetFooterInset(bottomInset: number, compactHeight: boolean): number {
+  return Math.max(
+    bottomInset,
+    compactHeight ? theme.size['sheet-bottom-sm'] : theme.size['sheet-bottom'],
+  );
+}
+
 /** Scroll content ends above the floating tab bar by its measured height, never a fixed number. */
 export function clearanceAboveTabBar(barHeight: number, bottomInset: number): number {
   return barHeight + bottomInset + theme.space['6'];

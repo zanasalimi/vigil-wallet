@@ -129,7 +129,6 @@ describe('ScannerScreen', () => {
       expect(screen.getByTestId('scan-page-title')).toHaveStyle({
         marginTop: theme.space['6'] + theme.space['1'],
         marginBottom: theme.space['8'] + theme.space['1'],
-        letterSpacing: theme.typography['title-1'].fontSize * -0.035,
       });
     });
 

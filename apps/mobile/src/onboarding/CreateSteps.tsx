@@ -18,7 +18,8 @@ import { useSecureScreen } from '../shell/useSecureScreen';
 import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
 import type { PasswordProblem } from './controller';
-import { onboardingMetrics } from './metrics';
+import { useLayout } from '../layout/useLayout';
+import { useEyesSize, useOnboardingMetrics } from './metrics';
 import { StepLayout } from './StepLayout';
 
 export interface MakingStepProps {
@@ -34,6 +35,7 @@ export interface MakingStepProps {
 
 /** Making the keys and securing the wallet: the guardian scans, and the words are never only a bar. */
 export function MakingStep({ restoring, done, securing = false, onTimeout }: MakingStepProps) {
+  const eyes = useEyesSize();
   const text = onboardingCopy;
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({
@@ -65,7 +67,7 @@ export function MakingStep({ restoring, done, securing = false, onTimeout }: Mak
     <StepLayout
       align="center"
       testID={securing ? 'step-securing' : 'step-making'}
-      mark={<GuardianMark size="lg" mood={done ? 'happy' : 'scan'} decorative />}
+      mark={<GuardianMark size={eyes} mood={done ? 'happy' : 'scan'} decorative />}
       title={title}
       {...(body === undefined ? {} : { body })}
     >
@@ -147,6 +149,8 @@ export interface BiometricsStepProps {
 /** The plate sweeps a scan line while the system asks, then turns green. A refusal is said in words. */
 export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsStepProps) {
   const text = onboardingCopy;
+  const metrics = useOnboardingMetrics();
+  const { compactHeight } = useLayout();
   const ios = Platform.OS === 'ios';
   const [pending, setPending] = useState(false);
   useEffect(() => {
@@ -168,14 +172,14 @@ export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsSte
       progress={{ step: 2, of: stepsOfSetup }}
       mark={
         <BiometricPlate
-          size="page"
+          size={compactHeight ? 'pageCompact' : 'page'}
           sensor={kind === 'face' ? 'face' : 'finger'}
           phase={on ? 'on' : pending ? 'scanning' : 'idle'}
           testID="biometrics-plate"
         />
       }
-      markTop={onboardingMetrics.biometricPlateTop}
-      markGap={onboardingMetrics.biometricPlateBottom}
+      markTop={metrics.biometricPlateTop}
+      markGap={metrics.biometricPlateBottom}
       title={text.biometricsTitle(kind, ios)}
       body={status === 'denied' ? text.biometricsDenied(kind, ios) : text.biometricsBody(ios)}
       actions={

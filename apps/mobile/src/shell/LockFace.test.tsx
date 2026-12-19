@@ -45,9 +45,9 @@ describe('LockFace', () => {
 
   it('gives the native eyes the size the page leaves for the face', async () => {
     mockNative.mockReturnValue(true);
-    await render(<LockFace size="md" mood="idle" testID="face" />);
+    await render(<LockFace size="compact" mood="idle" testID="face" />);
     expect(screen.getByTestId('native-face')).toHaveProp('accessibilityValue', {
-      text: 'idle 96x53',
+      text: 'idle 132x73',
     });
   });
 
