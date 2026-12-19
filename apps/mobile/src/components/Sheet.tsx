@@ -240,6 +240,9 @@ export function Sheet({
                   borderTopLeftRadius: ios ? theme.radius.plate : theme.radius.xl,
                   borderTopRightRadius: ios ? theme.radius.plate : theme.radius.xl,
                 },
+                // Pinned actions carry the inset themselves; without them the content would end
+                // under the gesture bar.
+                actions === undefined ? { paddingBottom: footerInset(insets.bottom) } : null,
                 fixedHeight === undefined ? null : { height: fixedHeight },
                 sheetStyle,
               ]}

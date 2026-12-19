@@ -205,6 +205,15 @@ describe('Sheet shape and detents', () => {
       paddingBottom: 34,
     });
   });
+
+  it('keeps a sheet without actions clear of the bottom safe area', async () => {
+    await render(
+      <Sheet visible title="Add a vault" onDismiss={noop}>
+        <Text>Create a vault</Text>
+      </Sheet>,
+    );
+    expect(screen.getByTestId('sheet')).toHaveStyle({ paddingBottom: 34 });
+  });
 });
 
 describe('Sheet dismissal', () => {
