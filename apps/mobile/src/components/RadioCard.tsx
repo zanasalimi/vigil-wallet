@@ -94,7 +94,7 @@ export function RadioCard({
           <AppText variant="headline">{title}</AppText>
           {tag === undefined ? null : (
             <View style={styles.tag}>
-              <AppText variant="caption" weight="600" style={styles.tagText}>
+              <AppText variant="tag" style={styles.tagText}>
                 {tag}
               </AppText>
             </View>
@@ -157,9 +157,10 @@ const styles = StyleSheet.create({
   heading: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
   tag: {
     backgroundColor: theme.color.status['safe-bg'],
-    borderRadius: theme.radius.xs,
+    borderRadius: theme.radius.full,
+    height: theme.size.tag,
+    justifyContent: 'center',
     paddingHorizontal: theme.space['2'],
-    paddingVertical: theme.space['0.5'],
   },
   tagText: { color: theme.color.status.safe },
   radio: {

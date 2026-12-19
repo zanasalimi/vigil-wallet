@@ -41,7 +41,7 @@ export function CheckLine({ label, value, mark, resolved, pendingLabel, landed }
         color={ink}
         floor={0.15}
       />
-      <AppText variant="callout" color={landed ? 'primary' : 'tertiary'} style={styles.label}>
+      <AppText variant="item-title" color={landed ? 'primary' : 'tertiary'} style={styles.label}>
         {label}
       </AppText>
       {landed ? (

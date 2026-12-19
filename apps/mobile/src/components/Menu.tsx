@@ -175,7 +175,7 @@ function RowView({ row, index, platform, onPress }: RowViewProps) {
         <Face row={row} />
         <View style={styles.text} importantForAccessibility="no-hide-descendants">
           <AppText
-            variant="menu-title"
+            variant="item-title"
             weight="600"
             color={row.selected ? 'primary' : 'secondary'}
             numberOfLines={1}

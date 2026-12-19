@@ -22,6 +22,16 @@ describe('WalletChip', () => {
     expect(screen.getByLabelText(`Old key, ${spoken}`)).toBeOnTheScreen();
   });
 
+  it('sets the name at 13 and the kind at 12.5, as the kit chip does', async () => {
+    await render(<WalletChip name="Old key" address={address} kind="imported" />);
+    expect(screen.getByText('Old key', { includeHiddenElements: true })).toHaveStyle({
+      fontSize: theme.typography.footnote.fontSize,
+    });
+    expect(screen.getByText('\u00b7 Imported', { includeHiddenElements: true })).toHaveStyle({
+      fontSize: theme.typography.label.fontSize,
+    });
+  });
+
   it('is the same grey for every kind', async () => {
     for (const kind of walletChipKinds) {
       await render(<WalletChip name="W" address={address} kind={kind} testID={`chip-${kind}`} />);

@@ -18,6 +18,13 @@ describe('GuardPill', () => {
     expect(screen.getByText('Protected')).toBeOnTheScreen();
   });
 
+  it('sets the label at 13, as the kit pill does', async () => {
+    await render(<GuardPill label="Protected" />);
+    expect(screen.getByText('Protected')).toHaveStyle({
+      fontSize: theme.typography.footnote.fontSize,
+    });
+  });
+
   it('defaults to safe', async () => {
     await render(<GuardPill label="Protected" />);
     expect(screen.getByTestId('guard-pill')).toHaveStyle({ backgroundColor: background.safe });

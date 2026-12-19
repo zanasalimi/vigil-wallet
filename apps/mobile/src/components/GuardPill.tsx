@@ -68,7 +68,7 @@ export function GuardPill({
   const content = (
     <>
       <GuardianMark size="badge" mood={look.mood} decorative />
-      <AppText variant="subhead" weight="600" style={[styles.label, { color: look.foreground }]}>
+      <AppText variant="footnote" weight="600" style={[styles.label, { color: look.foreground }]}>
         {label}
       </AppText>
     </>

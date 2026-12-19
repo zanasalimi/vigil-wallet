@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { Icon, type IconName } from './Icon';
-import { badgeFontSize, badgeHeight, badgeIconSize } from './metrics';
+import { badgeHeight, badgeIconSize } from './metrics';
 
 export const badgeVariants = ['neutral', 'safe', 'warning', 'danger'] as const;
 export type BadgeVariant = (typeof badgeVariants)[number];
@@ -34,7 +34,7 @@ export function Badge({ variant, label, icon, testID = 'badge' }: BadgeProps) {
       {icon === undefined ? null : (
         <Icon name={icon} size={badgeIconSize} color={look.foreground} testID={`${testID}-icon`} />
       )}
-      <AppText variant="caption" weight="600" style={[styles.label, { color: look.foreground }]}>
+      <AppText variant="label" weight="600" style={[styles.label, { color: look.foreground }]}>
         {label}
       </AppText>
     </View>
@@ -52,5 +52,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: theme.space['2.5'],
   },
-  label: { fontSize: badgeFontSize, letterSpacing: 0 },
+  label: { letterSpacing: 0 },
 });

@@ -36,11 +36,11 @@ export function WalletChip({ name, address, kind, testID = 'wallet-chip' }: Wall
       style={styles.chip}
     >
       <Identicon address={address} size={identiconSizes.chip} />
-      <AppText variant="caption" weight="600" style={styles.name} importantForAccessibility="no">
+      <AppText variant="footnote" weight="600" style={styles.name} importantForAccessibility="no">
         {shown}
       </AppText>
       {kindWord === null ? null : (
-        <AppText variant="caption" color="secondary" importantForAccessibility="no">
+        <AppText variant="label" color="secondary" weight="500" importantForAccessibility="no">
           {`\u00b7 ${kindWord}`}
         </AppText>
       )}
@@ -55,10 +55,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.color.background['surface-2'],
     borderRadius: theme.radius.full,
     flexDirection: 'row',
-    gap: theme.space['2'],
+    gap: theme.space['1.75'],
     maxWidth: '100%',
-    paddingHorizontal: theme.space['2.5'],
-    paddingVertical: theme.space['1'],
+    minHeight: theme.size['wallet-chip'],
+    paddingLeft: theme.space['0.75'],
+    paddingRight: theme.space['3'],
+    paddingVertical: theme.space['0.75'],
   },
   // The name wraps instead of being cut, so a long one is still read in full.
   name: { flexShrink: 1 },

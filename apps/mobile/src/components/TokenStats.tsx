@@ -24,10 +24,10 @@ export function TokenStats({ stats, testID = 'token-stats' }: TokenStatsProps) {
           accessibilityLabel={`${stat.label}, ${stat.value}`}
           style={styles.cell}
         >
-          <AppText variant="caption" color="tertiary">
+          <AppText variant="label" color="tertiary">
             {stat.label}
           </AppText>
-          <AppText variant="callout" weight="600" style={styles.value}>
+          <AppText variant="body" weight="600" style={styles.value}>
             {stat.value}
           </AppText>
         </View>

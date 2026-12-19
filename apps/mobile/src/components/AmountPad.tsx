@@ -15,7 +15,7 @@ import { AppText, useTextStyle } from './AppText';
 import { Button } from './Button';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
-import { altPillHeight, amountFontSize, amountLineHeight, padKeyHeight } from './metrics';
+import { altPillHeight, amountLineHeight, padKeyHeight } from './metrics';
 import { settle, useShake } from './motion';
 
 export type AmountPreset = 'quarter' | 'half' | 'max';
@@ -225,13 +225,13 @@ const styles = StyleSheet.create({
   column: { gap: theme.space['1.5'] },
   amount: { alignItems: 'center', gap: theme.space['1.5'], paddingTop: theme.space['1'] },
   value: {
-    fontSize: amountFontSize,
+    fontSize: theme.typography['amount-entry'].fontSize,
     lineHeight: amountLineHeight,
     minHeight: amountLineHeight,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
-  unit: { fontSize: amountFontSize * 0.7 },
+  unit: { fontSize: theme.typography['amount-entry'].fontSize * 0.7 },
   alt: {
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-1'],

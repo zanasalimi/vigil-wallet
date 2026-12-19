@@ -102,7 +102,7 @@ describe('Menu', () => {
     await render(<Menu {...setup()} />);
     const second = screen.getByText('$96,000.00 \u00b7 24h delay', { includeHiddenElements: true });
     expect(second).toHaveStyle({ fontSize: theme.typography.detail.fontSize });
-    expect(theme.typography['menu-title'].fontSize).toBe(15.5);
+    expect(theme.typography['item-title'].fontSize).toBe(15.5);
   });
 
   it('shows the explainer line above the rows only when it is given', async () => {

@@ -43,7 +43,6 @@ export const skeletonSweepMs = 1400;
 export const swipeArmFraction = 0.4;
 
 /** The amount being typed on the send screen: bigger than any display token, as drawn in the kit. */
-export const amountFontSize = 64;
 export const amountLineHeight = 68;
 /** Height of one key and of the pill under the amount. */
 export const padKeyHeight = 60;
@@ -181,7 +180,6 @@ export const balanceSymbolScale = 0.62;
 
 /** The status badge: a 26 point pill set at 12.5. */
 export const badgeHeight = 26;
-export const badgeFontSize = 12.5;
 
 /** Room between the header row and the balance on Home. */
 export const heroTop = 14;

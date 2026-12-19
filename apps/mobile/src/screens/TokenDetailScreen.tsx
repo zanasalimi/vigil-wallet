@@ -437,11 +437,11 @@ function TokenDetail({
             </AppText>
             {unlisted && !hidden ? <Badge variant="warning" label={kit.unlisted.badge} /> : null}
             {hidden ? <Badge variant="neutral" icon="eyeOff" label={kit.hidden.badge} /> : null}
-            <AppText variant="title-1" style={styles.amount}>
+            <AppText variant="token-amount" style={styles.amount}>
               {`${row.amount} ${row.symbol}`}
             </AppText>
             <AppText
-              variant="subhead"
+              variant="message"
               color="secondary"
               style={priceKnown ? { color: theme.color.status['warning-text'] } : null}
             >

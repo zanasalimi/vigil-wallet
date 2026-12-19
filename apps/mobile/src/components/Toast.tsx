@@ -264,12 +264,7 @@ export function Toast({
             )}
             <View style={styles.capsuleText}>
               {caption === undefined ? null : (
-                <AppText
-                  variant="caption"
-                  color="tertiary"
-                  numberOfLines={1}
-                  testID="toast-caption"
-                >
+                <AppText variant="label" color="tertiary" numberOfLines={1} testID="toast-caption">
                   {caption}
                 </AppText>
               )}
