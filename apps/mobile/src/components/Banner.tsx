@@ -37,6 +37,11 @@ interface BannerBase {
   link?: boolean;
   /** The action is working: its button spins, says so to a screen reader and cannot be pressed again. */
   loading?: boolean;
+  /**
+   * `cut` removes the banner without the fade. The last banner of a stack uses it, because a fading
+   * layer that no longer takes room would hang over whatever moves up into its place.
+   */
+  leaves?: 'fade' | 'cut';
   testID?: string;
 }
 
@@ -106,6 +111,7 @@ export function Banner({
   icon,
   link = false,
   loading = false,
+  leaves = 'fade',
   testID = 'banner',
 }: BannerProps) {
   const look = looks[variant];
@@ -136,7 +142,7 @@ export function Banner({
     accessibilityRole: look.alert ? ('alert' as const) : undefined,
     ...liveRegion(look.alert ? 'assertive' : 'polite'),
   };
-  const motion = { entering: riseIn, exiting: riseOut } as const;
+  const motion = leaves === 'cut' ? { entering: riseIn } : { entering: riseIn, exiting: riseOut };
 
   // A link banner is one button, as in the design system; the chevron only hints at it.
   if (link && actionLabel !== undefined && onAction !== undefined) {

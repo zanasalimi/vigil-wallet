@@ -15,7 +15,8 @@ export interface AlertBanner {
 
 export interface BannerInput {
   state: AlertsState;
-  permission: NotificationPermission;
+  /** Null until the system has answered, so a wrong guess is never drawn and then taken back. */
+  permission: NotificationPermission | null;
 }
 
 function agoText(lagMs: number): string {
@@ -54,7 +55,7 @@ export function bannersFor(input: BannerInput): AlertBanner[] {
       actionLabel: alertsCopy.missed.action,
     });
   }
-  if (input.permission !== 'granted') {
+  if (input.permission !== null && input.permission !== 'granted') {
     banners.push({
       id: 'permission',
       variant: 'info',

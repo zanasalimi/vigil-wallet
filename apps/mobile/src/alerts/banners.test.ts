@@ -36,6 +36,10 @@ describe('bannersFor', () => {
     expect(unsupported?.action).toBeUndefined();
   });
 
+  it('raises no permission banner before the system has said what the permission is', () => {
+    expect(bannersFor(input({ permission: null }))).toEqual([]);
+  });
+
   it('warns that alerts may be late with how long ago the watcher reported', () => {
     const late: AlertsState = { ...state, watcher: { status: 'late', lagMs: 5 * 60_000 } };
     expect(bannersFor(input({ state: late }))[0]).toMatchObject({

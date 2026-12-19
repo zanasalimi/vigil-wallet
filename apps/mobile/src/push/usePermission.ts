@@ -12,6 +12,8 @@ import type { NotificationPermission } from './port';
  */
 export function useNotificationPermission(): {
   permission: NotificationPermission;
+  /** False until the system has answered once; before that `permission` is only a placeholder. */
+  checked: boolean;
   turnOn: () => Promise<NotificationPermission>;
   openSettings: () => void;
 } {
@@ -20,10 +22,14 @@ export function useNotificationPermission(): {
   const [permission, setPermission] = useState<NotificationPermission>(
     notifications === null ? 'unsupported' : 'ask',
   );
+  const [checked, setChecked] = useState(notifications === null);
 
   const read = useCallback(() => {
     if (notifications === null) return;
-    void notifications.permission().then(setPermission);
+    void notifications.permission().then((value) => {
+      setPermission(value);
+      setChecked(true);
+    });
   }, [notifications]);
 
   useEffect(() => {
@@ -38,10 +44,12 @@ export function useNotificationPermission(): {
 
   return {
     permission,
+    checked,
     turnOn: async () => {
       if (notifications === null) return 'unsupported';
       const next = await turnOn(notifications);
       setPermission(next);
+      setChecked(true);
       // Opting in is the one moment a token is first requested.
       if (next === 'granted') void pushRegistrar(wallet)?.ensure();
       return next;

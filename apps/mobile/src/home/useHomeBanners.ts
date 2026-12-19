@@ -77,7 +77,7 @@ export function useHomeBanners(
     return composeHomeBanners({
       alerts: bannersFor({
         state: alertState,
-        permission: permission.permission,
+        permission: permission.checked ? permission.permission : null,
       }),
       protection: protectionBanner(status, { networkName: network }),
       backedUp,

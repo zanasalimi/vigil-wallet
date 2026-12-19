@@ -2,6 +2,8 @@ import type { WatcherHead } from '../api/flags';
 
 const dayMs = 86_400_000;
 const lateAfterMs = 2 * 60_000;
+// Once late, the watcher must be back under this to count as current again.
+const recoveredBelowMs = 60_000;
 const limitedAfterMs = 5 * 60_000;
 
 export interface ChainClock {
@@ -33,9 +35,17 @@ export function watcherLag(input: {
 
 export type WatcherStatus = 'unknown' | 'current' | 'late';
 
-export function watcherStatus(lagMs: number | null): WatcherStatus {
-  if (lagMs === null) return 'unknown';
-  return lagMs > lateAfterMs ? 'late' : 'current';
+/**
+ * `previous` makes the answer sticky: a lag hovering around the line would otherwise raise and
+ * drop the "late" notice on every poll, and a failed head read says nothing about the watcher.
+ */
+export function watcherStatus(
+  lagMs: number | null,
+  previous: WatcherStatus = 'unknown',
+): WatcherStatus {
+  if (lagMs === null) return previous;
+  if (lagMs > lateAfterMs) return 'late';
+  return previous === 'late' && lagMs > recoveredBelowMs ? 'late' : 'current';
 }
 
 export type FeedStatus = 'ok' | 'limited';

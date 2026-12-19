@@ -176,7 +176,10 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       chainHeads,
       chains: chains.map((chain) => ({ id: chain.id, blocksPerDay: chain.blocksPerDay })),
     });
-    return { status: watcherStatus(lagMs), lagMs };
+    const before = state.get().watcher;
+    // Not being able to read a head is no news about the watcher, so the last reading stands.
+    if (lagMs === null) return before;
+    return { status: watcherStatus(lagMs, before.status), lagMs };
   }
 
   function remember(matched: boolean): void {

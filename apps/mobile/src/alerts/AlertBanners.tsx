@@ -15,9 +15,9 @@ export interface AlertBannersProps {
 /** Stale-watcher, missed-alert and notification banners, shared by Home and Alerts. */
 export function AlertBanners({ onReviewApprovals }: AlertBannersProps) {
   const { state } = useAlerts();
-  const { permission, turnOn, openSettings } = useNotificationPermission();
+  const { permission, checked, turnOn, openSettings } = useNotificationPermission();
   const [asking, setAsking] = useState(false);
-  const banners = bannersFor({ state, permission });
+  const banners = bannersFor({ state, permission: checked ? permission : null });
 
   const run = (action: AlertBannerAction | undefined) => {
     if (action === 'review-approvals') onReviewApprovals();

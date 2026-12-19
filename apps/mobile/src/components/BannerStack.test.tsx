@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { riseOut } from '../motion/rise';
 import { setReduceMotion } from '../motion/reduceMotion';
 import { BannerStack, orderBanners, type StackedBanner } from './BannerStack';
 import { haptic } from './haptics';
@@ -45,6 +46,13 @@ describe('BannerStack', () => {
     expect(screen.getByText('T d')).toBeOnTheScreen();
     expect(screen.queryByText('T i')).toBeNull();
     expect(screen.getByRole('button', { name: '1 more' })).toBeOnTheScreen();
+  });
+
+  it('cuts a lone banner out instead of fading it over what moves up, and fades one of several', async () => {
+    const { rerender } = await render(<BannerStack banners={[make('i', 'info')]} />);
+    expect(screen.getByTestId('banner-i')).not.toHaveProp('exiting');
+    await rerender(<BannerStack banners={[make('i', 'info'), make('w', 'warning')]} />);
+    expect(screen.getByTestId('banner-w')).toHaveProp('exiting', riseOut);
   });
 
   it('has no more row for a single banner', async () => {

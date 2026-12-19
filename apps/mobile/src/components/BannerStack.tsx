@@ -71,7 +71,12 @@ export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackPro
   return (
     <Animated.View testID={testID} {...reflow} style={styles.stack}>
       {visible.map((banner) => (
-        <Banner key={banner.id} {...banner} testID={`banner-${banner.id}`} />
+        <Banner
+          key={banner.id}
+          leaves={ordered.length === 1 ? 'cut' : 'fade'}
+          {...banner}
+          testID={`banner-${banner.id}`}
+        />
       ))}
       {rest.length === 0 ? null : (
         <Pressable
