@@ -420,6 +420,7 @@ export function HomeScreen({
           selection={menuSelection}
           amountOf={amountOf}
           offline={offline}
+          discovering={view?.state.status === 'ready' && view.state.discoveryPending}
           explained={explained}
           onExplained={() => {
             wallet.persona.set(markWalletMenuExplained);

@@ -3,9 +3,6 @@ import { walletNoticeSpecs, type WalletNoticeInput } from './walletNotices';
 const base: WalletNoticeInput = {
   unlisted: 0,
   limit: 8,
-  discoveryPending: false,
-  discoveryWaited: false,
-  offline: false,
   restoreNote: null,
 };
 
@@ -29,19 +26,6 @@ describe('walletNoticeSpecs', () => {
     expect(many?.message).toContain("3 imported keys that don't fit in your 8 wallets");
   });
 
-  it('waits quietly for discovery, then says so after 10 s or when offline', () => {
-    expect(walletNoticeSpecs({ ...base, discoveryPending: true })).toEqual([]);
-    for (const wait of [{ discoveryWaited: true }, { offline: true }]) {
-      const [notice] = walletNoticeSpecs({ ...base, discoveryPending: true, ...wait });
-      expect(notice).toMatchObject({
-        id: 'wallet-discovery',
-        variant: 'info',
-        title: 'Looking for your other wallets',
-      });
-      expect(notice?.action).toBeUndefined();
-    }
-  });
-
   it('shows the restore note once, dismissible, only while it is pending', () => {
     const [note] = walletNoticeSpecs({ ...base, restoreNote: 'pending' });
     expect(note).toMatchObject({
@@ -57,10 +41,8 @@ describe('walletNoticeSpecs', () => {
     const ids = walletNoticeSpecs({
       ...base,
       unlisted: 1,
-      discoveryPending: true,
-      offline: true,
       restoreNote: 'pending',
     }).map((spec) => spec.id);
-    expect(ids).toEqual(['wallet-unlisted', 'wallet-discovery', 'wallet-restore']);
+    expect(ids).toEqual(['wallet-unlisted', 'wallet-restore']);
   });
 });

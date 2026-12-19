@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Platform } from 'react-native';
 
 import { bannersFor } from '../alerts/banners';
@@ -13,9 +13,6 @@ import { useEnabledChains, useWallet } from '../wallet/context';
 import type { WalletsState } from '../wallet/useWallets';
 import { walletNoticeSpecs } from '../wallet/walletNotices';
 import { composeHomeBanners, type HomeBannerSpec } from './banners';
-
-/** Discovery is not worth a notice until it has been pending for this long. */
-export const discoveryNoticeAfterMs = 10_000;
 
 export interface HomeBanners {
   banners: readonly HomeBannerSpec[];
@@ -42,33 +39,16 @@ export function useHomeBanners(
   const delayDismissed = useStore(wallet.persona, (data) => data.delayNoteDismissed);
 
   const restoreNote = useStore(wallet.persona, (data) => data.restoreNote);
-  const pending = walletsState.status === 'ready' && walletsState.discoveryPending;
-  const [discoveryWaited, setDiscoveryWaited] = useState(false);
-  useEffect(() => {
-    if (!pending) {
-      setDiscoveryWaited(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setDiscoveryWaited(true);
-    }, discoveryNoticeAfterMs);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [pending]);
   const walletNotices = useMemo(
     () =>
       walletsState.status === 'ready'
         ? walletNoticeSpecs({
             unlisted: walletsState.unlisted,
             limit: walletsState.limit,
-            discoveryPending: walletsState.discoveryPending,
-            discoveryWaited,
-            offline,
             restoreNote,
           })
         : [],
-    [walletsState, discoveryWaited, offline, restoreNote],
+    [walletsState, restoreNote],
   );
 
   const banners = useMemo(() => {

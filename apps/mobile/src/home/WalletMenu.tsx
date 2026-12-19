@@ -24,6 +24,8 @@ export interface WalletMenuProps {
   selection: HomeSelection;
   amountOf: (entry: Wallet | VaultEntry) => AmountView;
   offline: boolean;
+  /** True while the search for the wallets of the recovery phrase has not finished. */
+  discovering: boolean;
   /** True once this persona has seen the one-line explainer. */
   explained: boolean;
   onExplained: () => void;
@@ -41,6 +43,7 @@ export function WalletMenu({
   selection,
   amountOf,
   offline,
+  discovering,
   explained,
   onExplained,
   onPick,
@@ -129,7 +132,13 @@ export function WalletMenu({
         closeLabel={walletCopy.menu.close}
         rows={rows}
         action={{ label: walletCopy.menu.addOrImport, hint: walletCopy.menu.addOrImportHint }}
-        {...(explaining ? { explainer: walletCopy.menu.explainer } : {})}
+        {...(explaining
+          ? { explainer: walletCopy.menu.explainer }
+          : discovering
+            ? {
+                explainer: `${walletCopy.notices.discovery.title}. ${walletCopy.notices.discovery.body}`,
+              }
+            : {})}
         onPick={pick}
         onAction={onAdd}
         onClose={close}

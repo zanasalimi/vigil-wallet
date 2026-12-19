@@ -5,14 +5,14 @@ export interface WalletNoticeInput {
   /** Imported keys the phone holds that the list does not show. */
   unlisted: number;
   limit: number;
-  discoveryPending: boolean;
-  /** Discovery was pending for 10 seconds without finishing. */
-  discoveryWaited: boolean;
-  offline: boolean;
   restoreNote: 'pending' | 'seen' | null;
 }
 
-/** The Home notices about the wallet list itself. The banner stack decides which one shows. */
+/**
+ * The Home notices about the wallet list itself. The banner stack decides which one shows.
+ * A search that is still running is not one of them: a banner that arrives late moves the tiles
+ * under a finger, so that line lives in the wallet menu instead.
+ */
 export function walletNoticeSpecs(input: WalletNoticeInput): HomeBannerSpec[] {
   const specs: HomeBannerSpec[] = [];
   const words = walletCopy.notices;
@@ -23,14 +23,6 @@ export function walletNoticeSpecs(input: WalletNoticeInput): HomeBannerSpec[] {
       title: words.unlisted.title(input.unlisted),
       message: words.unlisted.body(input.unlisted, input.limit),
       action: { label: words.unlisted.action, kind: 'choose-remove' },
-    });
-  }
-  if (input.discoveryPending && (input.discoveryWaited || input.offline)) {
-    specs.push({
-      id: 'wallet-discovery',
-      variant: 'info',
-      title: words.discovery.title,
-      message: words.discovery.body,
     });
   }
   if (input.restoreNote === 'pending') {

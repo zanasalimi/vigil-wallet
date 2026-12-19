@@ -44,6 +44,7 @@ function setup(overrides: Partial<WalletMenuProps> = {}): WalletMenuProps {
     selection: { kind: 'wallet', id: main.id },
     amountOf: amount,
     offline: false,
+    discovering: false,
     explained: true,
     onExplained: jest.fn(),
     onPick: jest.fn(),
@@ -96,6 +97,20 @@ describe('WalletMenu', () => {
     });
     expect(screen.queryByTestId('wallet-menu')).toBeNull();
     jest.useRealTimers();
+  });
+
+  it('says it is still looking for wallets inside the menu, never on Home', async () => {
+    await render(<WalletMenu {...setup({ discovering: true })} />);
+    const words = `${walletCopy.notices.discovery.title}. ${walletCopy.notices.discovery.body}`;
+    expect(screen.queryByText(words)).toBeNull();
+    await open();
+    expect(screen.getByText(words)).toBeOnTheScreen();
+  });
+
+  it('stays quiet about discovery once it has finished', async () => {
+    await render(<WalletMenu {...setup({ discovering: false })} />);
+    await open();
+    expect(screen.queryByText(/Looking for your other wallets/)).toBeNull();
   });
 
   it('opens Add or import', async () => {
