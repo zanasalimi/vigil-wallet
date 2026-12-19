@@ -93,6 +93,14 @@ describe('SettingsScreen groups', () => {
     expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
   });
 
+  it('holds the wallet card in place with a skeleton while the wallet is read', async () => {
+    const services = testServices();
+    jest.spyOn(services.signer, 'accounts').mockReturnValue(new Promise(() => undefined));
+    await mount({}, services);
+    expect(screen.getByTestId('settings-account-loading')).toBeOnTheScreen();
+    expect(screen.queryByTestId('settings-account')).toBeNull();
+  });
+
   it("draws the wallet's identicon on the card and opens its detail from the card, not from Copy", async () => {
     const { onOpenWallet } = await mount();
     const card = await screen.findByTestId('settings-account');

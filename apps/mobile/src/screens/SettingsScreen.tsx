@@ -89,7 +89,22 @@ export function SettingsScreen({
   return (
     <Screen title={settingsCopy.title} heading="large" emptyBar>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
-        {card === null ? null : (
+        {card === null ? (
+          accounts.status === 'loading' ? (
+            // The card keeps its place while the wallet is read, so nothing jumps when it arrives.
+            <SettingsGroup>
+              <View style={styles.account}>
+                <Row
+                  variant="contact"
+                  surface="card"
+                  state="loading"
+                  title=""
+                  testID="settings-account-loading"
+                />
+              </View>
+            </SettingsGroup>
+          ) : null
+        ) : (
           <SettingsGroup>
             <View style={styles.account}>
               <Row
