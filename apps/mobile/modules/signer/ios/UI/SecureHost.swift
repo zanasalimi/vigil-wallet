@@ -81,6 +81,7 @@ final class SecureContainerView: UIView {
     super.layoutSubviews()
     field.layoutIfNeeded()
     contentView.frame = contentView.superview?.bounds ?? bounds
+    NSLog("VIGILDBG layout self=%@ content=%@ secured=%d", String(describing: bounds), String(describing: contentView.frame), isLayerSecured ? 1 : 0)
   }
 
   // The field and its canvas must never end up the touch target, so touches inside this view
