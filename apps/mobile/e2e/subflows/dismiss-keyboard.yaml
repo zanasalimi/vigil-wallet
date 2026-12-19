@@ -3,6 +3,6 @@
 appId: app.vigil.wallet
 ---
 - swipe:
-    start: 50%, 30%
-    end: 50%, 50%
+    start: 5%, 62%
+    end: 5%, 85%
     duration: 300
