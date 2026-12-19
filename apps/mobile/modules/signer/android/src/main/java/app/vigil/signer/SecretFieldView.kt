@@ -293,7 +293,7 @@ internal object ScreenSecurity {
 
   private fun apply(activity: Activity) {
     activity.runOnUiThread {
-      if (capturePolicyBlocks() && (screen || fields > 0)) {
+      if (activity.capturePolicyBlocks() && (screen || fields > 0)) {
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
       } else {
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
