@@ -1,27 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { isAddressEqual } from 'viem';
+import { getAddress, isAddressEqual } from 'viem';
 
 import { chainExposureDeps, readExposure, type ExposureRead } from '../alerts/exposure';
 import { approvalRecordsOf } from '../alerts/records';
 import { nameOf, presentAlert, victimsOf } from '../alerts/present';
+import { atRiskFiat } from '../alerts/atRiskFiat';
+import { revokeFeeText } from '../alerts/revokeFee';
 import { revokeLink } from '../alerts/revokeLink';
 import { headline, orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { openAlerts } from '../alerts/state';
 import { useAlerts } from '../alerts/useAlerts';
-import { ageText } from '../approvals/rows';
+import { ageText, isUnlimited, shortAddress } from '../approvals/rows';
+import { freshnessOf, priceFor } from '../prices/prices';
 import { spenderName } from '../approvals/spenderName';
 import { approvalsController } from '../approvals/useApprovals';
-import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { GuardianMark } from '../components/GuardianMark';
-import { GuardPill } from '../components/GuardPill';
 import { haptic } from '../components/haptics';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
+import { rowDenseHeight, tokenLogoSizeSmall } from '../components/metrics';
 import { MorphText } from '../components/MorphText';
 import { useShake } from '../components/motion';
 import { ProgressLine } from '../components/ProgressLine';
@@ -32,6 +34,7 @@ import { chipOf } from '../wallet/chipOf';
 import { SectionHeader } from '../components/SectionHeader';
 import { Sheet } from '../components/Sheet';
 import { TokenAvatar } from '../components/TokenAvatar';
+import { avatarLogos } from '../tokens/logos';
 import { useSlowOp } from '../components/useSlowOp';
 import { chainById, nativeInfo, supportedChains } from '../chains/chains';
 import { alertsCopy } from '../copy/alerts';
@@ -42,7 +45,7 @@ import { withSystemUi } from '../shell/systemUi';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
-import { useWallet } from '../wallet/context';
+import { useSettings, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { enabledChains, setActiveChain, setMode } from '../wallet/settings';
 import { noticeText } from './ApprovalsView';
@@ -95,6 +98,7 @@ export function AlertDetailScreen({
   onAddFunds,
 }: AlertDetailScreenProps) {
   const wallet = useWallet();
+  const { mode } = useSettings();
   const { data, controller } = useAlerts();
   const approvals = approvalsController(wallet, account);
   const approvalState = useStore(approvals.state, (value) => value);
@@ -169,6 +173,41 @@ export function AlertDetailScreen({
     void approvals.load();
   }, [approvals]);
 
+  const prices = useStore(wallet.prices, (value) => value);
+  const [revokeFee, setRevokeFee] = useState<string | null>(null);
+  const revocable = alert?.role === 'spender' ? alert.state === 'open' : false;
+  useEffect(() => {
+    // Testnet coins have no price, so there is no honest dollar figure to promise there.
+    if (!revocable || chain?.mode !== 'mainnet') {
+      setRevokeFee(null);
+      return;
+    }
+    let live = true;
+    const reader = wallet.access.display(chain, 1)[0];
+    if (reader === undefined) return;
+    void Promise.all([reader.head(), reader.priorityFee()])
+      .then(([head, priorityFee]) => {
+        if (!live || head.baseFeePerGas === null) return;
+        const price =
+          prices === null || freshnessOf(prices.asOfMs, wallet.nowMs()) === 'unavailable'
+            ? undefined
+            : priceFor(prices, chain.id, null);
+        setRevokeFee(
+          revokeFeeText({
+            baseFee: head.baseFeePerGas,
+            priorityFee,
+            priceUsdE18: price?.usdE18 ?? null,
+          }),
+        );
+      })
+      .catch(() => {
+        if (live) setRevokeFee(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [revocable, chain, wallet, prices]);
+
   const revoking = approvalState.revoking.size > 0;
   const phase = useSlowOp({ running: revoking, attempt });
   const networkWords = useElapsed(revoking, networkWordsAfterMs, attempt);
@@ -197,12 +236,20 @@ export function AlertDetailScreen({
   const title = hacked
     ? alertsCopy.detail.hackedTitle(knownName ?? alertsCopy.detail.unnamedApp)
     : view.title;
+  const unlimitedAlert = alert.kind === 'unlimited_approval' && spender;
+  const appName = knownName ?? alertsCopy.detail.unnamedApp;
   const body = hacked
     ? rows[0] === undefined
-      ? alertsCopy.detail.hackedBodyUnknown
-      : alertsCopy.detail.hackedBody(rows[0].symbol)
-    : view.body;
-  const victims = victimsOf(alert);
+      ? alertsCopy.detail.hackedBodyUnknown(appName, revokeFee)
+      : alertsCopy.detail.hackedBody(appName, rows[0].symbol, revokeFee)
+    : unlimitedAlert
+      ? alertsCopy.detail.unlimitedDo(appName)
+      : view.body;
+  const happened = hacked
+    ? alertsCopy.detail.hackedWhat(appName, victimsOf(alert))
+    : unlimitedAlert
+      ? alertsCopy.detail.unlimitedWhat(appName, symbol)
+      : null;
   const critical = alert.level === 'red';
   const open = alert.state === 'open';
   const removed = alert.state === 'resolved';
@@ -264,7 +311,11 @@ export function AlertDetailScreen({
 
   return (
     <Screen title={alertsCopy.detail.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        style={styles.scroll}
+        testID="alert-scroll"
+      >
         {newer === undefined ? null : (
           <Banner
             variant="info"
@@ -277,29 +328,12 @@ export function AlertDetailScreen({
             testID="alert-new"
           />
         )}
-        {open || removed ? (
-          <View style={styles.pill}>
-            <GuardPill
-              tone={removed ? 'safe' : 'danger'}
-              label={
-                removed
-                  ? alertsCopy.pill.clear
-                  : alertsCopy.pill.needsYou(Math.max(1, openAlerts(data).length))
-              }
-              testID="alert-pill"
-            />
-          </View>
-        ) : null}
-        {chip === null ? null : (
-          <View style={styles.wallet}>
-            <AppText variant="footnote" color="secondary">
-              {alertsCopy.detail.yourWallet}
-            </AppText>
-            <WalletChip {...chip} testID="alert-wallet-chip" />
-          </View>
-        )}
         <Animated.View style={[styles.hero, shaker.style]} testID="alert-hero">
-          <GuardianMark size="md" mood={removed ? 'ok' : critical ? 'alarm' : 'warn'} decorative />
+          <GuardianMark
+            size="sheet"
+            mood={removed ? 'ok' : critical ? 'alarm' : 'warn'}
+            decorative
+          />
           <MorphText variant="title-2" style={styles.center} accessibilityRole="header">
             {removed ? alertsCopy.detail.safeTitle : title}
           </MorphText>
@@ -308,7 +342,14 @@ export function AlertDetailScreen({
           </AppText>
         </Animated.View>
 
-        {spender ? <SectionHeader title={alertsCopy.detail.whatHappened} /> : null}
+        {happened === null ? null : (
+          <>
+            <SectionHeader title={alertsCopy.detail.whatHappened} />
+            <AppText variant="body" color="secondary" testID="alert-happened">
+              {happened}
+            </AppText>
+          </>
+        )}
         {spender ? (
           <View style={styles.card} testID="alert-at-risk">
             {rows.length === 0 && !reading ? (
@@ -321,50 +362,76 @@ export function AlertDetailScreen({
                   (candidate) => candidate.record.token.toLowerCase() === row.token.toLowerCase(),
                 );
                 const exposed = item?.exposed ?? null;
+                const logos = avatarLogos(row.chainId, row.token, row.symbol);
+                const known = exposed !== null && row.decimals !== null;
+                const fiat = atRiskFiat({
+                  exposed,
+                  decimals: row.decimals,
+                  chainId: row.chainId,
+                  token: row.token,
+                  prices,
+                  mode,
+                  nowMs: now,
+                });
                 return (
-                  <View key={row.key} style={styles.line}>
-                    <TokenAvatar symbol={row.symbol} />
-                    <View style={styles.grow}>
-                      <AppText variant="callout" weight="600">
-                        {alertsCopy.atRisk}
-                      </AppText>
-                      <AppText variant="footnote" color="secondary">
-                        {row.approvedAtMs === null
-                          ? row.symbol
-                          : `${row.symbol} · ${ageText(row.approvedAtMs, now)}`}
-                      </AppText>
-                    </View>
-                    <AppText variant="callout" weight="600">
-                      {exposed === null || row.decimals === null
-                        ? alertsCopy.atRiskUnknown
-                        : `${formatTokenList(exposed, row.decimals)} ${row.symbol}`}
-                    </AppText>
-                  </View>
+                  <Row
+                    key={row.key}
+                    variant="token"
+                    dense
+                    surface="card"
+                    title={alertsCopy.atRisk}
+                    subtitle={
+                      alertsCopy.detail.given(
+                        isUnlimited(row),
+                        ageText(row.approvedAtMs, now) || null,
+                      ) || row.symbol
+                    }
+                    value={
+                      known
+                        ? `${formatTokenList(exposed, row.decimals ?? 0)} ${row.symbol}`
+                        : alertsCopy.atRiskUnknown
+                    }
+                    {...(fiat === null ? {} : { subValue: fiat })}
+                    leading={
+                      <TokenAvatar
+                        symbol={row.symbol}
+                        size="sm"
+                        surface="card"
+                        {...(logos.logo === undefined ? {} : { logo: logos.logo })}
+                        {...(logos.networkLogo === undefined
+                          ? {}
+                          : { networkLogo: logos.networkLogo })}
+                      />
+                    }
+                    testID={`alert-risk-${row.key}`}
+                  />
                 );
               })
             )}
-            <View style={styles.who}>
-              <AppText variant="callout" weight="600">
-                {alertsCopy.detail.canSpend}
-              </AppText>
-              <AppText variant="footnote" color="secondary">
-                {knownName ?? alertsCopy.detail.unnamedApp}
-              </AppText>
-              <AddressText address={alert.address} testID="alert-spender-address" />
-            </View>
-            {victims === null ? null : (
-              <AppText variant="footnote" color="secondary" testID="alert-victims">
-                {alertsCopy.fromWallets(victims)}
-              </AppText>
+            <Row
+              variant="token"
+              dense
+              surface="card"
+              title={alertsCopy.detail.canSpend}
+              subtitle={alertsCopy.detail.spender(appName, shortAddress(getAddress(alert.address)))}
+              leading={<DetailPlate icon="approvals" />}
+              testID="alert-spender"
+            />
+            {chip === null ? null : (
+              <View style={styles.walletRow} testID="alert-wallet">
+                <DetailPlate icon="wallet" />
+                <AppText variant="callout" weight="600" style={styles.grow}>
+                  {alertsCopy.detail.yourWallet}
+                </AppText>
+                <WalletChip {...chip} testID="alert-wallet-chip" />
+              </View>
             )}
           </View>
         ) : null}
 
         <SectionHeader title={alertsCopy.detail.whatToDo} />
         <AppText variant="body" color="secondary">
-          {removed
-            ? alertsCopy.detail.removedBody(knownName ?? alertsCopy.detail.unnamedApp, symbol)
-            : body}
+          {removed ? alertsCopy.detail.removedBody(appName, symbol) : body}
         </AppText>
 
         {removed ? (
@@ -441,6 +508,77 @@ export function AlertDetailScreen({
           testID="alert-progress"
         />
 
+        <View style={styles.actions}>
+          {showRevoke ? (
+            enabled ? (
+              <Button
+                label={label}
+                variant={critical ? 'destructive' : 'secondary'}
+                width="full"
+                state={revoking ? 'loading' : offlineNotice || noGas ? 'disabled' : 'default'}
+                icon={
+                  <Icon
+                    name="revoke"
+                    size={theme.size['icon-md']}
+                    color={theme.color.action['on-destructive']}
+                  />
+                }
+                onPress={() => {
+                  void revoke();
+                }}
+                testID="alert-revoke"
+              />
+            ) : (
+              <Button
+                label={alertsCopy.switchNetwork(chainById(alert.chainId).name)}
+                variant="secondary"
+                width="full"
+                onPress={() => {
+                  const target = chainById(alert.chainId);
+                  wallet.settings.set((value) =>
+                    setActiveChain(setMode(value, target.mode), target.id),
+                  );
+                }}
+                testID="alert-switch-network"
+              />
+            )
+          ) : null}
+          {open && alert.kind === 'vault_withdrawal_queued' ? (
+            <Button
+              label={alertsCopy.vault.cancelGuardian}
+              width="full"
+              onPress={() => {
+                setGuardianSheet(true);
+              }}
+              testID="alert-cancel-guardian"
+            />
+          ) : null}
+          {open && !showRevoke ? (
+            <Button
+              label={alertsCopy.detail.markSeen}
+              variant="secondary"
+              width="full"
+              state={revoking ? 'disabled' : 'default'}
+              onPress={() => {
+                void handle();
+              }}
+              testID="alert-handle"
+            />
+          ) : null}
+          {open && alert.level === 'caution' && alert.role !== 'vault' ? (
+            <Button
+              label={alertsCopy.expected}
+              variant="ghost"
+              width="full"
+              onPress={() => {
+                controller.markExpected(alert.key);
+                onBack();
+              }}
+              testID="alert-expected"
+            />
+          ) : null}
+        </View>
+
         <Row
           variant="setting"
           title={alertsCopy.detail.details}
@@ -472,77 +610,6 @@ export function AlertDetailScreen({
           </View>
         ) : null}
       </ScrollView>
-
-      <View style={styles.actions}>
-        {showRevoke ? (
-          enabled ? (
-            <Button
-              label={label}
-              variant={critical ? 'destructive' : 'secondary'}
-              width="full"
-              state={revoking ? 'loading' : offlineNotice || noGas ? 'disabled' : 'default'}
-              icon={
-                <Icon
-                  name="revoke"
-                  size={theme.size['icon-md']}
-                  color={theme.color.action['on-destructive']}
-                />
-              }
-              onPress={() => {
-                void revoke();
-              }}
-              testID="alert-revoke"
-            />
-          ) : (
-            <Button
-              label={alertsCopy.switchNetwork(chainById(alert.chainId).name)}
-              variant="secondary"
-              width="full"
-              onPress={() => {
-                const target = chainById(alert.chainId);
-                wallet.settings.set((value) =>
-                  setActiveChain(setMode(value, target.mode), target.id),
-                );
-              }}
-              testID="alert-switch-network"
-            />
-          )
-        ) : null}
-        {open && alert.kind === 'vault_withdrawal_queued' ? (
-          <Button
-            label={alertsCopy.vault.cancelGuardian}
-            width="full"
-            onPress={() => {
-              setGuardianSheet(true);
-            }}
-            testID="alert-cancel-guardian"
-          />
-        ) : null}
-        {open ? (
-          <Button
-            label={alertsCopy.detail.markSeen}
-            variant={showRevoke ? 'ghost' : 'secondary'}
-            width="full"
-            state={revoking ? 'disabled' : 'default'}
-            onPress={() => {
-              void handle();
-            }}
-            testID="alert-handle"
-          />
-        ) : null}
-        {open && alert.level === 'caution' && alert.role !== 'vault' ? (
-          <Button
-            label={alertsCopy.expected}
-            variant="ghost"
-            width="full"
-            onPress={() => {
-              controller.markExpected(alert.key);
-              onBack();
-            }}
-            testID="alert-expected"
-          />
-        ) : null}
-      </View>
 
       <Sheet
         visible={guardianSheet}
@@ -600,14 +667,25 @@ export function AlertDetailScreen({
   );
 }
 
+/** The round icon beside a fact in the card, sized like the token logo above it. */
+function DetailPlate({ icon }: { icon: IconName }) {
+  return (
+    <View
+      style={styles.plate}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Icon name={icon} size={theme.size['icon-sm']} color={theme.color.text.primary} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  wallet: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
     paddingBottom: theme.space['6'],
     gap: theme.space['4'],
   },
-  pill: { alignItems: 'center' },
   hero: { alignItems: 'center', gap: theme.space['3'], paddingTop: theme.space['2'] },
   center: { textAlign: 'center' },
   card: {
@@ -616,15 +694,24 @@ const styles = StyleSheet.create({
     padding: theme.space['4'],
     gap: theme.space['3'],
   },
-  line: { flexDirection: 'row', alignItems: 'center', gap: theme.space['3'] },
   grow: { flex: 1 },
-  who: { gap: theme.space['1'] },
   result: { gap: theme.space['2'], alignItems: 'flex-start' },
   technical: { gap: theme.space['1'] },
   error: { color: theme.color.status.danger },
-  actions: {
-    paddingHorizontal: theme.space['screen-gutter'],
-    paddingBottom: theme.space['4'],
-    gap: theme.space['2'],
+  actions: { gap: theme.space['2'] },
+  scroll: { flex: 1 },
+  walletRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    minHeight: rowDenseHeight,
+  },
+  plate: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-2'],
+    borderRadius: theme.radius.full,
+    height: tokenLogoSizeSmall,
+    justifyContent: 'center',
+    width: tokenLogoSizeSmall,
   },
 });

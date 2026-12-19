@@ -1,8 +1,8 @@
-import { memo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
-import { Button } from '../components/Button';
+import { Chip } from '../components/Chip';
 import { EmptyState } from '../components/EmptyState';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
@@ -14,8 +14,8 @@ import type { BadgeVariant } from '../components/Badge';
 import { componentCopy } from '../copy/components';
 import { activityCopy } from '../copy/activity';
 import type { Activity } from '../history/useActivity';
-import type { HistoryEntry } from '../history/build';
-import { entrySubtitle, entryTitle, pendingSeconds } from '../history/rows';
+import { filterEntries, type HistoryEntry, type HistoryFilter } from '../history/build';
+import { entrySubtitle, entryTitle, flattenActivity, pendingSeconds } from '../history/rows';
 import { chainById, nativeInfo } from '../chains/chains';
 import { formatTokenDetail, formatTokenList, minus } from '../money/amount';
 import type { ApprovalEvent } from '../store/persona';
@@ -35,6 +35,8 @@ export interface ActivityListProps {
   offline?: boolean;
   /** The dollar value shown under a row's amount, when there is a price to trust. */
   fiatOf?: (entry: HistoryEntry) => string | null;
+  /** The fee of a settled transaction in dollars, for the line under an approval's token. */
+  feeFiatOf?: (entry: HistoryEntry) => string | null;
 }
 
 export const statusText: Readonly<Record<HistoryEntry['status'], string>> = {
@@ -73,6 +75,8 @@ export interface ActivityRowProps {
   /** The clock the row's day is named against. */
   nowMs: number;
   fiat?: string | null;
+  /** The fee in dollars. Without a price the fee is shown in the network's coin. */
+  feeFiat?: string | null;
   onOpen: (entry: HistoryEntry) => void;
   /** With an account, a pending transfer that can still be replaced shows Speed up and Cancel in place. */
   account?: WalletAccount;
@@ -113,6 +117,7 @@ export const ActivityRow = memo(function ActivityRow({
   offline,
   nowMs,
   fiat = null,
+  feeFiat = null,
   onOpen,
   account,
   onReplaced,
@@ -153,7 +158,7 @@ export const ActivityRow = memo(function ActivityRow({
                 value: entry.symbol,
                 ...(entry.feePaid === null
                   ? {}
-                  : { subValue: activityCopy.feeLine(feeText(entry)) }),
+                  : { subValue: activityCopy.feeLine(feeFiat ?? feeText(entry)) }),
               }
             : {
                 value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
@@ -236,9 +241,40 @@ export function ActivityPartial({ networks }: { networks: readonly string[] }) {
   );
 }
 
+export const activityFilters: readonly HistoryFilter[] = ['all', 'sent', 'received', 'approvals'];
+
+/** The kit's All, Sent, Received and Approvals chips, shared by Home and the Activity screen. */
+export function ActivityFilters({
+  value,
+  onChange,
+}: {
+  value: HistoryFilter;
+  onChange: (next: HistoryFilter) => void;
+}) {
+  return (
+    <View
+      style={styles.filters}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={activityCopy.filterLabel}
+    >
+      {activityFilters.map((key) => (
+        <Chip
+          key={key}
+          label={activityCopy.filters[key]}
+          selected={value === key}
+          onPress={() => {
+            onChange(key);
+          }}
+          testID={`history-filter-${key}`}
+        />
+      ))}
+    </View>
+  );
+}
+
 /**
- * The newest-first list on Home. It has no day headings, as in the kit, so each row names its day.
- * The Activity screen groups the same rows by day and virtualises them.
+ * The newest-first list on Home: the filter chips, then the rows under their day. Older
+ * transactions are on the Activity screen, which reads further back.
  */
 export function ActivityList({
   activity,
@@ -248,38 +284,39 @@ export function ActivityList({
   account,
   offline = false,
   fiatOf,
+  feeFiatOf,
 }: ActivityListProps) {
+  const [filter, setFilter] = useState<HistoryFilter>('all');
+  const items = useMemo(
+    () => flattenActivity(filterEntries(activity.entries, filter), nowMs, activity.isReplaceable),
+    [activity.entries, activity.isReplaceable, filter, nowMs],
+  );
   if (activity.status === 'loading') return <ActivityLoading onRetry={onRetry} />;
   if (activity.status === 'error' && !offline) return <ActivityError onRetry={onRetry} />;
   if (activity.entries.length === 0) return <ActivityEmpty />;
   return (
     <View>
       <ActivityPartial networks={activity.failedChains} />
-      {activity.entries.map((entry) => (
-        <ActivityRow
-          key={entry.id}
-          entry={entry}
-          pendingSeconds={pendingSeconds(entry, nowMs)}
-          replaceable={entry.status === 'pending' && activity.isReplaceable(entry.hash)}
-          offline={offline}
-          nowMs={nowMs}
-          fiat={fiatOf?.(entry) ?? null}
-          onOpen={onOpen}
-          {...(account === undefined ? {} : { account, onReplaced: onRetry })}
-        />
-      ))}
-      {activity.canLoadOlder ? (
-        <View style={styles.older}>
-          <Button
-            variant="secondary"
-            size="md"
-            label={activityCopy.loadOlder}
-            onPress={() => {
-              void activity.loadOlder();
-            }}
+      <ActivityFilters value={filter} onChange={setFilter} />
+      {items.length === 0 ? <ActivityEmpty /> : null}
+      {items.map((item) =>
+        item.kind === 'header' ? (
+          <ActivityHeader key={item.key} label={item.label} />
+        ) : (
+          <ActivityRow
+            key={item.key}
+            entry={item.entry}
+            pendingSeconds={pendingSeconds(item.entry, nowMs)}
+            replaceable={item.replaceable}
+            offline={offline}
+            nowMs={nowMs}
+            fiat={fiatOf?.(item.entry) ?? null}
+            feeFiat={feeFiatOf?.(item.entry) ?? null}
+            onOpen={onOpen}
+            {...(account === undefined ? {} : { account, onReplaced: onRetry })}
           />
-        </View>
-      ) : null}
+        ),
+      )}
     </View>
   );
 }
@@ -287,5 +324,10 @@ export function ActivityList({
 const styles = StyleSheet.create({
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
   partial: { paddingVertical: theme.space['2'] },
-  older: { paddingVertical: theme.space['4'] },
+  filters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.space['2'],
+    paddingBottom: theme.space['2'],
+  },
 });

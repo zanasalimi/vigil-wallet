@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 
 import {
+  formatFeeFiat,
   formatFiat,
   formatPercent,
   formatFeeCeiling,
@@ -237,5 +238,26 @@ describe('formatPercent without a base price', () => {
 describe('parseUnits decimals guard', () => {
   it.each([-1, 1.5, 78, Number.NaN])('rejects the unreadable decimals %s', (decimals) => {
     expect(parseUnits('1', decimals)).toEqual({ ok: false, reason: 'invalid' });
+  });
+});
+
+describe('formatFeeFiat', () => {
+  const e18 = 10n ** 18n;
+
+  it('keeps cents from a cent up', () => {
+    expect(formatFeeFiat(e18 / 100n)).toBe('$0.01');
+    expect(formatFeeFiat(12n * e18 + e18 / 2n)).toBe('$12.50');
+  });
+
+  it('shows thousandths below a cent, rounded half up', () => {
+    expect(formatFeeFiat(3n * (e18 / 1000n))).toBe('$0.003');
+    expect(formatFeeFiat(3n * (e18 / 1000n) + e18 / 2000n)).toBe('$0.004');
+    expect(formatFeeFiat(9n * (e18 / 1000n))).toBe('$0.009');
+    expect(formatFeeFiat(e18 / 100n - 1n)).toBe('$0.01');
+  });
+
+  it('marks a fee too small to show and says zero for zero', () => {
+    expect(formatFeeFiat(e18 / 10_000n)).toBe('< $0.001');
+    expect(formatFeeFiat(0n)).toBe('$0.00');
   });
 });

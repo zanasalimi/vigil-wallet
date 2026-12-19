@@ -90,10 +90,26 @@ describe('Home Activity', () => {
     expect(screen.getByText(/^Pending \d+ (s|min)/)).toBeOnTheScreen();
   });
 
-  it('has no day headings, so a settled row names its own day', async () => {
+  it('groups rows under their day and still names the day in each row', async () => {
     await showActivity('confirmed');
-    expect(screen.queryByText('Today')).toBeNull();
+    expect(screen.getByText('Today')).toBeOnTheScreen();
     expect(screen.getByText(/^Today, \d\d:\d\d$/)).toBeOnTheScreen();
+  });
+
+  it('has the All, Sent, Received and Approvals chips, and filters by them', async () => {
+    await showActivity('confirmed');
+    for (const key of ['all', 'sent', 'received', 'approvals']) {
+      expect(screen.getByTestId(`history-filter-${key}`)).toBeOnTheScreen();
+    }
+    await fireEvent.press(screen.getByTestId('history-filter-received'));
+    expect(screen.queryByTestId(`activity-${hash}:local`)).toBeNull();
+    await fireEvent.press(screen.getByTestId('history-filter-sent'));
+    expect(screen.getByTestId(`activity-${hash}:local`)).toBeOnTheScreen();
+  });
+
+  it('leaves older transactions to the Activity screen', async () => {
+    await showActivity('confirmed');
+    expect(screen.queryByText('Load older')).toBeNull();
   });
 
   it('offers Speed up and Cancel on a pending send and rests them offline', async () => {

@@ -121,6 +121,19 @@ export function formatFiat(usdE18: bigint): string {
   return withSign(negative, dollarsAndCents(cents));
 }
 
+/**
+ * A fee in dollars. Fees run well under a cent, so from there down it shows thousandths
+ * ("$0.003") instead of the "< $0.01" that would hide the difference between fees.
+ */
+export function formatFeeFiat(usdE18: bigint): string {
+  const { negative, magnitude } = magnitudeOf(usdE18);
+  if (magnitude >= centUnit) return formatFiat(usdE18);
+  const thousandths = roundHalfUp(magnitude, e18 / 1000n);
+  if (thousandths >= 10n) return withSign(negative, '$0.01');
+  if (thousandths === 0n) return magnitude === 0n ? '$0.00' : '< $0.001';
+  return withSign(negative, `$0.${thousandths.toString().padStart(3, '0')}`);
+}
+
 /** A unit price: two decimals from one dollar up, four significant digits below. */
 export function formatPrice(usdE18: bigint): string {
   if (usdE18 >= e18) return dollarsAndCents(roundHalfUp(usdE18, centUnit));

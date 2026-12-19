@@ -25,6 +25,10 @@ export const alertsCopy = {
     body: (amount: string, symbol: string) =>
       `It can move your ${amount} ${symbol}. Tap to see what to do.`,
     bodyUnknown: 'It can move your tokens. Tap to see what to do.',
+    // On the list the card carries the Revoke button, so it says what that button does.
+    bodyRevoke: (amount: string, symbol: string) =>
+      `It can move your ${amount} ${symbol}. Revoke its approval now.`,
+    bodyRevokeUnknown: 'It can move your tokens. Revoke its approval now.',
   },
   caution: {
     upgradedTitle: (name: string) => `${name} changed its code`,
@@ -77,8 +81,25 @@ export const alertsCopy = {
     yourWallet: 'Your wallet',
     unnamedApp: 'An app',
     hackedTitle: (name: string) => `${name} was hacked`,
-    hackedBody: (symbol: string) => `You let it spend ${symbol}. Revoking stops it right now.`,
-    hackedBodyUnknown: 'You let it spend your tokens. Revoking stops it right now.',
+    hackedBody: (name: string, symbol: string, fee: string | null) =>
+      `Revoke the approval. ${name} then can't touch your ${symbol}. One tap${fee === null ? '' : `, ${fee}`}.`,
+    hackedBodyUnknown: (name: string, fee: string | null) =>
+      `Revoke the approval. ${name} then can't touch your tokens. One tap${fee === null ? '' : `, ${fee}`}.`,
+    // The count comes from the feed and is used only as a number.
+    hackedWhat: (name: string, victims: number | null) =>
+      `${name}'s contract was taken over. It's pulling tokens from every wallet that approved it${victims === null ? '' : `: ${String(victims)} so far`}.`,
+    unlimitedWhat: (name: string, symbol: string) =>
+      `You let ${name} spend all of your ${symbol}, not just what one trade needed. Nothing is wrong yet; it just leaves more open than it has to.`,
+    unlimitedDo: (name: string) =>
+      `Limit it to what you plan to use, or revoke it if you're done with ${name}.`,
+    given: (unlimited: boolean, age: string | null) =>
+      [
+        unlimited ? 'Unlimited' : null,
+        age === null ? null : `given ${age}${age === 'today' ? '' : ' ago'}`,
+      ]
+        .filter((part) => part !== null)
+        .join(' · '),
+    spender: (name: string, address: string) => `${name} · ${address}`,
     whatHappened: 'What happened',
     canSpend: 'Can spend it',
     revokeAccess: 'Revoke now',
@@ -163,7 +184,6 @@ export const alertsCopy = {
     received: (amount: string) => `Received ${amount}`,
   },
   newAlert: { message: 'New alert.', view: 'View' },
-  updated: (when: string) => `Updated ${when}`,
   revokeFailed: (name: string, symbol: string) =>
     `The revoke didn't go through. ${name} can still move your ${symbol}. Try again.`,
   missed: {

@@ -3,6 +3,7 @@ import type { ApprovalEvent, SentRecord } from '../store/persona';
 import type { HistoryEntry } from './build';
 import {
   counterpartyLabel,
+  entryFeeFiat,
   entryFiat,
   entrySubtitle,
   entryTitle,
@@ -135,5 +136,27 @@ describe('entryFiat', () => {
   it('shows nothing once the prices are too old to trust', () => {
     const stale = { ...prices, asOfMs: now - 25 * 3_600_000 };
     expect(entryFiat(entry(), stale, 'mainnet', now)).toBeNull();
+  });
+});
+
+describe('entryFeeFiat', () => {
+  const prices: PriceSnapshot = {
+    asOfMs: now,
+    entries: [{ chainId: 11155111, token: null, usdE18: 3_000n * 10n ** 18n, usd24hAgoE18: null }],
+  };
+  // 1e9 gwei-wei x 1000 = 1e12 wei = 0.000001 ETH = $0.003 at $3,000.
+  const paid = entry({ feePaid: 10n ** 12n });
+
+  it('prices the fee in dollars, in thousandths when it is under a cent', () => {
+    expect(entryFeeFiat(paid, prices, 'mainnet', now)).toBe('$0.003');
+  });
+
+  it('shows nothing on testnets, without a price, without a fee or on old prices', () => {
+    expect(entryFeeFiat(paid, prices, 'testnet', now)).toBeNull();
+    expect(entryFeeFiat(paid, null, 'mainnet', now)).toBeNull();
+    expect(entryFeeFiat(entry({ feePaid: null }), prices, 'mainnet', now)).toBeNull();
+    expect(entryFeeFiat(entry({ chainId: 1, feePaid: 5n }), prices, 'mainnet', now)).toBeNull();
+    const stale = { ...prices, asOfMs: now - 25 * 3_600_000 };
+    expect(entryFeeFiat(paid, stale, 'mainnet', now)).toBeNull();
   });
 });

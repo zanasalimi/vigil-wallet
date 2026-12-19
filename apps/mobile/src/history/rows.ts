@@ -1,6 +1,6 @@
 import { activityCopy } from '../copy/activity';
 import type { NetworkMode } from '../chains/chains';
-import { fiatValueE18, formatFiat } from '../money/amount';
+import { fiatValueE18, formatFeeFiat, formatFiat } from '../money/amount';
 import { freshnessOf, priceFor, type PriceSnapshot } from '../prices/prices';
 import { dayLabel, formatClock, groupByDay } from '../time/time';
 import { isApproval, type HistoryEntry } from './build';
@@ -75,4 +75,17 @@ export function entryFiat(
   return price === undefined
     ? null
     : formatFiat(fiatValueE18(entry.amount, entry.decimals, price.usdE18));
+}
+
+/** What the network fee of a settled transaction cost in dollars, or null where there is no price to trust. */
+export function entryFeeFiat(
+  entry: HistoryEntry,
+  prices: PriceSnapshot | null,
+  mode: NetworkMode,
+  nowMs: number,
+): string | null {
+  if (mode !== 'mainnet' || prices === null || entry.feePaid === null) return null;
+  if (freshnessOf(prices.asOfMs, nowMs) === 'unavailable') return null;
+  const price = priceFor(prices, entry.chainId, null);
+  return price === undefined ? null : formatFeeFiat(fiatValueE18(entry.feePaid, 18, price.usdE18));
 }

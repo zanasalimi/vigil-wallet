@@ -21,7 +21,7 @@ import { copy } from '../copy/copy';
 import { homeCopy } from '../copy/home';
 import { walletCopy } from '../copy/wallets';
 import { useActivity } from '../history/useActivity';
-import { useEntryFiat } from '../history/useEntryFiat';
+import { useEntryFeeFiat, useEntryFiat } from '../history/useEntryFiat';
 import type { HistoryEntry } from '../history/build';
 import { WalletMenu } from '../home/WalletMenu';
 import { HomeBanners } from '../home/HomeBanners';
@@ -746,6 +746,7 @@ function HomeActivity({
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const fiatOf = useEntryFiat();
+  const feeFiatOf = useEntryFeeFiat();
   const offline = useStore(wallet.connectivity, (value) => value.offline);
   return (
     <>
@@ -759,6 +760,7 @@ function HomeActivity({
         account={account}
         offline={offline}
         fiatOf={fiatOf}
+        feeFiatOf={feeFiatOf}
       />
     </>
   );

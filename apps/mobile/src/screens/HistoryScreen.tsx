@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
 import { Button } from '../components/Button';
-import { Chip } from '../components/Chip';
 import { IconButton } from '../components/IconButton';
 import { TextField } from '../components/TextField';
 import { Row } from '../components/Row';
@@ -16,7 +15,7 @@ import {
 } from '../history/build';
 import { flattenActivity, pendingSeconds, type ActivityItem } from '../history/rows';
 import { useActivity } from '../history/useActivity';
-import { useEntryFiat } from '../history/useEntryFiat';
+import { useEntryFeeFiat, useEntryFiat } from '../history/useEntryFiat';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
@@ -27,6 +26,7 @@ import { WalletChip } from '../components/WalletChip';
 import type { WalletAccount } from '../wallet/services';
 import {
   ActivityEmpty,
+  ActivityFilters,
   ActivityError,
   ActivityHeader,
   ActivityLoading,
@@ -43,8 +43,6 @@ export interface HistoryScreenProps {
   walletShown?: Wallet | null;
   onBack: () => void;
 }
-
-const filters: readonly HistoryFilter[] = ['all', 'sent', 'received', 'approvals'];
 
 export function HistoryScreen({ account, walletShown = null, onBack }: HistoryScreenProps) {
   const [searching, setSearching] = useState(false);
@@ -119,6 +117,7 @@ function ActivityFeed({ account, walletShown, searching, query, onQuery }: Activ
   );
 
   const fiatOf = useEntryFiat();
+  const feeFiatOf = useEntryFeeFiat();
   const open = useCallback((entry: HistoryEntry) => {
     setSelected(entry);
   }, []);
@@ -141,12 +140,13 @@ function ActivityFeed({ account, walletShown, searching, query, onQuery }: Activ
           replaceable={item.replaceable}
           offline={offline}
           fiat={fiatOf(item.entry)}
+          feeFiat={feeFiatOf(item.entry)}
           onOpen={open}
           account={account}
           onReplaced={retry}
         />
       ),
-    [account, fiatOf, now, offline, open, retry],
+    [account, feeFiatOf, fiatOf, now, offline, open, retry],
   );
 
   // A list that failed to load is still the list on the phone when the cause is no connection.
@@ -184,23 +184,7 @@ function ActivityFeed({ account, walletShown, searching, query, onQuery }: Activ
             : activityCopy.updated(formatUpdated(lastReadMs, now))}
         </AppText>
       ) : null}
-      <View
-        style={styles.filters}
-        accessibilityRole="radiogroup"
-        accessibilityLabel={activityCopy.filterLabel}
-      >
-        {filters.map((key) => (
-          <Chip
-            key={key}
-            label={activityCopy.filters[key]}
-            selected={filter === key}
-            onPress={() => {
-              setFilter(key);
-            }}
-            testID={`history-filter-${key}`}
-          />
-        ))}
-      </View>
+      <ActivityFilters value={filter} onChange={setFilter} />
       <ActivityPartial networks={activity.failedChains} />
     </View>
   );
@@ -274,6 +258,5 @@ function ActivityFeed({ account, walletShown, searching, query, onQuery }: Activ
 
 const styles = StyleSheet.create({
   header: { gap: theme.space['3'], paddingBottom: theme.space['2'] },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
   footer: { paddingVertical: theme.space['4'] },
 });

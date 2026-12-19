@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { Wallet } from '../../modules/signer';
 import { walletIdOf } from '../../test/fakes/wallets';
 import { Linking } from 'react-native';
@@ -79,7 +79,7 @@ function setup(overrides: Partial<AlertDraft> = {}) {
         chainId,
         name: 'Sepolia',
         status: 'ready',
-        rows: [approvalRow],
+        rows: [{ ...approvalRow, chainId: alert.chainId }],
         cached: false,
         riskComplete: true,
         updatedAtMs: 1,
@@ -112,15 +112,66 @@ async function show(services: WalletServices, key: string, walletShown: Wallet |
 }
 
 describe('AlertDetailScreen, hack alert', () => {
-  it('shows the title, the victim count from the feed and an At risk row', async () => {
+  it('says what happened from the alert, with the victim count from the feed', async () => {
     const { services, alert } = setup();
     await show(services, alert.key);
     expect(screen.getByText(alertsCopy.detail.hackedTitle('An app'))).toBeOnTheScreen();
-    expect(screen.getByText(alertsCopy.detail.hackedBody('USDC'))).toBeOnTheScreen();
     expect(screen.getByText(alertsCopy.detail.whatHappened)).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-happened')).toHaveTextContent(
+      "An app's contract was taken over. It's pulling tokens from every wallet that approved it: 31 so far.",
+    );
     expect(screen.getByText(alertsCopy.detail.whatToDo)).toBeOnTheScreen();
-    expect(screen.getByTestId('alert-victims')).toHaveTextContent(alertsCopy.fromWallets(31));
+    expect(
+      screen.getByText(alertsCopy.detail.hackedBody('An app', 'USDC', null)),
+    ).toBeOnTheScreen();
+  });
+
+  it('drops the count from the sentence when the feed gives none', async () => {
+    const { services, alert } = setup({ facts: {} });
+    await show(services, alert.key);
+    expect(screen.getByTestId('alert-happened')).toHaveTextContent(/approved it\.$/);
+  });
+
+  it('lists what is at risk, who can spend it and the wallet in one card', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
     expect(screen.getByTestId('alert-at-risk')).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.atRisk)).toBeOnTheScreen();
+    expect(screen.getByText(alertsCopy.detail.canSpend)).toBeOnTheScreen();
+    expect(screen.getByTestId('alert-spender')).toHaveTextContent(/An app · 0x5290…9EE7/);
+    expect(screen.getByText('Unlimited')).toBeOnTheScreen();
+    expect(screen.queryByTestId('alert-victims')).toBeNull();
+  });
+
+  // A token that is not on the bundled list keeps its monogram: a logo would be a claim.
+  it('puts the network badge on the token logo', async () => {
+    const { services, alert } = setup({ chainId: 8453, key: 'contract_hacked|8453|x|' });
+    await show(services, alert.key);
+    expect(
+      screen.getByTestId('token-avatar-network', { includeHiddenElements: true }),
+    ).toBeTruthy();
+  });
+
+  it('has no status pill or wallet row above the hero', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    expect(screen.queryByTestId('alert-pill')).toBeNull();
+    expect(screen.queryByTestId('alert-wallet')).toBeNull();
+  });
+
+  it('offers no Mark as seen beside Revoke, since revoking settles the alert', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    expect(screen.getByTestId('alert-revoke')).toBeOnTheScreen();
+    expect(screen.queryByTestId('alert-handle')).toBeNull();
+  });
+
+  it('keeps Revoke above the Details row, not pinned over it', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    const scroll = within(screen.getByTestId('alert-scroll'));
+    expect(scroll.getByTestId('alert-revoke')).toBeOnTheScreen();
+    expect(scroll.getByTestId('alert-details')).toBeOnTheScreen();
   });
 
   it('names the wallet and offers Revoke only when that wallet can sign', async () => {
@@ -199,14 +250,14 @@ describe('AlertDetailScreen, hack alert', () => {
     expect(screen.getByTestId('alert-notice')).toHaveTextContent(/is busy/);
   });
 
-  it('says the alert needs you in a pill while it is open', async () => {
-    const { services, alert } = setup();
-    await show(services, alert.key);
-    expect(screen.getByTestId('alert-pill')).toHaveTextContent(alertsCopy.pill.needsYou(1));
-  });
-
   it('marks the alert handled and goes back when nothing is exposed', async () => {
-    const { services, alert } = setup();
+    const { services, alert } = setup({
+      key: 'vault_config_changed|x',
+      kind: 'vault_config_changed',
+      role: 'vault',
+      level: 'caution',
+      facts: {},
+    });
     const { onBack } = await show(services, alert.key);
     await fireEvent.press(screen.getByTestId('alert-handle'));
     // No readable account has an approval record, so there is nothing to warn about.
@@ -272,14 +323,13 @@ describe('AlertDetailScreen, revoke states', () => {
     jest.useRealTimers();
   });
 
-  it('shows the app as "An app" with its full address in groups of four, never a name from the feed', async () => {
+  it('shows the app as "An app" with a short address, and the full address under Details', async () => {
     const { services, alert } = setup();
     await show(services, alert.key);
     expect(screen.getByText(alertsCopy.detail.canSpend)).toBeOnTheScreen();
-    expect(screen.getByText(alertsCopy.detail.unnamedApp)).toBeOnTheScreen();
-    expect(screen.getByTestId('alert-spender-address').props['accessibilityLabel']).toBe(
-      'Address 5290 8400 0985 2788 6E0F 7030 0698 57D2 E416 9EE7',
-    );
+    expect(screen.getByTestId('alert-spender')).toHaveTextContent(/An app · 0x5290…9EE7/);
+    await fireEvent.press(screen.getByTestId('alert-details'));
+    expect(screen.getByText(alert.address)).toBeOnTheScreen();
   });
 
   it('works: the button reads Revoking... and the primary action cannot be pressed twice', async () => {
@@ -380,7 +430,6 @@ describe('AlertDetailScreen, revoke states', () => {
     await show(services, alert.key);
     expect(screen.getByText(alertsCopy.detail.removed)).toBeOnTheScreen();
     expect(screen.getByText(alertsCopy.detail.safeTitle)).toBeOnTheScreen();
-    expect(screen.getByTestId('alert-pill')).toHaveTextContent(alertsCopy.pill.clear);
     expect(screen.queryByTestId('alert-revoke')).toBeNull();
     await fireEvent.press(screen.getByTestId('alert-tx-link'));
     expect(open).toHaveBeenCalledWith('https://sepolia.etherscan.io/tx/0xabc');
