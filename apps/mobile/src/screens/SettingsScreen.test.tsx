@@ -58,7 +58,7 @@ const handlers = (): SettingsScreenProps => ({
 const stable = (node: unknown) =>
   JSON.stringify(node)
     .replace(/"handlerTags":\[\d+\]/g, '"handlerTags":[]')
-    .replace(/_r_\d+_/g, '_r_');
+    .replace(/_r_[0-9a-z]*_/g, '_r_');
 
 function tree(props: SettingsScreenProps, services: ReturnType<typeof testServices>) {
   return (
