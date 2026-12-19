@@ -50,14 +50,15 @@ export function sideInset(insets: Insets): number {
 
 /**
  * Where a page starts, from the top of the window. The kit starts every page under a status bar of
- * its own height, which is taller than many real ones, so the page never starts above that; a taller
- * system inset (a notch, a Dynamic Island) wins. A short window keeps only the system inset.
+ * its own height, which is taller than many real ones, so the page never starts above that. On iOS
+ * the kit's bar is the start even under a Dynamic Island: its inset (59 and up) sits below the island
+ * and the clock, which end near 48, so following it only pushes every title lower than the kit. On
+ * Android a taller inset (a tall punch hole) wins. A short window keeps only the system inset.
  */
 export function pageTop(topInset: number, compactHeight: boolean): number {
   if (compactHeight) return topInset;
-  const kitBar =
-    Platform.OS === 'android' ? theme.size['status-bar-android'] : theme.size['status-bar-ios'];
-  return Math.max(topInset, kitBar);
+  if (Platform.OS !== 'android') return theme.size['status-bar-ios'];
+  return Math.max(topInset, theme.size['status-bar-android']);
 }
 
 /** Room below a pinned footer's button: the system inset, never less than the clearance (the gutter by default). */

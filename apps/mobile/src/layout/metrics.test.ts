@@ -82,9 +82,13 @@ describe('pageTop', () => {
     expect(pageTop(20, false)).toBe(54);
   });
 
-  it('follows a taller system inset such as a Dynamic Island or a tall punch hole', () => {
+  it('starts at the kit bar on iPhones with a Dynamic Island, whose inset is taller than the bar', () => {
     Platform.OS = 'ios';
-    expect(pageTop(59, false)).toBe(59);
+    expect(pageTop(59, false)).toBe(54);
+    expect(pageTop(62, false)).toBe(54);
+  });
+
+  it('follows a taller system inset on Android, such as a tall punch hole', () => {
     Platform.OS = 'android';
     expect(pageTop(48, false)).toBe(48);
   });
