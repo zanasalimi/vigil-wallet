@@ -32,6 +32,7 @@ env:
       SUBMIT: Continue
 - takeScreenshot: password-weak
 - tapOn: New password
+- eraseText: 40
 - inputText: ${PASSWORD}
 - runFlow: subflows/dismiss-keyboard.yaml
 - takeScreenshot: password-repeat
