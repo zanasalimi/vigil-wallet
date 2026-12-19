@@ -47,6 +47,7 @@ export const sendCopy = {
     unusualName: "This name uses unusual characters and can't be used safely.",
     nameUnconfirmed: "Couldn't confirm this name right now. Try again, or use the address.",
     unverified: "Couldn't check this address on two sources right now. Try again in a moment.",
+    unverifiedRetry: 'Try again',
     differsAt: (from: number, to: number) =>
       `differs at characters ${String(from)} to ${String(to)}`,
   },

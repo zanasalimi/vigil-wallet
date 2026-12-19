@@ -6,6 +6,7 @@ import { fakeSigner } from '../../../test/fakes/signer';
 import type { ReceiptInfo } from '../../rpc/reader';
 import { accessWith, testAccount, testServices } from '../../../test/fakes/services';
 import { balanceKey } from '../../store/persona';
+import { codeRetryPausesMs } from '../../send/useRecipient';
 import { WalletProvider } from '../../wallet/context';
 import type { WalletServices } from '../../wallet/services';
 import { SendScreen } from './SendScreen';
@@ -145,18 +146,37 @@ describe('SendScreen', () => {
     expect(screen.getByText('First time sending here')).toBeOnTheScreen();
   });
 
-  it('says why Continue is off when the recipient cannot be checked on two sources', async () => {
-    const down = (url: string) =>
-      fakeReader(url, { code: () => Promise.reject(new Error('endpoint down')) });
+  it('retries a failed check by itself, then lets the person try again in place', async () => {
+    jest.useFakeTimers();
+    let up = false;
+    const flaky = (url: string) =>
+      fakeReader(url, {
+        code: () => (up ? Promise.resolve('0x') : Promise.reject(new Error('endpoint down'))),
+      });
     const wallet = {
       ...services({ kind: 'unavailable' }),
-      access: accessWith([down('a'), down('b')]),
+      access: accessWith([flaky('a'), flaky('b')]),
     };
     await show(wallet);
     await fireEvent.changeText(screen.getByTestId('send-recipient-input'), other);
-    await settle();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(codeRetryPausesMs[0]);
+    });
+    expect(screen.queryByTestId('recipient-unverified')).toBeNull();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(codeRetryPausesMs[1]);
+    });
     expect(screen.getByTestId('recipient-unverified')).toBeOnTheScreen();
     expect(screen.getByTestId('send-continue')).toBeDisabled();
+
+    up = true;
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByTestId('recipient-unverified')).toBeNull();
+    expect(screen.getByTestId('send-continue')).toBeEnabled();
+    jest.useRealTimers();
   });
 
   it('asks the user to confirm a lookalike before continuing', async () => {

@@ -66,7 +66,10 @@ async function show(props: Partial<AddWalletSheetProps> = {}, walletOps: WalletO
   const onClose = jest.fn();
   const onAdded = jest.fn();
   const services = testServices({
-    access: accessWith([fakeReader('a', { code: () => Promise.resolve('0x') })]),
+    access: accessWith([
+      fakeReader('a', { code: () => Promise.resolve('0x') }),
+      fakeReader('b', { code: () => Promise.resolve('0x') }),
+    ]),
   });
   await render(
     <WalletProvider services={services}>

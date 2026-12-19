@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Address } from 'viem';
+import type { Address, Hex } from 'viem';
+
+import type { SupportedChain } from '../chains/chains';
+import type { ChainAccess } from '../rpc/access';
 
 import { parseRecipient } from '../address/address';
-import { readCode } from '../rpc/crossCheck';
+import { readCode, type Reading } from '../rpc/crossCheck';
 import { useStore } from '../store/store';
 import { listedTokensFor } from '../tokens/lists';
 import { useActiveChain, useSettings, useWallet } from '../wallet/context';
@@ -23,6 +26,33 @@ export type RecipientState =
       /** The recipient has no contract code, so a native send needs only the fixed gas. */
       plain: boolean;
     } & RecipientAnalysis);
+
+/**
+ * Pauses before the second and third try of the code check. One dropped request on a weak
+ * connection should not turn Continue off, but the wait stays short: the sources already
+ * give up after 5 seconds each, and a third failure is shown as it is.
+ */
+export const codeRetryPausesMs = [600, 1800] as const;
+
+/**
+ * Two-source code read that tries again when a source did not answer. Sources that answered
+ * but disagree are never asked again: asking until they agree would hide the disagreement.
+ */
+async function readRecipientCode(
+  access: ChainAccess,
+  chain: SupportedChain,
+  address: Address,
+  ticket: { live: boolean },
+): Promise<Reading<Hex>> {
+  for (let attempt = 0; ; attempt += 1) {
+    // The pair is chosen again each time, since a source that failed may have been swapped out.
+    const pair = access.signingPair(chain);
+    const code = pair === null ? ({ kind: 'unavailable' } as const) : await readCode(pair, address);
+    const pause = codeRetryPausesMs[attempt];
+    if (code.kind !== 'unavailable' || pause === undefined || !ticket.live) return code;
+    await new Promise<void>((resolve) => setTimeout(resolve, pause));
+  }
+}
 
 /** Turns what the user typed into a checked recipient: format, name, code and trust status. */
 export function useRecipient(
@@ -75,9 +105,7 @@ export function useRecipient(
       } else {
         address = parsed.address;
       }
-      const pair = wallet.access.signingPair(chain);
-      const code =
-        pair === null ? ({ kind: 'unavailable' } as const) : await readCode(pair, address);
+      const code = await readRecipientCode(wallet.access, chain, address, ticket);
       if (!ticket.live) return;
       const analysis = analyzeRecipient(address, {
         contacts: persona.contacts,

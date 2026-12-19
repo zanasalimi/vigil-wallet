@@ -41,6 +41,7 @@ function setup(props: Partial<RecipientStepProps> = {}) {
     onPaste: jest.fn(),
     onTextPasted: jest.fn(),
     onContinue: jest.fn(),
+    onRetryCheck: jest.fn(),
   };
   const view = (
     <RecipientStep
@@ -269,6 +270,25 @@ describe('RecipientStep cautions', () => {
     await render(setup({ text: ana, state: ready({ canContinue: false }) }).view);
     expect(screen.getByTestId('recipient-unverified')).toBeOnTheScreen();
     expect(screen.getByTestId('send-continue')).toBeDisabled();
+  });
+
+  it('offers Try again in place and asks for the check once more when pressed', async () => {
+    const { handlers, view } = setup({ text: ana, state: ready({ canContinue: false }) });
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(handlers.onRetryCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no Try again when the check passed or the address is blocked', async () => {
+    await render(setup({ text: ana, state: ready() }).view);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await render(
+      setup({
+        text: ana,
+        state: ready({ canContinue: false, status: { kind: 'blocked', reason: 'burn' } }),
+      }).view,
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 

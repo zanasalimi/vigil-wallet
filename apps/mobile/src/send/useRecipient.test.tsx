@@ -6,7 +6,7 @@ import { accessWith, testAccount, testServices } from '../../test/fakes/services
 import { listedTokensFor } from '../tokens/lists';
 import { useActiveChain, WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
-import { useRecipient } from './useRecipient';
+import { codeRetryPausesMs, useRecipient } from './useRecipient';
 
 const other = '0x1111111111111111111111111111111111111111';
 const node = (code: `0x${string}` = '0x') =>
@@ -73,13 +73,85 @@ describe('useRecipient', () => {
     expect(result.current.state).toMatchObject({ kind: 'ready', name: 'alice.eth' });
   });
 
-  it('cannot continue while the recipient code cannot be read', async () => {
-    const services = testServices({ access: accessWith([]) });
-    const { result } = await renderHook(() => useRecipient(other, []), {
-      wrapper: wrapper(services),
+  describe('when a source of the code check fails', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
     });
-    await settleAll();
-    expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: false });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+    const wait = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    const allPauses = codeRetryPausesMs.reduce((sum, pause) => sum + pause, 0);
+
+    it('cannot continue once every try has failed, and says so only then', async () => {
+      const services = testServices({ access: accessWith([]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await wait(allPauses - 1);
+      expect(result.current.state.kind).toBe('looking-up');
+      await wait(1);
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: false });
+    });
+
+    it('asks again after a short pause and carries on when the second try answers', async () => {
+      let calls = 0;
+      const flaky = fakeReader('a', {
+        code: () => {
+          calls += 1;
+          return calls === 1 ? Promise.reject(new Error('timeout')) : Promise.resolve('0x');
+        },
+      });
+      const services = testServices({ access: accessWith([flaky, node()]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await wait(0);
+      expect(result.current.state.kind).toBe('looking-up');
+      await wait(codeRetryPausesMs[0]);
+      expect(calls).toBe(2);
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: true });
+    });
+
+    it('does not retry two sources that answered differently', async () => {
+      let calls = 0;
+      const counted = fakeReader('a', {
+        code: () => {
+          calls += 1;
+          return Promise.resolve('0x');
+        },
+      });
+      const other2 = fakeReader('b', { code: () => Promise.resolve('0x6001') });
+      const services = testServices({ access: accessWith([counted, other2]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await wait(allPauses);
+      expect(calls).toBe(1);
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: true });
+    });
+
+    it('asks again from the start when the person retries in place', async () => {
+      let up = false;
+      const sometimes = fakeReader('a', {
+        code: () => (up ? Promise.resolve('0x') : Promise.reject(new Error('timeout'))),
+      });
+      const services = testServices({ access: accessWith([sometimes, sometimes]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await wait(allPauses);
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: false });
+      up = true;
+      await act(async () => {
+        result.current.recheck();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: true });
+    });
   });
 
   it('blocks a send to the contract of a token on the list for the chain', async () => {

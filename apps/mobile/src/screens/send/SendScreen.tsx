@@ -491,6 +491,7 @@ export function SendScreen({
             recents={recents}
             contacts={book}
             offline={offline}
+            onRetryCheck={recheck}
             {...(missingToken ? { notice: copy.send.tokenNotHeld(missingSymbol, chain.name) } : {})}
             onTextPasted={(pasted) => {
               wallet.clipboard.notePaste(pasted);

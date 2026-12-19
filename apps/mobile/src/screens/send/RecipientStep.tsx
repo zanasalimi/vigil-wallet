@@ -42,6 +42,8 @@ export interface RecipientStepProps {
   /** Text that arrived in the field in one step, which is how a system paste looks. */
   onTextPasted: (text: string) => void;
   onContinue: () => void;
+  /** Asks for the two-source check again, when it could not be completed. */
+  onRetryCheck: () => void;
   /** Opens a saved contact for editing. Without it the address book is read only. */
   onEditContact?: (address: string) => void;
 }
@@ -178,6 +180,7 @@ export function RecipientStep({
   onPaste,
   onTextPasted,
   onContinue,
+  onRetryCheck,
   onEditContact,
 }: RecipientStepProps) {
   const [checked, setChecked] = useState(false);
@@ -353,9 +356,24 @@ export function RecipientStep({
       ) : null}
 
       {unverified ? (
-        <AppText variant="footnote" color="secondary" testID="recipient-unverified">
-          {sendCopy.status.unverified}
-        </AppText>
+        <View style={styles.unverified}>
+          <AppText
+            variant="footnote"
+            color="secondary"
+            style={styles.grow}
+            testID="recipient-unverified"
+          >
+            {sendCopy.status.unverified}
+          </AppText>
+          <Button
+            variant="secondary"
+            size="sm"
+            width="auto"
+            label={sendCopy.status.unverifiedRetry}
+            onPress={onRetryCheck}
+            testID="recipient-retry-check"
+          />
+        </View>
       ) : null}
 
       {ready !== null && similar !== null ? (
@@ -519,6 +537,7 @@ const styles = StyleSheet.create({
   lists: { marginTop: -(theme.space['4'] + theme.space['6'] - theme.space['0.5']) },
   // The kit sets the notice straight under the field, with no gap of its own.
   notice: { marginTop: -theme.space['2'] },
+  unverified: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
   explain: { paddingHorizontal: theme.space['1.5'] },
   meta: { paddingHorizontal: theme.space['1.5'] },
   looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2.5'] },
