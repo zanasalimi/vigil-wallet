@@ -78,7 +78,7 @@ describe('GuardingDetailView', () => {
       expect(screen.getByText('Money is about to leave')).toBeOnTheScreen();
       expect(screen.getByText('2 ETH')).toBeOnTheScreen();
       expect(screen.getByText('0xcdcd…cdcd')).toBeOnTheScreen();
-      expect(screen.getByText('1 d 7 h left')).toBeOnTheScreen();
+      expect(screen.getByText('31h left')).toBeOnTheScreen();
       expect(screen.queryByText('Stop all withdrawals')).toBeNull();
     });
 

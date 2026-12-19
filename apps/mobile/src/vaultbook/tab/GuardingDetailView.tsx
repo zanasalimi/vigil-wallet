@@ -19,7 +19,7 @@ import { FrameQr } from '../../pairing/FrameQr';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
-import { formatCountdown } from '../../vaults/format';
+import { formatCountdown, formatTimeLeft } from '../../vaults/format';
 import type { StopRequest, StopStep } from '../service';
 import type { QueuedWithdrawal, VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
 import { IosDelayNote } from './IosDelayNote';
@@ -123,7 +123,7 @@ export function GuardingDetailView(props: GuardingDetailViewProps) {
             </AppText>
           </View>
           <AppText variant="callout" style={styles.tabular}>
-            {text.ready(formatCountdown(Math.max(0, entry.readyAt - now)))}
+            {text.ready(formatTimeLeft(Math.max(0, entry.readyAt - now)))}
           </AppText>
         </View>
         <Button
