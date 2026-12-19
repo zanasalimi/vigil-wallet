@@ -39,7 +39,9 @@ function refusal(error: ContactError): string {
       return copy.nameHelp;
     case 'name-too-long':
       return copy.nameTooLong(maxContactName);
-    default:
+    case 'note-too-long':
+    case 'bad-address':
+    case 'missing':
       return copy.failed;
   }
 }

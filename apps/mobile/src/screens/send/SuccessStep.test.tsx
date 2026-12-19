@@ -199,7 +199,9 @@ describe('SuccessStep save as contact', () => {
     expect(button).toBeEnabled();
     await fireEvent.press(button);
     expect(onSave).toHaveBeenCalledTimes(1);
-    const labels = screen.getAllByRole('button').map((entry) => entry.props['accessibilityLabel']);
+    const labels = screen
+      .getAllByRole('button')
+      .map((entry) => String(entry.props['accessibilityLabel']));
     expect(labels.indexOf('Save as contact')).toBeLessThan(labels.indexOf('Done'));
   });
 

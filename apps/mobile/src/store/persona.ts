@@ -329,6 +329,11 @@ const sameContact = (entry: Contact, address: string): boolean =>
   entry.address.toLowerCase() === address.toLowerCase();
 
 /** A name as the list shows it: one space between words, none at the ends, counted in characters. */
+/** Length as a person counts it: an emoji is one character, not two code units. */
+export function characterCount(text: string): number {
+  return Array.from(text).length;
+}
+
 export function cleanContactText(text: string): string {
   return text.trim().replace(/\s+/g, ' ');
 }
@@ -338,9 +343,9 @@ function cleanDetails(
 ): { name: string; note: string | undefined } | ContactError {
   const name = cleanContactText(input.name);
   if (name === '') return { kind: 'name-empty' };
-  if ([...name].length > maxContactName) return { kind: 'name-too-long' };
+  if (characterCount(name) > maxContactName) return { kind: 'name-too-long' };
   const note = cleanContactText(input.note ?? '');
-  if ([...note].length > maxContactNote) return { kind: 'note-too-long' };
+  if (characterCount(note) > maxContactNote) return { kind: 'note-too-long' };
   return { name, note: note === '' ? undefined : note };
 }
 

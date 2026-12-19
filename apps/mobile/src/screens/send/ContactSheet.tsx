@@ -13,7 +13,12 @@ import { Row } from '../../components/Row';
 import { Sheet } from '../../components/Sheet';
 import { TextField } from '../../components/TextField';
 import { sendCopy } from '../../copy/send';
-import { cleanContactText, maxContactName, maxContactNote } from '../../store/persona';
+import {
+  characterCount,
+  cleanContactText,
+  maxContactName,
+  maxContactNote,
+} from '../../store/persona';
 import { theme } from '../../theme';
 
 const copy = sendCopy.contacts;
@@ -55,7 +60,7 @@ export function ContactSheet({
   const [note, setNote] = useState(initial?.note ?? '');
   const cleanName = cleanContactText(name);
   const cleanNote = cleanContactText(note);
-  const length = [...cleanName].length;
+  const length = characterCount(cleanName);
   const tooLong = length > maxContactName;
   const unchanged =
     mode === 'edit' && cleanName === (initial?.name ?? '') && cleanNote === (initial?.note ?? '');

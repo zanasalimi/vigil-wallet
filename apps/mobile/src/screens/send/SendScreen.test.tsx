@@ -498,7 +498,7 @@ describe('SendScreen', () => {
       const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
       wallet.persona.set((data) => ({
         ...data,
-        contacts: [{ name: 'Mom', address: mom as typeof sam, note: 'home' }],
+        contacts: [{ name: 'Mom', address: mom, note: 'home' }],
       }));
       return wallet;
     }
