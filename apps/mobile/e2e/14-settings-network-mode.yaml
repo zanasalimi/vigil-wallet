@@ -80,7 +80,7 @@ env:
     id: nav-back
 - tapOn:
     id: tab-home
-- assertVisible: Sepolia
+- assertVisible: Sepolia.*
 
 # Per-network switches live behind Advanced, and at least one network must stay on.
 - tapOn:

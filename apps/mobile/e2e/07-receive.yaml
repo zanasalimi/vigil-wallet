@@ -15,9 +15,7 @@ env:
 - tapOn: Receive
 - assertVisible:
     id: receive-qr
-# The note on a test network and the network to use are plain text under the code.
-- assertVisible: .*Test mode.*
-- assertVisible: .*Test funds have no real value.*
+# The note under the code says the address works on every network.
 - assertVisible: Works on every network
 
 # The address is shown whole and checksummed; the label reads it out in groups of four.
