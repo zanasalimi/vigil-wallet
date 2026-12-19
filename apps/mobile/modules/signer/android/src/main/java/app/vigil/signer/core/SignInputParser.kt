@@ -229,8 +229,8 @@ object SignInputParser {
       )
     }
     return ContextData(
-      requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]),
-      permit2Reads(map["permit2Reads"]),
+      requester, cautions, assets, head, map["l1FeeEstimate"] as? String,
+      permit2Reads = permit2Reads(map["permit2Reads"]),
     )
   }
 
@@ -244,39 +244,6 @@ object SignInputParser {
       val result = hex(read["result"], "permit2Reads.result")
       if (result.size > MAX_PERMIT2_RESULT_BYTES) throw InvalidSignInput("permit2Reads.result")
       Permit2ReadData(address(read["token"], "permit2Reads.token"), address(read["spender"], "permit2Reads.spender"), result)
-    }
-  }
-
-  private fun intent(value: Any?): IntentData? {
-    if (value == null) return null
-    val map = value.asMap() ?: throw InvalidSignInput("intent")
-    return when (map["kind"]) {
-      "send" -> IntentData.Send(
-        asset(map["asset"], "intent.asset"),
-        address(map["recipient"], "intent.recipient"),
-        amount(map["amount"], "intent.amount"),
-      )
-      "swap" -> IntentData.Swap(
-        asset(map["sell"], "intent.sell"),
-        amount(map["sellAmount"], "intent.sellAmount"),
-        asset(map["buy"], "intent.buy"),
-        map["buyMin"]?.let { amount(it, "intent.buyMin") },
-      )
-      "approve" -> IntentData.Approve(asset(map["asset"], "intent.asset"), map["amount"]?.let { amount(it, "intent.amount") })
-      "sign_in" -> IntentData.SignIn
-      "not_sure" -> IntentData.NotSure
-      else -> throw InvalidSignInput("intent")
-    }
-  }
-
-  private fun asset(value: Any?, field: String): IntentAsset {
-    val map = value.asMap() ?: throw InvalidSignInput(field)
-    return when (map["kind"]) {
-      "native" -> IntentAsset.Native
-      "erc20" -> IntentAsset.Erc20(address(map["token"], field))
-      "erc721" -> IntentAsset.Nft(NftStandard.Erc721, address(map["token"], field), amount(map["tokenId"], field))
-      "erc1155" -> IntentAsset.Nft(NftStandard.Erc1155, address(map["token"], field), amount(map["tokenId"], field))
-      else -> throw InvalidSignInput(field)
     }
   }
 

@@ -429,6 +429,24 @@ private final class AdapterSession: CoreSession {
     } catch { throw signFailure(error) }
   }
 
+  func intentOptions(_ input: SignInput, from: String) throws -> [IntentChip]? {
+    do {
+      let options = try CoreFfi.intentOptions(request: try mapRequest(input, replacement: minted), from: from)
+      return options?.chips.map { IntentChip(id: $0.id, label: $0.label) }
+    } catch { throw signFailure(error) }
+  }
+
+  func compareChoice(_ input: SignInput, from: String, chipId: String) throws -> ChoiceResult {
+    do {
+      let result = try CoreFfi.compareChoice(
+        request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input),
+        context: try mapContext(input.context, vaults: input.vaults), from: from, chipId: chipId)
+      return ChoiceResult(
+        intent: intentData(result.intent), status: result.status.map(comparison), holdRequired: result.holdRequired,
+        blocked: result.blocked, prepared: mapPrepared(result.prepared, context: input.context))
+    } catch { throw signFailure(error) }
+  }
+
   func sign(
     _ input: SignInput, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice
   ) throws -> Data {
@@ -906,6 +924,14 @@ private func ffiIntent(_ intent: IntentData) -> CoreFfi.Intent {
   case let .approve(asset, amount): return .approve(asset: ffiAsset(asset), amount: amount)
   case .signIn: return .signIn
   case .notSure: return .notSure
+  case .derived: return .derived
+  case let .decoy(pretext):
+    switch pretext {
+    case .claim: return .decoy(pretext: .claim)
+    case .signIn: return .decoy(pretext: .signIn)
+    case .send: return .decoy(pretext: .send)
+    case .swap: return .decoy(pretext: .swap)
+    }
   }
 }
 
@@ -918,6 +944,24 @@ private func intentData(_ intent: CoreFfi.Intent) -> IntentData {
   case let .approve(asset, amount): return .approve(asset: viewAsset(asset), amount: amount)
   case .signIn: return .signIn
   case .notSure: return .notSure
+  case .derived: return .derived
+  case let .decoy(pretext):
+    switch pretext {
+    case .claim: return .decoy(.claim)
+    case .signIn: return .decoy(.signIn)
+    case .send: return .decoy(.send)
+    case .swap: return .decoy(.swap)
+    }
+  }
+}
+
+private func comparison(_ result: CoreFfi.IntentResult) -> IntentComparison {
+  switch result {
+  case .matched: return .matched
+  case .acknowledged: return .acknowledged
+  case .mismatch: return .mismatch
+  case .unsure: return .unsure
+  case .notCompared: return .notCompared
   }
 }
 
@@ -1092,17 +1136,16 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
       name: $0.name, args: $0.args.map(mapField))
   }
   // The phrase is built from the core's echo, so what the user reads is what the core compared.
-  model.intent = summary.intent.map {
-    IntentText.describe(intentData($0), assets: context.assets, nativeSymbol: SheetFacts.nativeSymbol(model))
-  }
-  model.intentResult = summary.intentStatus.map { (result) -> IntentComparison in
-    switch result {
-    case .matched: return .matched
-    case .mismatch: return .mismatch
-    case .unsure: return .unsure
-    case .notCompared: return .notCompared
+  // A chip answer has no phrase here; the sheet shows the label the core wrote for it.
+  model.intent = summary.intent.flatMap { (echo) -> String? in
+    switch echo {
+    case .derived, .decoy: return nil
+    default:
+      return IntentText.describe(
+        intentData(echo), assets: context.assets, nativeSymbol: SheetFacts.nativeSymbol(model))
     }
   }
+  model.intentResult = summary.intentStatus.map(comparison)
   return Prepared(
     sheet: model, outcome: outcome, digest: prepared.digest, confirmDigest: prepared.confirmDigest)
 }

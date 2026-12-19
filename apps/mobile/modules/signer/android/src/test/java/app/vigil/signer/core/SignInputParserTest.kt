@@ -144,47 +144,10 @@ class SignInputParserTest {
   }
 
   @Test
-  fun `a request without an intent carries none`() {
-    assertEquals(null, parsedIntent(null))
-  }
-
-  @Test
-  fun `every intent kind parses to its typed form`() {
-    assertEquals(
-      IntentData.Send(IntentAsset.Erc20(token), holder, "500000"),
-      parsedIntent(mapOf("kind" to "send", "asset" to mapOf("kind" to "erc20", "token" to token), "recipient" to holder, "amount" to "500000")),
-    )
-    assertEquals(
-      IntentData.Swap(IntentAsset.Erc20(token), "100", IntentAsset.Native, "7"),
-      parsedIntent(
-        mapOf(
-          "kind" to "swap", "sell" to mapOf("kind" to "erc20", "token" to token), "sellAmount" to "100",
-          "buy" to mapOf("kind" to "native"), "buyMin" to "7",
-        ),
-      ),
-    )
-    assertEquals(
-      IntentData.Approve(IntentAsset.Nft(NftStandard.Erc721, token, "9"), null),
-      parsedIntent(
-        mapOf("kind" to "approve", "asset" to mapOf("kind" to "erc721", "token" to token, "tokenId" to "9"), "amount" to null),
-      ),
-    )
-    assertEquals(IntentData.SignIn, parsedIntent(mapOf("kind" to "sign_in")))
-    assertEquals(IntentData.NotSure, parsedIntent(mapOf("kind" to "not_sure")))
-  }
-
-  @Test
-  fun `a malformed intent is refused before the core sees it`() {
-    val bad = listOf(
-      "text",
-      mapOf("kind" to "claim"),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to "alice.eth", "amount" to "1"),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to holder, "amount" to "1.5"),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to holder, "amount" to "9".repeat(79)),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "gold"), "recipient" to holder, "amount" to "1"),
-      mapOf("kind" to "swap", "sell" to mapOf("kind" to "native"), "sellAmount" to "1", "buy" to mapOf("kind" to "native"), "buyMin" to "-1"),
-    )
-    bad.forEach { assertThrows(InvalidSignInput::class.java) { parsedIntent(it) } }
+  fun `an intent sent by the app is never read`() {
+    val sent = mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to holder, "amount" to "1")
+    assertEquals(null, parsedIntent(sent))
+    assertEquals(null, parsedIntent("text"))
   }
 
   private val safe = "0x" + "33".repeat(20)

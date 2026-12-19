@@ -7,7 +7,7 @@ struct SignInput {
   let chainId: UInt64
   let payload: Data
   let verdicts: [VerdictData]
-  let context: ContextData
+  var context: ContextData
   /// Set exactly for the vault kinds, which carry fields instead of a payload.
   var vault: VaultRequest?
   /// Filled by native code from the sealed store. It is never read from what JavaScript sent.
@@ -153,6 +153,12 @@ enum IntentData: Equatable {
   case send(asset: IntentAsset, recipient: String, amount: String)
   case swap(sell: IntentAsset, sellAmount: String, buy: IntentAsset, buyMin: String?)
   case approve(asset: IntentAsset, amount: String?)
+  /// The chip the core derived from the request's own bytes. Only the core produces it.
+  case derived
+  /// A chip of a different kind than the request. Only the core produces it.
+  case decoy(Pretext)
   case signIn
   case notSure
 }
+
+enum Pretext: Equatable { case claim, signIn, send, swap }

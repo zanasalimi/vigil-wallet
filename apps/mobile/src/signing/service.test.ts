@@ -228,19 +228,17 @@ describe('signing service, transactions', () => {
     expect(requests).toEqual([]);
   });
 
-  it('says why a swap that would fail on chain is not shown, and does not ask the intent first', async () => {
+  it('says why a swap that would fail on chain is not shown', async () => {
     // The fixture s7-swap-hidden-recipient reverts for an account without the input token, so no
     // transaction can be built for the sheet. That used to end as a silent rejection.
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: null } });
-    const askIntent = jest.fn(() => Promise.resolve({ kind: 'not_sure' } as const));
     const { native, requests } = signing();
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent }),
+      prompts: prompts(),
     }).sendTransaction(input({ to: recipient, data: '0x04e45aaf' }));
     expect(outcome).toEqual({ status: 'refused', reason: 'would_fail' });
-    expect(askIntent).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
   });
 
@@ -306,17 +304,8 @@ describe('signing service, personal messages', () => {
   });
 });
 
-const sendIntent = {
-  kind: 'send',
-  asset: { kind: 'native' },
-  recipient,
-  amount: '1',
-} as const;
-
 function prompts(overrides: Partial<SigningPrompts> = {}): SigningPrompts {
   return {
-    askIntent: () => Promise.resolve(sendIntent),
-    mismatch: () => Promise.resolve('close'),
     limitApproval: () => Promise.resolve({ kind: 'unlimited' }),
     implementationChanged: () => Promise.resolve(),
     ...overrides,
@@ -324,53 +313,15 @@ function prompts(overrides: Partial<SigningPrompts> = {}): SigningPrompts {
 }
 
 describe('signing service, intent', () => {
-  it('passes the stated intent to the sheet', async () => {
+  it('sends no intent: the question is asked and compared inside the native sheet', async () => {
     const { native, requests } = signing();
     await createSigningService({ signing: native, access, prompts: prompts() }).sendTransaction(
       input({ to: recipient }),
     );
-    expect(requests[0]?.intent).toEqual(sendIntent);
+    expect(requests[0]).not.toHaveProperty('intent');
   });
 
-  it('rejects when the card is closed without an answer', async () => {
-    const { native, requests } = signing();
-    const service = createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({ askIntent: () => Promise.resolve(null) }),
-    });
-    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({ status: 'rejected' });
-    expect(requests).toEqual([]);
-  });
-
-  it('asks again after a mismatch and marks the retry with intent_changed', async () => {
-    const answers = [sendIntent, { kind: 'not_sure' } as const];
-    const requests: TransactionRequest[] = [];
-    const { native } = signing({
-      requestSignature: (request) => {
-        requests.push(request);
-        return Promise.resolve(
-          requests.length === 1
-            ? { kind: 'blocked', reasons: ['intent_mismatch'] }
-            : { kind: 'signed', rawTransaction: '0x02ab' },
-        );
-      },
-    });
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({
-        askIntent: () => Promise.resolve(answers.shift() ?? null),
-        mismatch: () => Promise.resolve('change'),
-      }),
-    }).sendTransaction(input({ to: recipient }));
-    expect(outcome.status).toBe('signed');
-    expect(requests[0]?.cautions).not.toContain('intent_changed');
-    expect(requests[1]?.cautions).toContain('intent_changed');
-    expect(requests[1]?.intent).toEqual({ kind: 'not_sure' });
-  });
-
-  it('rejects when the user gives up after a mismatch', async () => {
+  it('does not retry a blocked mismatch from the app', async () => {
     const { native } = signing({
       requestSignature: () => Promise.resolve({ kind: 'blocked', reasons: ['intent_mismatch'] }),
     });
@@ -379,7 +330,7 @@ describe('signing service, intent', () => {
       access,
       prompts: prompts(),
     }).sendTransaction(input({ to: recipient }));
-    expect(outcome).toEqual({ status: 'rejected' });
+    expect(outcome.status).toBe('refused');
     expect(broadcast).not.toHaveBeenCalled();
   });
 });
@@ -796,27 +747,6 @@ describe('signing service, typed data', () => {
       status: 'rejected',
     });
   });
-
-  it('asks the intent and retries after a mismatch', async () => {
-    let n = 0;
-    const { native } = signing({
-      signTypedData: () => {
-        n += 1;
-        return Promise.resolve(
-          n === 1
-            ? { kind: 'blocked', reasons: ['intent_mismatch'] }
-            : { kind: 'signed', signature: `0x${'cd'.repeat(65)}` },
-        );
-      },
-    });
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({ mismatch: () => Promise.resolve('change') }),
-    }).signTypedData(typed);
-    expect(outcome.status).toBe('signed');
-    expect(n).toBe(2);
-  });
 });
 
 describe('signing service, risk verdicts', () => {
@@ -1118,61 +1048,13 @@ describe('signing service, a withdrawn request', () => {
       return Promise.resolve({ ok: true, prepared });
     });
     const { native, requests } = signing();
-    const askIntent = jest.fn(() => Promise.resolve(sendIntent));
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent }),
+      prompts: prompts(),
     }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
     expect(outcome.status).toBe('refused');
-    expect(askIntent).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
-  });
-
-  it('shows no limit card when the request is withdrawn behind the intent card', async () => {
-    const controller = new AbortController();
-    const token = '0x2222222222222222222222222222222222222222';
-    const grant = encodeFunctionData({
-      abi: parseAbi(['function approve(address spender, uint256 amount)']),
-      functionName: 'approve',
-      args: [recipient, 2n ** 256n - 1n],
-    });
-    const { native, requests } = signing();
-    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({
-        askIntent: () => {
-          controller.abort();
-          return Promise.resolve(sendIntent);
-        },
-        limitApproval,
-      }),
-      limitApproval: () => '0x02cc',
-      isBroadGrant: () => true,
-    }).sendTransaction({ ...input({ to: token, data: grant }), signal: controller.signal });
-    expect(outcome.status).toBe('refused');
-    expect(limitApproval).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
-  });
-
-  it('shows no mismatch card when the request is withdrawn during signing', async () => {
-    const controller = new AbortController();
-    const { native } = signing({
-      requestSignature: () => {
-        controller.abort();
-        return Promise.resolve({ kind: 'blocked', reasons: ['intent_mismatch'] });
-      },
-    });
-    const mismatch = jest.fn(() => Promise.resolve('close' as const));
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({ mismatch }),
-    }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
-    expect(outcome.status).toBe('refused');
-    expect(mismatch).not.toHaveBeenCalled();
   });
 
   it('shows no card and signs nothing for typed data withdrawn before its card', async () => {
@@ -1180,11 +1062,10 @@ describe('signing service, a withdrawn request', () => {
     controller.abort();
     const signTypedData = jest.fn();
     const { native } = signing({ signTypedData });
-    const askIntent = jest.fn(() => Promise.resolve(sendIntent));
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent }),
+      prompts: prompts(),
     }).signTypedData({
       requester,
       account,
@@ -1193,7 +1074,6 @@ describe('signing service, a withdrawn request', () => {
       signal: controller.signal,
     });
     expect(outcome.status).toBe('refused');
-    expect(askIntent).not.toHaveBeenCalled();
     expect(signTypedData).not.toHaveBeenCalled();
   });
 
@@ -1210,7 +1090,7 @@ describe('signing service, a withdrawn request', () => {
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent: () => Promise.resolve(sendIntent), limitApproval }),
+      prompts: prompts({ limitApproval }),
       limitApproval: () => '0x02cc',
       isBroadGrant: () => true,
       balanceOf: () => {

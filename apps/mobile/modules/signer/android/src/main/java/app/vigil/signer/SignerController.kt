@@ -44,6 +44,7 @@ import app.vigil.signer.core.PairFailure
 import app.vigil.signer.core.PairFailureCode
 import app.vigil.signer.core.VaultGuardian
 import app.vigil.signer.core.PairingRules
+import app.vigil.signer.core.Prepared
 import app.vigil.signer.core.Provisioned
 import app.vigil.signer.core.ReleaseFlow
 import app.vigil.signer.core.SignFailure
@@ -78,6 +79,7 @@ import app.vigil.signer.logic.AttemptSchedule
 import app.vigil.signer.logic.BiometricSensor
 import app.vigil.signer.logic.DeviceIntegrity
 import app.vigil.signer.logic.IntegrityCache
+import app.vigil.signer.logic.IntentGate
 import app.vigil.signer.logic.Encoding
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
@@ -1317,6 +1319,7 @@ class SignerController(
     try {
       while (true) {
         when (sheet.events.receive()) {
+          is SheetEvent.Pick -> continue
           SheetEvent.Reject -> return GuardianOutcome.Rejected
           SheetEvent.RequestPresence -> {
             val confirmation = passwordConfirmation(Copy.PASSWORD_GUARDED_TITLE, Copy.PASSWORD_GUARDED_BODY)
@@ -1747,7 +1750,10 @@ class SignerController(
       }
       input = input.copy(vault = rebuilt)
     }
-    val prepared = try {
+    // The question is asked inside the sheet and the core compares the answer, so what JavaScript
+    // sent as an intent is never used for a request that has chips.
+    input = input.copy(context = input.context.copy(intent = null))
+    var prepared: Prepared = try {
       withContext(Dispatchers.Default) { open.prepare(input) }.withGuardian(guardian)
     } catch (failure: SignFailure) {
       return if (failure.code == SignFailureCode.Refused || failure.code == SignFailureCode.Blocked) {
@@ -1756,13 +1762,42 @@ class SignerController(
         SignOutcome.Failed
       }
     }
-    val sheet = onMain { ConfirmationSheet(requireActivity(), prepared.sheet, prepared.outcome).also { it.show() } }
+    val asked = if (prepared.outcome == OutcomeKind.Blocked) null else try {
+      withContext(Dispatchers.Default) { open.intentOptions(input, prepared.sheet.from) }
+    } catch (failure: SignFailure) {
+      // Without the question the sheet cannot be cleared, so a failure here is a failure to sign.
+      return SignOutcome.Failed
+    }
+    val gate = asked?.let { IntentGate(it) }
+    val firstSheet = prepared.sheet
+    val sheet = onMain { ConfirmationSheet(requireActivity(), prepared.sheet, prepared.outcome, asked).also { it.show() } }
     val unregister = register { sheet.events.trySend(SheetEvent.Reject) }
     try {
       while (true) {
-        when (sheet.events.receive()) {
+        when (val event = sheet.events.receive()) {
           SheetEvent.Reject -> return SignOutcome.Rejected
+          is SheetEvent.Pick -> {
+            val chip = asked?.firstOrNull { it.id == event.chipId }
+            if (gate == null || chip == null || !gate.pick(event.chipId)) continue
+            onMain { sheet.comparing(chip.id) }
+            val result = try {
+              withContext(Dispatchers.Default) { open.compareChoice(input, firstSheet.from, chip.id) }
+            } catch (failure: SignFailure) {
+              gate.compareFailed()
+              onMain { sheet.comparisonFailed() }
+              continue
+            }
+            gate.compared(result)
+            onMain { sheet.answered(chip, result) }
+            if (gate.signable) {
+              prepared = result.prepared.withGuardian(guardian)
+              // The core folds this pick into the digest it signs, so a different pick cannot reuse the confirmation.
+              input = input.copy(context = input.context.copy(intent = result.intent))
+            }
+          }
           SheetEvent.RequestPresence -> {
+            // A control that appears only after a cleared pick must not be reachable any other way.
+            if (gate != null && !gate.signable) continue
             val confirmation = if (prepared.outcome == OutcomeKind.Guarded) {
               passwordConfirmation(Copy.PASSWORD_GUARDED_TITLE, Copy.PASSWORD_GUARDED_BODY)
             } else {

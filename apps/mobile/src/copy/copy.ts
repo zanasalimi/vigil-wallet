@@ -661,27 +661,8 @@ export const copy = {
     priceRange: 'Price range',
   },
   signing: {
-    intentTitle: 'What are you trying to do?',
-    intentBody: (domain: string) =>
-      `Tell Vigil what you expect from ${domain}. It compares your answer with what the request really does.`,
-    intentContinue: 'Continue',
     intentCancel: 'Reject request',
-    fieldAsset: 'Token',
-    fieldRecipient: 'To',
-    fieldAmount: 'Amount',
-    fieldSell: 'You give',
-    fieldSellAmount: 'Amount you give',
-    fieldBuy: 'You get',
-    fieldBuyMin: 'At least (optional)',
-    fieldApproveAmount: 'Limit (optional)',
-    errors: {
-      invalid: 'Enter a valid value.',
-      'too-many-decimals': 'This token does not have that many decimal places.',
-      missing: 'Choose a token.',
-      'same-asset': 'Pick two different tokens.',
-    },
-    signInNote: 'Signing in proves you own this account. It should not move any funds.',
-    notSureNote: 'Vigil will still check the request and show what it does.',
+    errors: { invalid: 'Enter a valid value.' },
     limitTitle: 'Limit this approval?',
     limitBody: (domain: string, symbol: string | null) =>
       `${domain} asked for unlimited access to ${symbol === null ? 'this token' : `your ${symbol}`}. You can allow only what you need.`,
@@ -695,11 +676,6 @@ export const copy = {
     limitTooLarge: 'That is still far more than anyone needs to spend. Enter a smaller amount.',
     limitNoDecimals: "Vigil couldn't read this token's decimals, so it can't limit the amount.",
     limitContinue: 'Continue',
-    mismatchTitle: "Doesn't match",
-    mismatchBody: (domain: string) =>
-      `The request from ${domain} does something different from your answer. Nothing was signed.`,
-    mismatchChange: 'Change my answer',
-    mismatchClose: 'Reject request',
     changedTitle: 'A contract changed',
     changedBody:
       'A contract in this request was upgraded after Vigil checked it. Nothing was sent. Try again to get a fresh check.',

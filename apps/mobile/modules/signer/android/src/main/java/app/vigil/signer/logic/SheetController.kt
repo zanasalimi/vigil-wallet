@@ -13,6 +13,9 @@ enum class OutcomeKind(val holdMillis: Long) {
 enum class Gesture { Hold, TwoStepSign, TwoStepConfirm }
 
 sealed interface SheetStep {
+  /** The user has not answered what they meant to do yet, so nothing can be signed. */
+  data object Intent : SheetStep
+
   /** No control at all, only Close. */
   data object Blocked : SheetStep
 
@@ -41,6 +44,7 @@ class SheetController(
   private val reverted: Boolean,
   twoStepInsteadOfHold: Boolean,
   checksPending: Boolean = false,
+  private val intentPending: Boolean = false,
 ) {
   private var twoStepInsteadOfHold = twoStepInsteadOfHold
 
@@ -105,6 +109,7 @@ class SheetController(
   private fun initialStep(): SheetStep =
     when {
       outcome == OutcomeKind.Blocked -> SheetStep.Blocked
+      intentPending -> SheetStep.Intent
       reverted -> SheetStep.RevertGate
       else -> SheetStep.Control(controlGesture())
     }

@@ -12,7 +12,7 @@ enum class Tone { Neutral, Caution, Red }
 /** One block of the "What you're signing" card: a headline, a sentence, and the exact values. */
 data class SheetSection(val title: String, val body: String?, val rows: List<SheetField>, val tone: Tone = Tone.Caution)
 
-enum class IntentStatus { Matches, Mismatch, Unsure, Changed, Unavailable }
+enum class IntentStatus { Matches, Mismatch, Unsure, Acknowledged, Changed, Unavailable }
 
 /** How the user's answer compares with the request, as the core decided. */
 data class IntentCheck(val said: String, val status: IntentStatus, val detail: String?)
@@ -116,6 +116,7 @@ object SheetFacts {
       // Above "changed": the app can raise that caution, so it must not be able to relabel
       // what the core could not decide.
       model.intentResult == IntentComparison.Unsure -> IntentStatus.Unsure
+      model.intentResult == IntentComparison.Acknowledged -> IntentStatus.Acknowledged
       "intent_changed" in model.codes -> IntentStatus.Changed
       model.intentResult == IntentComparison.Matched -> IntentStatus.Matches
       else -> IntentStatus.Unavailable

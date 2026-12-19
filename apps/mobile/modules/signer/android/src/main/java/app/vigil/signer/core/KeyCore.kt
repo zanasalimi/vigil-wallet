@@ -266,6 +266,18 @@ interface CoreSession : AutoCloseable, FilterSession {
   /** Throws [SignFailure] only for requests that cannot be decoded at all. */
   fun prepare(input: SignInput): Prepared
 
+  /**
+   * The answers to offer for the request [from] this address signs, already shuffled by the core, or null when this kind of
+   * request has none and is prepared with no intent. Throws [SignFailure].
+   */
+  fun intentOptions(input: SignInput, from: String): List<IntentChip>?
+
+  /**
+   * The same policy as [prepare], with the pick folded in. The result carries the intent the core stands
+   * behind, to be signed with; an id that was not offered is refused. Throws [SignFailure].
+   */
+  fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult
+
   /** Throws [SignFailure]. Returns the signed transaction or the signature. */
   fun sign(
     input: SignInput,

@@ -10,7 +10,6 @@ import {
 } from 'viem';
 
 import type {
-  IntentInput,
   OwnReplacementInput,
   ReplaceGuardianInput,
   SafeTxInput,
@@ -59,7 +58,6 @@ export interface TypedDataRequest {
   requester: Requester;
   /** Tokens the app knows, so the core can check the contract the data is addressed to. */
   assets: readonly SigningAsset[];
-  intent?: IntentInput;
   cautions?: readonly ClientCaution[];
   verdicts?: readonly SigningVerdict[];
   head?: TransactionRequest['head'];
@@ -410,14 +408,13 @@ function sameTransaction(shown: Hex, signed: Hex): boolean {
 function contextOf(
   requester: Requester,
   request?: Partial<
-    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate' | 'intent'> & {
+    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate'> & {
       permit2Reads: readonly Permit2Answer[];
     }
   >,
 ): SignContextInput {
   return {
     requester,
-    ...(request?.intent === undefined ? {} : { intent: request.intent }),
     clientCautions: [...(request?.cautions ?? [])],
     assets: (request?.assets ?? []).map((asset) => ({
       token: asset.token,
@@ -630,7 +627,6 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           head: request.head ?? null,
           l1FeeEstimate: null,
           permit2Reads: request.permit2Reads ?? [],
-          ...(request.intent === undefined ? {} : { intent: request.intent }),
         }),
         1,
       );

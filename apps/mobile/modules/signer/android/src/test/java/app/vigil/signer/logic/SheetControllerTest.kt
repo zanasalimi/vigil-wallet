@@ -327,3 +327,30 @@ class SheetControllerTest {
     assertEquals(SheetStep.Control(Gesture.TwoStepSign), safe.step)
   }
 }
+
+class SheetControllerIntentTest {
+  @Test
+  fun `no control exists while the question is unanswered`() {
+    for (outcome in listOf(OutcomeKind.Safe, OutcomeKind.Caution, OutcomeKind.Guarded)) {
+      val sheet = SheetController(outcome, reverted = false, twoStepInsteadOfHold = false, intentPending = true)
+      assertEquals(SheetStep.Intent, sheet.step)
+      assertFalse(sheet.holdCompleted())
+      assertFalse(sheet.tap())
+      sheet.armFromAction()
+      sheet.signAnyway()
+      assertEquals(SheetStep.Intent, sheet.step)
+    }
+  }
+
+  @Test
+  fun `a blocked outcome stays blocked whatever the question says`() {
+    val sheet = SheetController(OutcomeKind.Blocked, reverted = false, twoStepInsteadOfHold = false, intentPending = true)
+    assertEquals(SheetStep.Blocked, sheet.step)
+  }
+
+  @Test
+  fun `once answered the sheet is built again with the core's outcome and offers the control`() {
+    val answered = SheetController(OutcomeKind.Caution, reverted = false, twoStepInsteadOfHold = false)
+    assertEquals(SheetStep.Control(Gesture.Hold), answered.step)
+  }
+}

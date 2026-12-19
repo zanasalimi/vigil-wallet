@@ -389,6 +389,34 @@ class UniffiKeyCore : KeyCore {
         }
       }
 
+    override fun intentOptions(input: SignInput, from: String): List<IntentChip>? =
+      guardSign {
+        val request = input.request(::minted)
+        try {
+          uniffi.vigil_core_ffi.intentOptions(request, from)?.chips?.map { IntentChip(it.id, it.label) }
+        } finally {
+          request.finish(input)
+        }
+      }
+
+    override fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult =
+      guardSign {
+        val request = input.request(::minted)
+        try {
+          uniffi.vigil_core_ffi.compareChoice(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), from, chipId).let {
+            ChoiceResult(
+              intent = intentData(it.intent),
+              status = it.status?.let(::comparison),
+              holdRequired = it.holdRequired,
+              blocked = it.blocked,
+              prepared = toPrepared(it.prepared, input.context),
+            )
+          }
+        } finally {
+          request.finish(input)
+        }
+      }
+
     override fun sign(
       input: SignInput,
       confirmDigest: ByteArray,
@@ -814,6 +842,15 @@ private fun ffiIntent(intent: IntentData): FfiIntent =
     is IntentData.Approve -> FfiIntent.Approve(ffiAsset(intent.asset), intent.amount)
     IntentData.SignIn -> FfiIntent.SignIn
     IntentData.NotSure -> FfiIntent.NotSure
+    IntentData.Derived -> FfiIntent.Derived
+    is IntentData.Decoy -> FfiIntent.Decoy(
+      when (intent.pretext) {
+        Pretext.Claim -> uniffi.vigil_core_ffi.Pretext.CLAIM
+        Pretext.SignIn -> uniffi.vigil_core_ffi.Pretext.SIGN_IN
+        Pretext.Send -> uniffi.vigil_core_ffi.Pretext.SEND
+        Pretext.Swap -> uniffi.vigil_core_ffi.Pretext.SWAP
+      },
+    )
   }
 
 /** The echoed answer, read back into the shape the sheet describes. The core already validated it. */
@@ -824,6 +861,15 @@ private fun intentData(intent: FfiIntent): IntentData =
     is FfiIntent.Approve -> IntentData.Approve(viewAsset(intent.asset), intent.amount)
     FfiIntent.SignIn -> IntentData.SignIn
     FfiIntent.NotSure -> IntentData.NotSure
+    FfiIntent.Derived -> IntentData.Derived
+    is FfiIntent.Decoy -> IntentData.Decoy(
+      when (intent.pretext) {
+        uniffi.vigil_core_ffi.Pretext.CLAIM -> Pretext.Claim
+        uniffi.vigil_core_ffi.Pretext.SIGN_IN -> Pretext.SignIn
+        uniffi.vigil_core_ffi.Pretext.SEND -> Pretext.Send
+        uniffi.vigil_core_ffi.Pretext.SWAP -> Pretext.Swap
+      },
+    )
   }
 
 private fun viewAsset(asset: Asset): IntentAsset =
@@ -959,19 +1005,22 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
     },
   )
   // The phrase is built from the core's echo, so what the user reads is what the core compared.
-  val said = summary.intent?.let {
+  // A chip answer has no phrase here; the sheet shows the label the core wrote for it.
+  val said = summary.intent?.takeIf { it !is FfiIntent.Derived && it !is FfiIntent.Decoy }?.let {
     IntentText.describe(intentData(it), context.assets, SheetFacts.nativeSymbol(sheet))
   }
-  val result = summary.intentStatus?.let {
-    when (it) {
-      FfiIntentResult.MATCHED -> IntentComparison.Matched
-      FfiIntentResult.MISMATCH -> IntentComparison.Mismatch
-      FfiIntentResult.UNSURE -> IntentComparison.Unsure
-      FfiIntentResult.NOT_COMPARED -> IntentComparison.NotCompared
-    }
-  }
+  val result = summary.intentStatus?.let(::comparison)
   return Prepared(sheet.copy(intent = said, intentResult = result), outcome, prepared.digest, prepared.confirmDigest)
 }
+
+private fun comparison(status: FfiIntentResult): IntentComparison =
+  when (status) {
+    FfiIntentResult.MATCHED -> IntentComparison.Matched
+    FfiIntentResult.ACKNOWLEDGED -> IntentComparison.Acknowledged
+    FfiIntentResult.MISMATCH -> IntentComparison.Mismatch
+    FfiIntentResult.UNSURE -> IntentComparison.Unsure
+    FfiIntentResult.NOT_COMPARED -> IntentComparison.NotCompared
+  }
 
 // An amount the core could not format is shown in base units with its asset, never as a guess.
 private fun amount(value: FfiAmount): SheetAmount {

@@ -255,7 +255,7 @@ enum SignInputParser {
     }
     return ContextData(
       requester: requester, clientCautions: cautions, assets: assets, head: head,
-      l1FeeEstimate: map["l1FeeEstimate"] as? String, intent: try intent(map["intent"]),
+      l1FeeEstimate: map["l1FeeEstimate"] as? String,
       permit2Reads: try permit2Reads(map["permit2Reads"]))
   }
 
@@ -272,40 +272,6 @@ enum SignInputParser {
     }
   }
 
-  private static func intent(_ value: Any?) throws -> IntentData? {
-    if value == nil || value is NSNull { return nil }
-    guard let map = value as? [String: Any], let kind = map["kind"] as? String else { throw bad("intent") }
-    switch kind {
-    case "send":
-      return .send(
-        asset: try asset(map["asset"], "intent.asset"), recipient: try address(map["recipient"], "intent.recipient"),
-        amount: try amount(map["amount"], "intent.amount"))
-    case "swap":
-      return .swap(
-        sell: try asset(map["sell"], "intent.sell"), sellAmount: try amount(map["sellAmount"], "intent.sellAmount"),
-        buy: try asset(map["buy"], "intent.buy"), buyMin: try optionalAmount(map["buyMin"], "intent.buyMin"))
-    case "approve":
-      return .approve(
-        asset: try asset(map["asset"], "intent.asset"), amount: try optionalAmount(map["amount"], "intent.amount"))
-    case "sign_in": return .signIn
-    case "not_sure": return .notSure
-    default: throw bad("intent")
-    }
-  }
-
-  private static func asset(_ value: Any?, _ field: String) throws -> IntentAsset {
-    guard let map = value as? [String: Any], let kind = map["kind"] as? String else { throw bad(field) }
-    switch kind {
-    case "native": return .native
-    case "erc20": return .erc20(token: try address(map["token"], field))
-    case "erc721":
-      return .nft(standard: .erc721, token: try address(map["token"], field), tokenId: try amount(map["tokenId"], field))
-    case "erc1155":
-      return .nft(standard: .erc1155, token: try address(map["token"], field), tokenId: try amount(map["tokenId"], field))
-    default: throw bad(field)
-    }
-  }
-
   /// The core parses and checksums the address; this only keeps obviously wrong values from crossing.
   private static func address(_ value: Any?, _ field: String) throws -> String {
     guard let text = value as? String, text.utf8.count == 42, text.hasPrefix("0x") else { throw bad(field) }
@@ -317,10 +283,5 @@ enum SignInputParser {
       text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 })
     else { throw bad(field) }
     return text
-  }
-
-  private static func optionalAmount(_ value: Any?, _ field: String) throws -> String? {
-    if value == nil || value is NSNull { return nil }
-    return try amount(value, field)
   }
 }

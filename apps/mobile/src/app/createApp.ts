@@ -5,14 +5,12 @@ import { readBackendConfig } from '../api/config';
 import { createStackTracker, type StackTracker } from '../nav/stackTracker';
 import { createShell, type Shell } from '../shell/controller';
 import { listedTokensFor } from '../tokens/lists';
-import { chainById, nativeInfo } from '../chains/chains';
 import { coreIsBroadGrant, coreLimitApproval } from '../signing/coreLimit';
 import { createNativeSigning } from '../signing/native';
 import { createPromptBus, type PromptBus } from '../signing/ui/promptBus';
 import { corePermit2Reads } from '../signing/corePermit2';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { createSigningService } from '../signing/service';
-import type { IntentAsset } from '../signing/intent';
 import type { SigningAsset } from '../signing/signer';
 import type { SigningService } from '../signing/types';
 import type { Vault } from '../vault/vault';
@@ -51,20 +49,6 @@ function knownAssets(chainId: number): readonly SigningAsset[] {
   }));
 }
 
-/** The native coin first, then the listed tokens, so the card offers only what the app can name. */
-function intentAssets(chainId: number): readonly IntentAsset[] {
-  const native = nativeInfo(chainById(chainId));
-  return [
-    { key: 'native', symbol: native.symbol, decimals: native.decimals, ref: { kind: 'native' } },
-    ...listedTokensFor(chainId).map((token): IntentAsset => ({
-      key: token.address,
-      symbol: token.symbol,
-      decimals: token.decimals,
-      ref: { kind: 'erc20', token: token.address },
-    })),
-  ];
-}
-
 /** Wires the native signer into the shell and the production signing service. */
 export function createApp(): App {
   const vault: Vault = signerModule;
@@ -78,7 +62,6 @@ export function createApp(): App {
     access: base.access,
     prompts: prompts.prompts,
     knownAssets,
-    intentAssets,
     limitApproval: coreLimitApproval,
     isBroadGrant: coreIsBroadGrant,
     verdict: base.backend.verdict,

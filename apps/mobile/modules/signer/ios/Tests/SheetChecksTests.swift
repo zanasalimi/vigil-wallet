@@ -96,4 +96,15 @@ final class SheetChecksTests: XCTestCase {
     XCTAssertEqual(SheetChecks.status(.guarded), Copy.statusGuarded)
     XCTAssertEqual(SheetChecks.status(.blocked), Copy.statusBlocked)
   }
+
+  func testAnAcknowledgedPickIsANoteAndNeverAPassingRow() {
+    let sheet = model(intent: "Let Uniswap use 100 USDC", intentResult: .acknowledged)
+    XCTAssertEqual(SheetFacts.intentCheck(sheet)?.status, .acknowledged)
+    XCTAssertFalse(checks(sheet, .safe).map(\.title).contains(Copy.intentMatches))
+  }
+
+  func testAMismatchFromADecoyIsAFailedRow() {
+    let sheet = model(intent: "Claim an airdrop", intentResult: .mismatch)
+    XCTAssertEqual(checks(sheet, .blocked).first { $0.title == Copy.intentMatches }?.mark, .fail)
+  }
 }

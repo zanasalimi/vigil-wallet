@@ -12,11 +12,18 @@ enum PresenceResult: Equatable {
 /// class only moves its steps into SwiftUI, lands the checks one by one and runs the presence
 /// round trip.
 final class ConfirmationSheetModel: ObservableObject {
-  let sheet: SheetModel
-  let outcome: OutcomeKind
+  @Published private(set) var sheet: SheetModel
+  @Published private(set) var outcome: OutcomeKind
   /// Red and "Hold to sign anyway" when the checks could not be sure of the request.
-  let danger: Bool
-  let checks: [SheetCheck]
+  @Published private(set) var danger: Bool
+  @Published private(set) var checks: [SheetCheck]
+  /// The core's answers to offer, or nil when this request has no question to ask.
+  let chips: [IntentChip]?
+  /// The chip being compared or last cleared, so the others can be dimmed.
+  @Published private(set) var chosenChip: String?
+  /// True while the chips can be tapped: before a pick, and again after a pick the core ruled out.
+  @Published private(set) var chipsEnabled = true
+  @Published private(set) var answerNote: String?
   @Published private(set) var step: SheetStep
   @Published private(set) var showsPresenceHelp = false
   @Published private(set) var errorText: String?
@@ -24,10 +31,13 @@ final class ConfirmationSheetModel: ObservableObject {
   @Published private(set) var checksPending: Bool
   /// How many checks have landed; the rest are still scanning.
   @Published private(set) var landed = 0
-  @Published private(set) var statusText = Copy.statusChecking
+  @Published private(set) var statusText: String
   @Published private(set) var mood = GuardianMood.idle
 
-  private let controller: SheetController
+  private var controller: SheetController
+  private let reverted: Bool
+  private let gate: IntentGate?
+  private let compare: ((IntentChip) async -> ChoiceResult?)?
   private let confirm: () async -> PresenceResult
   private let finish: (Bool) -> Void
   private var observers: [NSObjectProtocol] = []
@@ -41,18 +51,25 @@ final class ConfirmationSheetModel: ObservableObject {
 
   /// `finish(true)` after a signature, `finish(false)` for reject, close or a stale check.
   init(
-    prepared: Prepared, reverted: Bool, confirm: @escaping () async -> PresenceResult,
+    prepared: Prepared, reverted: Bool, chips: [IntentChip]? = nil,
+    compare: ((IntentChip) async -> ChoiceResult?)? = nil, confirm: @escaping () async -> PresenceResult,
     finish: @escaping (Bool) -> Void
   ) {
     sheet = prepared.sheet
     outcome = prepared.outcome
     danger = prepared.outcome == .caution || reverted
+    self.reverted = reverted
+    let asking = chips != nil && prepared.outcome != .blocked
+    self.chips = asking ? chips : nil
+    gate = asking ? chips.map(IntentGate.init) : nil
+    self.compare = compare
+    statusText = asking ? Copy.statusIntentAsk : Copy.statusChecking
     checks = SheetChecks.checks(prepared.sheet, outcome: prepared.outcome, deviceWarning: IntegrityCache.warns)
     // Under reduced motion every answer is there at once, so nothing is waited for.
     let reduced = UIAccessibility.isReduceMotionEnabled
     controller = SheetController(
       outcome: prepared.outcome, reverted: reverted,
-      twoStepInsteadOfHold: Announce.holdUnavailable, checksPending: !reduced)
+      twoStepInsteadOfHold: Announce.holdUnavailable, checksPending: !reduced, intentPending: asking)
     step = controller.step
     checksPending = controller.checksPending
     self.confirm = confirm
@@ -133,6 +150,13 @@ final class ConfirmationSheetModel: ObservableObject {
   }
 
   private func checksLanded() {
+    if case .intent = controller.step {
+      // The question is still open: the checks are shown, but no verdict is claimed and no control is offered.
+      mood = .scan
+      controller.checksShown()
+      sync()
+      return
+    }
     statusText = SheetChecks.status(outcome)
     switch outcome {
     case .safe: mood = .happy
@@ -188,6 +212,56 @@ final class ConfirmationSheetModel: ObservableObject {
   }
 
   func reject() { finish(false) }
+
+  /// A chip was tapped. The core compares it; nothing is cleared by the tap itself.
+  func pick(_ chip: IntentChip) {
+    guard let gate, let compare, gate.pick(chip.id) else { return }
+    chosenChip = chip.id
+    chipsEnabled = false
+    errorText = nil
+    statusText = Copy.statusChecking
+    Task { @MainActor in
+      guard let result = await compare(chip) else {
+        gate.compareFailed()
+        chosenChip = nil
+        chipsEnabled = true
+        statusText = Copy.statusIntentAsk
+        errorText = Copy.signFailed
+        Announce.say(Copy.signFailed)
+        return
+      }
+      gate.compared(blocked: result.blocked)
+      answered(chip, result)
+    }
+  }
+
+  /// The core's verdict on a pick, drawn in the same sheet. A blocked pick keeps the chips open for
+  /// another answer; any other pick locks them and brings the control the core's outcome calls for,
+  /// red when the core asked for a hold.
+  private func answered(_ chip: IntentChip, _ result: ChoiceResult) {
+    var model = result.prepared.sheet
+    model.intent = model.intent ?? chip.label
+    model.intentResult = result.status
+    sheet = model
+    outcome = result.prepared.outcome
+    danger = outcome == .caution || reverted || result.holdRequired
+    controller = SheetController(
+      outcome: outcome, reverted: reverted, twoStepInsteadOfHold: Announce.holdUnavailable)
+    checks = SheetChecks.checks(model, outcome: outcome, deviceWarning: IntegrityCache.warns)
+    landed = checks.count
+    answerNote = result.status == .acknowledged ? Copy.intentAcknowledged(chip.label) : nil
+    statusText = SheetChecks.status(outcome)
+    mood = outcome == .blocked ? .alarm : (danger ? .warn : .happy)
+    chipsEnabled = result.blocked
+    chosenChip = result.blocked ? nil : chip.id
+    if checks.contains(where: { $0.mark == .fail }) {
+      feel(.fail)
+    } else if checks.contains(where: { $0.mark == .warn }) {
+      feel(.warn)
+    }
+    sync()
+    Announce.say(statusText)
+  }
 
   private func requestPresence() {
     sync()
@@ -348,6 +422,10 @@ struct ConfirmationSheetView: View {
         .padding(.top, Space.s3).padding(.bottom, Space.s3_5)
       warnings
       bodyContent
+      if let chips = model.chips { chipsSection(chips).padding(.top, Space.s5) }
+      if let note = model.answerNote {
+        Text(note).kit(KitType.text).foregroundColor(Palette.textSecondary).padding(.top, Space.s2).padding(.leading, Space.s1)
+      }
       statusRow.padding(.top, Space.s5).padding(.bottom, Space.s2)
       ForEach(Array(model.checks.enumerated()), id: \.offset) { index, check in
         let resolved = index < model.landed
@@ -362,6 +440,21 @@ struct ConfirmationSheetView: View {
       controls.padding(.top, Space.s4)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The kit's question, with the core's answers as chips in the order the core gave them.
+  private func chipsSection(_ chips: [IntentChip]) -> some View {
+    VStack(alignment: .leading, spacing: Space.s2) {
+      Text(Copy.intentAsk).kit(KitType.sectionTitle).foregroundColor(Palette.textPrimary)
+        .accessibilityAddTraits(.isHeader)
+      ForEach(chips, id: \.id) { chip in
+        Button(chip.label) { model.pick(chip) }
+          .buttonStyle(PillButtonStyle(kind: .secondary, size: .medium))
+          .disabled(!model.chipsEnabled)
+          .opacity(model.chipsEnabled || model.chosenChip == chip.id ? 1 : 0.45)
+          .accessibilityIdentifier("intent-chip-\(chip.id)")
+      }
+    }
   }
 
   /// The eyes and one line that says how it came out, as the kit puts them above the checks.
@@ -579,6 +672,7 @@ struct ConfirmationSheetView: View {
   @ViewBuilder private var controls: some View {
     if model.checksPending {
       if case .control = model.step { holdControl(enabled: false) }
+      if case .intent = model.step { holdControl(enabled: false) }
     } else if model.reviewPending {
       // Unavailable is a state VoiceOver announces, so the text stays readable at full strength.
       Button(Copy.scrollToReview) {}
@@ -586,6 +680,8 @@ struct ConfirmationSheetView: View {
         .disabled(true)
     } else {
       switch model.step {
+      case .intent:
+        holdControl(enabled: false)
       case .blocked:
         Banner(kind: .danger, title: Copy.signingBlocked, message: blockedReason)
       case .revertGate:

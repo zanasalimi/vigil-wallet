@@ -117,4 +117,19 @@ class SheetChecksTest {
     assertEquals(Copy.STATUS_CAUTION, SheetChecks.status(OutcomeKind.Caution))
     assertEquals(Copy.STATUS_BLOCKED, SheetChecks.status(OutcomeKind.Blocked))
   }
+
+  @Test
+  fun `an acknowledged pick is a note and never a passing row`() {
+    val sheet = model(intent = "Let Uniswap use 100 USDC", intentResult = IntentComparison.Acknowledged)
+    assertEquals(SheetFacts.intentCheck(sheet)?.status, IntentStatus.Acknowledged)
+    val titles = SheetChecks.checks(sheet, OutcomeKind.Safe, overlay = false, deviceWarning = false).map { it.title }
+    assertFalse(Copy.INTENT_MATCHES in titles)
+  }
+
+  @Test
+  fun `a mismatch from a decoy is a failed row`() {
+    val sheet = model(intent = "Claim an airdrop", intentResult = IntentComparison.Mismatch)
+    val row = SheetChecks.checks(sheet, OutcomeKind.Blocked, overlay = false, deviceWarning = false).first { it.title == Copy.INTENT_MATCHES }
+    assertEquals(CheckMark.Fail, row.mark)
+  }
 }

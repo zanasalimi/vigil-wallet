@@ -25,7 +25,7 @@ object SheetChecks {
   fun checks(model: SheetModel, outcome: OutcomeKind, overlay: Boolean, deviceWarning: Boolean): List<SheetCheck> =
     buildList {
       simulation(model)?.let(::add)
-      SheetFacts.intentCheck(model)?.let { add(intent(it)) }
+      SheetFacts.intentCheck(model)?.let { intent(it)?.let(::add) }
       add(findings(model, outcome, overlay, deviceWarning))
     }
 
@@ -46,8 +46,10 @@ object SheetChecks {
       SimulationView.None -> model.transaction?.let { SheetCheck(Copy.CHECK_SIMULATED, CheckMark.Warn, Copy.SIM_FAILED) }
     }
 
-  private fun intent(check: IntentCheck): SheetCheck =
+  /** An acknowledged pick is a neutral note under the checks, so it has no row that could read as a pass. */
+  private fun intent(check: IntentCheck): SheetCheck? =
     when (check.status) {
+      IntentStatus.Acknowledged -> null
       IntentStatus.Matches -> SheetCheck(Copy.INTENT_MATCHES, CheckMark.Pass, check.said)
       IntentStatus.Mismatch -> SheetCheck(Copy.INTENT_MATCHES, CheckMark.Fail, Copy.INTENT_MISMATCH)
       IntentStatus.Unsure -> SheetCheck(Copy.INTENT_MATCHES, CheckMark.Warn, Copy.INTENT_UNSURE)

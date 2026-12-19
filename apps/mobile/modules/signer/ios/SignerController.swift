@@ -1576,7 +1576,10 @@ final class SignerController: SecretHost, PhraseHost {
       }
       input.vault = .replaceGuardian(rebuilt)
     }
-    let prepared: Prepared
+    // The question is asked inside the sheet and the core compares the answer, so what JavaScript
+    // sent as an intent is never used.
+    input.context.intent = nil
+    var prepared: Prepared
     do {
       prepared = try open.prepare(input).withGuardian(guardian)
     } catch let failure as SignFailure where failure.code == .refused || failure.code == .blocked {
@@ -1586,6 +1589,13 @@ final class SignerController: SecretHost, PhraseHost {
     }
     var reverted = false
     if case .reverted = prepared.sheet.simulation { reverted = true }
+    // Without the question the sheet cannot be cleared, so a failure here is a failure to sign.
+    var chips: [IntentChip]?
+    if prepared.outcome != .blocked {
+      do { chips = try open.intentOptions(input, from: prepared.sheet.from) } catch { return ["status": "error"] }
+    }
+    let firstFrom = prepared.sheet.from
+    let attempt = input
 
     var signature: Data?
     var stale = false
@@ -1593,7 +1603,16 @@ final class SignerController: SecretHost, PhraseHost {
     let signed = await presenter.run(cancelValue: false) { finish in
       ConfirmationSheetView(
         model: ConfirmationSheetModel(
-          prepared: prepared, reverted: reverted,
+          prepared: prepared, reverted: reverted, chips: chips,
+          compare: { chip in
+            guard let result = try? open.compareChoice(attempt, from: firstFrom, chipId: chip.id) else { return nil }
+            if !result.blocked {
+              // The core folds this pick into the digest it signs, so a different pick cannot reuse the confirmation.
+              input.context.intent = result.intent
+              prepared = result.prepared.withGuardian(guardian)
+            }
+            return result
+          },
           confirm: { [weak self] in
             guard let self else { return .failed }
             let result = await self.confirmAndSign(open, input, prepared)

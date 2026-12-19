@@ -10,7 +10,7 @@ struct SheetSection: Equatable {
   var tone: Tone = .caution
 }
 
-enum IntentStatus { case matches, mismatch, unsure, changed, unavailable }
+enum IntentStatus { case matches, mismatch, unsure, acknowledged, changed, unavailable }
 
 /// How the user's answer compares with the request, as the core decided.
 struct IntentCheck: Equatable {
@@ -147,6 +147,8 @@ enum SheetFacts {
       // Above "changed": the app can raise that caution, so it must not be able to relabel
       // what the core could not decide.
       status = .unsure
+    } else if model.intentResult == .acknowledged {
+      status = .acknowledged
     } else if model.codes.contains("intent_changed") {
       status = .changed
     } else if model.intentResult == .matched {

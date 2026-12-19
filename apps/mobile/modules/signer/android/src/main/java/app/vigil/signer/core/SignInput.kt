@@ -131,7 +131,15 @@ sealed interface IntentData {
   data object SignIn : IntentData
 
   data object NotSure : IntentData
+
+  /** The chip the core derived from the request's own bytes. Only the core produces it. */
+  data object Derived : IntentData
+
+  /** A chip of a different kind than the request. Only the core produces it. */
+  data class Decoy(val pretext: Pretext) : IntentData
 }
+
+enum class Pretext { Claim, SignIn, Send, Swap }
 
 /** The stored book and the pairing with the new guardian, which the core builds an owner's replacement from. */
 class OwnReplacement(val book: ByteArray, val successor: PairingRecord)

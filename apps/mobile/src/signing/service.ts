@@ -1,6 +1,5 @@
 import { isAddress, isAddressEqual, isHex, type Address, type Hex } from 'viem';
 
-import type { IntentInput } from '../../modules/signer';
 import type { RiskQuery, RiskResult } from '../api/risk';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import { readPermit2Allowance } from '../approvals/permitNonce';
@@ -14,13 +13,11 @@ import { readSigningHead } from './head';
 import { implementationChanged, type ProxyImplementation } from './implementation';
 import type { RiskSubject, SubjectRequest } from './riskSubjects';
 import { signedRiskVerdicts } from './riskVerdicts';
-import type { IntentAsset } from './intent';
 import type { DappSigning, MessageOutcome, Permit2Answer } from './native';
 import type { SigningPrompts } from './prompts';
 import type { ClientCaution, SignerRef, SigningAsset, SigningVerdict } from './signer';
 import { readTokenDecimals } from './tokenDecimals';
 import type {
-  DappRequester,
   ReadRetry,
   RefusedReason,
   SendTransactionInput,
@@ -35,8 +32,6 @@ export interface SigningServiceDeps {
   access: ChainAccess;
   /** Tokens the app knows on a chain: the core checks what typed data is addressed to against them. */
   knownAssets?: (chainId: number) => readonly SigningAsset[];
-  /** What the intent card offers for an asset, native coin first. */
-  intentAssets?: (chainId: number) => readonly IntentAsset[];
   /** Questions for the user before the native sheet. Without it a request goes straight there. */
   prompts?: SigningPrompts;
   /**
@@ -80,7 +75,6 @@ const refusedFor = (reason: RefusedReason): SigningOutcome => ({ status: 'refuse
 const rejected: SigningOutcome = { status: 'rejected' };
 const withdrawn = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 const maxTypedDataBytes = 65_536;
-const intentMismatch = 'intent_mismatch';
 const delegatedPrefix = '0xef0100';
 /** A 7702 designator is exactly the prefix and a 20-byte address: 23 bytes. */
 const delegatedLength = 2 + 23 * 2;
@@ -161,26 +155,6 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     if (!isAddress(account, { strict: false })) return null;
     const held = await signing.accounts();
     return held.find((entry) => isAddressEqual(entry.address, account))?.signer ?? null;
-  }
-
-  /** Asks what the user means to do. `undefined` means no card is wired; null means closed. */
-  async function askIntent(
-    requester: DappRequester,
-    subject: 'transaction' | 'typed_data',
-    chainId: number,
-    previous: IntentInput | null,
-    signal: AbortSignal | undefined,
-  ): Promise<IntentInput | null | undefined> {
-    if (prompts === undefined) return undefined;
-    // A request withdrawn while it waited must not put a card in front of a later session.
-    if (withdrawn(signal)) return null;
-    return prompts.askIntent({
-      requester,
-      subject,
-      chainId,
-      assets: deps.intentAssets?.(chainId) ?? [],
-      previous,
-    });
   }
 
   /** Sends nothing if a proxy the simulation saw now points somewhere else. */
@@ -303,9 +277,6 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       }
 
       input.onSheet?.();
-      let intent = await askIntent(input.requester, 'transaction', chain.id, null, input.signal);
-      if (intent === null) return withdrawn(input.signal) ? refused : rejected;
-
       let unsigned = prepared.prepared.request.unsignedTransaction;
       const approve = approveOf(call);
       // What is actually signed: the exact amount replaces the one the dapp asked for.
@@ -331,8 +302,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
             spender: approve.spender,
             symbol: known?.symbol ?? null,
             decimals,
-            stated:
-              intent?.kind === 'approve' && intent.amount !== null ? BigInt(intent.amount) : null,
+            stated: null,
             balance,
             isBroad: (amount) => isBroadGrant(chain.id, approve.token, amount, decimals),
           });
@@ -411,24 +381,9 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           cautions: [...cautions],
           requester: input.requester,
           signer,
-          ...(intent === undefined ? {} : { intent }),
           verdicts,
         });
-        const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);
-        if (!mismatch || prompts === undefined || intent === undefined) break;
-        if (withdrawn(input.signal)) return refused;
-        const next = await prompts.mismatch({ requester: input.requester, intent });
-        if (next === 'close') return rejected;
-        const changed = await askIntent(
-          input.requester,
-          'transaction',
-          chain.id,
-          intent,
-          input.signal,
-        );
-        if (changed === null || changed === undefined) return rejected;
-        intent = changed;
-        cautions.add('intent_changed');
+        break;
       }
       if (outcome.kind === 'cancelled') return rejected;
       if (outcome.kind === 'unavailable') return refusedFor('signing_unavailable');
@@ -477,14 +432,6 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       if (signer === null) return refusedFor('signing_unavailable');
 
       input.onSheet?.();
-      let intent = await askIntent(
-        input.requester,
-        'typed_data',
-        input.chainId,
-        null,
-        input.signal,
-      );
-      if (intent === null) return withdrawn(input.signal) ? refused : rejected;
       const cautions = new Set<ClientCaution>();
       const subject: SubjectRequest = {
         kind: 'typed_data',
@@ -515,23 +462,8 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           verdicts,
           head,
           permit2Reads,
-          ...(intent === undefined ? {} : { intent }),
         });
-        const mismatch = outcome.kind === 'blocked' && outcome.reasons.includes(intentMismatch);
-        if (!mismatch || prompts === undefined || intent === undefined) break;
-        if (withdrawn(input.signal)) return refused;
-        const next = await prompts.mismatch({ requester: input.requester, intent });
-        if (next === 'close') return rejected;
-        const changed = await askIntent(
-          input.requester,
-          'typed_data',
-          input.chainId,
-          intent,
-          input.signal,
-        );
-        if (changed === null || changed === undefined) return rejected;
-        intent = changed;
-        cautions.add('intent_changed');
+        break;
       }
       if (outcome.kind === 'cancelled') return rejected;
       if (withdrawn(input.signal)) return refused;

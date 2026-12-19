@@ -114,7 +114,12 @@ struct SheetModel: Equatable {
 }
 
 /// The core's own verdict on the stated intent; no screen infers it from other reasons.
-enum IntentComparison { case matched, mismatch, unsure, notCompared }
+enum IntentComparison {
+  case matched, mismatch, unsure
+  /// The pick was the core's own reading of the request. It is noted, never counted as a check.
+  case acknowledged
+  case notCompared
+}
 
 /// One decoded leaf of typed data or one argument of a call, already sanitised by the core.
 struct SheetField: Equatable {

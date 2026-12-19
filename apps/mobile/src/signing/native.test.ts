@@ -274,20 +274,13 @@ describe('native signing', () => {
     ]);
   });
 
-  it('passes what the user said they meant, and the cautions the app raised', async () => {
+  it('passes the cautions the app raised and never an intent', async () => {
     const { native, captured } = deps([{ status: 'rejected' }]);
     await createNativeSigning(native).requestSignature({
       ...request,
-      intent: { kind: 'not_sure' },
       cautions: ['intent_changed'],
     });
-    expect(captured[0]?.context.intent).toEqual({ kind: 'not_sure' });
     expect(captured[0]?.context.clientCautions).toEqual(['intent_changed']);
-  });
-
-  it('leaves the intent out for a wallet-built request', async () => {
-    const { native, captured } = deps([{ status: 'rejected' }]);
-    await createNativeSigning(native).requestSignature(request);
     expect(captured[0]?.context).not.toHaveProperty('intent');
   });
 });

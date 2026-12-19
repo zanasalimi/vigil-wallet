@@ -152,4 +152,12 @@ data class SheetModel(
 )
 
 /** The core's own verdict on the stated intent; no screen infers it from other reasons. */
-enum class IntentComparison { Matched, Mismatch, Unsure, NotCompared }
+enum class IntentComparison {
+  Matched,
+  Mismatch,
+  Unsure,
+
+  /** The pick was the core's own reading of the request. It is noted, never counted as a check. */
+  Acknowledged,
+  NotCompared,
+}

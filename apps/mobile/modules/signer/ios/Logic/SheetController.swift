@@ -13,6 +13,8 @@ enum OutcomeKind {
 enum Gesture { case hold, twoStepSign, twoStepConfirm }
 
 enum SheetStep: Equatable {
+  /// The user has not answered what they meant to do yet, so nothing can be signed.
+  case intent
   /// No control at all, only Close.
   case blocked
   /// A predicted revert: the sign control stays hidden until the user chooses "Sign anyway".
@@ -41,8 +43,14 @@ final class SheetController {
   private(set) var step: SheetStep = .blocked
   private(set) var cancelsInARow = 0
 
-  init(outcome: OutcomeKind, reverted: Bool, twoStepInsteadOfHold: Bool, checksPending: Bool = false) {
+  private let intentPending: Bool
+
+  init(
+    outcome: OutcomeKind, reverted: Bool, twoStepInsteadOfHold: Bool, checksPending: Bool = false,
+    intentPending: Bool = false
+  ) {
     self.outcome = outcome
+    self.intentPending = intentPending
     self.reverted = reverted
     self.twoStepInsteadOfHold = twoStepInsteadOfHold
     self.checksPending = checksPending
@@ -57,6 +65,7 @@ final class SheetController {
 
   private func initialStep() -> SheetStep {
     if outcome == .blocked { return .blocked }
+    if intentPending { return .intent }
     if reverted { return .revertGate }
     return .control(controlGesture())
   }

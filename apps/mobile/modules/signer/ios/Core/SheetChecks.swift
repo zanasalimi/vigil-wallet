@@ -24,7 +24,7 @@ enum SheetChecks {
   static func checks(_ model: SheetModel, outcome: OutcomeKind, deviceWarning: Bool) -> [SheetCheck] {
     var rows: [SheetCheck] = []
     if let simulated = simulation(model) { rows.append(simulated) }
-    if let said = SheetFacts.intentCheck(model) { rows.append(intent(said)) }
+    if let said = SheetFacts.intentCheck(model), let row = intent(said) { rows.append(row) }
     rows.append(findings(model, outcome: outcome, deviceWarning: deviceWarning))
     return rows
   }
@@ -49,8 +49,10 @@ enum SheetChecks {
     }
   }
 
-  private static func intent(_ check: IntentCheck) -> SheetCheck {
+  /// An acknowledged pick is a neutral note under the checks, so it has no row that could read as a pass.
+  private static func intent(_ check: IntentCheck) -> SheetCheck? {
     switch check.status {
+    case .acknowledged: return nil
     case .matches: return SheetCheck(title: Copy.intentMatches, mark: .pass, value: check.said)
     case .mismatch: return SheetCheck(title: Copy.intentMatches, mark: .fail, value: Copy.intentMismatch)
     case .unsure: return SheetCheck(title: Copy.intentMatches, mark: .warn, value: Copy.intentUnsure)

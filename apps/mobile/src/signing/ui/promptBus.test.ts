@@ -1,28 +1,31 @@
 import { createPromptBus } from './promptBus';
 
-const requester = { kind: 'dapp', domain: 'app.example.org', verified: true } as const;
 const question = {
-  requester,
-  subject: 'transaction',
+  requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
   chainId: 1,
-  assets: [],
-  previous: null,
+  token: '0x2222222222222222222222222222222222222222',
+  spender: '0x3333333333333333333333333333333333333333',
+  symbol: 'USDC',
+  decimals: 6,
+  stated: null,
+  balance: 5n,
+  isBroad: () => true,
 } as const;
 
 describe('prompt bus', () => {
   it('shows one question at a time and resolves it once', async () => {
     const bus = createPromptBus();
-    const first = bus.prompts.askIntent(question);
-    const second = bus.prompts.askIntent(question);
+    const first = bus.prompts.limitApproval(question);
+    const second = bus.prompts.limitApproval(question);
     const head = bus.current();
-    expect(head?.kind).toBe('intent');
-    if (head?.kind !== 'intent') throw new Error('expected an intent question');
-    head.answer({ kind: 'not_sure' });
-    head.answer({ kind: 'sign_in' });
-    expect(await first).toEqual({ kind: 'not_sure' });
+    expect(head?.kind).toBe('limit');
+    if (head?.kind !== 'limit') throw new Error('expected a limit question');
+    head.answer({ kind: 'unlimited' });
+    head.answer({ kind: 'exact', amount: 1n });
+    expect(await first).toEqual({ kind: 'unlimited' });
     expect(bus.current()).not.toBe(head);
     const next = bus.current();
-    if (next?.kind !== 'intent') throw new Error('expected the second question');
+    if (next?.kind !== 'limit') throw new Error('expected the second question');
     next.answer(null);
     expect(await second).toBeNull();
     expect(bus.current()).toBeNull();
@@ -40,27 +43,16 @@ describe('prompt bus', () => {
     await done;
     expect(seen).toHaveBeenCalledTimes(2);
     stop();
-    void bus.prompts.mismatch({ requester, intent: { kind: 'not_sure' } });
+    void bus.prompts.implementationChanged();
     expect(seen).toHaveBeenCalledTimes(2);
-  });
-
-  it('carries the mismatch answer back', async () => {
-    const bus = createPromptBus();
-    const result = bus.prompts.mismatch({ requester, intent: { kind: 'not_sure' } });
-    const head = bus.current();
-    if (head?.kind !== 'mismatch') throw new Error('expected a mismatch question');
-    head.answer('change');
-    expect(await result).toBe('change');
   });
 
   it('closes every open question when the wallet locks, as a refusal to answer', async () => {
     const bus = createPromptBus();
-    const intent = bus.prompts.askIntent(question);
-    const mismatch = bus.prompts.mismatch({ requester, intent: { kind: 'sign_in' } });
+    const limit = bus.prompts.limitApproval(question);
     const changed = bus.prompts.implementationChanged();
     bus.cancelAll();
-    expect(await intent).toBeNull();
-    expect(await mismatch).toBe('close');
+    expect(await limit).toBeNull();
     await changed;
     expect(bus.current()).toBeNull();
   });

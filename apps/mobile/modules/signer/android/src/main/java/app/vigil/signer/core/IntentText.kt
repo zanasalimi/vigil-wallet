@@ -40,6 +40,8 @@ object IntentText {
       }
       IntentData.SignIn -> "sign in"
       IntentData.NotSure -> "you weren't sure what this does"
+      // Chip answers are labelled by the core; native code never words them.
+      IntentData.Derived, is IntentData.Decoy -> ""
     }
   }
 }

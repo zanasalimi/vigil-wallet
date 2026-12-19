@@ -17,7 +17,11 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import app.vigil.signer.R
 import app.vigil.signer.core.CheckMark
 import app.vigil.signer.core.DappLogo
+import app.vigil.signer.core.ChoiceResult
 import app.vigil.signer.core.DetailField
+import app.vigil.signer.core.IntentChip
+import app.vigil.signer.core.IntentComparison
+import app.vigil.signer.core.IntentStatus
 import app.vigil.signer.core.LineSeverity
 import app.vigil.signer.core.SheetAmount
 import app.vigil.signer.core.SheetChecks
@@ -41,6 +45,9 @@ internal sealed interface SheetEvent {
 
   /** Reject, back, swipe or close. Nothing is signed. */
   data object Reject : SheetEvent
+
+  /** A chip was tapped. The core compares it; nothing is cleared by the tap itself. */
+  data class Pick(val chipId: String) : SheetEvent
 }
 
 /**
@@ -54,18 +61,24 @@ internal sealed interface SheetEvent {
  */
 internal class ConfirmationSheet(
   private val host: Activity,
-  private val model: SheetModel,
-  private val outcome: OutcomeKind,
+  firstModel: SheetModel,
+  firstOutcome: OutcomeKind,
+  /** The core's answers to offer, or null when this request has no question to ask. */
+  private val chips: List<IntentChip>? = null,
 ) : SecureDialog(host, onBack = { }) {
   val events = Channel<SheetEvent>(Channel.UNLIMITED)
 
-  private val reverted = model.simulation is SimulationView.Reverted
+  private var model = firstModel
+  private var outcome = firstOutcome
+  private var reverted = model.simulation is SimulationView.Reverted
+  private val asking = chips != null && outcome != OutcomeKind.Blocked
   private val reduced = context.reducedMotion()
-  private val controller = SheetController(
+  private var controller = SheetController(
     outcome,
     reverted,
     twoStepInsteadOfHold = context.holdUnavailable(),
     checksPending = !reduced,
+    intentPending = asking,
   )
   private var stopWatching: () -> Unit = { }
   private val controlSlot = FrameLayout(context)
@@ -74,9 +87,12 @@ internal class ConfirmationSheet(
   private val failure = context.text(Copy.SIGN_FAILED, 14f, Palette.dangerText).paragraph()
   private val header: View = headerRow()
   private val eyes = GuardianView(context, EYES_WIDTH, EYES_HEIGHT)
-  private val status = context.text(Copy.STATUS_CHECKING, STATUS_SP, Palette.textSecondary, weight = WEIGHT_MEDIUM)
-  private val checks = SheetChecks.checks(model, outcome, overlay = false, deviceWarning = IntegrityCache.warns)
-  private val checkRows = checks.map { CheckRowView(context, it.title) }
+  private val status = context.text(if (asking) Copy.STATUS_INTENT_ASK else Copy.STATUS_CHECKING, STATUS_SP, Palette.textSecondary, weight = WEIGHT_MEDIUM)
+  private var checks = SheetChecks.checks(model, outcome, overlay = false, deviceWarning = IntegrityCache.warns)
+  private var checkRows = checks.map { CheckRowView(context, it.title) }
+  private val checksList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+  private val answerNote = context.text("", 14f, Palette.textSecondary).paragraph()
+  private val chipViews = mutableMapOf<String, TextView>()
   private val landings = mutableListOf<Runnable>()
   private var warningsExpanded = false
   private val disarm = Runnable {
@@ -84,7 +100,9 @@ internal class ConfirmationSheet(
     renderControl()
   }
   private var armedShown = false
-  private val danger = outcome == OutcomeKind.Caution || reverted
+  private var holdRequired = false
+  private val danger: Boolean
+    get() = outcome == OutcomeKind.Caution || reverted || holdRequired
 
   // One view serves both two-step labels, so screen-reader focus stays on it when it is armed.
   private val twoStepButton: TextView by lazy {
@@ -170,6 +188,12 @@ internal class ConfirmationSheet(
 
   private fun checksLanded() {
     landings.clear()
+    if (asking && controller.step == SheetStep.Intent) {
+      eyes.setMood(GuardianMood.Scan)
+      controller.checksShown()
+      renderControl()
+      return
+    }
     status.text = SheetChecks.status(outcome)
     eyes.setMood(
       when (outcome) {
@@ -244,11 +268,11 @@ internal class ConfirmationSheet(
       addView(context.text(SheetChecks.title(model), PAGE_TITLE_SP, tracking = PAGE_TITLE_TRACKING).asHeading().spaced(top = Space.S3, bottom = Space.S3_5))
       addView(warningSlot)
       addBody(this)
+      if (chips != null && asking) addView(chipsSection().spaced(top = Space.S5))
+      addView(answerNote.apply { visibility = View.GONE }.spaced(top = Space.S2, start = Space.S1))
       addView(statusRow().spaced(top = Space.S5, bottom = Space.S2))
-      addView(LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        checkRows.forEach(::addView)
-      })
+      checkRows.forEach(checksList::addView)
+      addView(checksList)
       addView(help.apply { visibility = View.GONE }.spaced(top = Space.S3))
       addView(failure.apply { visibility = View.GONE }.spaced(top = Space.S3))
       addView(controlSlot.spaced(top = Space.S4))
@@ -540,6 +564,75 @@ internal class ConfirmationSheet(
       contentDescription = "$label, $value"
     }
 
+  /** The kit's question, with the core's answers as chips in the order the core gave them. */
+  private fun chipsSection(): View =
+    LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      addView(context.text(Copy.INTENT_ASK, SECTION_TITLE_SP, bold = true).asHeading().spaced(bottom = Space.S2))
+      chips.orEmpty().forEach { chip ->
+        val view = context.pillButton(chip.label, ButtonKind.Secondary, ButtonSize.Medium) { events.trySend(SheetEvent.Pick(chip.id)) }
+          .testId("intent-chip-${chip.id}")
+        chipViews[chip.id] = view
+        addView(view.spaced(bottom = Space.S2))
+      }
+    }
+
+  /** The core is comparing a pick: the chips wait, so a second tap cannot race the first. */
+  fun comparing(chipId: String) {
+    chipViews.forEach { (id, view) ->
+      view.isEnabled = false
+      view.alpha = if (id == chipId) 1f else DIMMED
+    }
+    status.text = Copy.STATUS_CHECKING
+  }
+
+  /** The comparison could not run. Nothing was cleared and the question stays open. */
+  fun comparisonFailed() {
+    chipViews.values.forEach { it.isEnabled = true; it.alpha = 1f }
+    status.text = Copy.STATUS_INTENT_ASK
+    failure.text = Copy.SIGN_FAILED
+    failure.visibility = View.VISIBLE
+  }
+
+  /**
+   * The core's verdict on a pick, drawn in the same sheet. A blocked pick keeps the chips open
+   * for another answer; any other pick locks them and brings the control the core's outcome
+   * calls for, red when the core asked for a hold.
+   */
+  fun answered(chip: IntentChip, result: ChoiceResult) {
+    failure.visibility = View.GONE
+    val prepared = result.prepared
+    val said = chip.label
+    model = prepared.sheet.copy(intent = prepared.sheet.intent ?: said, intentResult = result.status)
+    outcome = prepared.outcome
+    reverted = model.simulation is SimulationView.Reverted
+    holdRequired = result.holdRequired
+    val before = controller
+    controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable(), checksPending = false)
+    if (before.overlayDetected) controller.overlayObscured()
+    checks = SheetChecks.checks(model, outcome, overlay = false, deviceWarning = IntegrityCache.warns)
+    checkRows = checks.map { CheckRowView(context, it.title) }
+    checksList.removeAllViews()
+    checkRows.forEachIndexed { index, row ->
+      checksList.addView(row)
+      row.resolve(checks[index].mark.status(), checks[index].value)
+    }
+    worst()?.let { controlSlot.haptic(it) }
+    val acknowledged = result.status == IntentComparison.Acknowledged
+    answerNote.text = if (acknowledged) Copy.intentAcknowledged(said) else ""
+    answerNote.visibility = if (acknowledged) View.VISIBLE else View.GONE
+    status.text = SheetChecks.status(outcome)
+    eyes.setMood(if (outcome == OutcomeKind.Blocked) GuardianMood.Alarm else if (danger) GuardianMood.Warn else GuardianMood.Happy)
+    val repick = result.blocked
+    chipViews.forEach { (id, view) ->
+      view.isEnabled = repick
+      view.alpha = if (repick || id == chip.id) 1f else DIMMED
+    }
+    renderWarnings()
+    renderControl()
+    status.announceForAccessibility(status.text)
+  }
+
   private fun renderControl() {
     val step = controller.step
     val twoStep = step as? SheetStep.Control
@@ -572,6 +665,7 @@ internal class ConfirmationSheet(
       return
     }
     val view: View? = when (step) {
+      SheetStep.Intent -> holdButton().apply { isEnabled = false }
       SheetStep.Blocked -> context.banner(BannerKind.Danger, Copy.SIGNING_BLOCKED, blockedReason())
       SheetStep.RevertGate -> context.pillButton(Copy.SIGN_ANYWAY, ButtonKind.DangerSoft) {
         controller.signAnyway()
@@ -681,5 +775,6 @@ internal class ConfirmationSheet(
     const val CHEVRON = 16
     const val HALF_TURN = 180f
     const val BOTTOM_PADDING = 30
+    const val DIMMED = 0.45f
   }
 }
