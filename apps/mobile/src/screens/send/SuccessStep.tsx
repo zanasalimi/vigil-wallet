@@ -58,6 +58,8 @@ export interface SuccessStepProps {
   /** Copies the explorer link for the transaction; absent when the network has none. */
   onCopyLink?: () => void;
   confirmation?: SentConfirmation | null;
+  /** Present for a recipient that is not in the address book yet, or was saved from this page. */
+  contact?: { savedAs: string | null; onSave: () => void };
 }
 
 /** Between the two marks of the shared ladder, the words change once more at five seconds. */
@@ -79,6 +81,7 @@ export function SuccessStep({
   onCheckLater,
   onCopyLink,
   confirmation = null,
+  contact,
 }: SuccessStepProps) {
   const [copied, setCopied] = useState(false);
   const sent = view.kind === 'sent';
@@ -271,6 +274,23 @@ export function SuccessStep({
               setCopied(true);
             }}
             testID="sent-copy-link"
+          />
+        )}
+        {contact === undefined || reverted ? null : (
+          <Button
+            variant="secondary"
+            size="md"
+            label={
+              contact.savedAs === null
+                ? sendCopy.contacts.saveAs
+                : sendCopy.contacts.savedAs(contact.savedAs)
+            }
+            state={contact.savedAs === null ? 'default' : 'disabled'}
+            icon={
+              <Icon name="userAdd" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+            }
+            onPress={contact.onSave}
+            testID="sent-save-contact"
           />
         )}
         <Button label={sendCopy.sent.done} size="lg" onPress={onDone} testID="sent-done" />

@@ -185,3 +185,46 @@ describe('SuccessStep', () => {
     expect(screen.getByTestId('sent-to')).toHaveTextContent(/^to Ana$/);
   });
 });
+
+describe('SuccessStep save as contact', () => {
+  it('offers nothing when the recipient is already saved', async () => {
+    await render(setup().view);
+    expect(screen.queryByText('Save as contact')).toBeNull();
+  });
+
+  it('offers Save as contact above Done for a recipient that is not saved yet', async () => {
+    const onSave = jest.fn();
+    await render(setup({ contact: { savedAs: null, onSave } }).view);
+    const button = screen.getByRole('button', { name: 'Save as contact' });
+    expect(button).toBeEnabled();
+    await fireEvent.press(button);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const labels = screen.getAllByRole('button').map((entry) => entry.props.accessibilityLabel);
+    expect(labels.indexOf('Save as contact')).toBeLessThan(labels.indexOf('Done'));
+  });
+
+  it('says who it was saved as and cannot be pressed again', async () => {
+    const onSave = jest.fn();
+    await render(setup({ contact: { savedAs: 'Coinbase deposit 2', onSave } }).view);
+    const button = screen.getByRole('button', { name: 'Saved as Coinbase deposit 2' });
+    expect(button).toBeDisabled();
+    await fireEvent.press(button);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('does not offer it for a send that failed or is still going', async () => {
+    const contact = { savedAs: null, onSave: jest.fn() };
+    await render(
+      setup({
+        contact,
+        confirmation: {
+          kind: 'reverted',
+          blockNumber: 1n,
+          tookSeconds: 3,
+          feeExact: '0.0000031 ETH',
+        },
+      }).view,
+    );
+    expect(screen.queryByText('Save as contact')).toBeNull();
+  });
+});
