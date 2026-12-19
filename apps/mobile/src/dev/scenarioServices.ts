@@ -232,6 +232,8 @@ export function withKitVaults(real: VaultsService): VaultsService {
     continueSetup: () => Promise.resolve(stopped),
     executeQueued: () => Promise.resolve(stopped),
     startWithdraw: () => Promise.resolve(stopped),
+    startEarlyRelease: () => Promise.resolve(stopped),
+    finishEarlyRelease: () => Promise.resolve(stopped),
     topUp: () => Promise.resolve(stopped),
     returnLeftover: () => Promise.resolve(stopped),
     stop: () => Promise.resolve(stopped),
