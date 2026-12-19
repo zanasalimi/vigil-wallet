@@ -269,6 +269,7 @@ export const menuRowFirstDelayMs = 30;
 export const menuRowStepMs = 25;
 
 export function menuRowDelay(index: number): number {
+  'worklet';
   return menuRowFirstDelayMs + index * menuRowStepMs;
 }
 

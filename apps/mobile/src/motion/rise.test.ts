@@ -1,3 +1,6 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 import { act } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
@@ -204,5 +207,15 @@ describe('menuRowIn', () => {
     const animation = menuRowIn(5)();
     expect(animation.initialValues).toEqual({ opacity: 0 });
     expect(Object.keys(animation.animations)).toEqual(['opacity']);
+  });
+});
+
+describe('worklet helpers', () => {
+  // A plain function called from a worklet throws "Tried to synchronously call a Remote Function"
+  // on the UI runtime, so every helper a layout animation calls must carry the directive.
+  it('marks menuRowDelay as a worklet', () => {
+    const source = readFileSync(join(__dirname, 'rise.ts'), 'utf8');
+    const body = source.slice(source.indexOf('export function menuRowDelay'));
+    expect(body.slice(0, body.indexOf('}'))).toContain("'worklet'");
   });
 });
