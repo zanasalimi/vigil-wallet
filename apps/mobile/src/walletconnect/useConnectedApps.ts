@@ -18,6 +18,8 @@ export interface ConnectedAppsData {
   now: number;
   /** Requests still reading the network, to show on their app's row. */
   waiting: readonly WaitingRead[];
+  /** Requests whose read finished and whose sheet opened, as `topic:id`. */
+  handedOver: readonly string[];
   /** Apps whose disconnect has not finished. A failed one stays listed. */
   disconnecting: ReadonlySet<string>;
   /** True while a disconnect of every app has not finished. */
@@ -39,23 +41,26 @@ interface Snapshot {
   sessions: readonly SessionSummary[];
   now: number;
   waiting: readonly WaitingRead[];
+  handedOver: readonly string[];
 }
 
 function readSnapshot(
-  walletConnect: Pick<WalletConnectGateway, 'sessions' | 'ready' | 'waiting'>,
+  walletConnect: Pick<WalletConnectGateway, 'sessions' | 'ready' | 'waiting' | 'handedOver'>,
   nowMs: () => number,
 ): Snapshot {
   const now = Math.floor(nowMs() / 1000);
   try {
-    if (!walletConnect.ready()) return { status: 'loading', sessions: [], now, waiting: [] };
+    if (!walletConnect.ready())
+      return { status: 'loading', sessions: [], now, waiting: [], handedOver: [] };
     return {
       status: 'ready',
       sessions: walletConnect.sessions(),
       now,
       waiting: walletConnect.waiting(),
+      handedOver: walletConnect.handedOver(),
     };
   } catch {
-    return { status: 'error', sessions: [], now, waiting: [] };
+    return { status: 'error', sessions: [], now, waiting: [], handedOver: [] };
   }
 }
 

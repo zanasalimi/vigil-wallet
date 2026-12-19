@@ -107,4 +107,12 @@ final class SheetChecksTests: XCTestCase {
     let sheet = model(intent: "Claim an airdrop", intentResult: .mismatch)
     XCTAssertEqual(checks(sheet, .blocked).first { $0.title == Copy.intentMatches }?.mark, .fail)
   }
+
+  func testTheCloseControlFollowsTheOutcomeAPickLeadsTo() {
+    XCTAssertEqual(SheetChecks.closeLabel(.safe), Copy.reject)
+    XCTAssertEqual(SheetChecks.closeLabel(.caution), Copy.reject)
+    XCTAssertEqual(SheetChecks.closeLabel(.blocked), Copy.close)
+    XCTAssertEqual(SheetChecks.closeIdentifier(.blocked), "sign-close")
+    XCTAssertEqual(SheetChecks.closeIdentifier(.guarded), "sign-reject")
+  }
 }

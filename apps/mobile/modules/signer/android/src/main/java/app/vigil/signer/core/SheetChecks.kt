@@ -29,6 +29,11 @@ object SheetChecks {
       add(findings(model, outcome, overlay, deviceWarning))
     }
 
+  /** A blocked sheet can only be closed; any other can be rejected. It follows the outcome as a pick changes it. */
+  fun closeLabel(outcome: OutcomeKind): String = if (outcome == OutcomeKind.Blocked) Copy.CLOSE else Copy.REJECT
+
+  fun closeTestId(outcome: OutcomeKind): String = if (outcome == OutcomeKind.Blocked) "sign-close" else "sign-reject"
+
   fun status(outcome: OutcomeKind): String =
     when (outcome) {
       OutcomeKind.Safe -> Copy.STATUS_SAFE

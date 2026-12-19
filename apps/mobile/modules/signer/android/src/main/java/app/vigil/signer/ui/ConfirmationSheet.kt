@@ -2,6 +2,7 @@ package app.vigil.signer.ui
 
 import android.app.Activity
 import android.graphics.Outline
+import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -70,6 +71,8 @@ internal class ConfirmationSheet(
 
   private var model = firstModel
   private var outcome = firstOutcome
+  // Declared before the header is built, so building it can set it.
+  private var closeButton: View? = null
   private var reverted = model.simulation is SimulationView.Reverted
   private val asking = chips != null && outcome != OutcomeKind.Blocked
   private val reduced = context.reducedMotion()
@@ -336,9 +339,9 @@ internal class ConfirmationSheet(
       isFocusable = true
       contentDescription = listOfNotNull(model.requester ?: Copy.YOU, Copy.DOMAIN_VERIFIED.takeIf { verified }).joinToString(", ")
     }
-    val closeLabel = if (outcome == OutcomeKind.Blocked) Copy.CLOSE else Copy.REJECT
-    val close = context.iconButton(Glyph.Close, closeLabel) { events.trySend(SheetEvent.Reject) }
-      .testId(if (outcome == OutcomeKind.Blocked) "sign-close" else "sign-reject")
+    val close = context.iconButton(Glyph.Close, SheetChecks.closeLabel(outcome)) { events.trySend(SheetEvent.Reject) }
+      .testId(SheetChecks.closeTestId(outcome))
+    closeButton = close
     return LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -569,26 +572,60 @@ internal class ConfirmationSheet(
     LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       addView(context.text(Copy.INTENT_ASK, SECTION_TITLE_SP, bold = true).asHeading().spaced(bottom = Space.S2))
+      // The chip is drawn 38 high inside a full touch target, so the row gap is trimmed to keep the kit's 8 between chips.
+      val inset = (Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2
+      val flow = FlowLayout(context, context.dp(Space.S2), context.dp(Space.S2 - 2 * inset))
       chips.orEmpty().forEach { chip ->
-        val view = context.pillButton(chip.label, ButtonKind.Secondary, ButtonSize.Medium) { events.trySend(SheetEvent.Pick(chip.id)) }
-          .testId("intent-chip-${chip.id}")
+        val view = chipView(chip)
         chipViews[chip.id] = view
-        addView(view.spaced(bottom = Space.S2))
+        flow.addView(view)
       }
+      addView(flow)
     }
+
+  private fun chipView(chip: IntentChip): TextView =
+    context.text(chip.label, CHIP_TEXT_SP, Palette.textSecondary, bold = true, gravity = Gravity.CENTER).apply {
+      minHeight = context.dp(Sizes.TOUCH_MIN)
+      setPadding(context.dp(Space.S3_5), 0, context.dp(Space.S3_5), 0)
+      isClickable = true
+      isFocusable = true
+      asButton()
+      pressable()
+      setOnClickListener { events.trySend(SheetEvent.Pick(chip.id)) }
+      testId("intent-chip-${chip.id}")
+      styleChip(this, selected = false)
+    }
+
+  /** The kit's resting chip is the raised surface; the chosen one is white with dark text. */
+  private fun styleChip(view: TextView, selected: Boolean) {
+    val inset = context.dp((Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2)
+    view.setTextColor(if (selected) Palette.onPrimary else Palette.textSecondary)
+    view.background = InsetDrawable(
+      context.roundedBackground(if (selected) Palette.actionPrimary else Palette.surface1, Radius.FULL),
+      0,
+      inset,
+      0,
+      inset,
+    )
+  }
 
   /** The core is comparing a pick: the chips wait, so a second tap cannot race the first. */
   fun comparing(chipId: String) {
     chipViews.forEach { (id, view) ->
       view.isEnabled = false
       view.alpha = if (id == chipId) 1f else DIMMED
+      styleChip(view, selected = id == chipId)
     }
     status.text = Copy.STATUS_CHECKING
   }
 
   /** The comparison could not run. Nothing was cleared and the question stays open. */
   fun comparisonFailed() {
-    chipViews.values.forEach { it.isEnabled = true; it.alpha = 1f }
+    chipViews.forEach { (_, view) ->
+      view.isEnabled = true
+      view.alpha = 1f
+      styleChip(view, selected = false)
+    }
     status.text = Copy.STATUS_INTENT_ASK
     failure.text = Copy.SIGN_FAILED
     failure.visibility = View.VISIBLE
@@ -627,6 +664,11 @@ internal class ConfirmationSheet(
     chipViews.forEach { (id, view) ->
       view.isEnabled = repick
       view.alpha = if (repick || id == chip.id) 1f else DIMMED
+      styleChip(view, selected = !repick && id == chip.id)
+    }
+    closeButton?.apply {
+      contentDescription = SheetChecks.closeLabel(outcome)
+      testId(SheetChecks.closeTestId(outcome))
     }
     renderWarnings()
     renderControl()
@@ -776,5 +818,7 @@ internal class ConfirmationSheet(
     const val HALF_TURN = 180f
     const val BOTTOM_PADDING = 30
     const val DIMMED = 0.45f
+    const val CHIP_VISUAL_HEIGHT = 38
+    const val CHIP_TEXT_SP = 14f
   }
 }

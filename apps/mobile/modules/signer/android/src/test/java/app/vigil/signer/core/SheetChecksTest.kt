@@ -132,4 +132,13 @@ class SheetChecksTest {
     val row = SheetChecks.checks(sheet, OutcomeKind.Blocked, overlay = false, deviceWarning = false).first { it.title == Copy.INTENT_MATCHES }
     assertEquals(CheckMark.Fail, row.mark)
   }
+
+  @Test
+  fun `the close control follows the outcome a pick leads to`() {
+    assertEquals(Copy.REJECT, SheetChecks.closeLabel(OutcomeKind.Safe))
+    assertEquals(Copy.REJECT, SheetChecks.closeLabel(OutcomeKind.Caution))
+    assertEquals(Copy.CLOSE, SheetChecks.closeLabel(OutcomeKind.Blocked))
+    assertEquals("sign-close", SheetChecks.closeTestId(OutcomeKind.Blocked))
+    assertEquals("sign-reject", SheetChecks.closeTestId(OutcomeKind.Guarded))
+  }
 }

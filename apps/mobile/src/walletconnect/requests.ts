@@ -249,6 +249,8 @@ export interface WaitingRead {
   startedAtMs: number;
 }
 
+const maxHandedOver = 20;
+
 interface OpenRequest {
   domain: string;
   request: SessionRequest;
@@ -285,6 +287,8 @@ export class RequestCoordinator {
     { info: WaitingRead; end: (why: 'declined') => void; retry: () => void }
   >();
   private readonly handOvers = new WeakMap<AbortSignal, () => void>();
+  // The latest requests that reached the signing sheet, so the waiting sheet can tell a real hand-over from a failed read.
+  private readonly handedOverKeys: string[] = [];
   private readonly retries = new WeakMap<AbortSignal, ReadRetry>();
   private readonly waitingListeners = new Set<() => void>();
 
@@ -469,6 +473,11 @@ export class RequestCoordinator {
     return [...this.reading.values()].map((entry) => entry.info);
   }
 
+  /** Keys (`topic:id`) of the latest requests whose read finished and whose sheet opened. */
+  handedOver(): readonly string[] {
+    return [...this.handedOverKeys];
+  }
+
   onWaitingChange(listener: () => void): () => void {
     this.waitingListeners.add(listener);
     return () => this.waitingListeners.delete(listener);
@@ -546,7 +555,11 @@ export class RequestCoordinator {
     timer = setTimeout(() => {
       end('timeout');
     }, this.deps.preSheetTimeoutMs ?? defaultPreSheetTimeoutMs);
-    this.handOvers.set(controller.signal, stop);
+    this.handOvers.set(controller.signal, () => {
+      this.handedOverKeys.push(key);
+      if (this.handedOverKeys.length > maxHandedOver) this.handedOverKeys.shift();
+      stop();
+    });
     this.notifyWaiting();
     return { ended, stop };
   }

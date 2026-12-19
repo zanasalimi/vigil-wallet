@@ -29,6 +29,11 @@ enum SheetChecks {
     return rows
   }
 
+  /// A blocked sheet can only be closed; any other can be rejected. It follows the outcome as a pick changes it.
+  static func closeLabel(_ outcome: OutcomeKind) -> String { outcome == .blocked ? Copy.close : Copy.reject }
+
+  static func closeIdentifier(_ outcome: OutcomeKind) -> String { outcome == .blocked ? "sign-close" : "sign-reject" }
+
   static func status(_ outcome: OutcomeKind) -> String {
     switch outcome {
     case .safe: return Copy.statusSafe

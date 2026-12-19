@@ -34,6 +34,8 @@ export interface ConnectedAppsProps {
   /** `reconnecting` while the relay connection is down. */
   state: 'ready' | 'reconnecting';
   waiting: readonly WaitingRead[];
+  /** Requests whose read finished and whose sheet opened; only these may say Ready to review. */
+  handedOver: readonly string[];
   disconnecting: ReadonlySet<string>;
   disconnectingAll: boolean;
   /** `denied` swaps the empty state for the way to turn the camera on. */
@@ -71,6 +73,7 @@ export function ConnectedApps({
   now,
   state,
   waiting,
+  handedOver,
   disconnecting,
   disconnectingAll,
   camera,
@@ -100,9 +103,11 @@ export function ConnectedApps({
       return;
     }
     if (sheet === null || sheet.ready) return;
-    if (Date.now() - sheet.at < explainAfterMs) setSheet({ ...sheet, ready: true });
+    // A read that failed or was refused must go straight to its refusal, never say it is ready.
+    const opened = sheetKey !== null && handedOver.includes(sheetKey);
+    if (opened && Date.now() - sheet.at < explainAfterMs) setSheet({ ...sheet, ready: true });
     else setSheet(null);
-  }, [first, firstKey, sheet, sheetKey]);
+  }, [first, firstKey, handedOver, sheet, sheetKey]);
   useEffect(() => {
     if (sheet?.ready !== true) return;
     const timer = setTimeout(() => {

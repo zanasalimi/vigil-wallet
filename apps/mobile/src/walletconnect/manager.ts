@@ -449,6 +449,11 @@ export class WalletConnectManager {
     return this.coordinator?.waiting() ?? [];
   }
 
+  /** Requests whose read finished and whose sheet opened, newest last. */
+  handedOver(): readonly string[] {
+    return this.coordinator?.handedOver() ?? [];
+  }
+
   /** The user chose to run the pending chain read again. */
   retryRead(topic: string, id: number): void {
     this.coordinator?.retry(topic, id);

@@ -10,6 +10,7 @@ export interface SessionControl {
   disconnectAll(): Promise<void>;
   onSessionsChanged(listener: () => void): () => void;
   waiting?(): readonly WaitingRead[];
+  handedOver?(): readonly string[];
   declineRequest?(topic: string, id: number): void;
   retryRead?(topic: string, id: number): void;
 }
@@ -25,6 +26,8 @@ export interface WalletConnectGateway {
   ready(): boolean;
   /** Requests that are still reading the network, to show as waiting on their app. */
   waiting(): readonly WaitingRead[];
+  /** Keys (`topic:id`) of the requests whose read finished and whose sheet opened. */
+  handedOver(): readonly string[];
   /** The user's choice to stop waiting on one request. */
   declineRequest(topic: string, id: number): void;
   /** Runs the read a waiting request is stuck on again; nothing is signed or sent by it. */
@@ -82,6 +85,7 @@ export function createWalletConnectGateway(): AttachableGateway {
     sessions: () => manager?.control?.sessions() ?? [],
     ready: () => manager?.control !== undefined,
     waiting: () => manager?.control?.waiting?.() ?? [],
+    handedOver: () => manager?.control?.handedOver?.() ?? [],
     declineRequest: (topic, id) => {
       manager?.control?.declineRequest?.(topic, id);
     },

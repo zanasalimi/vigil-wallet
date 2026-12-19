@@ -314,6 +314,39 @@ describe('eth_sendTransaction', () => {
     await pending;
   });
 
+  it('records a hand-over only when the read finished and the sheet opened', async () => {
+    const h = new Harness();
+    let release: (value: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise((resolve) => {
+      release = resolve;
+    });
+    const pending = h.send({ method: 'eth_sendTransaction', params: [tx] });
+    while (h.txCalls.length === 0) await Promise.resolve();
+    expect(h.coordinator.handedOver()).toEqual([]);
+    const [waiting] = h.coordinator.waiting();
+    h.txCalls[0]?.onSheet?.();
+    expect(h.coordinator.handedOver()).toEqual([
+      `${waiting?.topic ?? ''}:${String(waiting?.id ?? 0)}`,
+    ]);
+    release({ status: 'signed', result: '0xhash' });
+    await pending;
+  });
+
+  it('does not record a hand-over for a read the user declined', async () => {
+    const h = new Harness();
+    let release: (value: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise((resolve) => {
+      release = resolve;
+    });
+    const pending = h.send({ method: 'eth_sendTransaction', params: [tx] });
+    while (h.txCalls.length === 0) await Promise.resolve();
+    const [waiting] = h.coordinator.waiting();
+    h.coordinator.decline(waiting?.topic ?? '', waiting?.id ?? 0);
+    expect(h.coordinator.handedOver()).toEqual([]);
+    release({ status: 'rejected' });
+    await pending;
+  });
+
   it('answers 4001 when the user rejects', async () => {
     const h = new Harness();
     h.signingOutcome = Promise.resolve({ status: 'rejected' });

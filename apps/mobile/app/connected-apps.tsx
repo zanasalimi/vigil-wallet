@@ -19,6 +19,7 @@ export default function ConnectedAppsRoute() {
         now={data.now}
         state={data.relay}
         waiting={data.waiting}
+        handedOver={data.handedOver}
         disconnecting={data.disconnecting}
         disconnectingAll={data.disconnectingAll}
         camera={

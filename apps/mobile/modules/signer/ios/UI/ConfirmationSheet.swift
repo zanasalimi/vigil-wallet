@@ -375,8 +375,8 @@ struct ConfirmationSheetView: View {
   private var header: some View {
     HStack(spacing: Space.s3) {
       chip.frame(maxWidth: .infinity, alignment: .leading)
-      IconButton(glyph: .close, label: model.outcome == .blocked ? Copy.close : Copy.reject) { model.reject() }
-        .accessibilityIdentifier(model.outcome == .blocked ? "sign-close" : "sign-reject")
+      IconButton(glyph: .close, label: SheetChecks.closeLabel(model.outcome)) { model.reject() }
+        .accessibilityIdentifier(SheetChecks.closeIdentifier(model.outcome))
     }
     .padding(EdgeInsets(top: Space.s2, leading: Space.gutter, bottom: Space.s1, trailing: Space.s2))
   }
@@ -447,12 +447,15 @@ struct ConfirmationSheetView: View {
     VStack(alignment: .leading, spacing: Space.s2) {
       Text(Copy.intentAsk).kit(KitType.sectionTitle).foregroundColor(Palette.textPrimary)
         .accessibilityAddTraits(.isHeader)
-      ForEach(chips, id: \.id) { chip in
-        Button(chip.label) { model.pick(chip) }
-          .buttonStyle(PillButtonStyle(kind: .secondary, size: .medium))
-          .disabled(!model.chipsEnabled)
-          .opacity(model.chipsEnabled || model.chosenChip == chip.id ? 1 : 0.45)
-          .accessibilityIdentifier("intent-chip-\(chip.id)")
+      // The chip is drawn 38 high inside a full touch target, so the row gap is trimmed to keep the kit's 8 between chips.
+      FlowLayout(spacing: Space.s2, lineSpacing: Space.s2 - (Size.touchMin - IntentChipStyle.visualHeight)) {
+        ForEach(chips, id: \.id) { chip in
+          Button(chip.label) { model.pick(chip) }
+            .buttonStyle(IntentChipStyle(selected: model.chosenChip == chip.id))
+            .disabled(!model.chipsEnabled)
+            .opacity(model.chipsEnabled || model.chosenChip == chip.id ? 1 : 0.45)
+            .accessibilityIdentifier("intent-chip-\(chip.id)")
+        }
       }
     }
   }

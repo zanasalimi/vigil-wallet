@@ -57,6 +57,7 @@ function setup(overrides: Partial<ConnectedAppsProps> = {}) {
     now,
     state: 'ready',
     waiting: [],
+    handedOver: [],
     disconnecting: new Set(),
     disconnectingAll: false,
     camera: 'ok',
@@ -230,12 +231,22 @@ describe('a request waiting for the network', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(800);
     });
-    await rendered.rerender(setup({ waiting: [] }).view);
+    await rendered.rerender(setup({ waiting: [], handedOver: ['a:7'] }).view);
     expect(screen.getByText('Ready to review')).toBeOnTheScreen();
     expect(screen.queryByText('Cancel')).toBeNull();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1400);
     });
+    expect(screen.queryByText('Ready to review')).toBeNull();
+    expect(screen.queryByTestId('request-waiting-sheet')).toBeNull();
+  });
+
+  it('goes straight to the refusal when a read fails within 2 seconds', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    await rendered.rerender(setup({ waiting: [], handedOver: [] }).view);
     expect(screen.queryByText('Ready to review')).toBeNull();
     expect(screen.queryByTestId('request-waiting-sheet')).toBeNull();
   });
