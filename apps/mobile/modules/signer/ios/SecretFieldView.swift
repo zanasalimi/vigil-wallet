@@ -136,7 +136,7 @@ final class SecretFieldView: ExpoView {
     let controller = UIHostingController(
       rootView: SecretFieldContent(
         model: model, autoFocus: false, inline: purpose == .unlock, repeatModel: again,
-        currentModel: currentModel, different: different))
+        currentModel: currentModel, different: different, fillsHeight: true))
     controller.view.backgroundColor = .clear
     controller.view.frame = container.contentView.bounds
     controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
