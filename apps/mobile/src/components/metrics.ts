@@ -52,6 +52,12 @@ export const altPillHeight = 34;
 /** The small identicon beside a recipient who has been found, as drawn in the kit. */
 export const identiconSmall = 32;
 
+/** The guardian's identicon in the footer of a vault card, as the kit draws it. */
+export const identiconCard = 22;
+
+/** Shortest footer of a vault card, so a card with a button and one without are as tall. */
+export const vaultFooterMin = 34;
+
 /** Room the native password field needs for its fields, strength meter and submit button. */
 export const secretFieldHeight = theme.size['touch-min-android'] * 5;
 

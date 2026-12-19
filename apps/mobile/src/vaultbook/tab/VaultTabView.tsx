@@ -117,6 +117,7 @@ export function VaultTabView(props: VaultTabViewProps) {
         <VaultIntro
           mainnet={false}
           onStart={props.onCreate}
+          onAddExisting={props.onAddExisting}
           onOpenNetworks={props.onOpenNetworks}
         />
       );
@@ -243,17 +244,14 @@ export function VaultTabView(props: VaultTabViewProps) {
           />
           {banners}
           {body}
-          {snapshot !== null && segment === 'owned' ? (
-            <Button label={text.addExisting} variant="ghost" onPress={props.onAddExisting} />
-          ) : null}
           {props.ios && snapshot !== null ? <IosDelayNote /> : null}
           {test && snapshot !== null && segment === 'owned' ? (
-            <View style={styles.note} testID="vault-test-note">
-              <Badge variant="neutral" label={text.testMode} />
-              <AppText variant="footnote" color="secondary" style={styles.noteText}>
-                {text.testNote}
-              </AppText>
-            </View>
+            <AppText variant="footnote" color="secondary" testID="vault-test-note">
+              <View style={styles.pill}>
+                <Badge variant="neutral" label={text.testMode} />
+              </View>
+              {` ${text.testNote}`}
+            </AppText>
           ) : null}
         </View>
       </ScreenScroll>
@@ -316,14 +314,9 @@ function ListRow({
 }
 
 const styles = StyleSheet.create({
-  content: { gap: theme.space['4'], paddingTop: theme.space['2'] },
+  content: { gap: theme.space['4'] },
   banners: { gap: theme.space['2'] },
   list: { gap: theme.space['3'] },
-  note: {
-    alignItems: 'center',
-    columnGap: theme.space['2'],
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  noteText: { flexShrink: 1 },
+  // Sits in the first line of the note, as the kit sets the pill in the text.
+  pill: { marginRight: theme.space['1'] },
 });

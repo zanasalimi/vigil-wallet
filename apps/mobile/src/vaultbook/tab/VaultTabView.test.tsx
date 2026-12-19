@@ -59,10 +59,21 @@ describe('VaultTabView', () => {
     expect(props.onCreate).toHaveBeenCalled();
   });
 
-  it('offers Add an existing vault under the owned list', async () => {
+  it('offers Add an existing vault under Create a vault when nothing is owned yet', async () => {
     const { props } = await setup();
     await fireEvent.press(screen.getByText('Add an existing vault'));
     expect(props.onAddExisting).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no extra row for it once a vault is listed, as the kit has none', async () => {
+    await setup({ owned: [owned('Savings', 'o1')] });
+    expect(screen.queryByText('Add an existing vault')).toBeNull();
+  });
+
+  it('sets the Test mode pill in the first line of the note', async () => {
+    await setup({ owned: [owned('Savings', 'o1')] });
+    const note = screen.getByTestId('vault-test-note');
+    expect(note).toHaveTextContent(/Test mode\s+Vaults run on test networks/);
   });
 
   it('tells the segment change to the parent', async () => {

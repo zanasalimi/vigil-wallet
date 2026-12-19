@@ -44,7 +44,9 @@ describe('VaultRowCard owner card', () => {
         statusIcon="timer"
       />,
     );
-    expect(screen.getByTestId('identicon', { includeHiddenElements: true })).toBeOnTheScreen();
+    const face = screen.getByTestId('identicon', { includeHiddenElements: true });
+    expect(face).toBeOnTheScreen();
+    expect(face.props['width']).toBe(22);
     expect(screen.getByText('Guarded by Sam')).toBeOnTheScreen();
     expect(screen.getByText('1 waiting · 31h left')).toBeOnTheScreen();
   });

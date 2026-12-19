@@ -11,11 +11,13 @@ export interface VaultIntroProps {
   /** Real-money vaults are not available: say so and point to the network setting. */
   mainnet: boolean;
   onStart: () => void;
+  /** Opens the way to bring a vault this wallet already has keys for; only offered where a vault can be made. */
+  onAddExisting?: () => void;
   onOpenNetworks: () => void;
 }
 
 /** The first thing the Vault tab shows: what a vault is and the three steps to have one. */
-export function VaultIntro({ mainnet, onStart, onOpenNetworks }: VaultIntroProps) {
+export function VaultIntro({ mainnet, onStart, onAddExisting, onOpenNetworks }: VaultIntroProps) {
   if (mainnet) {
     return (
       <View style={styles.card} testID="vault-intro-mainnet">
@@ -53,6 +55,9 @@ export function VaultIntro({ mainnet, onStart, onOpenNetworks }: VaultIntroProps
         ))}
       </View>
       <Button label={text.start} onPress={onStart} />
+      {onAddExisting === undefined ? null : (
+        <Button label={vaultTabCopy.addExisting} variant="ghost" onPress={onAddExisting} />
+      )}
     </View>
   );
 }

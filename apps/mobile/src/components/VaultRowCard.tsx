@@ -7,7 +7,7 @@ import { Button } from './Button';
 import { Identicon } from './Identicon';
 import { Icon, type IconName } from './Icon';
 import { haptic } from './haptics';
-import { identiconSmall, minTouchTarget } from './metrics';
+import { identiconCard, minTouchTarget, vaultFooterMin } from './metrics';
 import { RoleChip, type VaultRole } from './RoleChip';
 import { Skeleton } from './Skeleton';
 import { displayVaultName, vaultSpoken } from './vaultName';
@@ -109,11 +109,11 @@ export function VaultRowCard({
             <Icon name="vault" size={theme.size['icon-md']} color={theme.color.text.primary} />
           </View>
           <View style={styles.main}>
-            <AppText variant="headline" numberOfLines={1}>
+            <AppText variant="row-title" numberOfLines={1}>
               {shown}
             </AppText>
             {subtitle === undefined ? null : (
-              <AppText variant="callout" color="secondary" numberOfLines={1}>
+              <AppText variant="detail" color="secondary" numberOfLines={1}>
                 {subtitle}
               </AppText>
             )}
@@ -125,7 +125,7 @@ export function VaultRowCard({
         </AppText>
         <View style={styles.footer}>
           {guardian !== undefined && guardianAddress !== undefined ? (
-            <Identicon address={guardianAddress} size={identiconSmall} />
+            <Identicon address={guardianAddress} size={identiconCard} />
           ) : (
             <Icon
               name={guardian === undefined ? statusIcon : 'shieldCheck'}
@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
   ownerCard: {
     alignSelf: 'stretch',
     borderRadius: theme.radius.tile,
-    gap: theme.space['3'],
+    gap: theme.space['3.5'],
     padding: theme.space['4'],
   },
   plate: {
@@ -228,7 +228,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: theme.size['touch-min-ios'],
   },
-  balance: { fontVariant: ['tabular-nums'] },
+  // The kit sets the amount on a line as tall as its type.
+  balance: { fontVariant: ['tabular-nums'], lineHeight: theme.typography['title-1'].fontSize },
   warn: { color: theme.color.status.warning },
   footer: {
     alignItems: 'center',
@@ -236,6 +237,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     gap: theme.space['2'],
+    minHeight: vaultFooterMin,
     paddingTop: theme.space['3'],
   },
   card: {
