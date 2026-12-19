@@ -1,6 +1,6 @@
 # 0031. Envelope encryption for stored blobs
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Amends: [0004](0004-key-storage-and-persona-partitioning.md) (storage wrapping on Android)
 
@@ -40,7 +40,11 @@ certainty. The reader tries the new format when the header matches and falls bac
 cipher when it does not parse or does not authenticate. A blob that fails both is reported as
 corrupted. Old blobs are rewritten in the new format by the next write that touches them. Writes
 go through temporary files and renames, so an interruption leaves each file either old or new,
-and both are readable.
+and both are readable. The fallback is permanent: files that are never rewritten, such as the
+install salt, stay in the earlier format for the life of the install, and forcing a migration
+would only add a write path to get wrong. It is safe because the wrapped data key carries its own
+authenticated context in the Keystore cipher, which the earlier format lacks, so a data key cut out
+of a new blob and planted as an old-format file does not open on the fallback path.
 
 **One read per save.** A persona save reads the store pair once under the wallet-list lock and
 hands the same pair to the write, instead of opening both files a second time. Both members are
@@ -54,9 +58,9 @@ software, so there is no per-byte hardware cost to remove.
 ## Consequences
 
 - A save drops from tens of seconds to milliseconds, and the queue and heap pressure go with it.
-- New blobs are 66 bytes longer than old ones. Both members of a pair change together, so sizes
-  inside an install stay equal; the difference between an old and a migrated install is visible
-  once, at migration.
+- New blobs are 66 bytes longer than old ones. Each file moves to the new format on its own next
+  write; files never rewritten (the install salt) stay in the earlier format. Both members of a
+  slot or store pair always move together, so the format never differs between personas.
 - A data key exists in process memory for the length of one call, in a copy the code zeroes and a
   copy inside the cipher it cannot. Before, the plaintext blob was in memory just the same; the
   data key adds no new exposure beyond it.

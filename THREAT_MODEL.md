@@ -30,6 +30,7 @@ and reviewed, and Tested only when a test that reproduces the attack also exists
 | BIP-39 entropy (real and decoy) and imported private keys | Encrypted slots on the device; encrypted backup in the user's cloud | Theft of all funds |
 | PINs, PIN-derived keys, decrypted slots | Native PIN pad and Rust only, transiently | Opens the slot; reveals which persona exists |
 | Hardware keys (`kek`, `presence`, `wrap`, `bio`) | Secure Enclave, Android Keystore (StrongBox where available) | Removes the on-device limit on PIN guessing; forges user presence |
+| Stored blobs on Android (slots, persona stores, flag cache) | Envelope encryption: a per-blob data key wrapped by the Keystore `wrap` key, bulk in software AES-GCM. The data key is in heap for one call and some copies cannot be zeroed. Files from before the change are still read and can be swapped by an attacker who can write the app's files, as before; a wrapped data key carries its own authenticated context, so it does not open as one | Swapped or replayed files; the blobs are already sealed under PIN-derived keys inside |
 | Backup passphrases | User's memory | Opens the cloud backup offline |
 | Server response signing key (Ed25519) | Backend secret file | Forged "safe" verdicts; still cannot move funds |
 | Pinned trust anchor and custom-backend setting | Rust core (bundled) and native protected storage | Redirects trust to an attacker's server |
