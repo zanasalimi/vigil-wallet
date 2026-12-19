@@ -38,7 +38,7 @@ env:
 jobs:
   simulator-build:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,6 +100,55 @@ jobs:
         with:
           name: Vigil-simulator-debug-app
           path: ${{ runner.temp }}/Vigil-DEBUG-simulator-not-for-release.app.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      # Pictures of the main screens on a standard and a small iPhone, from the Debug app with the
+      # development scenario turned on. The scenario link only exists in Debug builds.
+      - name: Install Maestro
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/maestro-dist"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro-dist"
+          echo "$RUNNER_TEMP/maestro-dist/maestro/bin" >> "$GITHUB_PATH"
+
+      # The Debug app loads its JavaScript from Metro. The first bundle takes minutes, so it is
+      # requested here, before any flow waits on the app.
+      - name: Start Metro and warm the bundle
+        continue-on-error: true
+        working-directory: apps/mobile
+        run: |
+          CI=1 nohup pnpm exec expo start --dev-client --port 8081 > "$RUNNER_TEMP/metro.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fs http://localhost:8081/status | grep -q running && break
+            sleep 5
+          done
+          bundle=$(curl -fs -H 'expo-platform: ios' -H 'accept: application/expo+json,application/json' http://localhost:8081 | jq -r '.launchAsset.url')
+          curl -fs --max-time 900 -o /dev/null "$bundle"
+
+      - name: Capture the screens
+        continue-on-error: true
+        working-directory: apps/mobile
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '180000'
+        run: |
+          app="$GITHUB_WORKSPACE/apps/mobile/ios/build/Build/Products/Debug-iphonesimulator/Vigil.app"
+          for device in iPhone-16 iPhone-SE-3rd-generation; do
+            udid=$(SIM_DEVICE="$device" SIM_NAME="vigil-$device" "$GITHUB_WORKSPACE/.github/scripts/create-simulator.sh" boot)
+            xcrun simctl install "$udid" "$app"
+            maestro --device "$udid" test \
+              -e METRO_URL=http://localhost:8081 -e DEVICE="$device" \
+              --test-output-dir "$RUNNER_TEMP/ios-screens/$device" \
+              e2e/ios-kit-screens.yaml
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-screens
+          path: ${{ runner.temp }}/ios-screens
           if-no-files-found: error
           retention-days: 14
 

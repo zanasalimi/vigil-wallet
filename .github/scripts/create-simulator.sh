@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Creates an iPhone simulator on the newest installed iOS runtime and prints its id.
-# Pass "boot" to also start it and wait until it is ready.
+# Pass "boot" to also start it and wait until it is ready. SIM_DEVICE picks another device type
+# (for example iPhone-SE-3rd-generation) and SIM_NAME names it.
 set -euo pipefail
 
 runtime=$(xcrun simctl list runtimes -j | jq -r '
@@ -9,7 +10,7 @@ runtime=$(xcrun simctl list runtimes -j | jq -r '
   | last
   | .identifier')
 
-udid=$(xcrun simctl create vigil-ci com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+udid=$(xcrun simctl create "${SIM_NAME:-vigil-ci}" "com.apple.CoreSimulator.SimDeviceType.${SIM_DEVICE:-iPhone-16}" "$runtime")
 
 if [ "${1:-}" = boot ]; then
   xcrun simctl boot "$udid"

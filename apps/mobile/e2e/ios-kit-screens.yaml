@@ -1,0 +1,64 @@
+# Pictures of the main screens in the Debug app with the development scenario on, so every
+# screen has content. Run once per device size; DEVICE prefixes each picture's name. It checks
+# nothing: a screen that does not open is skipped so the rest are still captured.
+appId: app.vigil.wallet
+tags:
+  - screens
+env:
+  PASSWORD: 'vigil e2e password 1'
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+- openLink: vigil://dev-scenario?on=1
+- extendedWaitUntil:
+    visible:
+      id: home-balance
+    timeout: 60000
+- takeScreenshot: ${DEVICE}-home
+
+- tapOn:
+    id: tab-approvals
+- takeScreenshot: ${DEVICE}-approvals
+
+- openLink: vigil://history
+- takeScreenshot: ${DEVICE}-activity
+- pressKey: back
+
+- openLink: vigil://alerts
+- takeScreenshot: ${DEVICE}-alerts
+- runFlow:
+    when:
+      visible:
+        id: alert-card
+    commands:
+      - tapOn:
+          id: alert-card
+          index: 0
+      - takeScreenshot: ${DEVICE}-alert-detail
+
+- openLink: vigil://send
+- takeScreenshot: ${DEVICE}-send-recipient
+
+- openLink: vigil://receive
+- takeScreenshot: ${DEVICE}-receive
+
+- tapOn:
+    id: tab-vault
+- takeScreenshot: ${DEVICE}-vault
+
+- tapOn:
+    id: tab-settings
+- takeScreenshot: ${DEVICE}-settings
+
+- openLink: vigil://connected-apps
+- takeScreenshot: ${DEVICE}-connected-apps
+
+# The lock screen last: the wallet is set to lock at once and the app is sent away and back.
+- tapOn:
+    id: tab-settings
+- tapOn:
+    id: settings-auto-lock
+- tapOn: Immediately
+- pressKey: home
+- launchApp
+- takeScreenshot: ${DEVICE}-lock
