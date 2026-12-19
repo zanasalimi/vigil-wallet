@@ -1072,6 +1072,7 @@ fn a_picked_option_cannot_be_swapped_between_the_comparison_and_the_signature() 
             request.clone(),
             vec![verdict.clone()],
             ctx,
+            wallets(&w.session),
             derived.prepared.confirm_digest.clone(),
             Confirmation::Presence {
                 signature: w.presence.confirm(&derived.prepared.confirm_digest),

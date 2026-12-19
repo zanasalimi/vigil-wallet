@@ -61,6 +61,9 @@ pub struct ChoiceResult {
     pub prepared: Prepared,
 }
 
+// Never signed: the options and the preview only read the request, so any signer fills the slot.
+const PREVIEW_SIGNER: core::Signer = core::Signer::Derived { index: 0 };
+
 fn now() -> Result<u64, SignError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -76,7 +79,7 @@ pub fn intent_options(
     from: String,
 ) -> Result<Option<IntentOptions>, SignError> {
     guarded(|| {
-        let request: core::SignRequest = (&request).try_into()?;
+        let request: core::SignRequest = request.to_core(PREVIEW_SIGNER)?;
         let options = core::intent_options(&request, parse_address(&from)?, now()?)?;
         Ok(options.map(|options| IntentOptions {
             chips: options
@@ -100,7 +103,7 @@ pub fn intent_for_choice(
     chip_id: String,
 ) -> Result<Intent, SignError> {
     guarded(|| {
-        let request: core::SignRequest = (&request).try_into()?;
+        let request: core::SignRequest = request.to_core(PREVIEW_SIGNER)?;
         Ok(core::intent_for_choice(&request, parse_address(&from)?, now()?, &chip_id)?.into())
     })
 }
@@ -116,7 +119,7 @@ pub fn compare_choice(
 ) -> Result<ChoiceResult, SignError> {
     guarded(|| {
         let from = parse_address(&from)?;
-        let mut inputs = Inputs::parse(&request, &verdicts, &context)?;
+        let mut inputs = Inputs::parse(&request, &verdicts, &context, PREVIEW_SIGNER)?;
         let intent = core::intent_for_choice(&inputs.request, from, now()?, &chip_id)?;
         inputs.context.intent = Some(intent.clone());
         let prepared = inputs.prepare(from)?;

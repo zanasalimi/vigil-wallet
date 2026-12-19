@@ -59,7 +59,14 @@ export const identiconCard = 22;
 export const vaultFooterMin = 34;
 
 /** The identicon sizes the kit draws: the chip, the pill and the menu, the found address, the Settings card and the wallet detail. */
-export const identiconSizes = { guardian: 22, chip: 24, menu: 32, found: 40, card: 44, detail: 64 } as const;
+export const identiconSizes = {
+  guardian: 22,
+  chip: 24,
+  menu: 32,
+  found: 40,
+  card: 44,
+  detail: 64,
+} as const;
 export type IdenticonSize = (typeof identiconSizes)[keyof typeof identiconSizes];
 
 /** Room the native password field needs for its fields, strength meter and submit button. */
