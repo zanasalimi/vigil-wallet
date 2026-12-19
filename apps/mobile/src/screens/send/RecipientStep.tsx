@@ -260,6 +260,7 @@ export function RecipientStep({
           autoCorrect={false}
           {...(problem === undefined ? {} : { error: problem })}
           icon="search"
+          ellipsizeIdle
           trailing={
             <FieldButton
               icon="clipboard"
@@ -327,14 +328,27 @@ export function RecipientStep({
       </View>
 
       {line === null ? null : (
-        <ResultLine
-          tone={line.tone}
-          title={line.title}
-          message={line.message}
-          icon={ready?.status.kind === 'new' ? 'user' : line.tone === 'info' ? 'info' : 'alert'}
-          testID="recipient-status"
-        />
+        <View style={styles.notice}>
+          <ResultLine
+            tone={line.tone}
+            title={line.title}
+            message={line.message}
+            icon={ready?.status.kind === 'new' ? 'user' : line.tone === 'info' ? 'info' : 'alert'}
+            testID="recipient-status"
+          />
+        </View>
       )}
+
+      {ready?.status.kind === 'new' ? (
+        <AppText
+          variant="subhead"
+          color="secondary"
+          style={styles.explain}
+          testID="recipient-first-explain"
+        >
+          {sendCopy.status.firstExplain}
+        </AppText>
+      ) : null}
 
       {unverified ? (
         <AppText variant="footnote" color="secondary" testID="recipient-unverified">
@@ -494,12 +508,16 @@ const styles = StyleSheet.create({
   field: { gap: theme.space['2'] },
   // The kit centres the helper line in a 52 point box, then sets the first label 2 below it.
   hint: {
+    marginTop: -theme.space['1'],
     justifyContent: 'center',
     minHeight: recipientHintHeight,
     paddingHorizontal: theme.space['1.5'],
   },
   // Takes back the step gap and the label's own top padding, which the box above already supplies.
   lists: { marginTop: -(theme.space['4'] + theme.space['6'] - theme.space['0.5']) },
+  // The kit sets the notice straight under the field, with no gap of its own.
+  notice: { marginTop: -theme.space['2'] },
+  explain: { paddingHorizontal: theme.space['1.5'] },
   meta: { paddingHorizontal: theme.space['1.5'] },
   looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2.5'] },
   result: {

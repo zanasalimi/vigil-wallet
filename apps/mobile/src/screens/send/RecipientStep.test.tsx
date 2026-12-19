@@ -152,6 +152,33 @@ describe('RecipientStep errors', () => {
   });
 });
 
+describe('RecipientStep first-time address', () => {
+  const explainer =
+    "Check it with the person another way, like a call, before you send. A wrong address can't be undone.";
+
+  it('explains how to check a new address, between the notice and Continue', async () => {
+    await render(setup({ text: ana, state: ready() }).view);
+    expect(screen.getByTestId('recipient-status')).toBeOnTheScreen();
+    expect(screen.getByText(explainer)).toBeOnTheScreen();
+    expect(screen.getByTestId('send-continue')).toBeEnabled();
+  });
+
+  it('keeps the long address cut with an ellipsis in the field', async () => {
+    await render(setup({ text: ana, state: ready() }).view);
+    expect(screen.getByTestId('text-field-idle', { includeHiddenElements: true })).toHaveProp(
+      'numberOfLines',
+      1,
+    );
+  });
+
+  it('says nothing extra for a recipient the person already knows', async () => {
+    await render(
+      setup({ text: ana, state: ready({ status: { kind: 'known', name: 'Ana', times: 2 } }) }).view,
+    );
+    expect(screen.queryByText(explainer)).toBeNull();
+  });
+});
+
 describe('RecipientStep cautions', () => {
   it('draws a first send as a warning row and still lets the person go on', async () => {
     await render(setup({ text: ana, state: ready() }).view);

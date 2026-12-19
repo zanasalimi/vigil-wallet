@@ -17,6 +17,8 @@ export const sendCopy = {
       `${name} · sent ${String(times)} time${times === 1 ? '' : 's'}`,
     first: 'First time sending here',
     firstHint: 'double-check it',
+    firstExplain:
+      "Check it with the person another way, like a call, before you send. A wrong address can't be undone.",
     own: {
       other: (name: string) => `This is your wallet ${name}.`,
       sender: "This is the wallet you're sending from.",
