@@ -148,6 +148,9 @@ export const tokenLogoSize = 44;
 export const tokenBadgeSize = 18;
 export const tokenBadgeOverhang = 3;
 export const tokenBadgeRing = 2.5;
+/** The status dot on a flagged approval's logo: 20 points, 4 past the corner, with the same ring. */
+export const statusDotSize = 20;
+export const statusDotOverhang = 4;
 /** The 32 point variant, used in the pill that names the asset being sent. */
 export const tokenLogoSizeSmall = 32;
 export const tokenBadgeSizeSmall = 14;

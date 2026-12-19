@@ -33,6 +33,8 @@ export interface TokenAvatarProps {
   networkLogo?: ImageSourcePropType;
   /** `bar` (24) sits beside a title, `sm` (32) beside a label, `md` (44) is a list row and `hero` (56) heads a token's page. */
   size?: 'bar' | 'sm' | 'toast' | 'md' | 'hero';
+  /** What the logo sits on, so the ring that cuts the network badge out matches it. */
+  surface?: 'canvas' | 'card';
   testID?: string;
 }
 
@@ -47,9 +49,10 @@ export function TokenAvatar({
   logo,
   networkLogo,
   size = 'md',
+  surface = 'canvas',
   testID = 'token-avatar',
 }: TokenAvatarProps) {
-  const styles = stylesBySize[size];
+  const styles = stylesBySize[surface][size];
   return (
     <View
       testID={testID}
@@ -108,7 +111,10 @@ const dimensions = {
   },
 } as const;
 
-function build({ logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof dimensions]) {
+function build(
+  { logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof dimensions],
+  surface: 'canvas' | 'surface-1',
+) {
   return StyleSheet.create({
     frame: { height: logo, width: logo },
     circle: {
@@ -125,7 +131,7 @@ function build({ logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof
       backgroundColor: theme.color.background['surface-2'],
       borderRadius: theme.radius.full,
       // A ring of the screen's own colour cuts the badge out of the logo behind it.
-      borderColor: theme.color.background.canvas,
+      borderColor: theme.color.background[surface],
       borderWidth: ring,
       bottom: -(overhang + ring),
       height: badge + 2 * ring,
@@ -138,10 +144,14 @@ function build({ logo, badge, overhang, ring }: (typeof dimensions)[keyof typeof
   });
 }
 
-const stylesBySize = {
-  bar: build(dimensions.bar),
-  sm: build(dimensions.sm),
-  toast: build(dimensions.toast),
-  md: build(dimensions.md),
-  hero: build(dimensions.hero),
-};
+function buildAll(surface: 'canvas' | 'surface-1') {
+  return {
+    bar: build(dimensions.bar, surface),
+    sm: build(dimensions.sm, surface),
+    toast: build(dimensions.toast, surface),
+    md: build(dimensions.md, surface),
+    hero: build(dimensions.hero, surface),
+  };
+}
+
+const stylesBySize = { canvas: buildAll('canvas'), card: buildAll('surface-1') };

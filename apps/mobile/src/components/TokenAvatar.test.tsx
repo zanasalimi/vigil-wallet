@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react-native';
 
 const hidden = { includeHiddenElements: true } as const;
 
+import { theme } from '../theme';
 import { TokenAvatar } from './TokenAvatar';
 
 describe('TokenAvatar', () => {
@@ -55,5 +56,18 @@ describe('TokenAvatar', () => {
       'importantForAccessibility',
       'no-hide-descendants',
     );
+  });
+
+  it('cuts the badge out in the card colour when the logo sits on a card', async () => {
+    const { rerender } = await render(
+      <TokenAvatar symbol="ETH" networkLogo={{ uri: 'bundled' }} />,
+    );
+    expect(screen.getByTestId('token-avatar-network', hidden)).toHaveStyle({
+      borderColor: theme.color.background.canvas,
+    });
+    await rerender(<TokenAvatar symbol="ETH" surface="card" networkLogo={{ uri: 'bundled' }} />);
+    expect(screen.getByTestId('token-avatar-network', hidden)).toHaveStyle({
+      borderColor: theme.color.background['surface-1'],
+    });
   });
 });
