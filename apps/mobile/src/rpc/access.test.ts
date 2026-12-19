@@ -320,3 +320,104 @@ describe('createChainAccess', () => {
     });
   });
 });
+
+describe('reads that wait behind each other', () => {
+  const latencyMs = 600;
+  const storm = 168;
+
+  const answerLater = () =>
+    new Promise<'0x'>((resolve) => {
+      setTimeout(() => {
+        resolve('0x');
+      }, latencyMs);
+    });
+
+  function slowAccess() {
+    return createChainAccess({
+      now: () => 0,
+      makeReader: (_chain, url) =>
+        fakeReader(url, {
+          code: () => answerLater(),
+          codeAt: () => answerLater(),
+        }),
+    });
+  }
+
+  async function checkDuration(
+    start: (access: ReturnType<typeof slowAccess>) => void,
+  ): Promise<number> {
+    jest.useFakeTimers();
+    try {
+      const access = slowAccess();
+      start(access);
+      const pair = access.signingPair(sepolia);
+      if (pair === null) throw new Error('no pair');
+      const finished: { at: number | null } = { at: null };
+      void Promise.all(pair.map((reader) => reader.code(account))).then(() => {
+        finished.at = Date.now();
+      });
+      const began = Date.now();
+      await jest.advanceTimersByTimeAsync(120_000);
+      if (finished.at === null) throw new Error('the check never finished');
+      return finished.at - began;
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+
+  function sweep(access: ReturnType<typeof slowAccess>, lane: 'foreground' | 'background') {
+    access.signingPair(sepolia, lane)?.forEach((reader) => {
+      for (let at = 0; at < storm; at += 1) void reader.codeAt(account, BigInt(at));
+    });
+  }
+
+  it('starves a recipient check when the sweep shares its lane', async () => {
+    const elapsed = await checkDuration((access) => {
+      sweep(access, 'foreground');
+    });
+    expect(elapsed).toBeGreaterThan(20_000);
+  });
+
+  it('answers a recipient check within two round trips while a background sweep runs', async () => {
+    const elapsed = await checkDuration((access) => {
+      sweep(access, 'background');
+    });
+    // The calls already on the wire finish first, then the check goes ahead of the rest of the sweep.
+    expect(elapsed).toBe(2 * latencyMs);
+  });
+
+  it('still finishes the whole sweep, within the same four slots of each node', async () => {
+    jest.useFakeTimers();
+    try {
+      let open = 0;
+      let peak = 0;
+      const access = createChainAccess({
+        now: () => 0,
+        makeReader: (_chain, url) =>
+          fakeReader(url, {
+            codeAt: () => {
+              open += 1;
+              peak = Math.max(peak, open);
+              return new Promise((resolve) =>
+                setTimeout(() => {
+                  open -= 1;
+                  resolve('0x');
+                }, latencyMs),
+              );
+            },
+          }),
+      });
+      const pair = access.signingPair(sepolia, 'background');
+      if (pair === null) throw new Error('no pair');
+      const reader = pair[0];
+      const all = Promise.all(
+        Array.from({ length: 30 }, (_, at) => reader.codeAt(account, BigInt(at))),
+      );
+      await jest.advanceTimersByTimeAsync(60_000);
+      await expect(all).resolves.toHaveLength(30);
+      expect(peak).toBe(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

@@ -5,9 +5,15 @@ import type { ChainReader } from './reader';
 
 export type ReaderPair = readonly [ChainReader, ChainReader];
 
+/**
+ * Which reads a pair serves. Foreground reads are the ones a person waits on, such as a
+ * recipient check or a fee; background reads are the periodic sweeps that must never delay them.
+ */
+export type ReadLane = 'foreground' | 'background';
+
 export interface ChainAccess {
   /** Two readers, at least one built-in, for reads that gate a signature. Null if fewer are live. */
-  signingPair(chain: SupportedChain): ReaderPair | null;
+  signingPair(chain: SupportedChain, lane?: ReadLane): ReaderPair | null;
   /** Up to `count` live readers for display reads, the user's own endpoint first. */
   display(chain: SupportedChain, count: number): readonly ChainReader[];
   /** The mainnet or testnet ENS registry chain's readers, two sources. */
@@ -60,23 +66,56 @@ async function withRetry<T>(
   }
 }
 
+interface Gate {
+  inFlight: number;
+  waiting: { background: boolean; resolve: () => void }[];
+}
+
+const newGate = (): Gate => ({ inFlight: 0, waiting: [] });
+
+// A background call starts only while no foreground call waits, so a person's read never queues
+// behind more than the few sweep calls already on the wire.
+function admits(gate: Gate, background: boolean): boolean {
+  if (gate.inFlight >= maxInFlight) return false;
+  return !background || !gate.waiting.some((waiter) => !waiter.background);
+}
+
+function take(gate: Gate): void {
+  gate.inFlight += 1;
+}
+
+/** Lets waiting calls in, foreground ones first, while the node has room for them. */
+function release(gate: Gate): void {
+  gate.inFlight -= 1;
+  for (const wantBackground of [false, true]) {
+    for (;;) {
+      const at = gate.waiting.findIndex((waiter) => waiter.background === wantBackground);
+      const next = gate.waiting[at];
+      if (next === undefined || !admits(gate, wantBackground)) break;
+      gate.waiting.splice(at, 1);
+      take(gate);
+      next.resolve();
+    }
+  }
+}
+
 /** Reports each call's outcome to the pool so a failing endpoint is rested. */
 function monitored(
   reader: ChainReader,
   pool: EndpointPool,
   sleep: (ms: number) => Promise<void>,
+  gate: Gate,
+  background: boolean,
 ): ChainReader {
   const url = reader.url;
-  let inFlight = 0;
-  const waiting: (() => void)[] = [];
   async function limited<T>(call: () => Promise<T>): Promise<T> {
-    if (inFlight >= maxInFlight) await new Promise<void>((resolve) => waiting.push(resolve));
-    inFlight += 1;
+    const queued = gate.waiting.some((waiter) => waiter.background === background);
+    if (!queued && admits(gate, background)) take(gate);
+    else await new Promise<void>((resolve) => gate.waiting.push({ background, resolve }));
     try {
       return await call();
     } finally {
-      inFlight -= 1;
-      waiting.shift()?.();
+      release(gate);
     }
   }
   async function track<T>(call: () => Promise<T>): Promise<T> {
@@ -127,6 +166,8 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
     options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const pools = new Map<number, EndpointPool>();
   const readers = new Map<string, ChainReader>();
+  // One reader and one gate per node, shared by both lanes, since the node's limit is per client.
+  const nodes = new Map<string, { reader: ChainReader; gate: Gate }>();
   let userUrls: Readonly<Record<number, string>> = {};
   let online = true;
   options.connectivity?.subscribe((next) => {
@@ -155,20 +196,26 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
     return pool;
   }
 
-  function readerFor(chain: SupportedChain, url: string): ChainReader {
-    const key = `${String(chain.id)}|${url}`;
+  function readerFor(chain: SupportedChain, url: string, lane: ReadLane): ChainReader {
+    const node = `${String(chain.id)}|${url}`;
+    const key = `${node}|${lane}`;
     let reader = readers.get(key);
     if (reader === undefined) {
-      reader = monitored(options.makeReader(chain, url), poolFor(chain), sleep);
+      let shared = nodes.get(node);
+      if (shared === undefined) {
+        shared = { reader: options.makeReader(chain, url), gate: newGate() };
+        nodes.set(node, shared);
+      }
+      reader = monitored(shared.reader, poolFor(chain), sleep, shared.gate, lane === 'background');
       readers.set(key, reader);
     }
     return reader;
   }
 
-  function signingPair(chain: SupportedChain): ReaderPair | null {
+  function signingPair(chain: SupportedChain, lane: ReadLane = 'foreground'): ReaderPair | null {
     const [first, second] = poolFor(chain).pickForSigning();
     if (first === undefined || second === undefined) return null;
-    return [readerFor(chain, first), readerFor(chain, second)];
+    return [readerFor(chain, first, lane), readerFor(chain, second, lane)];
   }
 
   return {
@@ -176,7 +223,7 @@ export function createChainAccess(options: AccessOptions): ChainAccess {
     display: (chain, count) =>
       poolFor(chain)
         .pick(count)
-        .map((url) => readerFor(chain, url)),
+        .map((url) => readerFor(chain, url, 'foreground')),
     ensPair: (mode) => signingPair(chainById(registryChain[mode])),
     allDown: (chain) => poolFor(chain).allDown(),
     setUserUrls(next) {

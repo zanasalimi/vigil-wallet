@@ -91,7 +91,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     }
     const running = searching.get(key);
     if (running !== undefined) return running;
-    const pair = vaultPair(deps.access);
+    const pair = vaultPair(deps.access, 'background');
     if (pair === null) return Promise.resolve(null);
     const started = findCreationBlock(pair, safe as Address)
       .then((block) => {
@@ -196,7 +196,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     held: readonly HeldVault[],
     planned: Promise<SlotReads>,
   ): Promise<boolean> {
-    const pair = vaultPair(deps.access);
+    const pair = vaultPair(deps.access, 'background');
     if (pair === null) return false;
     const { slots } = await planned;
     const memory = queueMemoryFor(deps.book);
@@ -286,7 +286,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     balance: bigint | null;
     perStop: bigint;
   }> {
-    const pair = vaultPair(deps.access);
+    const pair = vaultPair(deps.access, 'background');
     if (pair === null) return { balance: null, perStop: 0n };
     const fees = await readFees(pair);
     if (fees.kind !== 'unavailable') {

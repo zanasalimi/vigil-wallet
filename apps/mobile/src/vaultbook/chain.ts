@@ -2,7 +2,7 @@ import type { Address, Hex } from 'viem';
 
 import type { ChainCall, GuardianFee } from '../../modules/signer';
 import { chainById, type SupportedChain } from '../chains/chains';
-import type { ChainAccess, ReaderPair } from '../rpc/access';
+import type { ChainAccess, ReadLane, ReaderPair } from '../rpc/access';
 import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import { vaultChainId } from './network';
@@ -11,8 +11,8 @@ export function vaultChain(): SupportedChain {
   return chainById(vaultChainId);
 }
 
-export function vaultPair(access: ChainAccess): ReaderPair | null {
-  return access.signingPair(vaultChain());
+export function vaultPair(access: ChainAccess, lane?: ReadLane): ReaderPair | null {
+  return access.signingPair(vaultChain(), lane);
 }
 
 /**
