@@ -6,7 +6,7 @@ on:
       screens:
         description: Also save a picture of each screen a new wallet meets
         type: boolean
-        default: false
+        default: true
   push:
     branches: [main]
   pull_request:

@@ -20,15 +20,12 @@ appId: app.vigil.wallet
     visible:
       id: step-password
     timeout: 60000
-- tapOn: New password
-- inputText: ${PASSWORD}
-- runFlow: dismiss-keyboard.yaml
 - runFlow:
-    file: enter-password.yaml
+    file: new-password-pair.yaml
     env:
-      LABEL: Type it again
       PASSWORD: ${PASSWORD}
-      SUBMIT: Continue
+      REPEAT: ${PASSWORD}
+- tapOn: Continue
 # Biometrics are offered only when something is enrolled.
 - extendedWaitUntil:
     visible:

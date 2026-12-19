@@ -31,13 +31,11 @@ env:
     id: step-password
 
 # One page holds both fields; a mismatch says so and stays on it.
-- tapOn: New password
-- eraseText: 40
-- inputText: ${PASSWORD}
-- runFlow: subflows/dismiss-keyboard.yaml
-- tapOn: Type it again
-- inputText: 'vigil e2e password 2'
-- runFlow: subflows/dismiss-keyboard.yaml
+- runFlow:
+    file: subflows/new-password-pair.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+      REPEAT: 'vigil e2e password 2'
 - tapOn: Continue
 - assertVisible: Those don't match. Type it again.
 - assertVisible:

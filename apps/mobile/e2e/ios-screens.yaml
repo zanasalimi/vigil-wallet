@@ -31,17 +31,12 @@ env:
       PASSWORD: 'password'
       SUBMIT: Continue
 - takeScreenshot: password-weak
-- tapOn: New password
-- eraseText: 40
-- inputText: ${PASSWORD}
-- runFlow: subflows/dismiss-keyboard.yaml
-- takeScreenshot: password-repeat
 - runFlow:
-    file: subflows/enter-password.yaml
+    file: subflows/new-password-pair.yaml
     env:
-      LABEL: Type it again
-      PASSWORD: 'vigil e2e password 2'
-      SUBMIT: Continue
+      PASSWORD: ${PASSWORD}
+      REPEAT: 'vigil e2e password 2'
+- tapOn: Continue
 - assertVisible: Those don't match. Type it again.
 - takeScreenshot: password-mismatch
 - tapOn: Type it again
