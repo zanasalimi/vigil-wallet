@@ -99,7 +99,15 @@ describe('VaultTabView', () => {
   it('sets the Test mode pill in the first line of the note', async () => {
     await setup({ owned: [owned('Savings', 'o1')] });
     const note = screen.getByTestId('vault-test-note');
-    expect(note).toHaveTextContent(/Test mode\s+Vaults run on test networks/);
+    expect(note).toHaveTextContent('Test mode', { exact: false });
+    expect(note).toHaveTextContent('Vaults run on test networks', { exact: false });
+    // The words leave a gap for the pill instead of holding it inline, so no line is clipped.
+    expect(screen.getByTestId('vault-test-note-gap')).toBeOnTheScreen();
+  });
+
+  it('leaves no empty banner block between the segment and the first card', async () => {
+    await setup({ owned: [owned('Savings', 'o1')] });
+    expect(screen.queryByTestId('vault-banners')).toBeNull();
   });
 
   it('tells the segment change to the parent', async () => {

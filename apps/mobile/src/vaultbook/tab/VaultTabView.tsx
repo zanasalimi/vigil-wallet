@@ -22,6 +22,7 @@ import type { VaultNetwork, VaultsSnapshot, VaultSummary } from '../types';
 import { AddVaultSheet } from './AddVaultSheet';
 import { guardedRow, ownedRow } from './rows';
 import { IosDelayNote } from './IosDelayNote';
+import { TestModeNote } from './TestModeNote';
 import { VaultIntro } from './VaultIntro';
 
 const text = vaultTabCopy;
@@ -63,9 +64,13 @@ export function VaultTabView(props: VaultTabViewProps) {
   const waiting = snapshot?.guarded.reduce((sum, vault) => sum + vault.queue.length, 0) ?? 0;
   const test = snapshot?.network.test ?? true;
 
+  const showsBanner =
+    snapshot !== null &&
+    ((snapshot.offline && snapshot.checkedAt !== null) || snapshot.health === 'conversion-failed');
+  // An empty wrapper would still take a gap of its own between the segment and the first card.
   const banners =
-    snapshot === null ? null : (
-      <View style={styles.banners}>
+    snapshot === null || !showsBanner ? null : (
+      <View testID="vault-banners" style={styles.banners}>
         {snapshot.offline && snapshot.checkedAt !== null ? (
           <Banner
             variant="info"
@@ -295,14 +300,7 @@ export function VaultTabView(props: VaultTabViewProps) {
           {banners}
           {body}
           {props.ios && snapshot !== null ? <IosDelayNote /> : null}
-          {test && snapshot !== null && segment === 'owned' ? (
-            <AppText variant="footnote" color="secondary" testID="vault-test-note">
-              <View style={styles.pill}>
-                <Badge variant="neutral" label={text.testMode} />
-              </View>
-              {` ${text.testNote}`}
-            </AppText>
-          ) : null}
+          {test && snapshot !== null && segment === 'owned' ? <TestModeNote /> : null}
         </View>
       </ScreenScroll>
     </Screen>
@@ -364,11 +362,10 @@ function ListRow({
 }
 
 const styles = StyleSheet.create({
-  content: { gap: theme.space['4'] },
+  // The kit's 14 point rhythm between the segment, the cards and the note.
+  content: { gap: theme.space['3.5'] },
   banners: { gap: theme.space['2'] },
   list: { gap: theme.space['3'] },
-  // Sits in the first line of the note, as the kit sets the pill in the text.
-  pill: { marginRight: theme.space['1'] },
   blockedActions: { gap: theme.space['3'], marginTop: theme.space['2'] },
   tileRow: { flexDirection: 'row', gap: theme.space['2.5'] },
   note: {
