@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackHandler } from 'react-native';
 
 import { useSlowOp } from '../../components/useSlowOp';
 import { formatTokenFixed } from '../../money/amount';
@@ -43,6 +44,8 @@ export interface EarlyReleaseFlowProps {
   nowMs: () => number;
   onDone: () => void;
   onBack: () => void;
+  /** Tells the route to switch off the iOS swipe-back while a signature or a send is in flight. */
+  onLockBack?: (locked: boolean) => void;
 }
 
 /**
@@ -58,7 +61,18 @@ export function EarlyReleaseFlow(props: EarlyReleaseFlowProps) {
   const signing = useRef(false);
   const now = useNowSeconds(props.nowMs, secondMs);
   const slow = useSlowOp({ running: phase.kind === 'checking', attempt });
-  const { vaultId, value, to } = props;
+  const { vaultId, value, to, onLockBack } = props;
+  // Leaving mid-send would hide a release that may still land, so Back waits for the answer.
+  const locked = phase.kind === 'signing' || phase.kind === 'checking';
+  useEffect(() => {
+    if (!locked) return undefined;
+    onLockBack?.(true);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => {
+      subscription.remove();
+      onLockBack?.(false);
+    };
+  }, [locked, onLockBack]);
 
   const sign = () => {
     // A hold fires once, but a second one while the sheet is open must never sign a second request.

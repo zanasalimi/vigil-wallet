@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { BackHandler, Text } from 'react-native';
 
 import { testServices } from '../../../test/fakes/services';
 import { confirmHold } from '../../../test/fakes/hold';
@@ -25,7 +25,7 @@ function setup(
   over: Partial<VaultsService> = {},
   wrap?: (service: VaultsService) => VaultsService,
 ) {
-  const calls = { copy: jest.fn(), done: jest.fn(), back: jest.fn() };
+  const calls = { copy: jest.fn(), done: jest.fn(), back: jest.fn(), lock: jest.fn() };
   const clock = { now: startMs };
   const base = fakeVaultsService({
     startEarlyRelease: started,
@@ -53,6 +53,7 @@ function setup(
           nowMs={() => clock.now}
           onDone={calls.done}
           onBack={calls.back}
+          onLockBack={calls.lock}
         />
       </VaultsProvider>
     </WalletProvider>
@@ -256,6 +257,47 @@ describe('EarlyReleaseFlow answer', () => {
     expect(startEarlyRelease).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByText('Try again'));
     expect(screen.getByTestId('early-intro')).toBeOnTheScreen();
+  });
+});
+
+describe('EarlyReleaseFlow leaving mid-send', () => {
+  function captureBack() {
+    const handlers: (() => boolean | null | undefined)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      handlers.push(() => handler({} as never));
+      return { remove: jest.fn() };
+    });
+    return handlers;
+  }
+
+  it('blocks hardware back and the swipe while the answer is being checked, then frees them', async () => {
+    const handlers = captureBack();
+    let settle: (outcome: Outcome<void>) => void = () => undefined;
+    const { calls } = await toCode({
+      finishEarlyRelease: () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    });
+    expect(calls.lock).not.toHaveBeenCalledWith(true);
+    await answerWith();
+    expect(calls.lock).toHaveBeenLastCalledWith(true);
+    expect(handlers.at(-1)?.()).toBe(true);
+    expect(screen.queryByTestId('nav-back')).toBeNull();
+    await act(() => {
+      settle({ ok: false, reason: 'unconfirmed' });
+    });
+    await screen.findByTestId('early-fail');
+    expect(calls.lock).toHaveBeenLastCalledWith(false);
+  });
+
+  it('blocks leaving while the signature is being made', async () => {
+    const handlers = captureBack();
+    const { ui, calls } = setup({ startEarlyRelease: () => new Promise<never>(() => undefined) });
+    await render(ui);
+    await confirmHold('early-hold');
+    expect(handlers.at(-1)?.()).toBe(true);
+    expect(calls.lock).toHaveBeenLastCalledWith(true);
   });
 });
 

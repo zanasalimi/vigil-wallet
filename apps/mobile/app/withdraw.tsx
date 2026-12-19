@@ -1,4 +1,5 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useCallback } from 'react';
 
 import { useNav } from '../src/nav/useNav';
 import { renderQrCamera, useCameraState } from '../src/pairing/camera';
@@ -8,6 +9,13 @@ import { useWallet } from '../src/wallet/context';
 
 export default function WithdrawRoute() {
   const nav = useNav();
+  const navigation = useNavigation();
+  const lockBack = useCallback(
+    (locked: boolean) => {
+      navigation.setOptions({ gestureEnabled: !locked });
+    },
+    [navigation],
+  );
   const wallet = useWallet();
   const camera = useCameraState();
   const { vault } = useLocalSearchParams<{ vault?: string }>();
@@ -23,6 +31,7 @@ export default function WithdrawRoute() {
             onRequestPermission: camera.request,
             renderCamera: renderQrCamera,
             readText: () => wallet.platform.readText(),
+            onLockBack: lockBack,
             onCopy: (text) => {
               void wallet.platform.copyText(text);
             },

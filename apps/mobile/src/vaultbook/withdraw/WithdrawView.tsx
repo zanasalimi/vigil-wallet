@@ -36,7 +36,13 @@ export type StartStatus =
 /** What releasing early needs from the route: the camera, the clipboard and which vault this is. */
 export type ReleaseNowWiring = Pick<
   EarlyReleaseFlowProps,
-  'vaultId' | 'permission' | 'onRequestPermission' | 'renderCamera' | 'readText' | 'onCopy'
+  | 'vaultId'
+  | 'permission'
+  | 'onRequestPermission'
+  | 'renderCamera'
+  | 'readText'
+  | 'onCopy'
+  | 'onLockBack'
 >;
 
 export interface WithdrawViewProps {
