@@ -9,6 +9,13 @@ import { minTouchTarget } from './metrics';
 export const radioCardStates = ['default', 'disabled'] as const;
 export type RadioCardState = (typeof radioCardStates)[number];
 
+/**
+ * `option` is the kit's outlined choice card with the radio at the end, `compact` the same with
+ * tighter padding for short lists, and `choice` the filled card with the radio first.
+ */
+export const radioCardVariants = ['option', 'compact', 'choice'] as const;
+export type RadioCardVariant = (typeof radioCardVariants)[number];
+
 export interface RadioCardProps {
   title: string;
   subtitle?: string;
@@ -17,6 +24,7 @@ export interface RadioCardProps {
   /** A short green label beside the title, such as "Recommended". */
   tag?: string;
   icon?: IconName;
+  variant?: RadioCardVariant;
   selected: boolean;
   onSelect: () => void;
   state?: RadioCardState;
@@ -30,12 +38,24 @@ export function RadioCard({
   value,
   tag,
   icon,
+  variant = 'option',
   selected,
   onSelect,
   state = 'default',
   testID = 'radio-card',
 }: RadioCardProps) {
   const disabled = state === 'disabled';
+  const radio = (
+    <View
+      testID={`${testID}-radio`}
+      style={[
+        styles.radio,
+        { backgroundColor: selected ? theme.color.action.primary : 'transparent' },
+      ]}
+    >
+      {selected ? <View testID={`${testID}-dot`} style={styles.dot} /> : null}
+    </View>
+  );
   return (
     <Pressable
       testID={testID}
@@ -51,15 +71,19 @@ export function RadioCard({
       }}
       style={[
         styles.card,
+        variantStyles[variant],
         {
           backgroundColor: selected
             ? theme.color.background['surface-2']
             : theme.color.background['surface-1'],
-          borderColor: selected ? theme.color.action.primary : theme.color.border.hairline,
+          // Only the outlined cards ring the selection; the filled choice shows it by fill and radio.
+          borderColor:
+            selected && variant !== 'choice' ? theme.color.action.primary : 'transparent',
           opacity: disabled ? theme.opacity.disabled : 1,
         },
       ]}
     >
+      {variant === 'choice' ? radio : null}
       {icon === undefined ? null : (
         <View testID={`${testID}-icon`} style={styles.icon}>
           <Icon name={icon} size={theme.size['icon-md']} color={theme.color.text.primary} />
@@ -87,27 +111,39 @@ export function RadioCard({
           {value}
         </AppText>
       )}
-      <View
-        style={[
-          styles.radio,
-          { backgroundColor: selected ? theme.color.action.primary : 'transparent' },
-        ]}
-      >
-        {selected ? <View testID={`${testID}-dot`} style={styles.dot} /> : null}
-      </View>
+      {variant === 'choice' ? null : radio}
     </Pressable>
   );
 }
 
+const variantStyles = StyleSheet.create({
+  option: {
+    borderRadius: theme.radius.hero,
+    gap: theme.space['3.5'],
+    minHeight: Math.max(theme.size['row-min'], minTouchTarget()),
+    padding: theme.space['4.5'],
+  },
+  compact: {
+    borderRadius: theme.radius.hero,
+    gap: theme.space['3.5'],
+    minHeight: minTouchTarget(),
+    paddingHorizontal: theme.space['4.5'],
+    paddingVertical: theme.space['3.5'],
+  },
+  choice: {
+    borderRadius: theme.radius.lg,
+    gap: theme.space['3.5'],
+    minHeight: minTouchTarget(),
+    paddingHorizontal: theme.space['4'],
+    paddingVertical: theme.space['3.5'],
+  },
+});
+
 const styles = StyleSheet.create({
   card: {
     alignItems: 'center',
-    borderRadius: theme.radius.md,
     borderWidth: 1,
     flexDirection: 'row',
-    gap: theme.space['3'],
-    minHeight: Math.max(theme.size['row-min'], minTouchTarget()),
-    padding: theme.space['4'],
   },
   icon: {
     alignItems: 'center',

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { autoLockCopy } from '../copy/settings';
 import { autoLockChoices } from '../wallet/settings';
+import { theme } from '../theme';
 import { AutoLockSheet } from './AutoLockSheet';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -59,5 +60,14 @@ describe('AutoLockSheet', () => {
   it('renders nothing while closed', async () => {
     await render(<AutoLockSheet {...base()} visible={false} />);
     expect(screen.queryByText(autoLockCopy.title)).toBeNull();
+  });
+
+  it('draws the choices as compact option rows with an 8 point gap', async () => {
+    await render(<AutoLockSheet {...base()} />);
+    expect(screen.getByTestId('auto-lock-5m')).toHaveStyle({
+      paddingVertical: theme.space['3.5'],
+      borderColor: 'transparent',
+    });
+    expect(screen.getByTestId('auto-lock-list')).toHaveStyle({ gap: theme.space['2'] });
   });
 });

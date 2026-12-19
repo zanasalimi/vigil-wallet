@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
-import { RadioCard, radioCardStates } from './RadioCard';
+import { RadioCard, radioCardStates, radioCardVariants } from './RadioCard';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
@@ -75,5 +75,41 @@ describe('RadioCard', () => {
     expect(screen.queryByTestId('radio-card-dot')).toBeNull();
     await rerender(<RadioCard title="Fast" selected onSelect={jest.fn()} />);
     expect(screen.getByTestId('radio-card-dot')).toBeOnTheScreen();
+  });
+
+  it('draws no outline on an unselected card, so it is a filled plate', async () => {
+    await render(<RadioCard title="Fast" selected={false} onSelect={jest.fn()} />);
+    expect(screen.getByRole('radio')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+      borderColor: 'transparent',
+    });
+  });
+
+  it.each(radioCardVariants)('%s variant renders', async (variant) => {
+    await render(<RadioCard title="Fast" variant={variant} selected onSelect={jest.fn()} />);
+    expect(screen.getByRole('radio')).toBeOnTheScreen();
+  });
+
+  it('compact trims the vertical padding to the kit option row', async () => {
+    await render(
+      <RadioCard title="Fast" variant="compact" selected={false} onSelect={jest.fn()} />,
+    );
+    expect(screen.getByRole('radio')).toHaveStyle({
+      paddingVertical: theme.space['3.5'],
+      paddingHorizontal: theme.space['4.5'],
+    });
+  });
+
+  it('choice puts the radio first and marks the selection by fill alone', async () => {
+    await render(
+      <RadioCard title="Fast" variant="choice" selected onSelect={jest.fn()} testID="rc" />,
+    );
+    const card = screen.getByTestId('rc');
+    expect(card).toHaveStyle({
+      backgroundColor: theme.color.background['surface-2'],
+      borderColor: 'transparent',
+    });
+    const first = card.children[0];
+    expect(typeof first === 'object' && first.props.testID).toBe('rc-radio');
   });
 });

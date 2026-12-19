@@ -179,6 +179,7 @@ function NetworkDetail({ chain, onBack }: { chain: SupportedChain; onBack: () =>
         <SectionHeader title={copy.readsTitle} />
         <View style={styles.choices}>
           <RadioCard
+            variant="choice"
             title={copy.vigil.title}
             subtitle={copy.vigil.hint}
             selected={!own}
@@ -186,6 +187,7 @@ function NetworkDetail({ chain, onBack }: { chain: SupportedChain; onBack: () =>
             testID="network-vigil"
           />
           <RadioCard
+            variant="choice"
             title={copy.own.title}
             subtitle={copy.own.hint}
             selected={own}
@@ -324,6 +326,7 @@ function Line({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
+    paddingTop: theme.space['2'],
     paddingBottom: theme.size['tab-bar'] + theme.space['6'],
     gap: theme.space['3'],
   },

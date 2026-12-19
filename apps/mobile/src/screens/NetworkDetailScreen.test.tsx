@@ -60,6 +60,8 @@ describe('NetworkDetailScreen', () => {
   it("starts on Vigil's servers with no field, and shows the field for my own RPC", async () => {
     await show();
     expect(screen.getByTestId('network-vigil')).toBeSelected();
+    // The kit marks the choice with the radio on the left and a fill, not an outline.
+    expect(screen.getByTestId('network-vigil')).toHaveStyle({ borderColor: 'transparent' });
     expect(screen.queryByLabelText(copy.field)).toBeNull();
     await fireEvent.press(screen.getByText(copy.own.title));
     expect(screen.getByTestId('network-own')).toBeSelected();
