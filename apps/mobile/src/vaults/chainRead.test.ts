@@ -284,10 +284,19 @@ describe('receipts', () => {
       ).toEqual({ kind: 'success', blockNumber: 9n });
     });
 
-    it('fails closed when either source says reverted', async () => {
+    it('is reverted only when both sources say reverted', async () => {
+      expect(
+        await lookReceipt(pairOf(receiptReader('reverted'), receiptReader('reverted')), hash),
+      ).toEqual({ kind: 'reverted' });
+    });
+
+    it('stays pending while the sources disagree, so one node cannot fail a transaction', async () => {
       expect(
         await lookReceipt(pairOf(receiptReader('success'), receiptReader('reverted')), hash),
-      ).toEqual({ kind: 'reverted' });
+      ).toEqual({ kind: 'pending' });
+      expect(
+        await lookReceipt(pairOf(receiptReader('reverted'), receiptReader('success')), hash),
+      ).toEqual({ kind: 'pending' });
     });
   });
 

@@ -206,15 +206,17 @@ export type ReceiptLook =
 
 /**
  * One look at a transaction's receipt. Both sources must have it: a single lying or lagging node
- * can neither confirm nor fail a transaction. If either says reverted, it is treated as reverted.
+ * can neither confirm nor fail a transaction. Sources that disagree on the outcome leave it pending.
  */
 export async function lookReceipt(pair: ReaderPair, hash: Hex): Promise<ReceiptLook> {
   const [first, second] = await Promise.allSettled(pair.map((reader) => reader.receipt(hash)));
   if (first?.status !== 'fulfilled' || second?.status !== 'fulfilled') return { kind: 'pending' };
   if (first.value === null || second.value === null) return { kind: 'pending' };
-  if (first.value.status === 'reverted' || second.value.status === 'reverted') {
+  if (first.value.status === 'reverted' && second.value.status === 'reverted') {
     return { kind: 'reverted' };
   }
+  // A node that says reverted while the other says success is lying or on a fork: wait for them to agree.
+  if (first.value.status !== second.value.status) return { kind: 'pending' };
   return {
     kind: 'success',
     blockNumber:
