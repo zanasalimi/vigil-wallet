@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { Icon } from '../components/Icon';
 import { Row } from '../components/Row';
 import { alertsCopy } from '../copy/alerts';
@@ -5,7 +7,7 @@ import { formatSpan } from '../time/time';
 import { useNotificationPermission } from '../push/usePermission';
 import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
-import type { NotifyClass } from './cache';
+import { hydrateInstallFlags, type NotifyClass } from './cache';
 import { setNotifyPreference } from './notifyPreferences';
 import { theme } from '../theme';
 import { useAlerts } from './useAlerts';
@@ -17,7 +19,7 @@ import { useAlerts } from './useAlerts';
  * decides whether the phone shows a notification. The rows read the same on every persona.
  */
 export function AlertSettingsRows() {
-  const { permission, turnOn, openSettings } = useNotificationPermission();
+  const { permission, checked, turnOn, openSettings } = useNotificationPermission();
   const { state } = useAlerts();
   const glyph = (name: 'bell' | 'fire' | 'timer') => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
@@ -25,6 +27,18 @@ export function AlertSettingsRows() {
   const { watcher } = state;
   const wallet = useWallet();
   const choices = useStore(wallet.alerts.install, (value) => value.notify);
+  // Both answers are needed before a switch can tell the truth. Until then it is disabled, not off.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void hydrateInstallFlags(wallet.alerts.install, wallet.alerts.storage).then(() => {
+      if (active) setLoaded(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [wallet]);
+  const known = checked && loaded;
   const choose = (kind: NotifyClass) => (next: boolean) => {
     void setNotifyPreference(wallet.alerts.install, wallet.alerts.storage, kind, next);
     if (!next) return;
@@ -46,6 +60,7 @@ export function AlertSettingsRows() {
             variant="setting"
             surface="card"
             control="switch"
+            state={known ? 'default' : 'disabled'}
             leading={glyph('fire')}
             title={alertsCopy.permission.hackRow}
             subtitle={
@@ -61,6 +76,7 @@ export function AlertSettingsRows() {
             variant="setting"
             surface="card"
             control="switch"
+            state={known ? 'default' : 'disabled'}
             leading={glyph('bell')}
             title={alertsCopy.permission.activityRow}
             checked={permission === 'granted' && choices.activity}

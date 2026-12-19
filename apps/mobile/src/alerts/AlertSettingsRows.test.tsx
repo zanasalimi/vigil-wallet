@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
 import { alertsCopy } from '../copy/alerts';
@@ -49,6 +49,32 @@ describe('AlertSettingsRows', () => {
     expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
     expect(screen.getByText(alertsCopy.permission.hackSubtitle)).toBeOnTheScreen();
     expect(calls).toEqual([]);
+  });
+
+  it('disables both switches until the system has answered, instead of showing them off', async () => {
+    const services = testServices();
+    let answer: (value: NotificationPermission) => void = () => undefined;
+    services.alerts.notifications = {
+      ...port('granted').value,
+      permission: () =>
+        new Promise<NotificationPermission>((resolve) => {
+          answer = resolve;
+        }),
+    };
+    await render(
+      <WalletProvider services={services}>
+        <AlertSettingsRows />
+      </WalletProvider>,
+    );
+    expect(screen.getByTestId('settings-hack-alerts')).toBeDisabled();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeDisabled();
+    await act(async () => {
+      answer('granted');
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId('settings-hack-alerts')).toBeEnabled();
+    expect(screen.getByTestId('settings-hack-alerts')).toBeChecked();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
   });
 
   it('turning a switch on asks the system while it still will', async () => {
