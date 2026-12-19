@@ -110,8 +110,8 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
       throw HardwareFailure(HardwareFailureCode.Failed).initCause(error)
     }
 
-  /** The AES key every stored blob is wrapped under. Usable after first unlock, for the push handler. */
-  fun wrapper(): Wrapper = KeystoreWrapper(::wrapKey)
+  /** The AES key that wraps the data key of every stored blob. Usable after first unlock, for the push handler. */
+  fun wrapper(): Wrapper = EnvelopeWrapper(KeystoreWrapper(::wrapKey))
 
   private fun wrapKey(): SecretKey {
     (keystore.getKey(WRAP_ALIAS, null) as? SecretKey)?.let { return it }

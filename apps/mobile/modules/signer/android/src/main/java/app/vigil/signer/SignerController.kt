@@ -973,15 +973,18 @@ class SignerController(
       throw KeyFailure(KeyFailureCode.Locked)
     }
     val incoming = Encoding.base64(documentBase64) ?: throw KeyFailure(KeyFailureCode.Internal)
+    var pair: Pair<ByteArray, ByteArray>? = null
     try {
       // What the app sends never decides who this phone is paired with or which vaults it recognises.
-      StoreSeal.seal(flow, { openOwnStore(open) }, incoming) { document ->
-        vault.writeStore(open.slot(), open.storeSeal(document))
+      // The pair is opened once: the write reuses what the read just opened, under the same lock.
+      StoreSeal.seal(flow, { vault.stores().also { pair = it }.let { open.storeOpen(if (open.slot() == SlotLetter.A) it.first else it.second) } }, incoming) { document ->
+        vault.writeStore(open.slot(), open.storeSeal(document), pair)
       }
     } catch (unreadable: UnreadableDocument) {
       throw KeyFailure(KeyFailureCode.Internal)
     } finally {
       incoming.wipe()
+      pair?.let { it.first.wipe(); it.second.wipe() }
     }
   }
 

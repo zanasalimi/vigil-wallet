@@ -143,7 +143,9 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     )
   }
 
-  fun writeStore(letter: SlotLetter, sealed: ByteArray) = writePair(::storeName, letter, sealed)
+  /** [current] is the pair the caller has just read under the same lock; passing it spares opening both files again. */
+  fun writeStore(letter: SlotLetter, sealed: ByteArray, current: Pair<ByteArray, ByteArray>? = null) =
+    writePair(::storeName, letter, sealed, current)
 
   fun writeFilter(filter: ByteArray) {
     files.writeAll(mapOf(FILTER to wrapper.wrap(filter)))
@@ -176,8 +178,8 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
 
   private fun pair(name: (SlotLetter) -> String) = open(name(SlotLetter.A)) to open(name(SlotLetter.B))
 
-  private fun writePair(name: (SlotLetter) -> String, letter: SlotLetter, replacement: ByteArray) {
-    val (a, b) = pair(name)
+  private fun writePair(name: (SlotLetter) -> String, letter: SlotLetter, replacement: ByteArray, current: Pair<ByteArray, ByteArray>? = null) {
+    val (a, b) = current ?: pair(name)
     val updated = if (letter == SlotLetter.A) replacement to b else a to replacement
     files.writeAll(
       mapOf(
