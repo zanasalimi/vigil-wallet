@@ -22,7 +22,7 @@ appId: app.vigil.wallet
     timeout: 60000
 - tapOn: New password
 - inputText: ${PASSWORD}
-- hideKeyboard
+- runFlow: dismiss-keyboard.yaml
 - runFlow:
     file: enter-password.yaml
     env:

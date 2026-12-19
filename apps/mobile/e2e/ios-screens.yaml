@@ -33,7 +33,7 @@ env:
 - takeScreenshot: password-weak
 - tapOn: New password
 - inputText: ${PASSWORD}
-- hideKeyboard
+- runFlow: subflows/dismiss-keyboard.yaml
 - takeScreenshot: password-repeat
 - runFlow:
     file: subflows/enter-password.yaml

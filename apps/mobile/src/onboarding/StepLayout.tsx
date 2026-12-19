@@ -157,6 +157,7 @@ export function StepLayout({
         <ScrollView
           testID={testID === undefined ? undefined : `${testID}-scroll`}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={[
             styles.content,
             bar
