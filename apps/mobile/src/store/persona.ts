@@ -329,17 +329,17 @@ const sameContact = (entry: Contact, address: string): boolean =>
   entry.address.toLowerCase() === address.toLowerCase();
 
 /** A name as the list shows it: one space between words, none at the ends, counted in characters. */
-function cleanText(text: string): string {
+export function cleanContactText(text: string): string {
   return text.trim().replace(/\s+/g, ' ');
 }
 
 function cleanDetails(
   input: Pick<ContactInput, 'name' | 'note'>,
 ): { name: string; note: string | undefined } | ContactError {
-  const name = cleanText(input.name);
+  const name = cleanContactText(input.name);
   if (name === '') return { kind: 'name-empty' };
   if ([...name].length > maxContactName) return { kind: 'name-too-long' };
-  const note = cleanText(input.note ?? '');
+  const note = cleanContactText(input.note ?? '');
   if ([...note].length > maxContactNote) return { kind: 'note-too-long' };
   return { name, note: note === '' ? undefined : note };
 }
