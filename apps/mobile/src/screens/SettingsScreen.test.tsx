@@ -457,6 +457,7 @@ describe('SettingsScreen protection group order', () => {
 describe('SettingsScreen protection and backend', () => {
   it('reads Protected while the server answers and Limited protection when it does not', async () => {
     const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
     services.backend.status.set({ available: true });
     await mount({}, services);
     expect(screen.getByTestId('settings-protection')).toHaveTextContent(
@@ -472,8 +473,23 @@ describe('SettingsScreen protection and backend', () => {
     );
   });
 
+  it('never says Protected while the server row says Not answering', async () => {
+    const services = testServices();
+    services.backend.status.set({ available: true });
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'fail' });
+    await mount({}, services);
+    expect(screen.getByTestId('settings-backend')).toHaveTextContent(
+      settingsCopy.backendStatus.unreachable,
+      { exact: false },
+    );
+    const status = screen.getByTestId('settings-protection');
+    expect(status).toHaveTextContent(settingsCopy.protection.limited, { exact: false });
+    expect(status).not.toHaveTextContent(settingsCopy.protection.safe, { exact: false });
+  });
+
   it('opens the protection page only when protection is limited', async () => {
     const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
     services.backend.status.set({ available: true });
     const onProtection = jest.fn();
     await mount({ onProtection }, services);

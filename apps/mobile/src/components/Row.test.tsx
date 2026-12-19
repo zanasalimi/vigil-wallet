@@ -265,6 +265,29 @@ describe('Row value that changes', () => {
     expect(screen.queryByText('Working')).toBeNull();
   });
 
+  it('keeps the note on one line beside a long value when asked to', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    await render(
+      <Row
+        variant="setting"
+        surface="card"
+        fitSubtitle
+        title="Vigil server"
+        subtitle="Simulations and risk checks"
+        value="Not answering"
+      />,
+    );
+    const note = screen.getByText('Simulations and risk checks');
+    expect(note.props['numberOfLines']).toBe(1);
+    expect(note.props['adjustsFontSizeToFit']).toBe(true);
+  });
+
+  it('lets the note wrap when it is not asked to fit', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    await render(<Row variant="setting" surface="card" title="A" subtitle="Long note" value="B" />);
+    expect(screen.getByText('Long note').props['numberOfLines']).toBeUndefined();
+  });
+
   it('reads out only the value that is showing', async () => {
     await render(
       <Row

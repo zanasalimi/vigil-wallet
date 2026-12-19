@@ -71,8 +71,12 @@ export function SettingsScreen({
         ? { id: Number(accounts.active.walletId), ...accounts.active }
         : null;
   const connectedApps = useConnectedApps().sessions.length;
-  const protectedNow = useStore(wallet.backend.status, (status) => status.available);
-  const backendLabel = settingsCopy.backendStatus[useBackendStatus()];
+  const serverKnown = useStore(wallet.backend.status, (status) => status.available);
+  const backendReading = useBackendStatus();
+  const backendLabel = settingsCopy.backendStatus[backendReading];
+  // The summary and the server row must not disagree: a server that does not answer the row's
+  // own check is never "Protected", even when the last signed answer was good.
+  const protectedNow = serverKnown && backendReading !== 'unreachable';
   const backupValue = useBackupValue();
   const backupDone = backupValue === settingsCopy.backupValue.done;
   const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
@@ -288,6 +292,7 @@ export function SettingsScreen({
             leading={glyph('shield')}
             title={settingsCopy.backendRow}
             subtitle={settingsCopy.backendSubtitle}
+            fitSubtitle
             value={backendLabel}
             valueReserve={Object.values(settingsCopy.backendStatus)}
             onPress={onNetworks}

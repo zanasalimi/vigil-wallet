@@ -97,6 +97,11 @@ export interface RowProps {
   dense?: boolean;
   /** Keeps the value beside the title as the kit's review card does, until text is scaled up a lot. */
   oneLine?: boolean;
+  /**
+   * Keeps the note to one line beside a long value by shrinking it a little, as the kit's settings
+   * row does. Large text wraps the value under the title instead, and then the note wraps freely.
+   */
+  fitSubtitle?: boolean;
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
   state?: RowState;
   /** For a row that opens or closes more rows below it; read out as expanded or collapsed. */
@@ -173,6 +178,7 @@ export function Row({
   surface = 'canvas',
   dense = false,
   oneLine = false,
+  fitSubtitle = false,
   destructive = false,
   plate = false,
   testID = 'row',
@@ -376,6 +382,9 @@ export function Row({
               variant={grouped ? 'footnote' : 'subhead'}
               color={grouped ? 'tertiary' : 'secondary'}
               style={grouped ? { lineHeight: rowSettingLines.subtitle } : undefined}
+              {...(fitSubtitle && grouped && PixelRatio.getFontScale() <= oneLineMaxFontScale
+                ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.85 }
+                : {})}
             >
               {subtitle}
             </AppText>
