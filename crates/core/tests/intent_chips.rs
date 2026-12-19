@@ -1,0 +1,468 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "test code asserts by panicking"
+)]
+
+//! The options for "What were you trying to do?": core-written labels, decoys of other kinds,
+//! a shuffled order, and a comparison that never reports the derived option as a plain match.
+
+mod common;
+mod policy_support;
+
+use alloy_primitives::{Address, U256, address};
+use policy_support::*;
+use serde_json::{Value, json};
+use vigil_core::decode::selectors;
+use vigil_core::policy::{
+    ChipKind, Intent, IntentChip, IntentResult, PolicyOutcome, Prepared, Pretext, ReasonCode as R,
+    SignContext, SignError, SignRequest, intent_for_choice, intent_options, intent_options_with,
+};
+
+const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
+const COLLECTION: Address = address!("BC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
+
+fn options(request: &SignRequest) -> Vec<IntentChip> {
+    intent_options(request, ALICE, NOW).unwrap().unwrap().chips
+}
+
+fn ids(chips: &[IntentChip]) -> Vec<&str> {
+    let mut ids: Vec<&str> = chips.iter().map(|c| c.id.as_str()).collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn derived_label(request: &SignRequest) -> String {
+    options(request)
+        .into_iter()
+        .find(|c| c.kind == ChipKind::Derived)
+        .unwrap()
+        .label
+}
+
+fn approve_to(spender: Address, amount: U256) -> SignRequest {
+    let data = common::call(
+        common::selector("approve(address,uint256)"),
+        &[common::word_addr(spender), common::word_u(amount)],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(USDC), 0u64, &data, 90_000, 3_000_000_000u64),
+    }
+}
+
+fn operator_grant() -> SignRequest {
+    let data = common::call(
+        common::selector("setApprovalForAll(address,bool)"),
+        &[common::word_addr(BOB), common::word_u(1u64)],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(COLLECTION),
+            0u64,
+            &data,
+            90_000,
+            3_000_000_000u64,
+        ),
+    }
+}
+
+fn permit(domain_name: &str) -> SignRequest {
+    let mut v: Value = serde_json::from_str(&common::json_fixture("permit2_single.json")).unwrap();
+    v["domain"]["chainId"] = json!(CHAIN);
+    v["domain"]["name"] = json!(domain_name);
+    v["message"]["details"]["amount"] = json!("500");
+    v["message"]["spender"] = json!(BOB.to_string());
+    v["message"]["details"]["token"] = json!(USDC.to_string());
+    v["message"]["details"]["expiration"] = json!((NOW + 3600).to_string());
+    v["message"]["sigDeadline"] = json!((NOW + 1800).to_string());
+    SignRequest::TypedData {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        json: v.to_string().into_bytes(),
+    }
+}
+
+fn swap(recipient: Address, min_out: u64) -> SignRequest {
+    let data = common::call(
+        selectors::SWAP_ROUTER02_EXACT_INPUT_SINGLE,
+        &[
+            common::word_addr(USDC),
+            common::word_addr(BOB),
+            common::word_u(3000u64),
+            common::word_addr(recipient),
+            common::word_u(100u64),
+            common::word_u(min_out),
+            common::word_u(0u64),
+        ],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(USDC), 0u64, &data, 200_000, 3_000_000_000u64),
+    }
+}
+
+fn with_pick(request: &SignRequest, id: &str) -> SignContext {
+    let mut ctx = context();
+    ctx.intent = Some(intent_for_choice(request, ALICE, NOW, id).unwrap());
+    ctx
+}
+
+fn reasons(p: &Prepared) -> Vec<R> {
+    match &p.outcome {
+        PolicyOutcome::Allowed => vec![],
+        PolicyOutcome::Caution { reasons }
+        | PolicyOutcome::Blocked { reasons }
+        | PolicyOutcome::Guarded { reasons } => reasons.clone(),
+    }
+}
+
+fn erc20_approval(spender: Address, amount: &str) -> Value {
+    json!([{
+        "standard": "erc20", "token": USDC.to_checksum(None), "spender": spender.to_checksum(None),
+        "token_id": null, "amount": amount, "granted": true
+    }])
+}
+
+// ---- Labels ------------------------------------------------------------------------------
+
+#[test]
+fn a_spender_in_the_registry_is_named_and_any_other_is_a_short_address() {
+    let named = derived_label(&approve_to(PERMIT2, U256::from(5u8)));
+    assert!(named.contains("Permit2"), "{named}");
+    assert!(!named.contains("0x000000"), "{named}");
+    let unknown = derived_label(&approve_to(BOB, U256::from(5u8)));
+    assert!(unknown.contains("0x0000\u{2026}0B0b"), "{unknown}");
+    assert!(!unknown.contains("Permit2"), "{unknown}");
+}
+
+#[test]
+fn a_name_the_dapp_supplies_never_appears() {
+    let label = derived_label(&permit("Uniswap Official Rewards"));
+    assert!(!label.contains("Uniswap"), "{label}");
+    assert!(label.contains("0x0000\u{2026}0B0b"), "{label}");
+    assert!(label.contains("USDC"), "{label}");
+    // The options are built from the request alone: there is no input a dapp could name.
+    let all = options(&permit("Uniswap Official Rewards"));
+    assert!(all.iter().all(|c| !c.label.contains("Uniswap")));
+}
+
+#[test]
+fn labels_come_from_the_calldata_in_whole_listed_units() {
+    assert_eq!(
+        derived_label(&approve_to(BOB, U256::from(5u8))),
+        "Let 0x0000\u{2026}0B0b spend up to 0.000005 USDC"
+    );
+    assert!(derived_label(&approve_to(BOB, U256::MAX)).contains("any amount of USDC"));
+    assert_eq!(
+        derived_label(&native_send(1_000_000_000_000_000_000)),
+        "Send 1 ETH to 0x0000\u{2026}0B0b"
+    );
+    assert_eq!(
+        derived_label(&token_send(USDC, 1_500_000)),
+        "Send 1.5 USDC to 0x0000\u{2026}0B0b"
+    );
+}
+
+// ---- Sets --------------------------------------------------------------------------------
+
+#[test]
+fn a_grant_always_gets_the_airdrop_and_sign_in_decoys() {
+    for request in [
+        approve_to(BOB, U256::from(5u8)),
+        operator_grant(),
+        permit("Permit2"),
+    ] {
+        let chips = options(&request);
+        assert_eq!(
+            ids(&chips),
+            ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
+        );
+        let label = |id: &str| chips.iter().find(|c| c.id == id).unwrap().label.clone();
+        assert_eq!(label("decoy_claim"), "Claim an airdrop or mint");
+        assert_eq!(label("decoy_sign_in"), "Sign in or verify wallet");
+        assert_eq!(label("not_sure"), "Not sure");
+    }
+}
+
+#[test]
+fn a_send_or_swap_gets_the_airdrop_decoy_and_one_other_kind() {
+    let send = options(&native_send(5));
+    assert_eq!(
+        ids(&send),
+        ["decoy_claim", "decoy_swap", "derived", "not_sure"]
+    );
+    let swap = options(&swap(ALICE, 1));
+    assert_eq!(
+        ids(&swap),
+        ["decoy_claim", "decoy_send", "derived", "not_sure"]
+    );
+    for chips in [send, swap] {
+        assert_eq!(
+            chips.iter().filter(|c| c.kind == ChipKind::Derived).count(),
+            1
+        );
+        assert_eq!(
+            chips.iter().filter(|c| c.kind == ChipKind::Decoy).count(),
+            2
+        );
+        assert_eq!(
+            chips.iter().filter(|c| c.kind == ChipKind::NotSure).count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn requests_with_nothing_to_derive_get_no_options() {
+    let message = SignRequest::PersonalMessage {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        message: b"Sign in to Example".to_vec(),
+    };
+    assert_eq!(intent_options(&message, ALICE, NOW).unwrap(), None);
+    assert!(intent_for_choice(&message, ALICE, NOW, "derived").is_err());
+}
+
+#[test]
+fn a_choice_the_request_was_not_offered_is_refused() {
+    let grant = approve_to(BOB, U256::from(5u8));
+    for id in [
+        "decoy_swap",
+        "decoy_send",
+        "",
+        "Derived",
+        "decoy_claim ",
+        "x",
+    ] {
+        assert!(
+            matches!(
+                intent_for_choice(&grant, ALICE, NOW, id),
+                Err(SignError::Refused { .. })
+            ),
+            "{id:?}"
+        );
+    }
+    assert_eq!(
+        intent_for_choice(&grant, ALICE, NOW, "decoy_sign_in").unwrap(),
+        Intent::Decoy(Pretext::SignIn)
+    );
+}
+
+// ---- Shuffle -----------------------------------------------------------------------------
+
+fn order_with(
+    request: &SignRequest,
+    fill: &mut dyn FnMut(&mut [u8]) -> Result<(), SignError>,
+) -> Vec<String> {
+    intent_options_with(request, ALICE, NOW, fill)
+        .unwrap()
+        .unwrap()
+        .chips
+        .into_iter()
+        .map(|c| c.id)
+        .collect()
+}
+
+#[test]
+fn the_order_comes_from_the_injected_random_source() {
+    let request = approve_to(BOB, U256::from(5u8));
+    // Always zero: every swap goes to the front, which has a known result.
+    let zeros = order_with(&request, &mut |bytes| {
+        bytes.fill(0);
+        Ok(())
+    });
+    assert_eq!(
+        zeros,
+        ["decoy_claim", "decoy_sign_in", "not_sure", "derived"]
+    );
+    // Each draw picks its own position: nothing moves.
+    let mut bound = 4_u64;
+    let stay = order_with(&request, &mut |bytes| {
+        bound -= 1;
+        bytes.copy_from_slice(&bound.to_be_bytes());
+        Ok(())
+    });
+    assert_eq!(
+        stay,
+        ["derived", "decoy_claim", "decoy_sign_in", "not_sure"]
+    );
+}
+
+#[test]
+fn a_failing_random_source_gives_no_options_rather_than_an_unshuffled_list() {
+    let request = approve_to(BOB, U256::from(5u8));
+    let result = intent_options_with(&request, ALICE, NOW, &mut |_| Err(SignError::Internal));
+    assert_eq!(result, Err(SignError::Internal));
+}
+
+#[test]
+fn the_system_source_keeps_every_option_and_moves_them() {
+    let request = approve_to(BOB, U256::from(5u8));
+    let mut orders = std::collections::BTreeSet::new();
+    for _ in 0..64 {
+        let chips = options(&request);
+        assert_eq!(chips.len(), 4);
+        orders.insert(chips.into_iter().map(|c| c.id).collect::<Vec<_>>());
+    }
+    assert!(orders.len() > 1, "64 draws never changed the order");
+}
+
+// ---- Comparison --------------------------------------------------------------------------
+
+fn status(request: &SignRequest, verdicts: &[vigil_core::policy::Verdict], id: &str) -> Prepared {
+    run(request, verdicts, &with_pick(request, id)).unwrap()
+}
+
+#[test]
+fn the_derived_option_is_acknowledged_when_the_simulation_agrees_and_never_matched() {
+    let (request, v) = matching_native(1000);
+    let p = status(&request, &[v], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+    assert!(!reasons(&p).contains(&R::IntentMismatch));
+}
+
+#[test]
+fn the_derived_option_is_a_mismatch_when_the_simulation_shows_something_else() {
+    let request = native_send(1000);
+    let body = body_for(
+        &request,
+        json!([native_delta("-1000"), erc20_delta(USDC, "-7")]),
+    );
+    let p = status(&request, &[verdict(&body)], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Mismatch));
+    assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+
+    let grant = approve_to(BOB, U256::from(5u8));
+    let mut body = body_for(&grant, json!([]));
+    body["approvals"] = erc20_approval(ALICE, "5");
+    let p = status(&grant, &[verdict(&body)], "derived");
+    assert_eq!(
+        p.summary.intent_status,
+        Some(IntentResult::Mismatch),
+        "the spender in the simulation is not the one in the calldata"
+    );
+}
+
+#[test]
+fn the_derived_option_for_a_grant_is_acknowledged_on_a_matching_simulation() {
+    let grant = approve_to(BOB, U256::from(5u8));
+    let mut body = body_for(&grant, json!([]));
+    body["approvals"] = erc20_approval(BOB, "5");
+    let p = status(&grant, &[verdict(&body)], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+
+    let operator = operator_grant();
+    let mut body = body_for(&operator, json!([]));
+    body["approvals"] = json!([{
+        "standard": "erc721_all", "token": COLLECTION.to_checksum(None),
+        "spender": BOB.to_checksum(None), "token_id": null, "amount": null, "granted": true
+    }]);
+    let p = status(&operator, &[verdict(&body)], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+}
+
+#[test]
+fn a_permit_is_acknowledged_without_a_simulation() {
+    let p = status(&permit("Permit2"), &[], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+}
+
+#[test]
+fn without_a_simulation_the_derived_option_was_not_compared() {
+    let p = status(&native_send(1000), &[], "derived");
+    assert_eq!(p.summary.intent_status, Some(IntentResult::NotCompared));
+}
+
+#[test]
+fn every_decoy_is_a_mismatch_and_blocks() {
+    let (request, v) = matching_native(1000);
+    for id in ["decoy_claim", "decoy_swap"] {
+        let p = status(&request, std::slice::from_ref(&v), id);
+        assert_eq!(
+            p.summary.intent_status,
+            Some(IntentResult::Mismatch),
+            "{id}"
+        );
+        assert!(reasons(&p).contains(&R::IntentMismatch), "{id}");
+        assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }), "{id}");
+    }
+    for id in ["decoy_claim", "decoy_sign_in"] {
+        let p = status(&permit("Permit2"), &[], id);
+        assert_eq!(
+            p.summary.intent_status,
+            Some(IntentResult::Mismatch),
+            "{id}"
+        );
+        assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }), "{id}");
+    }
+}
+
+#[test]
+fn the_pick_is_part_of_what_the_user_confirms() {
+    let (request, v) = matching_native(1000);
+    let a = status(&request, std::slice::from_ref(&v), "derived");
+    let b = status(&request, std::slice::from_ref(&v), "not_sure");
+    let c = status(&request, std::slice::from_ref(&v), "decoy_claim");
+    assert_ne!(a.confirm_digest, b.confirm_digest);
+    assert_ne!(a.confirm_digest, c.confirm_digest);
+    assert_ne!(b.confirm_digest, c.confirm_digest);
+}
+
+// ---- Not sure ----------------------------------------------------------------------------
+
+#[test]
+fn not_sure_on_a_request_that_grants_or_moves_value_needs_the_hold() {
+    let cases = [
+        (approve_to(BOB, U256::from(5u8)), vec![]),
+        (operator_grant(), vec![]),
+        (permit("Permit2"), vec![]),
+        (swap(ALICE, 1), vec![]),
+    ];
+    for (request, verdicts) in cases {
+        let p = status(&request, &verdicts, "not_sure");
+        assert_eq!(p.summary.intent_status, Some(IntentResult::Unsure));
+        assert!(reasons(&p).contains(&R::IntentUnsure), "{request:?}");
+        assert!(!matches!(p.outcome, PolicyOutcome::Allowed), "{request:?}");
+    }
+    // A plain send that would be allowed outright needs the hold as soon as the user is unsure.
+    let (request, v) = matching_native(1000);
+    let sure = status(&request, std::slice::from_ref(&v), "derived");
+    let unsure = status(&request, &[v], "not_sure");
+    assert!(matches!(unsure.outcome, PolicyOutcome::Caution { .. }));
+    assert!(reasons(&unsure).contains(&R::IntentUnsure));
+    assert!(!reasons(&sure).contains(&R::IntentUnsure));
+}
+
+// ---- Checks that do not depend on the pick -----------------------------------------------
+
+#[test]
+fn the_derived_option_does_not_suppress_checks_that_exist_without_an_intent() {
+    let cases: Vec<(SignRequest, Vec<vigil_core::policy::Verdict>, R)> = vec![
+        (swap(ALICE, 0), vec![], R::NoSlippageProtection),
+        (swap(BOB, 1), vec![], R::RecipientNotSender),
+        (approve_to(BOB, U256::MAX), vec![], R::UnlimitedApproval),
+        (permit("Permit2"), vec![], R::SpenderUnknown),
+    ];
+    for (request, verdicts, expected) in cases {
+        let without = run(&request, &verdicts, &context()).unwrap();
+        assert!(
+            reasons(&without).contains(&expected),
+            "{expected:?} without a pick"
+        );
+        for id in ["derived", "not_sure", "decoy_claim"] {
+            let p = status(&request, &verdicts, id);
+            assert!(
+                reasons(&p).contains(&expected),
+                "{expected:?} with {id}: {:?}",
+                reasons(&p)
+            );
+        }
+    }
+}

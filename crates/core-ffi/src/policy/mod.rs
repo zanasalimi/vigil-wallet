@@ -5,6 +5,7 @@
 //! address.
 
 mod approvals;
+mod chips;
 mod reason;
 mod request;
 mod summary;
@@ -19,10 +20,14 @@ pub use approvals::{
     RevokeCall, RevokeTarget, is_broad_grant, limit_approval, limit_approve_call,
     permit2_allowance_reads, permit2_invalidate_call, revoke_call,
 };
+pub use chips::{
+    ChipKind, ChoiceResult, IntentChip, IntentOptions, compare_choice, intent_for_choice,
+    intent_options,
+};
 pub use reason::ReasonCode;
 pub use request::{
-    AssetInfo, ChainHead, Intent, Permit2Read, Requester, SignContext, SignRequest, Signer,
-    VaultRef, VaultRole, Verdict,
+    AssetInfo, ChainHead, Intent, Permit2Read, Pretext, Requester, SignContext, SignRequest,
+    Signer, VaultRef, VaultRole, Verdict,
 };
 pub(crate) use request::{parse_address, parse_amount};
 pub use summary::{

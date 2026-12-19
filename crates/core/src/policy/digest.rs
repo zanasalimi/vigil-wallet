@@ -7,9 +7,9 @@ use sha2::{Digest, Sha256};
 
 use super::types::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, Intent, IntentResult,
-    OrderItem, PolicyOutcome, ReasonCode, Requester, Severity, SignRequest, Signer, Simulation,
-    SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary, TypedDataKind,
-    TypedDataSummary, TypedField, VaultActionKind,
+    OrderItem, PolicyOutcome, Pretext, ReasonCode, Requester, Severity, SignRequest, Signer,
+    Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary,
+    TypedDataKind, TypedDataSummary, TypedField, VaultActionKind,
 };
 use crate::digest::{self, SigningKind};
 use crate::vault::{safe_tx_hash, setup_preview};
@@ -269,6 +269,16 @@ impl Encoder {
             }
             Intent::SignIn => self.u8(3),
             Intent::NotSure => self.u8(4),
+            Intent::Derived => self.u8(5),
+            Intent::Decoy(pretext) => {
+                self.u8(6);
+                self.u8(match pretext {
+                    Pretext::Claim => 0,
+                    Pretext::SignIn => 1,
+                    Pretext::Send => 2,
+                    Pretext::Swap => 3,
+                });
+            }
         }
     }
 
@@ -278,6 +288,7 @@ impl Encoder {
             IntentResult::Mismatch => 1,
             IntentResult::Unsure => 2,
             IntentResult::NotCompared => 3,
+            IntentResult::Acknowledged => 4,
         });
     }
 

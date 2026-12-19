@@ -21,10 +21,11 @@ use sha2::Sha256;
 use vigil_core::digest::{SigningKind, signing_digest};
 use vigil_core::signed_response::{ResponseHeader, sign_response};
 use vigil_core_ffi::{
-    Asset, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent, IntentResult,
-    KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session, SignContext,
-    SignError, SignRequest, Signer, SlotId, SummaryKind, TrustAnchor, Verdict,
-    install_trust_anchor, max_risk_subjects, provision, summarize, unlock,
+    Asset, ChipKind, Confirmation, HardwareBinding, HardwareError, HardwareKind, Intent,
+    IntentResult, KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session,
+    SignContext, SignError, SignRequest, Signer, SlotId, SummaryKind, TrustAnchor, Verdict,
+    compare_choice, install_trust_anchor, intent_for_choice, intent_options, max_risk_subjects,
+    provision, summarize, unlock,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -949,6 +950,78 @@ fn the_summary_carries_whether_the_stated_intent_was_compared() {
         Some(IntentResult::Matched)
     );
     assert_eq!(ask(vec![], Some(said)), Some(IntentResult::NotCompared));
+}
+
+#[test]
+fn a_picked_option_cannot_be_swapped_between_the_comparison_and_the_signature() {
+    trust_server();
+    let w = wallet();
+    let from = address_of(&w.session).to_checksum(None);
+    let request = send(1_000);
+    let verdict = simulation_verdict(&request, address_of(&w.session), 1_000);
+
+    let chips = intent_options(request.clone(), from.clone())
+        .unwrap()
+        .unwrap()
+        .chips;
+    let id_of = |kind: ChipKind| chips.iter().find(|c| c.kind == kind).unwrap().id.clone();
+    let picked = |id: &str| SignContext {
+        intent: Some(intent_for_choice(request.clone(), from.clone(), id.to_owned()).unwrap()),
+        ..context()
+    };
+
+    let derived = compare_choice(
+        request.clone(),
+        vec![verdict.clone()],
+        context(),
+        from.clone(),
+        id_of(ChipKind::Derived),
+    )
+    .unwrap();
+    assert_eq!(derived.status, Some(IntentResult::Acknowledged));
+    assert!(!derived.blocked);
+    let decoy = compare_choice(
+        request.clone(),
+        vec![verdict.clone()],
+        context(),
+        from.clone(),
+        id_of(ChipKind::Decoy),
+    )
+    .unwrap();
+    assert_eq!(decoy.status, Some(IntentResult::Mismatch));
+    assert!(decoy.blocked && !decoy.hold_required);
+    let unsure = compare_choice(
+        request.clone(),
+        vec![verdict.clone()],
+        context(),
+        from.clone(),
+        id_of(ChipKind::NotSure),
+    )
+    .unwrap();
+    assert_eq!(unsure.status, Some(IntentResult::Unsure));
+    assert!(unsure.hold_required && !unsure.blocked);
+
+    let sign_as = |ctx: SignContext| {
+        w.session.sign(
+            request.clone(),
+            vec![verdict.clone()],
+            ctx,
+            derived.prepared.confirm_digest.clone(),
+            Confirmation::Presence {
+                signature: w.presence.confirm(&derived.prepared.confirm_digest),
+            },
+            hardware(),
+        )
+    };
+    assert_eq!(
+        sign_as(picked(&id_of(ChipKind::NotSure))).err(),
+        Some(SignError::ConfirmationInvalid)
+    );
+    assert!(sign_as(picked(&id_of(ChipKind::Derived))).is_ok());
+    assert!(
+        intent_for_choice(request, from, "decoy_made_up".to_owned()).is_err(),
+        "an id the request was not offered"
+    );
 }
 
 // The app asks the server about this many addresses and no more; the core blocks anything that

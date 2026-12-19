@@ -3,6 +3,7 @@
 //! the clock belong to the caller.
 
 pub(crate) mod chain;
+mod chips;
 mod digest;
 mod evaluate;
 pub(crate) mod format;
@@ -11,6 +12,9 @@ mod text;
 mod types;
 mod verdict;
 
+pub use chips::{
+    ChipKind, IntentChip, IntentOptions, intent_for_choice, intent_options, intent_options_with,
+};
 pub use digest::{confirm_digest, signing_digest};
 pub use evaluate::{Inputs, MAX_RISK_SUBJECTS, evaluate};
 pub use types::*;

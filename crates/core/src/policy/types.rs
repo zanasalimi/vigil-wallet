@@ -196,6 +196,20 @@ pub enum Intent {
     },
     SignIn,
     NotSure,
+    /// The one option the core derived from the request's own calldata. The core rebuilds it
+    /// from the signed bytes, so nothing the app or a dapp says can shape what it compares.
+    Derived,
+    /// An option of a different kind than the request, which can never be what it does.
+    Decoy(Pretext),
+}
+
+/// What a decoy option claims the request is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pretext {
+    Claim,
+    SignIn,
+    Send,
+    Swap,
 }
 
 /// Longest token metadata list the policy accepts.
@@ -377,6 +391,9 @@ pub struct Summary {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntentResult {
     Matched,
+    /// The user picked the option the core derived from the request itself. It says what the
+    /// request does, not what the user meant, so it is never `Matched`.
+    Acknowledged,
     Mismatch,
     /// The user said they were not sure, so there is nothing to compare.
     Unsure,

@@ -6,12 +6,13 @@
 use alloy_primitives::{Address, U256, keccak256};
 
 use super::chain::{self, Chain};
+use super::chips::{self, Basis};
 use super::types::{
     Amount, ApprovalChange, ApprovalStandard, Asset, AssetInfo, DecodedCall, Delegation,
     DomainSummary, Grant, Intent, IntentResult, MAX_ASSETS, OrderItem, OrderSummary, PolicyOutcome,
-    ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation, SimulationStatus,
-    Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary, TypedDataSummary,
-    VaultActionKind, VaultRef, VaultRole, VaultSummary,
+    Pretext, ReasonCode, Requester, SignContext, SignError, SignRequest, Simulation,
+    SimulationStatus, Summary, SummaryKind, SummaryLine, TokenTransfer, TransactionSummary,
+    TypedDataSummary, VaultActionKind, VaultRef, VaultRole, VaultSummary,
 };
 use super::verdict::{Approval, CountedSimulation, Delta, Outcome, RiskRole, RiskVerdict};
 use super::{format, revert, text};
@@ -1260,6 +1261,10 @@ impl<'a> Builder<'a> {
         let Some(intent) = self.inputs.context.intent.clone() else {
             return;
         };
+        let basis = (intent == Intent::Derived)
+            .then(|| chips::derive(self.inputs.request, self.inputs.from, self.inputs.now))
+            .flatten()
+            .map(|derived| derived.basis);
         let difference = match &intent {
             Intent::NotSure => {
                 self.reasons.add(ReasonCode::IntentUnsure);
@@ -1279,16 +1284,23 @@ impl<'a> Builder<'a> {
                 buy,
                 buy_min,
             } => self.swap_difference(sell, *sell_amount, buy, *buy_min),
+            Intent::Derived => self.derived_difference(basis.as_ref()),
+            Intent::Decoy(pretext) => Some(decoy_difference(*pretext)),
         };
         let needs_simulation = match &intent {
-            Intent::SignIn | Intent::NotSure => false,
+            Intent::SignIn | Intent::NotSure | Intent::Decoy(_) => false,
             Intent::Approve { .. } => self.kind != SummaryKind::TypedData,
             Intent::Send { .. } | Intent::Swap { .. } => true,
+            Intent::Derived => {
+                !matches!(basis, Some(Basis::Approve { .. })) || self.kind != SummaryKind::TypedData
+            }
         };
         self.intent_status = Some(if difference.is_some() {
             IntentResult::Mismatch
         } else if needs_simulation && self.counted_success().is_none() {
             IntentResult::NotCompared
+        } else if intent == Intent::Derived {
+            IntentResult::Acknowledged
         } else {
             IntentResult::Matched
         });
@@ -1299,6 +1311,65 @@ impl<'a> Builder<'a> {
                 reason: Some(ReasonCode::IntentMismatch),
                 text: text.to_owned(),
             });
+        }
+    }
+
+    /// What the request does against what the simulation found, for the option the core derived.
+    /// A request the core cannot derive an option from has no such option, so it never matches.
+    fn derived_difference(&self, basis: Option<&Basis>) -> Option<&'static str> {
+        const MISMATCH: &str = "This does something other than what the request says it does";
+        let Some(basis) = basis else {
+            return Some(MISMATCH);
+        };
+        match basis {
+            Basis::Send {
+                asset,
+                recipient,
+                amount,
+            } => self.send_difference(asset, *recipient, *amount),
+            Basis::Swap {
+                sell,
+                sell_amount,
+                buy,
+                buy_min,
+            } => self.swap_difference(sell, *sell_amount, buy, Some(*buy_min)),
+            Basis::Approve {
+                token,
+                spender,
+                amount,
+            } => self
+                .approve_difference(&Asset::Erc20 { token: *token }, Some(*amount))
+                .or_else(|| {
+                    // The asset and limit agree; the spender has to as well.
+                    let to_other = match self.counted_success() {
+                        Some(sim) if self.kind == SummaryKind::Transaction => sim
+                            .approvals
+                            .iter()
+                            .any(|change| change.spender != *spender),
+                        _ => self
+                            .typed_grants
+                            .iter()
+                            .any(|grant| grant.spender != *spender),
+                    };
+                    to_other.then_some(MISMATCH)
+                }),
+            Basis::OperatorGrant { token, operator } => {
+                let sim = self.counted_success()?;
+                let [change] = sim.approvals.as_slice() else {
+                    return Some(MISMATCH);
+                };
+                let whole_collection = matches!(
+                    change.standard,
+                    ApprovalStandard::Erc721All | ApprovalStandard::Erc1155All
+                );
+                let outflow = sim.deltas.iter().any(|d| d.negative);
+                (outflow
+                    || !change.granted
+                    || !whole_collection
+                    || change.token != *token
+                    || change.spender != *operator)
+                    .then_some(MISMATCH)
+            }
         }
     }
 
@@ -1529,6 +1600,18 @@ impl<'a> Builder<'a> {
             vault: self.vault,
         };
         (summary, outcome)
+    }
+}
+
+/// What the sheet says when the user picked a pretext the request is not.
+fn decoy_difference(pretext: Pretext) -> &'static str {
+    match pretext {
+        Pretext::Claim => {
+            "You said you were claiming an airdrop or minting, but this does something else"
+        }
+        Pretext::SignIn => "You said you were signing in, but this grants or moves something",
+        Pretext::Send => "You said you were sending, but this does something else",
+        Pretext::Swap => "You said you were swapping, but this does something else",
     }
 }
 

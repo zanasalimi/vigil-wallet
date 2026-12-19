@@ -312,6 +312,21 @@ pub enum Intent {
     },
     SignIn,
     NotSure,
+    /// The option the core derived from the request. Build it only with `intent_for_choice`.
+    Derived,
+    /// An option of another kind than the request. Build it only with `intent_for_choice`.
+    Decoy {
+        pretext: Pretext,
+    },
+}
+
+/// What a decoy option claims the request is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Pretext {
+    Claim,
+    SignIn,
+    Send,
+    Swap,
 }
 
 fn asset_to_core(asset: &Asset) -> Result<core::Asset, SignError> {
@@ -362,6 +377,13 @@ impl TryFrom<&Intent> for core::Intent {
             },
             Intent::SignIn => Self::SignIn,
             Intent::NotSure => Self::NotSure,
+            Intent::Derived => Self::Derived,
+            Intent::Decoy { pretext } => Self::Decoy(match pretext {
+                Pretext::Claim => core::Pretext::Claim,
+                Pretext::SignIn => core::Pretext::SignIn,
+                Pretext::Send => core::Pretext::Send,
+                Pretext::Swap => core::Pretext::Swap,
+            }),
         })
     }
 }
@@ -395,6 +417,15 @@ impl From<core::Intent> for Intent {
             },
             core::Intent::SignIn => Self::SignIn,
             core::Intent::NotSure => Self::NotSure,
+            core::Intent::Derived => Self::Derived,
+            core::Intent::Decoy(pretext) => Self::Decoy {
+                pretext: match pretext {
+                    core::Pretext::Claim => Pretext::Claim,
+                    core::Pretext::SignIn => Pretext::SignIn,
+                    core::Pretext::Send => Pretext::Send,
+                    core::Pretext::Swap => Pretext::Swap,
+                },
+            },
         }
     }
 }
