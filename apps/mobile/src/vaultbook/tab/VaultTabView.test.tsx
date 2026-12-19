@@ -105,6 +105,12 @@ describe('VaultTabView', () => {
     expect(screen.getByTestId('vault-test-note-gap')).toBeOnTheScreen();
   });
 
+  it('insets the test note 4 points and stacks the cards 10 apart, as the kit does', async () => {
+    await setup({ owned: [owned('Savings', 'o1')] });
+    expect(screen.getByTestId('vault-test-note')).toHaveStyle({ marginLeft: 4 });
+    expect(screen.getByTestId('owned-section')).toHaveStyle({ gap: 10 });
+  });
+
   it('leaves no empty banner block between the segment and the first card', async () => {
     await setup({ owned: [owned('Savings', 'o1')] });
     expect(screen.queryByTestId('vault-banners')).toBeNull();

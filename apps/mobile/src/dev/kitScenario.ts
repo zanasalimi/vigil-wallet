@@ -371,7 +371,7 @@ export function kitVaults(nowSeconds: number): VaultsSnapshot {
     role: 'owner',
     name: 'Savings',
     peerName: 'Sam',
-    peerAddress: addr('0x5afe00000000000000000000000000000000a5a5'),
+    peerAddress: addr('0x5a3e7c1b9d2f4e6a8b0c2d4e6f8a0b2cbe142538'),
     status: 'waiting',
     delayHours: 48,
     balance: parseUnits('9.2', 18),

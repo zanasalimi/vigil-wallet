@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { theme } from '../../theme';
 import { testnet, vaultSummary } from '../../../test/fakes/vaultsService';
 import { OwnedDashboard, type OwnedDashboardProps } from './OwnedDashboard';
 
@@ -105,6 +106,32 @@ describe('OwnedDashboard', () => {
     expect(screen.getByTestId('vault-held-USDC')).toBeOnTheScreen();
     expect(screen.getByText('USD Coin')).toBeOnTheScreen();
     expect(screen.getByText('7,367.88 USDC')).toBeOnTheScreen();
+  });
+
+  it('draws the held coins on 32 point avatars in rows 60 points tall, as the kit does', async () => {
+    await setup({
+      vault: vaultSummary({
+        tokens: [
+          {
+            address: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+            symbol: 'USDC',
+            name: 'USD Coin',
+            decimals: 6,
+            balance: 7_367_880_000n,
+          },
+        ],
+      }),
+    });
+    const row = screen.getByTestId('vault-held-USDC');
+    expect(row).toHaveStyle({ minHeight: theme.size['row-min'] });
+    expect(screen.getByTestId('vault-held')).toHaveStyle({
+      paddingHorizontal: theme.space['4'],
+      paddingVertical: theme.space['1.5'],
+    });
+    expect(screen.getAllByTestId('token-avatar', { includeHiddenElements: true })[0]).toHaveStyle({
+      width: 32,
+      height: 32,
+    });
   });
 
   it('opens the guardian change from the Guardian row', async () => {

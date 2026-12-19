@@ -1,6 +1,6 @@
 import type { IconName } from '../../components/Icon';
 import { vaultTabCopy } from '../../copy/vaults';
-import { formatCountdown } from '../../vaults/format';
+import { formatTimeLeft } from '../../vaults/format';
 import type { VaultSummary } from '../types';
 
 const text = vaultTabCopy.guarding;
@@ -77,7 +77,7 @@ export function ownedRow(vault: VaultSummary, now: number): RowLook {
   const first = vault.queue[0];
   if (vault.status === 'waiting' && first !== undefined) {
     return {
-      status: list.waiting(waiting, formatCountdown(Math.max(0, first.readyAt - now))),
+      status: list.waiting(waiting, formatTimeLeft(Math.max(0, first.readyAt - now))),
       statusIcon: 'timer',
       statusWord: text.statusWord.waiting,
       waiting,

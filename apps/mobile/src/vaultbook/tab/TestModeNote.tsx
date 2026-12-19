@@ -24,7 +24,7 @@ export function TestModeNote() {
     setPillWidth(event.nativeEvent.layout.width);
   };
   return (
-    <View testID="vault-test-note">
+    <View testID="vault-test-note" style={styles.note}>
       <View style={styles.pill} onLayout={onPill}>
         <Badge variant="neutral" label={text.testMode} />
       </View>
@@ -40,6 +40,8 @@ export function TestModeNote() {
 }
 
 const styles = StyleSheet.create({
+  // The kit insets the note 4 from the card edge.
+  note: { marginLeft: theme.space['1'] },
   pill: { left: 0, position: 'absolute', top: overhang },
   words: { lineHeight },
 });

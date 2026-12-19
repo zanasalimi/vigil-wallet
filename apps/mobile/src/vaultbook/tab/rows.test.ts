@@ -44,7 +44,7 @@ describe('ownedRow', () => {
   it('adds the soonest waiting withdrawal', () => {
     const queue = [{ nonce: 1n, value: 1n, to: '0xa', readyAt: now + 31 * hour }];
     const row = ownedRow(vaultSummary({ status: 'waiting', queue }), now);
-    expect(row.status).toBe('1 waiting · 1 d 7 h left');
+    expect(row.status).toBe('1 waiting · 31h left');
     expect(row.waiting).toBe(1);
   });
 });

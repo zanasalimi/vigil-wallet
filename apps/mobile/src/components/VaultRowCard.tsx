@@ -139,7 +139,7 @@ export function VaultRowCard({
           )}
           <AppText
             variant="callout"
-            style={styles.main}
+            style={attention && guardian === undefined ? [styles.main, styles.warn] : styles.main}
             numberOfLines={1}
             {...(attention && guardian === undefined ? {} : { color: 'secondary' as const })}
           >

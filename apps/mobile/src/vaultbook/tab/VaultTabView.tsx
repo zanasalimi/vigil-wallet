@@ -365,7 +365,8 @@ const styles = StyleSheet.create({
   // The kit's 14 point rhythm between the segment, the cards and the note.
   content: { gap: theme.space['3.5'] },
   banners: { gap: theme.space['2'] },
-  list: { gap: theme.space['3'] },
+  // The kit stacks cards 10 apart.
+  list: { gap: theme.space['2.5'] },
   blockedActions: { gap: theme.space['3'], marginTop: theme.space['2'] },
   tileRow: { flexDirection: 'row', gap: theme.space['2.5'] },
   note: {

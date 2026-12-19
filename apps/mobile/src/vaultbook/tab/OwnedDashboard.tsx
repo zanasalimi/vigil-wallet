@@ -75,11 +75,13 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
 
   return (
     <View testID="vault-dashboard" style={styles.root}>
-      <BalanceText
-        text={`${balance}${network.symbol}`}
-        label={`${balance} ${network.symbol}`.trim()}
-      />
-      <AppText variant="footnote" color="tertiary">
+      <View style={styles.hero}>
+        <BalanceText
+          text={`${balance}${network.symbol}`}
+          label={`${balance} ${network.symbol}`.trim()}
+        />
+      </View>
+      <AppText variant="footnote" color="tertiary" style={styles.note}>
         {text.networkAndWait(network.name, vault.delayHours)}
       </AppText>
       {mismatch ? (
@@ -90,61 +92,63 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
           testID="mismatch-banner"
         />
       ) : (
-        <SettingsGroup testID="vault-actions">
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('send')}
-            title={text.withdraw}
-            {...(reason === undefined
-              ? { value: text.waitsShort(vault.delayHours) }
-              : { subtitle: reason })}
-            state={props.busy || reason !== undefined ? 'disabled' : 'default'}
-            onPress={props.onWithdraw}
-            testID="vault-withdraw"
-          />
-          {noGuardian ? (
+        <View style={styles.actions}>
+          <SettingsGroup testID="vault-actions">
             <Row
               variant="setting"
               surface="card"
               control="chevron"
-              leading={glyph('guardian')}
-              title={text.addGuardian}
-              subtitle={text.noGuardian}
-              onPress={props.onAddGuardian}
-              testID="vault-guardian"
+              leading={glyph('send')}
+              title={text.withdraw}
+              {...(reason === undefined
+                ? { value: text.waitsShort(vault.delayHours) }
+                : { subtitle: reason })}
+              state={props.busy || reason !== undefined ? 'disabled' : 'default'}
+              onPress={props.onWithdraw}
+              testID="vault-withdraw"
             />
-          ) : (
+            {noGuardian ? (
+              <Row
+                variant="setting"
+                surface="card"
+                control="chevron"
+                leading={glyph('guardian')}
+                title={text.addGuardian}
+                subtitle={text.noGuardian}
+                onPress={props.onAddGuardian}
+                testID="vault-guardian"
+              />
+            ) : (
+              <Row
+                variant="setting"
+                surface="card"
+                control="chevron"
+                leading={glyph('guardian')}
+                title={text.guardianRow}
+                value={vault.peerName}
+                onPress={pending ? props.onHandover : props.onReplace}
+                testID="vault-guardian"
+              />
+            )}
             <Row
               variant="setting"
               surface="card"
               control="chevron"
-              leading={glyph('guardian')}
-              title={text.guardianRow}
-              value={vault.peerName}
-              onPress={pending ? props.onHandover : props.onReplace}
-              testID="vault-guardian"
+              leading={glyph('phone')}
+              title={text.move}
+              onPress={props.onMove}
+              testID="vault-move"
             />
-          )}
-          <Row
-            variant="setting"
-            surface="card"
-            control="chevron"
-            leading={glyph('phone')}
-            title={text.move}
-            onPress={props.onMove}
-            testID="vault-move"
-          />
-          <Row
-            variant="setting"
-            surface="card"
-            leading={glyph('timer')}
-            title={text.waitRow}
-            value={text.waitHours(vault.delayHours)}
-            testID="vault-wait"
-          />
-        </SettingsGroup>
+            <Row
+              variant="setting"
+              surface="card"
+              leading={glyph('timer')}
+              title={text.waitRow}
+              value={text.waitHours(vault.delayHours)}
+              testID="vault-wait"
+            />
+          </SettingsGroup>
+        </View>
       )}
       {mismatch || quiet === null ? null : (
         <AppText variant="callout" color="secondary">
@@ -159,12 +163,12 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
       ) : null}
 
       {vault.balance === null ? null : (
-        <>
+        <View style={styles.section}>
           <SectionHeader title={text.heldTitle} />
           <View style={styles.heldCard} testID="vault-held">
             <View style={styles.held}>
               <TokenAvatar
-                size="md"
+                size="sm"
                 symbol={network.symbol}
                 {...(logo === undefined ? {} : { logo })}
                 {...(networkLogo === undefined ? {} : { networkLogo })}
@@ -183,7 +187,7 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
               const art = avatarLogos(vaultChainId, token.address, token.symbol);
               return (
                 <View key={token.address} style={styles.held} testID={`vault-held-${token.symbol}`}>
-                  <TokenAvatar size="md" symbol={token.symbol} {...art} />
+                  <TokenAvatar size="sm" symbol={token.symbol} {...art} />
                   <View style={styles.itemMain}>
                     <AppText variant="headline">{token.name}</AppText>
                     <AppText variant="callout" color="secondary">
@@ -197,25 +201,27 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
               );
             })}
           </View>
-        </>
+        </View>
       )}
 
       {vault.queue.length === 0 ? null : (
-        <>
+        <View style={styles.section}>
           <SectionHeader title={text.queueTitle} />
-          {vault.queue.map((entry) => (
-            <QueueCard
-              key={String(entry.nonce)}
-              entry={entry}
-              symbol={network.symbol}
-              decimals={network.decimals}
-              networkName={network.name}
-              delayHours={vault.delayHours}
-              now={now}
-              onRelease={props.onRelease}
-            />
-          ))}
-        </>
+          <View style={styles.queue}>
+            {vault.queue.map((entry) => (
+              <QueueCard
+                key={String(entry.nonce)}
+                entry={entry}
+                symbol={network.symbol}
+                decimals={network.decimals}
+                networkName={network.name}
+                delayHours={vault.delayHours}
+                now={now}
+                onRelease={props.onRelease}
+              />
+            ))}
+          </View>
+        </View>
       )}
 
       <ProgressLine
@@ -234,6 +240,13 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
 
 const styles = StyleSheet.create({
   root: { gap: theme.space['3'] },
+  // The kit sets the amount 6 under the bar, its note 8 under that and the group 20 below the note.
+  hero: { paddingTop: theme.space['1.5'] },
+  note: { marginTop: -theme.space['1'] },
+  actions: { marginTop: theme.space['2'] },
+  // A section label brings its own 24 above and 8 below, so it takes the place of the 12 between blocks.
+  section: { marginTop: -theme.space['3'] },
+  queue: { gap: theme.space['3'] },
   header: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   name: { flex: 1 },
   tabular: { fontVariant: ['tabular-nums'] },
@@ -249,10 +262,15 @@ const styles = StyleSheet.create({
   heldCard: {
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.tile,
-    gap: theme.space['4'],
-    padding: theme.space['4'],
+    paddingHorizontal: theme.space['4'],
+    paddingVertical: theme.space['1.5'],
   },
-  held: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
+  held: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['3.5'],
+    minHeight: theme.size['row-min'],
+  },
   itemMain: { flex: 1, gap: theme.space['0.5'] },
   itemEnd: { alignItems: 'flex-end' },
 });

@@ -14,3 +14,10 @@ export function formatCountdown(seconds: number): string {
   }
   return `${String(minutes)} min`;
 }
+
+/** One unit, rounded down: whole hours from one hour up (a vault wait is two days), else minutes. */
+export function formatTimeLeft(seconds: number): string {
+  if (seconds < minute) return 'under a minute';
+  if (seconds < hour) return `${String(Math.floor(seconds / minute))}m`;
+  return `${String(Math.floor(seconds / hour))}h`;
+}

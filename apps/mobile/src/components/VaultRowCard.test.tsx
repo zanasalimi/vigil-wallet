@@ -30,6 +30,11 @@ describe('VaultRowCard owner card', () => {
     expect(screen.getByTestId('vc-heading')).toHaveStyle({ gap: theme.space['0.5'] });
   });
 
+  it('writes "No guardian yet" in amber beside its amber icon', async () => {
+    await render(<VaultRowCard {...owner} status="No guardian yet" statusIcon="alert" />);
+    expect(screen.getByText('No guardian yet')).toHaveStyle({ color: theme.color.status.warning });
+  });
+
   it('draws the name, network, balance and guardian footer', async () => {
     await render(<VaultRowCard {...owner} />);
     expect(screen.getByText('Savings')).toBeOnTheScreen();
