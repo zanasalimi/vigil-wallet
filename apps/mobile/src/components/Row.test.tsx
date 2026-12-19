@@ -78,6 +78,13 @@ describe('Row content by variant', () => {
     });
   });
 
+  it('sets a contact row name in semibold, as the account card does', async () => {
+    await render(<Row variant="contact" surface="card" title="Main" subtitle="0x8F3a…4e2B" />);
+    expect(screen.getByText('Main')).toHaveStyle({
+      fontFamily: fontFamilyFor(theme.typography.body.fontFamily, '600'),
+    });
+  });
+
   it('contact shows a chevron only when it can be pressed', async () => {
     const { rerender } = await render(<Row variant="contact" title="Mum" subtitle="0x1234…abcd" />);
     expect(screen.queryByTestId('row-chevron', { includeHiddenElements: true })).toBeNull();

@@ -110,6 +110,28 @@ describe('Screen', () => {
     expect(screen.getByRole('header', { name: 'Activity' })).toBeOnTheScreen();
   });
 
+  it('closes the bar to 56 when a large title has nothing in it', async () => {
+    await render(
+      <Screen title="Settings" heading="large" emptyBar>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByTestId('screen-header')).toHaveStyle({
+      minHeight: theme.size['touch-min-android'] + theme.space['2'],
+    });
+  });
+
+  it('keeps the full bar height when the large title has buttons beside it', async () => {
+    await render(
+      <Screen title="Activity" heading="large">
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByTestId('screen-header')).toHaveStyle({
+      minHeight: theme.size['touch-min-android'] + theme.space['3'],
+    });
+  });
+
   it('sets the large title at the kit page title size', async () => {
     await render(
       <Screen title="Activity" heading="large">

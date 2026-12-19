@@ -70,7 +70,7 @@ export function SettingsScreen({
   );
 
   return (
-    <Screen title={settingsCopy.title} heading="large">
+    <Screen title={settingsCopy.title} heading="large" emptyBar>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
         {accounts.status === 'ready' ? (
           <SettingsGroup>
@@ -145,7 +145,7 @@ export function SettingsScreen({
             variant="setting"
             surface="card"
             control="switch"
-            leading={glyph(Platform.OS === 'ios' ? 'faceid' : 'finger')}
+            leading={glyph('faceid')}
             title={
               Platform.OS === 'ios'
                 ? settingsCopy.biometricsRow.ios
@@ -209,7 +209,6 @@ export function SettingsScreen({
             value={protectedNow ? settingsCopy.protection.safe : settingsCopy.protection.limited}
             testID="settings-protection"
           />
-          <AlertSettingsRows />
           {deviceCheck === null ? null : (
             <Row
               variant="setting"
@@ -220,6 +219,7 @@ export function SettingsScreen({
               testID="settings-device-check"
             />
           )}
+          <AlertSettingsRows />
         </SettingsGroup>
 
         {guarding ? (

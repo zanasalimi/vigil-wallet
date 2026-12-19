@@ -409,6 +409,24 @@ describe('SettingsScreen device check', () => {
   });
 });
 
+describe('SettingsScreen protection group order', () => {
+  it('lists Status, then Device check, then the alert rows, as the design does', async () => {
+    await mount(
+      {},
+      testServices({
+        vault: fakeVault({
+          integrity: { device: 'compromised', app: 'verified', signals: ['su_binary'] },
+        }),
+      }),
+    );
+    await screen.findByTestId('settings-device-check');
+    const order = screen
+      .getAllByTestId(/^settings-(protection|device-check|watcher)$/)
+      .map((node) => node.props['testID'] as string);
+    expect(order).toEqual(['settings-protection', 'settings-device-check', 'settings-watcher']);
+  });
+});
+
 describe('SettingsScreen protection and backend', () => {
   it('reads Protected while the server answers and Limited protection when it does not', async () => {
     const services = testServices();

@@ -330,7 +330,7 @@ export function Row({
         <View style={styles.text}>
           <AppText
             variant={grouped ? 'body' : 'row-title'}
-            weight={grouped ? '500' : '600'}
+            weight={grouped && variant !== 'contact' ? '500' : '600'}
             style={[
               grouped ? { lineHeight: rowSettingLines.title } : null,
               destructive ? { color: theme.color.status.danger } : null,

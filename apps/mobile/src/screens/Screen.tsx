@@ -43,6 +43,8 @@ export interface ScreenProps {
   padded?: boolean;
   /** `large` puts the title big and left-aligned under the bar, as the design system does for lists. */
   heading?: 'bar' | 'large';
+  /** For a large title with nothing in the bar: the kit sets Settings 4 closer to the top than a bar with buttons. */
+  emptyBar?: boolean;
   /** Pinned under the content, above the home indicator and the keyboard. */
   footer?: ReactNode;
   children: ReactNode;
@@ -62,6 +64,7 @@ export function Screen({
   barCentre,
   padded = false,
   heading = 'bar',
+  emptyBar = false,
   footer,
   children,
 }: ScreenProps) {
@@ -87,7 +90,10 @@ export function Screen({
           ]}
         >
           {title === undefined && onBack === undefined ? null : (
-            <View style={styles.header}>
+            <View
+              testID="screen-header"
+              style={[styles.header, emptyBar ? styles.emptyHeader : null]}
+            >
               <View style={styles.side}>
                 {onBack === undefined ? (
                   start
@@ -170,6 +176,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.space['screen-gutter'],
     minHeight: theme.size['touch-min-android'] + theme.space['3'],
   },
+  emptyHeader: { minHeight: theme.size['touch-min-android'] + theme.space['2'] },
   // A minimum, not a fixed width: a text button such as Lock must never be cut to fit.
   side: { minWidth: theme.size['touch-min-android'], alignItems: 'flex-start' },
   trailingSide: { alignItems: 'flex-end' },
