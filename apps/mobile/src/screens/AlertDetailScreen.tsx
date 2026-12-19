@@ -9,6 +9,8 @@ import { nameOf, presentAlert, victimsOf } from '../alerts/present';
 import { atRiskFiat } from '../alerts/atRiskFiat';
 import { revokeFeeText } from '../alerts/revokeFee';
 import { revokeLink } from '../alerts/revokeLink';
+import { queuedWithdrawalBody } from '../alerts/vaultQueued';
+import { useVaultsSnapshot } from '../vaultbook/context';
 import { headline, orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { openAlerts } from '../alerts/state';
 import { useAlerts } from '../alerts/useAlerts';
@@ -174,6 +176,7 @@ export function AlertDetailScreen({
   }, [approvals]);
 
   const prices = useStore(wallet.prices, (value) => value);
+  const { state: vaultState } = useVaultsSnapshot();
   const [revokeFee, setRevokeFee] = useState<string | null>(null);
   const revocable = alert?.role === 'spender' ? alert.state === 'open' : false;
   useEffect(() => {
@@ -245,7 +248,13 @@ export function AlertDetailScreen({
       : alertsCopy.detail.hackedBody(appName, rows[0].symbol, revokeFee)
     : unlimitedAlert
       ? alertsCopy.detail.unlimitedDo(appName)
-      : view.body;
+      : alert.kind === 'vault_withdrawal_queued'
+        ? (queuedWithdrawalBody(
+            alert,
+            vaultState.status === 'ready' ? vaultState.snapshot : null,
+            Math.floor(wallet.nowMs() / 1000),
+          ) ?? view.body)
+        : view.body;
   const happened = hacked
     ? alertsCopy.detail.hackedWhat(appName, victimsOf(alert))
     : unlimitedAlert

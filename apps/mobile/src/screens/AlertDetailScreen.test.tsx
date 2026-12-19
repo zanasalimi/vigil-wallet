@@ -14,6 +14,7 @@ import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
+import { useVaultsSnapshot } from '../vaultbook/context';
 import { AlertDetailScreen } from './AlertDetailScreen';
 
 // The dot grid runs a frame loop that spins forever under fake timers, so it is stood in for.
@@ -22,6 +23,9 @@ jest.mock('../components/DotMatrix', () => {
   return { DotMatrix: () => <View /> };
 });
 
+jest.mock('../vaultbook/context', () => ({
+  useVaultsSnapshot: jest.fn(() => ({ state: { status: 'loading' }, reload: jest.fn() })),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -332,6 +336,40 @@ describe('AlertDetailScreen, other alerts', () => {
     expect(onBack).not.toHaveBeenCalled();
     expect(services.persona.get().alerts.items[0]?.state).toBe('open');
     expect(screen.getByText(alertsCopy.detail.markSeen)).toBeOnTheScreen();
+  });
+
+  it('says how much a queued withdrawal moves and when it unlocks', async () => {
+    const { services, alert } = setup({
+      key: 'vault_withdrawal_queued|x',
+      kind: 'vault_withdrawal_queued',
+      role: 'vault',
+      level: 'red',
+      nonce: '3',
+      facts: {},
+    });
+    const readyAt = Math.floor(services.clock.now / 1000) + 31 * 3600 + 60;
+    jest.mocked(useVaultsSnapshot).mockReturnValue({
+      reload: jest.fn(),
+      state: {
+        status: 'ready',
+        snapshot: {
+          owned: [
+            {
+              key: { chainId: BigInt(chainId), safe: alert.address },
+              queue: [{ nonce: 3n, value: 2n * 10n ** 18n, to: '0x1', readyAt }],
+            },
+          ],
+          guarded: [],
+          network: { name: 'Sepolia', test: true, symbol: 'ETH', decimals: 18 },
+        },
+      } as unknown as ReturnType<typeof useVaultsSnapshot>['state'],
+    });
+    await show(services, alert.key);
+    expect(screen.getByText(/^2 ETH unlocks in 31 hours\. Not you\?/)).toBeOnTheScreen();
+    jest.mocked(useVaultsSnapshot).mockReturnValue({
+      reload: jest.fn(),
+      state: { status: 'loading' },
+    });
   });
 
   it('offers no guardian cancel on other alerts', async () => {
