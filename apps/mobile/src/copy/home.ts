@@ -42,11 +42,6 @@ export const homeCopy = {
       title: `You're on ${network}`,
       message: 'Transactions use real money.',
     }),
-    approvals: (count: number) => ({
-      title: count === 1 ? '1 approval needs a look' : `${String(count)} approvals need a look`,
-      message: 'Some apps can still spend your tokens.',
-      action: 'Review',
-    }),
     unreachable: (network: string) => ({
       title: `Can't reach ${network}`,
       message: 'Balances for it may be out of date. Try again.',

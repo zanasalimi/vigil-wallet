@@ -2,6 +2,7 @@ import { type Address } from 'viem';
 
 import { emptyInstallFlags } from '../alerts/cache';
 import { createFeedHealth } from '../alerts/freshness';
+import type { PushSchedule } from '../push/schedule';
 import type { AlertServices } from '../alerts/services';
 import type { AlertsData } from '../alerts/types';
 import { emptyAlerts } from '../alerts/types';
@@ -94,7 +95,7 @@ function scenarioAlerts(real: AlertServices): AlertServices {
     filter: null,
     notifications: null,
     wakes: null,
-    pushSchedule: createStore({ nextAtMs: null }),
+    pushSchedule: createStore<PushSchedule>({ nextAtMs: null }),
     vaultsOf: () => [],
   };
 }

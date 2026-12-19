@@ -7,11 +7,9 @@ import { homeBannerGap, homeBannerAboveGap, homeSectionGap } from '../components
 import { homeCopy } from '../copy/home';
 import { sitsAboveTiles, type HomeBannerAction, type HomeBannerSpec } from './banners';
 import { useHomeBanners, type HomeBanners as HomeBannerState } from './useHomeBanners';
-import type { WalletAccount } from '../wallet/services';
 import type { WalletsState } from '../wallet/useWallets';
 
 export interface HomeBannersProps {
-  account: WalletAccount;
   unreachable: readonly string[];
   offline: boolean;
   offlineSince: string | null;
@@ -102,7 +100,6 @@ function stacked(
 
 /** The one banner Home shows at a time, plus the sheet that turns notifications on. */
 export const HomeBanners = memo(function HomeBanners({
-  account,
   unreachable,
   offline,
   offlineSince,
@@ -119,14 +116,7 @@ export const HomeBanners = memo(function HomeBanners({
   children,
 }: HomeBannersProps) {
   const [asking, setAsking] = useState(false);
-  const state = useHomeBanners(
-    account,
-    unreachable,
-    offline,
-    offlineSince,
-    walletsState,
-    vaultNotices,
-  );
+  const state = useHomeBanners(unreachable, offline, offlineSince, walletsState, vaultNotices);
   const { permission, turnOn, openSettings } = state.permission;
   const { banners, dismiss } = state;
 

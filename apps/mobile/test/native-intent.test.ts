@@ -39,7 +39,7 @@ describe('links other apps open', () => {
   });
 
   describe('the debug scenario link', () => {
-    const globals = globalThis as { __DEV__?: boolean };
+    const globals = globalThis as unknown as { __DEV__: boolean };
     const original = globals.__DEV__;
     afterEach(() => {
       globals.__DEV__ = original;

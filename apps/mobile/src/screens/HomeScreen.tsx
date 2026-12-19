@@ -490,7 +490,6 @@ export function HomeScreen({
 
       {settled ? (
         <HomeBanners
-          account={account}
           unreachable={model.unreachableChains}
           offline={offline}
           offlineSince={age}

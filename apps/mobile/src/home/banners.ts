@@ -10,8 +10,8 @@ export type HomeBannerAction =
   | 'details'
   | 'open-vault'
   | 'open-alerts'
-  | 'retry'
   | 'review-approvals'
+  | 'retry'
   | 'settings'
   | 'turn-on';
 
@@ -24,7 +24,7 @@ export interface HomeBannerSpec {
   icon?: IconName;
   action?: { label: string; kind: HomeBannerAction };
   /** Present only for banners the person may close; the stack never offers it on the rest. */
-  dismiss?: 'approvals' | 'delay-note' | 'restore-note';
+  dismiss?: 'delay-note' | 'restore-note';
 }
 
 /**
@@ -42,8 +42,6 @@ export function sitsAboveTiles(banner: { id: string; variant: BannerVariant }): 
 export interface ComposeInput {
   alerts: readonly AlertBanner[];
   protection: ProtectionBanner | null;
-  /** Flagged approvals not yet dismissed; the signature says which set a dismissal was for. */
-  approvals: { count: number; signature: string } | null;
   backedUp: boolean;
   /** The network's plain name on mainnet, null on a test network. */
   mainnetNetwork: string | null;
@@ -55,7 +53,7 @@ export interface ComposeInput {
   offlineSince: string | null;
   /** Notices about the wallet list: unlisted keys, a discovery that waits, the restore note. */
   walletNotices?: readonly HomeBannerSpec[];
-  /** Notices of the vault on screen. They come first, and a vault has no approvals or phrase to back up. */
+  /** Notices of the vault on screen. They come first, and a vault has no phrase to back up. */
   vaultNotices?: readonly HomeBannerSpec[];
 }
 
@@ -91,18 +89,6 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
       title: protection.title,
       message: protection.message,
       action: { label: protection.actionLabel, kind: protection.action },
-    });
-  }
-
-  if (input.approvals !== null && !forVault) {
-    const words = homeCopy.banners.approvals(input.approvals.count);
-    specs.push({
-      id: 'approvals',
-      variant: 'warning',
-      title: words.title,
-      message: words.message,
-      action: { label: words.action, kind: 'review-approvals' },
-      dismiss: 'approvals',
     });
   }
 

@@ -5,7 +5,6 @@ import { composeHomeBanners, sitsAboveTiles, type ComposeInput } from './banners
 const base: ComposeInput = {
   alerts: [],
   protection: null,
-  approvals: null,
   backedUp: true,
   mainnetNetwork: null,
   delayNote: false,
@@ -64,38 +63,16 @@ describe('composeHomeBanners', () => {
     });
   });
 
-  it('orders banners alerts, approvals, backup, mainnet, delay note, unreachable', () => {
+  it('orders banners alerts, backup, mainnet, delay note, unreachable', () => {
     const ids = composeHomeBanners({
       ...base,
       alerts: [permissionAlert],
-      approvals: { count: 1, signature: 'a' },
       backedUp: false,
       mainnetNetwork: 'Ethereum',
       delayNote: true,
       unreachable: ['Sepolia'],
     }).map((banner) => banner.id);
-    expect(ids).toEqual([
-      'permission',
-      'approvals',
-      'backup',
-      'mainnet',
-      'delay-note',
-      'unreachable-Sepolia',
-    ]);
-  });
-
-  it('counts approvals and lets the warning be dismissed', () => {
-    const [banner] = composeHomeBanners({
-      ...base,
-      approvals: { count: 2, signature: 'a,b' },
-    });
-    expect(banner).toMatchObject({
-      id: 'approvals',
-      title: '2 approvals need a look',
-      message: 'Some apps can still spend your tokens.',
-      action: { label: 'Review', kind: 'review-approvals' },
-      dismiss: 'approvals',
-    });
+    expect(ids).toEqual(['permission', 'backup', 'mainnet', 'delay-note', 'unreachable-Sepolia']);
   });
 
   it('adds the iPhone delay note only when asked', () => {

@@ -565,14 +565,14 @@ describe('HomeScreen approvals warning', () => {
     return { services, controller };
   }
 
-  it('warns about a flagged approval, once, until the flagged set changes', async () => {
+  // The kit's Home has no card for flagged approvals: they reach the person through the pill and
+  // the alerts, so a flagged row must not add a banner here.
+  it('adds no banner for a flagged approval', async () => {
     const { services } = flagged();
     await show(services);
-    expect(await screen.findByText('1 approval needs a look')).toBeOnTheScreen();
-    expect(screen.getByText('Some apps can still spend your tokens.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Dismiss'));
-    expect(screen.queryByText('1 approval needs a look')).toBeNull();
-    expect(services.persona.get().approvalBannerDismissed).not.toBe('');
+    await screen.findByTestId('protection-pill');
+    expect(screen.queryByText(/approvals? needs? a look/)).toBeNull();
+    expect(screen.queryByText('Some apps can still spend your tokens.')).toBeNull();
   });
 
   it('stays quiet when nothing is flagged', async () => {

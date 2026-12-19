@@ -132,7 +132,6 @@ describe('a vault on Home', () => {
   const common = {
     alerts: [],
     protection: null,
-    approvals: { count: 2, signature: 's' },
     backedUp: false,
     mainnetNetwork: null,
     delayNote: false,
@@ -141,12 +140,10 @@ describe('a vault on Home', () => {
     offlineSince: null,
   };
 
-  it('leaves out the approvals and phrase backup notices that belong to a wallet', () => {
+  it('leaves out the phrase backup notice that belong to a wallet', () => {
     const ids = composeHomeBanners({ ...common, vaultNotices: [] }).map((spec) => spec.id);
     expect(ids).not.toContain('backup');
-    expect(ids).not.toContain('approvals');
     const wallet = composeHomeBanners(common).map((spec) => spec.id);
     expect(wallet).toContain('backup');
-    expect(wallet).toContain('approvals');
   });
 });
