@@ -8,6 +8,8 @@ import { segmentEnter } from '../alerts/enter';
 import { suggestLimit } from '../alerts/limitSuggestion';
 import { nameOf, presentAlert, type AtRisk } from '../alerts/present';
 import { useAtRisk } from '../alerts/useAtRisk';
+import { queuedWithdrawalBody } from '../alerts/vaultQueued';
+import { useVaultsSnapshot } from '../vaultbook/context';
 import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { handledAlerts, openAlerts } from '../alerts/state';
 import type { ApprovalRow } from '../approvals/rows';
@@ -81,6 +83,8 @@ function variantOf(alert: Alert): AlertCardVariant {
 interface AlertItemProps {
   alert: Alert;
   atRisk: AtRisk | null;
+  /** The queued withdrawal's amount and time left, when the vault queue has been read. */
+  queuedBody: string | null;
   action: AlertCardProps['action'] | undefined;
   now: number;
   onOpen: (key: string) => void;
@@ -90,6 +94,7 @@ interface AlertItemProps {
 const AlertItem = memo(function AlertItem({
   alert,
   atRisk,
+  queuedBody,
   action,
   now,
   onOpen,
@@ -109,7 +114,7 @@ const AlertItem = memo(function AlertItem({
             ? atRisk === null
               ? alertsCopy.red.bodyRevokeUnknown
               : alertsCopy.red.bodyRevoke(atRisk.amount, atRisk.symbol)
-            : view.body
+            : (queuedBody ?? view.body)
         }
         time={shortAge(alert.lastSeenMs, now)}
         repeats={alert.count}
@@ -199,6 +204,8 @@ export function AlertsScreen({
     [open, seen, tab, activity.entries.length],
   );
 
+  const { state: vaultState } = useVaultsSnapshot();
+  const vaults = vaultState.status === 'ready' ? vaultState.snapshot : null;
   const atRisk = useAtRisk(
     account,
     open,
@@ -488,6 +495,11 @@ export function AlertsScreen({
             <AlertItem
               alert={item.alert}
               atRisk={atRisk.get(item.alert.key) ?? null}
+              queuedBody={
+                item.alert.kind === 'vault_withdrawal_queued'
+                  ? queuedWithdrawalBody(item.alert, vaults, Math.floor(now / 1000))
+                  : null
+              }
               action={actionFor(item.alert)}
               now={now}
               onOpen={onOpenAlert}

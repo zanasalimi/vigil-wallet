@@ -17,6 +17,7 @@ import { testAccount, testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { readExposure } from '../alerts/exposure';
+import { useVaultsSnapshot } from '../vaultbook/context';
 import { AlertsScreen } from './AlertsScreen';
 
 jest.mock('../signing/coreLimit', () => ({ coreIsBroadGrant: () => false }));
@@ -49,6 +50,9 @@ jest.mock('../alerts/exposure', () => ({
   readExposure: jest.fn(() => Promise.reject(new Error('not read'))),
 }));
 
+jest.mock('../vaultbook/context', () => ({
+  useVaultsSnapshot: jest.fn(() => ({ state: { status: 'loading' }, reload: jest.fn() })),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -294,6 +298,44 @@ describe('AlertsScreen card actions', () => {
     const handlers = await show(services);
     await fireEvent.press(screen.getByText(alertsCopy.revokeOneTap));
     expect(handlers.onOpenAlert).toHaveBeenCalledWith(hacked.key);
+  });
+
+  it('says how much a queued withdrawal moves and when it unlocks', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    const queued: AlertDraft = {
+      ...hacked,
+      key: 'vault_withdrawal_queued|x',
+      kind: 'vault_withdrawal_queued',
+      role: 'vault',
+      nonce: '3',
+      facts: {},
+    };
+    seed(services, (data, now) => applyDrafts(data, [queued], now).data);
+    withApprovals(services, []);
+    const readyAt = Math.floor(services.clock.now / 1000) + 31 * 3600 + 60;
+    jest.mocked(useVaultsSnapshot).mockReturnValue({
+      reload: jest.fn(),
+      state: {
+        status: 'ready',
+        snapshot: {
+          owned: [
+            {
+              key: { chainId: 1n, safe: queued.address },
+              queue: [{ nonce: 3n, value: 2n * 10n ** 18n, to: '0x1', readyAt }],
+            },
+          ],
+          guarded: [],
+          network: { name: 'Ethereum', test: false, symbol: 'ETH', decimals: 18 },
+        },
+      } as unknown as ReturnType<typeof useVaultsSnapshot>['state'],
+    });
+    await show(services);
+    expect(screen.getByText(/^2 ETH unlocks in 31 hours\. Not you\?/)).toBeOnTheScreen();
+    jest.mocked(useVaultsSnapshot).mockReturnValue({
+      reload: jest.fn(),
+      state: { status: 'loading' },
+    });
   });
 
   it('shows Cancel from guardian on a queued withdrawal and signs nothing', async () => {

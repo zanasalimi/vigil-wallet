@@ -43,6 +43,10 @@ export const alertsCopy = {
   vault: {
     queuedTitle: 'Vault withdrawal queued',
     queuedBody: 'A withdrawal is waiting to unlock. Not you? Stop it from your guardian phone.',
+    queuedWhen: (amount: string, hours: number) =>
+      `${amount} unlocks in ${hours < 1 ? 'under an hour' : `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`}. Not you? Stop it from your guardian phone.`,
+    queuedReady: (amount: string) =>
+      `${amount} can be released now. Not you? Stop it from your guardian phone.`,
     configTitle: 'Vault settings changed',
     configBody: "If this wasn't you, don't deposit, and move funds out.",
     cancelledTitle: 'A queued withdrawal was cancelled',

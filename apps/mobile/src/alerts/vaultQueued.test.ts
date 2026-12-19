@@ -1,0 +1,48 @@
+import type { VaultSummary, VaultsSnapshot } from '../vaultbook/types';
+import { queuedWithdrawalBody } from './vaultQueued';
+
+const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
+const now = 1_000_000;
+const hour = 3_600;
+
+function snapshot(readyAt: number, value = 2n * 10n ** 18n): VaultsSnapshot {
+  const vault = {
+    key: { chainId: 84532n, safe },
+    queue: [{ nonce: 7n, value, to: '0x1', readyAt }],
+  } as unknown as VaultSummary;
+  return {
+    owned: [vault],
+    guarded: [],
+    network: { name: 'Base Sepolia', test: true, symbol: 'ETH', decimals: 18 },
+  } as unknown as VaultsSnapshot;
+}
+
+const lowered = '0x52908400098527886e0f7030069857d2e4169ee7' as const;
+const alert = { chainId: 84532, address: lowered, nonce: '7' };
+
+describe('queuedWithdrawalBody', () => {
+  it('says how much unlocks and in how many hours', () => {
+    expect(queuedWithdrawalBody(alert, snapshot(now + 31 * hour + 600), now)).toBe(
+      '2 ETH unlocks in 31 hours. Not you? Stop it from your guardian phone.',
+    );
+  });
+
+  it('uses the singular, and says so when under an hour is left', () => {
+    expect(queuedWithdrawalBody(alert, snapshot(now + hour), now)).toContain('unlocks in 1 hour.');
+    expect(queuedWithdrawalBody(alert, snapshot(now + 600), now)).toContain(
+      'unlocks in under an hour.',
+    );
+  });
+
+  it('says it can be released once the wait is over', () => {
+    expect(queuedWithdrawalBody(alert, snapshot(now - 5), now)).toBe(
+      '2 ETH can be released now. Not you? Stop it from your guardian phone.',
+    );
+  });
+
+  it('returns null for another item, another chain or no snapshot', () => {
+    expect(queuedWithdrawalBody({ ...alert, nonce: '8' }, snapshot(now + hour), now)).toBeNull();
+    expect(queuedWithdrawalBody({ ...alert, chainId: 1 }, snapshot(now + hour), now)).toBeNull();
+    expect(queuedWithdrawalBody(alert, null, now)).toBeNull();
+  });
+});
