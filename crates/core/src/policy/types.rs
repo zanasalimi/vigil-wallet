@@ -393,6 +393,9 @@ pub struct OperatorGrant {
     pub operator: Address,
     /// The registry's brand for the operator, otherwise its shortened checksummed address.
     pub operator_label: String,
+    /// True only when `operator_label` is a name from the core's verified registry, not a short
+    /// address.
+    pub operator_verified: bool,
     pub collection: Address,
     /// The registry's or token list's name for the collection, otherwise its short address.
     pub collection_label: String,

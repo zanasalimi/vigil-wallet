@@ -295,6 +295,8 @@ pub struct OperatorGrant {
     pub operator: String,
     /// The core registry's brand for the operator, otherwise a shortened address.
     pub operator_label: String,
+    /// The label is a name from the core's verified registry, not a short address.
+    pub operator_verified: bool,
     /// EIP-55.
     pub collection: String,
     /// The core's own name for the collection, otherwise a shortened address.
@@ -312,6 +314,7 @@ impl From<core::OperatorGrant> for OperatorGrant {
         Self {
             operator: grant.operator.to_string(),
             operator_label: grant.operator_label,
+            operator_verified: grant.operator_verified,
             collection: grant.collection.to_string(),
             collection_label: grant.collection_label,
             all_items: grant.all_items,

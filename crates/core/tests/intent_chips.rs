@@ -570,6 +570,7 @@ fn an_operator_grant_carries_its_card_from_the_bytes_alone() {
     let grant = p.summary.operator_grant.unwrap();
     assert_eq!(grant.operator, router);
     assert_eq!(grant.operator_label, "Uniswap");
+    assert!(grant.operator_verified);
     assert_eq!(grant.collection, COLLECTION);
     assert_eq!(grant.collection_label, "0xBC4C\u{2026}f13D");
     assert!(grant.all_items && grant.leaves_nothing_now);
@@ -579,6 +580,10 @@ fn an_operator_grant_carries_its_card_from_the_bytes_alone() {
     let p = run(&operator_grant_to(BOB, PERMIT2, 0, 1), &[], &context()).unwrap();
     let grant = p.summary.operator_grant.unwrap();
     assert_eq!(grant.operator_label, "0x0000\u{2026}0B0b");
+    assert!(
+        !grant.operator_verified,
+        "a short address is not a verified name"
+    );
     assert_eq!(grant.collection_label, "Permit2");
 }
 

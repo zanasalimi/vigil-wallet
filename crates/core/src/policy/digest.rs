@@ -381,6 +381,7 @@ impl Encoder {
         self.option(summary.operator_grant.as_ref(), |e, g| {
             e.address(g.operator);
             e.text(&g.operator_label);
+            e.u8(u8::from(g.operator_verified));
             e.address(g.collection);
             e.text(&g.collection_label);
             e.u8(u8::from(g.all_items));

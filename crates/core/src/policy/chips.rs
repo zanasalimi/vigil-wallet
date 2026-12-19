@@ -370,6 +370,7 @@ pub(crate) fn operator_grant(
     Some(OperatorGrant {
         operator: *operator,
         operator_label: party(chain_id, *operator),
+        operator_verified: decode::contract_name(chain_id, *operator).is_some(),
         collection: to,
         collection_label,
         all_items: true,
