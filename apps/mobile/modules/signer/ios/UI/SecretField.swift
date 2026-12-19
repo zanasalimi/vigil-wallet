@@ -461,8 +461,14 @@ struct SecretFieldContent: View {
   var repeatModel: SecretFieldModel?
   var currentModel: SecretFieldModel?
   var different = false
+  /// A page that gives the field more room than its rows need keeps them at the top.
+  var fillsHeight = false
 
   var body: some View {
+    content.frame(maxHeight: fillsHeight ? CGFloat.infinity : nil, alignment: .top)
+  }
+
+  @ViewBuilder private var content: some View {
     if let repeatModel {
       PairContent(model: model, again: repeatModel, current: currentModel, different: different, autoFocus: autoFocus)
     } else {

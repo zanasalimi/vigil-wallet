@@ -12,6 +12,7 @@ import { haptic } from '../components/haptics';
 import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
 import { slowOpTimeouts } from '../components/slowOp';
+import { secretPairHeight } from '../components/secretFieldSizes';
 import { useSlowOp } from '../components/useSlowOp';
 import { onboardingCopy } from '../copy/onboarding';
 import { useSecureScreen } from '../shell/useSecureScreen';
@@ -208,7 +209,12 @@ export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsSte
 
 const styles = StyleSheet.create({
   centerText: { textAlign: 'center' },
-  field: { minHeight: theme.size['button-lg'] * 4, width: '100%' },
+  // Android lays the field out inside its minimum; iOS needs the whole pair's height or the lower
+  // rows, with the button, fall outside the view and take no touches.
+  field: Platform.select({
+    ios: { height: secretPairHeight, width: '100%' },
+    default: { minHeight: theme.size['button-lg'] * 4, width: '100%' },
+  }),
   problem: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   problemText: { color: theme.color.status.danger, flex: 1 },
 });

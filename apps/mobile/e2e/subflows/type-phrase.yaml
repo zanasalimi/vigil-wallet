@@ -4,6 +4,16 @@
 # goes on past the twelfth. Pass MNEMONIC.
 appId: app.vigil.wallet
 ---
+# On iOS the field is taller than the page, so the bottom row of keys sits under the Import
+# button until the page is dragged up. The drag stays in the left margin, clear of the keys.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 3%, 60%
+          end: 3%, 30%
+          duration: 300
 - evalScript: ${output.words = MNEMONIC.split(' '); output.at = 0}
 - repeat:
     times: ${output.words.length}
