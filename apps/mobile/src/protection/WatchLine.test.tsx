@@ -25,6 +25,12 @@ describe('joinNames', () => {
 });
 
 describe('WatchLine', () => {
+  // The kit sets this line at 13.5, which is what puts the tabs 4 points higher than a 15 point line.
+  it('is set in the 13.5 detail size', async () => {
+    await render(<WatchLine status={status({})} names={['Main']} nowMs={now} />);
+    expect(screen.getByTestId('watch-line-text')).toHaveStyle({ fontSize: 13.5 });
+  });
+
   it('says what is watched and when it was last checked once protected', async () => {
     await render(<WatchLine status={status({})} names={['Main', 'Savings']} nowMs={now} />);
     expect(screen.getByText('Watching Main and Savings · checked 1 min ago')).toBeOnTheScreen();

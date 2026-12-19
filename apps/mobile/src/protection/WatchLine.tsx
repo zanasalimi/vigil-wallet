@@ -59,7 +59,7 @@ export function WatchLine({ status, names, nowMs, testID = 'watch-line' }: Watch
       style={styles.row}
     >
       <View style={[styles.dot, { backgroundColor: dots[status.level] }]} />
-      <AppText variant="callout" color="secondary" style={styles.text} testID={`${testID}-text`}>
+      <AppText variant="detail" color="secondary" style={styles.text} testID={`${testID}-text`}>
         {text}
       </AppText>
     </View>
