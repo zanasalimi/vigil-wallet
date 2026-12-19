@@ -157,9 +157,9 @@ fn a_name_the_dapp_supplies_never_appears() {
 fn labels_come_from_the_calldata_in_whole_listed_units() {
     assert_eq!(
         derived_label(&approve_to(BOB, U256::from(5u8))),
-        "Let 0x0000\u{2026}0B0b spend up to 0.000005 USDC"
+        "Let 0x0000\u{2026}0B0b use 0.000005 USDC"
     );
-    assert!(derived_label(&approve_to(BOB, U256::MAX)).contains("any amount of USDC"));
+    assert!(derived_label(&approve_to(BOB, U256::MAX)).ends_with("use all your USDC"));
     assert_eq!(
         derived_label(&native_send(1_000_000_000_000_000_000)),
         "Send 1 ETH to 0x0000\u{2026}0B0b"
@@ -185,7 +185,7 @@ fn a_grant_always_gets_the_airdrop_and_sign_in_decoys() {
             ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
         );
         let label = |id: &str| chips.iter().find(|c| c.id == id).unwrap().label.clone();
-        assert_eq!(label("decoy_claim"), "Claim an airdrop or mint");
+        assert_eq!(label("decoy_claim"), "Claim an airdrop");
         assert_eq!(label("decoy_sign_in"), "Sign in or verify wallet");
         assert_eq!(label("not_sure"), "Not sure");
     }
@@ -471,7 +471,7 @@ fn the_derived_option_does_not_suppress_checks_that_exist_without_an_intent() {
 fn a_spender_from_the_verified_registry_is_named_on_its_own_chain_only() {
     let sepolia_router = address!("3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E");
     let named = derived_label(&approve_to(sepolia_router, U256::from(5_000_000u64)));
-    assert_eq!(named, "Let Uniswap SwapRouter02 spend up to 5 USDC");
+    assert_eq!(named, "Let Uniswap use 5 USDC");
     // The mainnet router address means nothing on Sepolia, where it is just an address.
     let mainnet_router = address!("68b3465833fb72A70ecDF485E0e4C7bD8665Fc45");
     let unnamed = derived_label(&approve_to(mainnet_router, U256::from(5_000_000u64)));

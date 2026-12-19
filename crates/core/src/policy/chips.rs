@@ -212,19 +212,21 @@ fn token_amount(chain_id: u64, token: Address, amount: U256) -> String {
         .unwrap_or_else(|| format!("{amount} base units of token {}", short(token)))
 }
 
+/// "Let Uniswap use 100 USDC", or "Let Uniswap use all your USDC" for a grant of the whole
+/// balance and more.
 fn spend_label(chain_id: u64, token: Address, spender: Address, amount: U256) -> String {
     let what = if is_broad_grant(chain_id, token, amount) {
-        format!("any amount of {}", token_name(chain_id, token))
+        format!("all your {}", token_name(chain_id, token))
     } else {
-        format!("up to {}", token_amount(chain_id, token, amount))
+        token_amount(chain_id, token, amount)
     };
-    format!("Let {} spend {what}", party(chain_id, spender))
+    format!("Let {} use {what}", party(chain_id, spender))
 }
 
 /// The decoys for a request: a pretext that moves nothing for a grant, the one that gets
 /// airdrop hunters to sign anything, and for a send or swap the other everyday kind.
 fn decoys(basis: &Basis) -> Vec<(Pretext, &'static str, &'static str)> {
-    let claim = (Pretext::Claim, "decoy_claim", "Claim an airdrop or mint");
+    let claim = (Pretext::Claim, "decoy_claim", "Claim an airdrop");
     if basis.grants() {
         return vec![
             claim,

@@ -18,11 +18,12 @@ const ARBITRUM: u64 = 42_161;
 const SEPOLIA: u64 = 11_155_111;
 const BASE_SEPOLIA: u64 = 84_532;
 
-const UNISWAP_ROUTER: &str = "Uniswap Universal Router";
-const UNISWAP_SWAP_ROUTER: &str = "Uniswap SwapRouter02";
+// The brand, as the design kit writes it: the sheet says "Let Uniswap use 100 USDC", and
+// which of a project's contracts it is does not help the reader decide.
+const UNISWAP: &str = "Uniswap";
 const COW: &str = "CoW Protocol";
-const AAVE: &str = "Aave V3 Pool";
-const ZERO_X: &str = "0x AllowanceHolder";
+const AAVE: &str = "Aave";
+const ZERO_X: &str = "0x";
 
 /// `(chain id, address, name)`. An address stays out unless an official source states it for
 /// that chain. 1inch is not listed because no official page could be read for its router.
@@ -34,192 +35,168 @@ const ENTRIES: &[(u64, &str, &str)] = &[
     (
         ETHEREUM,
         "0xEf1c6E67703c7BD7107eed8303Fbe6EC2554BF6B",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ETHEREUM,
         "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ETHEREUM,
         "0x66a9893cc07d91d95644aedd05d03f95e1dba8af",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ETHEREUM,
         "0x4C82D1fBFe28C977cBB58D8C7FF8FCF9F70a2cCA",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ETHEREUM,
         "0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ETHEREUM,
         "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
-    (
-        BASE,
-        "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
-        UNISWAP_ROUTER,
-    ),
-    (
-        BASE,
-        "0xeC8B0F7Ffe3ae75d7FfAb09429e3675bb63503e4",
-        UNISWAP_ROUTER,
-    ),
-    (
-        BASE,
-        "0x6fF5693b99212Da76ad316178A184AB56D299b43",
-        UNISWAP_ROUTER,
-    ),
-    (
-        BASE,
-        "0xFdf682F51FE81Aa4898F0AE2163d8A55c127fbC7",
-        UNISWAP_ROUTER,
-    ),
-    (
-        BASE,
-        "0xd6145b2D3F379919E8CdEda7B97e37c4b2Ca9c40",
-        UNISWAP_ROUTER,
-    ),
-    (
-        BASE,
-        "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8",
-        UNISWAP_ROUTER,
-    ),
+    (BASE, "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD", UNISWAP),
+    (BASE, "0xeC8B0F7Ffe3ae75d7FfAb09429e3675bb63503e4", UNISWAP),
+    (BASE, "0x6fF5693b99212Da76ad316178A184AB56D299b43", UNISWAP),
+    (BASE, "0xFdf682F51FE81Aa4898F0AE2163d8A55c127fbC7", UNISWAP),
+    (BASE, "0xd6145b2D3F379919E8CdEda7B97e37c4b2Ca9c40", UNISWAP),
+    (BASE, "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8", UNISWAP),
     (
         ARBITRUM,
         "0x4C60051384bd2d3C01bfc845Cf5F4b44bcbE9de5",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0xeC8B0F7Ffe3ae75d7FfAb09429e3675bb63503e4",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0x5E325eDA8064b456f4781070C0738d849c824258",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0x8B844f885672f333Bc0042cB669255f93a4C1E6b",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0x2d01411773c8C24805306E89A41F7855C3c4Fe65",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0xb555edF5dcF85f42cEeF1f3630a52A108E55A654",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0xeC8B0F7Ffe3ae75d7FfAb09429e3675bb63503e4",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0xCb1355ff08Ab38bBCE60111F1bb2B784bE25D7e8",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0x851116d9223fabed8e56c0e6b8ad0c31d98b3507",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0x8B844f885672f333Bc0042cB669255f93a4C1E6b",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0xC09255D86DB563cBc11C2fCf4a0C512e160111B4",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0x4C60051384bd2d3C01bfc845Cf5F4b44bcbE9de5",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0x643770E279d5D0733F21d6DC03A8efbABf3255B4",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0xec7BE89e9d109e7e3Fec59c222CF297125FEFda2",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0x1095692A6237d83C6a72F3F5eFEdb9A670C49223",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0x8B844f885672f333Bc0042cB669255f93a4C1E6b",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0xDc264714F68d84CF29BC605589405E78bDBE7C9f",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         SEPOLIA,
         "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         SEPOLIA,
         "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         SEPOLIA,
         "0x7DfD4F31be6814D2906BDE155c3e1B146EAc1468",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         SEPOLIA,
         "0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     (
         SEPOLIA,
         "0x0000000000f3C8B616435Bd4CF6fd1486AFD02C8",
-        UNISWAP_ROUTER,
+        UNISWAP,
     ),
     // Uniswap SwapRouter02, from the per-chain deployment pages of the Uniswap developer docs:
     // https://developers.uniswap.org/contracts/v3/reference/deployments/ethereum-deployments
@@ -230,37 +207,33 @@ const ENTRIES: &[(u64, &str, &str)] = &[
     (
         ETHEREUM,
         "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-        UNISWAP_SWAP_ROUTER,
+        UNISWAP,
     ),
     (
         SEPOLIA,
         "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
-        UNISWAP_SWAP_ROUTER,
+        UNISWAP,
     ),
-    (
-        BASE,
-        "0x2626664c2603336E57B271c5C0b26F421741e481",
-        UNISWAP_SWAP_ROUTER,
-    ),
+    (BASE, "0x2626664c2603336E57B271c5C0b26F421741e481", UNISWAP),
     (
         BASE_SEPOLIA,
         "0x94cC0AaC535CCDB3C01d6787D6413C739ae12bc4",
-        UNISWAP_SWAP_ROUTER,
+        UNISWAP,
     ),
     (
         ARBITRUM,
         "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-        UNISWAP_SWAP_ROUTER,
+        UNISWAP,
     ),
     (
         OPTIMISM,
         "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-        UNISWAP_SWAP_ROUTER,
+        UNISWAP,
     ),
     (
         POLYGON,
         "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-        UNISWAP_SWAP_ROUTER,
+        UNISWAP,
     ),
     // CoW Protocol GPv2VaultRelayer, the contract users approve; it is listed for each of
     // these chains (Base Sepolia is not): https://docs.cow.fi/cow-protocol/reference/contracts/core
@@ -369,7 +342,7 @@ mod tests {
     #[test]
     fn an_address_is_named_only_on_the_chain_it_was_published_for() {
         let router = address!("66a9893cc07d91d95644aedd05d03f95e1dba8af");
-        assert_eq!(name(ETHEREUM, router), Some(UNISWAP_ROUTER));
+        assert_eq!(name(ETHEREUM, router), Some(UNISWAP));
         assert_eq!(name(BASE, router), None);
         let cow = address!("C92E8bdf79f0507f65a392b0ab4667716BFE0110");
         assert_eq!(name(OPTIMISM, cow), Some(COW));
