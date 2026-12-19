@@ -36,6 +36,7 @@ export const tokens = {
   },
   font: {
     family: {
+      mono: 'Menlo',
       sans: 'Geist',
     },
     weight: {
