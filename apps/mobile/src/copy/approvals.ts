@@ -34,28 +34,10 @@ export const approvalsCopy = {
   removing: 'Removing access...',
   tryAgain: 'Try again',
   revokeError: (spender: string) => `Couldn't revoke ${spender}. Try again.`,
-  revokedHeader: 'Revoked',
-  revokedRow: 'Revoked',
   revoke: 'Revoke',
   offlineReason: 'Connect to the internet to revoke.',
   keepWaiting: 'Keep waiting',
   loadingWords: 'Getting your approvals...',
-  revokeAll: {
-    action: 'Revoke all',
-    title: 'Revoke all approvals?',
-    body: (count: number) =>
-      `${String(count)} ${plural(count, 'app loses', 'apps lose')} access to your tokens. Each one takes a small network fee, and you'll confirm them one at a time.`,
-    skipped: (count: number) =>
-      `${String(count)} on ${plural(count, 'a network', 'networks')} that can't be reached ${plural(count, 'is', 'are')} left for next time.`,
-    cancel: 'Cancel',
-    done: 'Got it',
-    progress: (done: number, total: number) => `Revoking ${String(done)} of ${String(total)}`,
-    keepWaiting: 'Keep waiting',
-    stop: 'Stop here',
-    stopped: (done: number) =>
-      `Stopped. ${String(done)} ${plural(done, 'approval was', 'approvals were')} revoked and stay revoked.`,
-    finished: 'All approvals revoked',
-  },
 } as const;
 
 export const prePromptCopy = {
