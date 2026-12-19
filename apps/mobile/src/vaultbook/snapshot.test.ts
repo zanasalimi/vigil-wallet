@@ -44,6 +44,23 @@ function queue(items: readonly (typeof waitingItem)[]): QueueLoad {
   };
 }
 
+/** The signer's plan for one vault and no pads, so a test can count what one vault reads. */
+const onlyOwnerVault = {
+  bookSlotPlan: () =>
+    Promise.resolve({
+      status: 'ok' as const,
+      reserves: [],
+      slots: [
+        {
+          chainId: '84532',
+          safe: safeA,
+          delay: '0x00000000000000000000000000000000000000d1',
+          real: true,
+        },
+      ],
+    }),
+};
+
 beforeEach(() => {
   loaded.mockReset();
   loaded.mockResolvedValue(queue([]));
@@ -160,7 +177,7 @@ describe('snapshot', () => {
 
   it('keeps the last reading when a later read fails', async () => {
     loaded.mockResolvedValueOnce(queue([waitingItem]));
-    const snapshotter = createSnapshotter(adapterDeps({ book: ownerBook }));
+    const snapshotter = createSnapshotter(adapterDeps({ book: ownerBook, vault: onlyOwnerVault }));
     await snapshotter.snapshot();
     snapshotter.forget();
     loaded.mockResolvedValue({ kind: 'unavailable' });
@@ -207,7 +224,7 @@ describe('snapshot', () => {
   });
 
   it('shares one read between screens that ask together', async () => {
-    const snapshotter = createSnapshotter(adapterDeps({ book: ownerBook }));
+    const snapshotter = createSnapshotter(adapterDeps({ book: ownerBook, vault: onlyOwnerVault }));
     await Promise.all([snapshotter.snapshot(), snapshotter.snapshot()]);
     expect(loaded).toHaveBeenCalledTimes(1);
   });

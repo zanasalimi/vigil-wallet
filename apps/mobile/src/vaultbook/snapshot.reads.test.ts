@@ -5,6 +5,7 @@ import type { ChainReader } from '../rpc/reader';
 import { delayAbi } from '../vaults/delayAbi';
 import {
   adapterDeps,
+  type AdapterOptions,
   adapterReader,
   bookOf,
   delayA,
@@ -24,6 +25,10 @@ const headNumber = 20_000_000n;
 const deployedAt = 15_000_000n;
 const itemHash = `0x${'11'.repeat(32)}` as const;
 const nodes = ['https://a.example', 'https://b.example'];
+// What a read may cost when the signer's slot plan is missing and every slot is padded.
+const fallbackBudget = 700;
+// The same padding looks for the start of every pad, one search after another, the first time only.
+const fallbackMs = 80_000;
 
 const word = (value: bigint): `0x${string}` => encodeAbiParameters([{ type: 'uint256' }], [value]);
 
@@ -100,6 +105,7 @@ function setup(
   waiting: bigint,
   state: 'checked' | 'provisional',
   persona: PersonaData = emptyPersona,
+  vault: AdapterOptions['vault'] = {},
 ) {
   const meter: Meter = { calls: 0, byMethod: {} };
   const access = createChainAccess({
@@ -108,7 +114,7 @@ function setup(
     builtInUrls: { 84532: nodes },
   });
   const book = bookOf([pairingOf()], [vaultOf({ state: { kind: state } })]);
-  const deps = adapterDeps({ book, deps: { access } });
+  const deps = adapterDeps({ book, vault, deps: { access } });
   deps.persona.set(() => persona);
   deps.vaultCore = { ...deps.vaultCore, itemHash: () => itemHash };
   return { meter, deps, snapshotter: createSnapshotter(deps) };
@@ -131,19 +137,28 @@ describe('reading the vaults over a slow public node', () => {
     expect(result).toEqual(expect.objectContaining({ ok: true }));
     // A vault whose start is unknown used to scan 400 log ranges from block 0 and never reach the head.
     expect(meter.byMethod['queueLogs'] ?? 0).toBeLessThanOrEqual(2);
-    expect(meter.calls).toBeLessThanOrEqual(150);
-    expect(elapsed).toBeLessThanOrEqual(20_000);
+    // Without a slot plan the vault is padded to every slot, as a persona with none would be, so the
+    // network pattern is the same whatever is held: twelve queue reads, not one.
+    expect(meter.calls).toBeLessThanOrEqual(fallbackBudget);
+    expect(elapsed).toBeLessThanOrEqual(fallbackMs);
   });
 
   it('reads a provisional vault within the screen budget', async () => {
     const { meter, snapshotter } = setup(0n, 'provisional');
     const elapsed = await timed(() => snapshotter.snapshot());
-    expect(meter.calls).toBeLessThanOrEqual(150);
-    expect(elapsed).toBeLessThanOrEqual(20_000);
+    expect(meter.calls).toBeLessThanOrEqual(fallbackBudget);
+    expect(elapsed).toBeLessThanOrEqual(fallbackMs);
   });
 
   it('uses the start the slot plan kept and does not search again', async () => {
-    const { meter, deps, snapshotter } = setup(2n, 'checked');
+    const { meter, deps, snapshotter } = setup(2n, 'checked', emptyPersona, {
+      bookSlotPlan: () =>
+        Promise.resolve({
+          status: 'ok',
+          reserves: [],
+          slots: [{ chainId: '84532', safe: safeA, delay: delayA, real: true }],
+        }),
+    });
     deps.persona.set((persona) => ({
       ...persona,
       alerts: {

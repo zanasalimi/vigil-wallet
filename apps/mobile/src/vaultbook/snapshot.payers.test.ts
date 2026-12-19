@@ -9,6 +9,7 @@ import {
   vaultOf,
 } from '../../test/fakes/adapter';
 import { walletIdOf } from '../../test/fakes/wallets';
+import { loadQueue } from '../vaults/queue';
 import { createSnapshotter } from './snapshot';
 
 jest.mock('../vaults/queue', () => ({
@@ -107,12 +108,10 @@ function planFor(vaults: BookVault[]) {
 async function balanceCalls(count: number, withPlan: boolean): Promise<number> {
   const { pairings, vaults } = persona(count);
   let calls = 0;
-  const realSafes = new Set(vaults.map((vault) => vault.vault.safe.toLowerCase()));
   const reader = (url: string) =>
     adapterReader(url, {
-      balance: (who) => {
-        // Without a plan the vaults' own balances are read as they are; only the payer reads are padded.
-        if (withPlan || !realSafes.has(who.toLowerCase())) calls += 1;
+      balance: () => {
+        calls += 1;
         return Promise.resolve(10n ** 18n);
       },
     });
@@ -126,8 +125,10 @@ async function balanceCalls(count: number, withPlan: boolean): Promise<number> {
         ),
     },
   });
+  jest.mocked(loadQueue).mockClear();
   await createSnapshotter(deps).snapshot();
-  return calls;
+  // Queue reads and balance reads together: both must look the same whatever the vault count.
+  return calls + jest.mocked(loadQueue).mock.calls.length * 1000;
 }
 
 describe('payer balance reads', () => {

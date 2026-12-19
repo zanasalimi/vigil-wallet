@@ -152,9 +152,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   }
 
   /**
-   * The slots to read: the signer's plan. Without it the real vaults are read as they are, and the
-   * payer reads are still padded here from the pad vaults so they do not tell how many vaults there
-   * are; padding the slot reads as well would cost a full queue read for every pad.
+   * The slots to read: the signer's plan. Without it the real vaults are padded here with pad vaults
+   * to the same number of slots, so the reads still do not tell how many vaults a persona holds.
    */
   async function planSlots(held: readonly HeldVault[]): Promise<SlotReads> {
     const plan = await deps.vault.bookSlotPlan(String(vaultChainId));
@@ -167,15 +166,24 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
       };
     }
     const limits = deps.vault.vaultLimits();
+    const total = limits.owned + limits.guarded;
+    const real = held.map((entry) => ({
+      chainId: entry.vault.vault.chainId,
+      safe: entry.vault.vault.safe,
+      delay: entry.vault.vault.delay,
+      real: true,
+    }));
+    const pads = padVaults(vaultChainId);
+    const padded = pads.slice(0, Math.max(0, total - real.length)).map((pad) => ({
+      chainId: String(pad.chainId),
+      safe: pad.safe,
+      delay: pad.delay,
+      real: false,
+    }));
     return {
-      slots: held.map((entry) => ({
-        chainId: entry.vault.vault.chainId,
-        safe: entry.vault.vault.safe,
-        delay: entry.vault.vault.delay,
-        real: true,
-      })),
-      spare: padVaults(vaultChainId).map((pad) => pad.safe),
-      payerReads: limits.owned + limits.guarded,
+      slots: [...real, ...padded],
+      spare: pads.map((pad) => pad.safe),
+      payerReads: total,
     };
   }
 
