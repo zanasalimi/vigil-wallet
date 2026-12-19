@@ -1101,6 +1101,9 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
         },
       )
     },
+    operatorGrant = summary.operatorGrant?.let {
+      OperatorGrantView(it.operator, it.operatorLabel, it.collection, it.collectionLabel, it.allItems, it.lasts, it.leavesNothingNow)
+    },
     delegations = summary.delegations.map { DelegationView(it.delegate, it.chainId, it.nonce, it.clears) },
     calls = summary.calls.map {
       CallView(it.depth.toInt(), it.to, app.vigil.signer.logic.Encoding.toHex(it.selector), it.name, it.args.map(::field))

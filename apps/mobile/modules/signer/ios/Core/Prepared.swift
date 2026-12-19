@@ -80,6 +80,17 @@ struct VaultView: Equatable {
   }
 }
 
+/// A grant over every item the wallet holds in a collection, as the core read it from the call.
+struct OperatorGrantView: Equatable {
+  let operatorAddress: String
+  let operatorLabel: String
+  let collection: String
+  let collectionLabel: String
+  let allItems: Bool
+  let lasts: String
+  let leavesNothingNow: Bool
+}
+
 /// The guardian of a vault being created, as this phone's own pairing stored it rather than as the app described it.
 struct VaultGuardian: Equatable {
   let label: String
@@ -114,6 +125,7 @@ struct SheetModel: Equatable {
   /// What the core found when it compared that answer with the request.
   var intentResult: IntentComparison?
   var vault: VaultView?
+  var operatorGrant: OperatorGrantView?
 }
 
 /// The core's own verdict on the stated intent; no screen infers it from other reasons.

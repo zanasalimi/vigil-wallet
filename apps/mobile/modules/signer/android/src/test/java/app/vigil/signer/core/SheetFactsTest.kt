@@ -361,4 +361,50 @@ class SheetFactsTest {
     assertEquals(false, Copy.guardedReason("delay_config_change").contains("blocks"))
     assertEquals(Copy.reason("delay_bypass"), Copy.guardedReason("delay_bypass"))
   }
+
+  private val operator = "0x1E0049783F008A0085193E00003D00cd54003c71"
+  private val collection = "0xBd3531dA5CF5857e7CfAA92426877b022e612cf8"
+
+  private fun operatorGrant(allItems: Boolean = true, leavesNothingNow: Boolean = true) = OperatorGrantView(
+    operator = operator,
+    operatorLabel = "OpenSea",
+    collection = collection,
+    collectionLabel = "Pudgy Penguins",
+    allItems = allItems,
+    lasts = "Until you revoke it",
+    leavesNothingNow = leavesNothingNow,
+  )
+
+  @Test
+  fun `an operator grant is drawn from the core's own labels and the fixed copy`() {
+    val card = SheetFacts.grantCard(model(tokenTransfer).copy(operatorGrant = operatorGrant()))
+    assertEquals(Copy.operatorCanMove("OpenSea"), card?.title)
+    assertEquals("Pudgy Penguins", card?.collection)
+    assertEquals(Copy.ALL_ITEMS, card?.scope)
+    assertEquals("Until you revoke it", card?.lasts)
+    assertEquals(true, card?.leavesNothing)
+  }
+
+  @Test
+  fun `a request without a grant has no grant card`() {
+    assertNull(SheetFacts.grantCard(model(tokenTransfer)))
+  }
+
+  @Test
+  fun `a grant that is not for every item is not drawn as one, so the plain card stays`() {
+    assertNull(SheetFacts.grantCard(model(tokenTransfer).copy(operatorGrant = operatorGrant(allItems = false))))
+  }
+
+  @Test
+  fun `nothing is claimed about what leaves when the core did not say so`() {
+    val card = SheetFacts.grantCard(model(tokenTransfer).copy(operatorGrant = operatorGrant(leavesNothingNow = false)))
+    assertEquals(false, card?.leavesNothing)
+  }
+
+  @Test
+  fun `the details give the full operator and collection addresses`() {
+    val rows = SheetFacts.grantDetailRows(model(tokenTransfer).copy(operatorGrant = operatorGrant()))
+    assertEquals(listOf(SheetField(Copy.OPERATOR, operator), SheetField(Copy.COLLECTION, collection)), rows)
+    assertTrue(SheetFacts.grantDetailRows(model(tokenTransfer)).isEmpty())
+  }
 }

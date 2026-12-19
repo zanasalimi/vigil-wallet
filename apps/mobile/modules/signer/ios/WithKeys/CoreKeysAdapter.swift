@@ -1290,6 +1290,12 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   model.codes = outcomeReasons.map(wireName)
   model.fromName = summary.from.name
   model.vault = summary.vault.map { VaultView(safe: $0.safe, kind: mapVaultKind($0.kind)) }
+  model.operatorGrant = summary.operatorGrant.map {
+    OperatorGrantView(
+      operatorAddress: $0.operator, operatorLabel: $0.operatorLabel, collection: $0.collection,
+      collectionLabel: $0.collectionLabel, allItems: $0.allItems, lasts: $0.lasts,
+      leavesNothingNow: $0.leavesNothingNow)
+  }
   model.typedData = summary.typedData.map(mapTypedData)
   model.delegations = summary.delegations.map {
     DelegationView(delegate: $0.delegate, chainId: $0.chainId, nonce: $0.nonce, clears: $0.clears)

@@ -260,6 +260,14 @@ enum Copy {
   static let wallet = "You"
   static let details = "Details"
   static let nothingLeaves = "Nothing leaves your wallet"
+  static func operatorCanMove(_ who: String) -> String {
+    "\(who) can move"
+  }
+  static let allItems = "All items"
+  static let leavesNow = "Leaves your wallet now"
+  static let nothing = "Nothing"
+  static let operatorTitle = "Operator"
+  static let collection = "Collection"
   static let unreadable = "Amount can't be shown"
   static let approves = "Gives permission to spend"
   static let network = "Network"

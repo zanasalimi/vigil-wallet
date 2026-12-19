@@ -656,6 +656,36 @@
     "kotlin": "NOTHING_LEAVES",
     "swift": "nothingLeaves"
   },
+  "sheet.operator_can_move": {
+    "text": "{who:String} can move",
+    "kotlin": "operatorCanMove",
+    "swift": "operatorCanMove"
+  },
+  "sheet.all_items": {
+    "text": "All items",
+    "kotlin": "ALL_ITEMS",
+    "swift": "allItems"
+  },
+  "sheet.leaves_now": {
+    "text": "Leaves your wallet now",
+    "kotlin": "LEAVES_NOW",
+    "swift": "leavesNow"
+  },
+  "sheet.nothing": {
+    "text": "Nothing",
+    "kotlin": "NOTHING",
+    "swift": "nothing"
+  },
+  "sheet.operator": {
+    "text": "Operator",
+    "kotlin": "OPERATOR",
+    "swift": "operatorTitle"
+  },
+  "sheet.collection": {
+    "text": "Collection",
+    "kotlin": "COLLECTION",
+    "swift": "collection"
+  },
   "sheet.unreadable_amount": {
     "text": "Amount can't be shown",
     "kotlin": "UNREADABLE_AMOUNT",

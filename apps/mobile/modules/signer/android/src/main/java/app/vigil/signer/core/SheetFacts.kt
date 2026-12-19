@@ -17,6 +17,9 @@ enum class IntentStatus { Matches, Mismatch, Unsure, Acknowledged, Changed, Unav
 /** How the user's answer compares with the request, as the core decided. */
 data class IntentCheck(val said: String, val status: IntentStatus, val detail: String?)
 
+/** The request card of an operator grant; every word but the fixed labels is the core's. */
+data class GrantCard(val title: String, val collection: String, val scope: String, val lasts: String, val leavesNothing: Boolean)
+
 /**
  * What the sheet states, chosen in one place so the confirmation digest and the screen cannot
  * drift apart: everything the user confirms is drawn, and the party that receives the funds is
@@ -114,6 +117,16 @@ object SheetFacts {
       model.delegations.forEach { add(delegation(it)) }
       if (model.calls.isNotEmpty()) add(calls(model.calls))
     }
+
+  /** Null unless the core says the grant covers every item, so a narrower one is never drawn as this card. */
+  fun grantCard(model: SheetModel): GrantCard? {
+    val grant = model.operatorGrant?.takeIf { it.allItems } ?: return null
+    return GrantCard(Copy.operatorCanMove(grant.operatorLabel), grant.collectionLabel, Copy.ALL_ITEMS, grant.lasts, grant.leavesNothingNow)
+  }
+
+  /** The labels on the card can be shortened or a brand, so the full addresses are one tap away. */
+  fun grantDetailRows(model: SheetModel): List<SheetField> =
+    model.operatorGrant?.let { listOf(SheetField(Copy.OPERATOR, it.operator), SheetField(Copy.COLLECTION, it.collection)) }.orEmpty()
 
   fun intentCheck(model: SheetModel): IntentCheck? {
     val said = model.intent ?: return null

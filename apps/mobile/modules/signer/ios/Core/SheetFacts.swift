@@ -19,6 +19,15 @@ struct IntentCheck: Equatable {
   let detail: String?
 }
 
+/// The request card of an operator grant; every word but the fixed labels is the core's.
+struct GrantCard: Equatable {
+  let title: String
+  let collection: String
+  let scope: String
+  let lasts: String
+  let leavesNothing: Bool
+}
+
 /// What the sheet states, chosen in one place so the confirmation digest and the screen cannot
 /// drift apart: everything the user confirms is drawn, and the party that receives the funds is
 /// never behind a toggle.
@@ -114,6 +123,20 @@ enum SheetFacts {
       rows.append(SheetField(path: "Contract", value: contract + label))
     }
     return rows + typed.fields
+  }
+
+  /// Nil unless the core says the grant covers every item, so a narrower one is never drawn as this card.
+  static func grantCard(_ model: SheetModel) -> GrantCard? {
+    guard let grant = model.operatorGrant, grant.allItems else { return nil }
+    return GrantCard(
+      title: Copy.operatorCanMove(grant.operatorLabel), collection: grant.collectionLabel, scope: Copy.allItems,
+      lasts: grant.lasts, leavesNothing: grant.leavesNothingNow)
+  }
+
+  /// The labels on the card can be shortened or a brand, so the full addresses are one tap away.
+  static func grantDetailRows(_ model: SheetModel) -> [SheetField] {
+    guard let grant = model.operatorGrant else { return [] }
+    return [SheetField(path: Copy.operatorTitle, value: grant.operatorAddress), SheetField(path: Copy.collection, value: grant.collection)]
   }
 
   /// The sections of the scrolling card for typed data, delegations and nested calls.

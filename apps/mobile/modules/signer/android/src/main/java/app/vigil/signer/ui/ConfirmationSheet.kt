@@ -23,6 +23,7 @@ import app.vigil.signer.core.CheckMark
 import app.vigil.signer.core.DappLogo
 import app.vigil.signer.core.ChoiceResult
 import app.vigil.signer.core.DetailField
+import app.vigil.signer.core.GrantCard
 import app.vigil.signer.core.IntentAnswer
 import app.vigil.signer.core.IntentChip
 import app.vigil.signer.core.IntentOptions
@@ -431,7 +432,8 @@ internal class ConfirmationSheet(
     line.text.ifEmpty { Copy.reason(line.code.orEmpty()) ?: Copy.GENERIC_CAUTION }
 
   private fun addBody(into: LinearLayout) {
-    model.transaction?.let { into.addView(transactionCard(it)) }
+    val grant = SheetFacts.grantCard(model)
+    if (grant != null) into.addView(grantCard(grant)) else model.transaction?.let { into.addView(transactionCard(it)) }
     (model.simulation as? SimulationView.Success)?.approvals.orEmpty().filter { it.granted }.forEach { approval ->
       val amount = if (approval.unlimited) SheetFacts.unlimitedShown(approval.amount) else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT
       into.addView(context.card(context.listRow(Copy.APPROVES, sub = approval.spender, value = amount, valueColor = Palette.danger, lead = context.rowMark(Glyph.Key))).spaced(top = Space.S2))
@@ -449,7 +451,8 @@ internal class ConfirmationSheet(
     SheetFacts.infoLines(model).forEach {
       into.addView(context.text(it.text, 14f, Palette.textSecondary).paragraph().spaced(top = Space.S2, start = Space.S1))
     }
-    val details = model.transaction?.let(::transactionDetails).orEmpty() + SheetFacts.typedDetailRows(model).map { kv(it.path, it.value) }
+    val details = SheetFacts.grantDetailRows(model).map { kv(it.path, it.value) } +
+      model.transaction?.let(::transactionDetails).orEmpty() + SheetFacts.typedDetailRows(model).map { kv(it.path, it.value) }
     if (details.isNotEmpty()) into.addView(detailsToggle(details).spaced(top = Space.S2))
   }
 
@@ -483,6 +486,15 @@ internal class ConfirmationSheet(
       lead = context.rowMark(Glyph.Gas),
     )
     return context.card(*rows.toTypedArray())
+  }
+
+  /** The kit's operator card: who can move what, for how long, and that nothing leaves now. */
+  private fun grantCard(card: GrantCard): View {
+    val rows = mutableListOf(
+      context.listRow(card.title, sub = card.collection, value = card.scope, valueSub = card.lasts, lead = context.rowMark(Glyph.Image)),
+    )
+    if (card.leavesNothing) rows += context.listRow(Copy.LEAVES_NOW, value = Copy.NOTHING, lead = context.rowMark(Glyph.Send))
+    return context.card(*rows.toTypedArray()).also { it.testId("sign-grant") }
   }
 
   /** A sign and a word come with the colour, so nothing depends on seeing green. */

@@ -117,6 +117,17 @@ data class VaultView(val safe: String, val kind: VaultKind, val guardian: VaultG
 /** The guardian of a vault being created, as this phone's own pairing stored it rather than as the app described it. */
 data class VaultGuardian(val label: String, val address: String)
 
+/** A grant over every item the wallet holds in a collection, as the core read it from the call. */
+data class OperatorGrantView(
+  val operator: String,
+  val operatorLabel: String,
+  val collection: String,
+  val collectionLabel: String,
+  val allItems: Boolean,
+  val lasts: String,
+  val leavesNothingNow: Boolean,
+)
+
 /** One EIP-7702 authorisation of a type-4 transaction. */
 data class DelegationView(val delegate: String, val chainId: String, val nonce: ULong, val clears: Boolean)
 
@@ -152,6 +163,7 @@ data class SheetModel(
   /** What the core found when it compared that answer with the request. */
   val intentResult: IntentComparison? = null,
   val vault: VaultView? = null,
+  val operatorGrant: OperatorGrantView? = null,
 )
 
 /** The core's own verdict on the stated intent; no screen infers it from other reasons. */

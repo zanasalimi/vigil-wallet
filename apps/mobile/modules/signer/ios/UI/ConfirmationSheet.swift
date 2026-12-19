@@ -604,7 +604,11 @@ struct ConfirmationSheetView: View {
 
   @ViewBuilder private var bodyContent: some View {
     VStack(alignment: .leading, spacing: Space.s2) {
-      if let transaction = model.sheet.transaction { transactionCard(transaction) }
+      if let grant = SheetFacts.grantCard(model.sheet) {
+        grantCard(grant)
+      } else if let transaction = model.sheet.transaction {
+        transactionCard(transaction)
+      }
       ForEach(Array(grantedApprovals.enumerated()), id: \.offset) { _, approval in
         Card {
           ListRow(
@@ -656,6 +660,15 @@ struct ConfirmationSheetView: View {
         title: Copy.networkFee, sub: Copy.feePaidTo(model.sheet.chainName), value: transaction.feeCap.text,
         valueSub: Copy.feeAtMost, lead: .gas)
     }
+  }
+
+  /// The kit's operator card: who can move what, for how long, and that nothing leaves now.
+  private func grantCard(_ grant: GrantCard) -> some View {
+    Card {
+      ListRow(title: grant.title, sub: grant.collection, value: grant.scope, valueSub: grant.lasts, lead: .image)
+      if grant.leavesNothing { ListRow(title: Copy.leavesNow, value: Copy.nothing, lead: .send) }
+    }
+    .accessibilityIdentifier("sign-grant")
   }
 
   /// A sign and a word come with the colour, so nothing depends on seeing green.
@@ -729,7 +742,8 @@ struct ConfirmationSheetView: View {
 
   /// Name and value of every row behind the toggle: the core's rows, the gas limit and the typed data.
   private var detailRows: [(name: String, value: String)] {
-    var rows = SheetFacts.detailRows(model.sheet).map { row in
+    var rows = SheetFacts.grantDetailRows(model.sheet).map { (name: $0.path, value: $0.value) }
+    rows += SheetFacts.detailRows(model.sheet).map { row in
       (name: row.name, value: row.name == Copy.nonce ? Copy.nonceRead(row.value) : row.value)
     }
     if let transaction = model.sheet.transaction { rows.append((name: Copy.gasLimit, value: String(transaction.gasLimit))) }

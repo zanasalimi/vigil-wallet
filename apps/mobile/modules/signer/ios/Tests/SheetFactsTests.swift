@@ -210,6 +210,50 @@ final class SheetFactsTests: XCTestCase {
   }
 }
 
+final class OperatorGrantTests: XCTestCase {
+  private let operatorAddress = "0x1E0049783F008A0085193E00003D00cd54003c71"
+  private let collectionAddress = "0xBd3531dA5CF5857e7CfAA92426877b022e612cf8"
+
+  private func sheet(allItems: Bool = true, leavesNothingNow: Bool = true, granting: Bool = true) -> SheetModel {
+    var sheet = model(nil)
+    if granting {
+      sheet.operatorGrant = OperatorGrantView(
+        operatorAddress: operatorAddress, operatorLabel: "OpenSea", collection: collectionAddress,
+        collectionLabel: "Pudgy Penguins", allItems: allItems, lasts: "Until you revoke it",
+        leavesNothingNow: leavesNothingNow)
+    }
+    return sheet
+  }
+
+  func testAnOperatorGrantIsDrawnFromTheCoresLabelsAndTheFixedCopy() {
+    let card = SheetFacts.grantCard(sheet())
+    XCTAssertEqual(card?.title, Copy.operatorCanMove("OpenSea"))
+    XCTAssertEqual(card?.collection, "Pudgy Penguins")
+    XCTAssertEqual(card?.scope, Copy.allItems)
+    XCTAssertEqual(card?.lasts, "Until you revoke it")
+    XCTAssertEqual(card?.leavesNothing, true)
+  }
+
+  func testARequestWithoutAGrantHasNoGrantCard() {
+    XCTAssertNil(SheetFacts.grantCard(sheet(granting: false)))
+  }
+
+  func testAGrantThatIsNotForEveryItemIsNotDrawnAsOneSoThePlainCardStays() {
+    XCTAssertNil(SheetFacts.grantCard(sheet(allItems: false)))
+  }
+
+  func testNothingIsClaimedAboutWhatLeavesWhenTheCoreDidNotSayIt() {
+    XCTAssertEqual(SheetFacts.grantCard(sheet(leavesNothingNow: false))?.leavesNothing, false)
+  }
+
+  func testTheDetailsGiveTheFullOperatorAndCollectionAddresses() {
+    XCTAssertEqual(
+      SheetFacts.grantDetailRows(sheet()),
+      [SheetField(path: Copy.operatorTitle, value: operatorAddress), SheetField(path: Copy.collection, value: collectionAddress)])
+    XCTAssertTrue(SheetFacts.grantDetailRows(sheet(granting: false)).isEmpty)
+  }
+}
+
 /// A plain sheet for one request, shared by the sheet and intent tests.
 private func model(
   _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
