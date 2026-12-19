@@ -106,9 +106,9 @@ describe('lengths', () => {
 
 describe('type scale', () => {
   test('writes sizes and line heights for sp on Android', () => {
-    assert.match(kotlin, /val body = TypeStyle\(16f, 500, 22f, -0\.01f\)/);
+    assert.match(kotlin, /val body = TypeStyle\(16f, 400, 22f, -0\.01f\)/);
     assert.match(kotlin, /val displayLg = TypeStyle\(52f, 600, 56f, -0\.035f\)/);
-    assert.match(kotlin, /val subhead = TypeStyle\(14f, 500, 20f, -0\.01f\)/);
+    assert.match(kotlin, /val subhead = TypeStyle\(14f, 400, 20f, -0\.01f\)/);
   });
 
   test('maps every token to a Dynamic Type style on iOS', () => {
@@ -118,7 +118,7 @@ describe('type scale', () => {
     assert.match(swift, /static let caption = TypeStyle\(.*textStyle: \.caption1\)/);
     assert.match(
       swift,
-      /static let body = TypeStyle\(size: 16, weight: \.medium, lineHeight: 22, letterSpacing: -0\.01, textStyle: \.body\)/,
+      /static let body = TypeStyle\(size: 16, weight: \.regular, lineHeight: 22, letterSpacing: -0\.01, textStyle: \.body\)/,
     );
   });
 
