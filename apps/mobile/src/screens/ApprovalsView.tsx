@@ -15,6 +15,7 @@ import {
   type ApprovalFilter,
   type ApprovalRow,
 } from '../approvals/rows';
+import { ApprovalLogo, approvalFlag } from '../approvals/ApprovalLogo';
 import { spenderName } from '../approvals/spenderName';
 import type { RevokeAllState } from '../approvals/useRevokeAll';
 import { AddressText } from '../components/AddressText';
@@ -127,8 +128,8 @@ export function noticeText(notice: Notice): string {
 }
 
 /** The words for an app: its name only when the app itself knows it, never what the app claims. */
-function nameOf(row: Pick<ApprovalRow, 'spender'>): string {
-  return spenderName(row.spender) ?? approvalsCopy.anAppTitle;
+function nameOf(row: Pick<ApprovalRow, 'spender' | 'chainId'>): string {
+  return spenderName(row.spender, row.chainId) ?? shortAddress(row.spender);
 }
 
 function chainOf(state: ApprovalsState, row: ApprovalRow): ChainView | undefined {
@@ -163,13 +164,10 @@ const ApprovalItem = memo(function ApprovalItem({ row, busy, nowMs, canSwipe, on
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({ running: busy, attempt });
   const badge = badgeCopy(row.risk.badge);
-  const unlimited = isUnlimited(row);
-  const named = spenderName(row.spender) !== null;
   const subtitle = busy
     ? approvalsCopy.revoking
     : [
-        ...(named ? [] : [shortAddress(row.spender)]),
-        unlimited ? row.symbol : amountText(row),
+        amountText(row),
         ageText(row.approvedAtMs, nowMs),
         ...(unverifiedTokenFlag(row) ? [copy.approvals.unverifiedToken] : []),
       ].join(' · ');
@@ -180,10 +178,9 @@ const ApprovalItem = memo(function ApprovalItem({ row, busy, nowMs, canSwipe, on
         plate
         title={nameOf(row)}
         subtitle={subtitle}
-        leading={busy ? <Spinner /> : <TokenAvatar symbol={row.symbol} />}
-        {...(unlimited && !busy
-          ? { value: approvalsCopy.unlimited, valueTone: 'danger' as const }
-          : {})}
+        leading={
+          busy ? <Spinner /> : <ApprovalLogo row={row} flag={approvalFlag(row, badge.variant)} />
+        }
         badge={{ label: badge.label, variant: badge.variant }}
         state={busy ? 'disabled' : 'default'}
         onPress={() => {
@@ -330,7 +327,7 @@ export function ApprovalsView({
     persistentNotice === null
       ? null
       : persistentNotice.kind === 'revoke-failed' && tried !== null
-        ? approvalsCopy.revokeError(spenderName(tried.spender) ?? shortAddress(tried.spender))
+        ? approvalsCopy.revokeError(nameOf(tried))
         : noticeText(persistentNotice);
 
   const header = (
@@ -548,12 +545,8 @@ export function ApprovalsView({
             <Row
               key={item.key}
               variant="transaction"
-              title={spenderName(item.spender) ?? approvalsCopy.anAppTitle}
-              subtitle={[
-                ...(spenderName(item.spender) === null ? [shortAddress(item.spender)] : []),
-                item.symbol,
-                formatUpdated(item.atMs, nowMs),
-              ].join(' · ')}
+              title={nameOf(item)}
+              subtitle={[item.symbol, formatUpdated(item.atMs, nowMs)].join(' · ')}
               leading={<TokenAvatar symbol={item.symbol} />}
               badge={{ label: approvalsCopy.revokedRow, variant: 'neutral' }}
               testID={`approvals-revoked-${item.key}`}
@@ -701,7 +694,7 @@ export function ApprovalsView({
           state.notice?.kind !== 'revoked'
             ? ''
             : islandShape && state.notice.permits === undefined
-              ? `${spenderName(state.notice.spender) ?? shortAddress(state.notice.spender)} · ${state.notice.symbol}`
+              ? `${spenderName(state.notice.spender, state.notice.chainId) ?? shortAddress(state.notice.spender)} · ${state.notice.symbol}`
               : noticeText(state.notice)
         }
         {...(islandShape && state.notice?.kind === 'revoked' && state.notice.permits === undefined

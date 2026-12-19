@@ -1,4 +1,6 @@
 import { alertsCopy } from '../copy/alerts';
+import { registrySpenderNames, setSpenderNames } from '../approvals/spenderName';
+import { kitSpenderNames } from '../dev/kitSpenderNames';
 import { nameOf, presentAlert, victimsOf } from './present';
 import type { Alert } from './types';
 
@@ -137,5 +139,18 @@ describe('presentAlert, unlimited approval', () => {
     expect(presentAlert(unknown, null).body).toBe(
       alertsCopy.unlimited.body('0x5290…9EE7', alertsCopy.unlimited.anyToken),
     );
+  });
+});
+
+describe('nameOf with a name source installed', () => {
+  afterEach(() => {
+    setSpenderNames(registrySpenderNames);
+  });
+
+  it('uses the source for a spender and the short address when it has no name', () => {
+    setSpenderNames(kitSpenderNames);
+    const named = '0x7a9F5b1C3e8D2a406F7b9C1d3E5f70a802cE02cE' as const;
+    expect(nameOf(alert({ address: named, chainId: 8453 }))).toBe('FastBridge');
+    expect(nameOf(alert())).toBe('0x5290…9EE7');
   });
 });

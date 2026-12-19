@@ -29,7 +29,6 @@ export const approvalsCopy = {
   detail: { appAddress: 'App address' },
   revoking: 'Revoking...',
   unlimited: 'Unlimited',
-  anAppTitle: 'An app',
   stale: (age: string) => `Showing what we saw ${age}. Pull to refresh.`,
   staleTitle: 'Showing older data',
   removing: 'Removing access...',

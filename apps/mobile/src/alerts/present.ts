@@ -1,7 +1,5 @@
-import { isAddressEqual } from 'viem';
-
-import { permit2 } from '../approvals/confirm';
 import { shortAddress } from '../approvals/rows';
+import { spenderName } from '../approvals/spenderName';
 import { alertsCopy } from '../copy/alerts';
 import { findListedToken } from '../tokens/lists';
 import type { Alert } from './types';
@@ -27,8 +25,7 @@ export function nameOf(alert: Pick<Alert, 'address' | 'chainId' | 'role'>): stri
     const listed = findListedToken(alert.chainId, alert.address);
     if (listed !== undefined) return listed.symbol;
   }
-  if (isAddressEqual(alert.address, permit2)) return 'Permit2';
-  return shortAddress(alert.address);
+  return spenderName(alert.address, alert.chainId) ?? shortAddress(alert.address);
 }
 
 /** The victim count from the feed, used only as a count and only when it is a whole number. */

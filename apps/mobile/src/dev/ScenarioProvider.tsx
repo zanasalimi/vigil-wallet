@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Address } from 'viem';
 
 import type { WalletId } from '../signing/signer';
+import { currentSpenderNames, setSpenderNames } from '../approvals/spenderName';
 import { currentProtectionSource, setProtectionSource } from '../protection/source';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
+import { kitSpenderNames } from './kitSpenderNames';
 import { kitProtection, withKitScenario } from './scenarioServices';
 import { useKitScenario } from './scenarioState';
 
@@ -40,6 +42,16 @@ export function ScenarioProvider({
       setProtectionSource(before);
     };
   }, [on, services]);
+
+  // The kit's apps carry names the real registry never will, so they exist only while the scenario is on.
+  useEffect(() => {
+    if (!on) return undefined;
+    const before = currentSpenderNames();
+    setSpenderNames(kitSpenderNames);
+    return () => {
+      setSpenderNames(before);
+    };
+  }, [on]);
 
   const active = useMemo(
     () =>

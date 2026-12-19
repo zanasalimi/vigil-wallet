@@ -4,13 +4,15 @@ import { walletCopy } from '../copy/wallets';
 
 import type { ApprovalsState, ChainView } from '../approvals/controller';
 import { permit2 } from '../approvals/confirm';
+import { registrySpenderNames, setSpenderNames } from '../approvals/spenderName';
+import { kitSpenderNames } from '../dev/kitSpenderNames';
+import { spenders } from '../dev/kitScenario';
 import type { RevokedItem } from '../approvals/revoked';
 import type { ApprovalRow } from '../approvals/rows';
 import type { RevokeAllState } from '../approvals/useRevokeAll';
 import { approvalsCopy } from '../copy/approvals';
 import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
-import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 
 // A pull is a gesture the test renderer cannot make; the stub hands the refresh to a button.
@@ -122,6 +124,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+const hiddenToo = { includeHiddenElements: true } as const;
 const watchedAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 
 describe('ApprovalsView list', () => {
@@ -129,29 +132,28 @@ describe('ApprovalsView list', () => {
     await render(<ApprovalsView {...props([chain({ rows: [row(), risky] })])} />);
     expect(screen.getByText('Verified')).toBeOnTheScreen();
     expect(screen.getByText('Not a contract')).toBeOnTheScreen();
-    expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeOnTheScreen();
-    expect(screen.getByText('0x7a9F…2cE0 · USDC · 3 days')).toBeOnTheScreen();
+    expect(screen.getByText('5 USDC · 3 days')).toBeOnTheScreen();
+    expect(screen.getByText('Unlimited USDC · 3 days')).toBeOnTheScreen();
     expect(screen.getByText('Watching 2 approvals')).toBeOnTheScreen();
   });
 
-  it('says Unlimited in red, with the word, on an unlimited approval', async () => {
+  it('says Unlimited in the line under the name, as the kit does, and not as a second column', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [risky] })])} />);
-    expect(
-      within(screen.getByTestId('approval-risky')).getByText(approvalsCopy.unlimited),
-    ).toHaveStyle({
-      color: theme.color.status.danger,
-    });
+    const card = within(screen.getByTestId('approval-risky'));
+    expect(card.getByText('Unlimited USDC · 3 days')).toBeOnTheScreen();
+    expect(card.queryByText(approvalsCopy.unlimited)).toBeNull();
   });
 
-  it('names an app "An app" with its short address, never a name taken from the app', async () => {
+  it('shows the short address as the name of a spender nothing vouches for', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);
-    expect(screen.getByText(approvalsCopy.anAppTitle)).toBeOnTheScreen();
+    expect(screen.getByText('0x3bFA…e48E')).toBeOnTheScreen();
+    expect(screen.queryByText('An app')).toBeNull();
   });
 
   it('names only what the app itself knows, such as Permit2', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row({ spender: permit2 })] })])} />);
     expect(screen.getByText('Permit2')).toBeOnTheScreen();
-    expect(screen.queryByText(approvalsCopy.anAppTitle)).toBeNull();
+    expect(screen.queryByText('0x000000000022D473030F116dDEE9F6B43aC78BA3')).toBeNull();
   });
 
   it('says one approval in the singular', async () => {
@@ -162,7 +164,7 @@ describe('ApprovalsView list', () => {
   it('says Unverified token on the row and in the detail for a token outside the list', async () => {
     const odd = row({ key: 'odd', tokenListed: false });
     await render(<ApprovalsView {...props([chain({ rows: [odd] })])} />);
-    expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days · Unverified token')).toBeOnTheScreen();
+    expect(screen.getByText('5 USDC · 3 days · Unverified token')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('approval-odd'));
     expect(screen.getAllByText('Unverified token').length).toBeGreaterThan(0);
   });
@@ -184,7 +186,7 @@ describe('ApprovalsView list', () => {
     expect(screen.getByText('Nothing in this filter')).toBeOnTheScreen();
     expect(screen.getByText(copy.approvals.filterEmptyBody)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Show all approvals'));
-    expect(screen.getByText('0x3bFA…e48E · 5 USDC · 3 days')).toBeOnTheScreen();
+    expect(screen.getByText('5 USDC · 3 days')).toBeOnTheScreen();
   });
 
   it('shows the rows so far and the scanning footer while backfilling', async () => {
@@ -605,7 +607,7 @@ describe('ApprovalsView revoked', () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })], { revoked })} />);
     const section = screen.getByTestId('approvals-revoked');
     expect(within(section).getByTestId('approvals-revoked-header')).toBeOnTheScreen();
-    expect(within(section).getByText('0x3bFA…e48E · USDC · 1 min ago')).toBeOnTheScreen();
+    expect(within(section).getByText('USDC · 1 min ago')).toBeOnTheScreen();
   });
 
   it('shows no Revoked section when nothing was revoked', async () => {
@@ -681,5 +683,95 @@ describe('ApprovalsView revoke all', () => {
     view.revokeAll.state = { ...idle, phase: 'finished', revoked: 3, total: 3 };
     await render(<ApprovalsView {...view} />);
     expect(screen.getByText(approvalsCopy.revokeAll.finished)).toBeOnTheScreen();
+  });
+});
+
+describe('ApprovalsView row variants', () => {
+  const unlimited = 2n ** 256n - 1n;
+  const verified = row({
+    key: 'uniswap',
+    spender: spenders.uniswap,
+    symbol: 'WETH',
+    decimals: 18,
+    amount: 5n * 10n ** 17n,
+  });
+  const caution = row({
+    key: 'pendle',
+    spender: spenders.pendle,
+    symbol: 'USDT',
+    amount: unlimited,
+    risk: { level: 'caution', badge: 'unverified', reasons: [] },
+  });
+  const hacked = row({
+    key: 'fastbridge',
+    spender: spenders.fastBridge,
+    amount: unlimited,
+    approvedAtMs: now - 41 * day,
+    risk: { level: 'red', badge: 'hacked', reasons: ['hack_flag_red'] },
+  });
+  const unknown = row({
+    key: 'unknown',
+    spender: '0x7a9F5b1C3e8D2a406F7b9C1d3E5f70a802cE02cE',
+    symbol: 'DAI',
+    decimals: 18,
+    amount: 500n * 10n ** 18n,
+    approvedAtMs: now - 120 * day,
+    risk: { level: 'caution', badge: 'old', reasons: [] },
+  });
+
+  afterEach(() => {
+    setSpenderNames(registrySpenderNames);
+  });
+
+  it('shows a verified app by name, with its amount and age and no flag on the logo', async () => {
+    setSpenderNames(kitSpenderNames);
+    await render(<ApprovalsView {...props([chain({ rows: [verified] })])} />);
+    const card = within(screen.getByTestId('approval-uniswap'));
+    expect(card.getByText('Uniswap')).toBeOnTheScreen();
+    expect(card.getByText('0.5 WETH · 3 days')).toBeOnTheScreen();
+    expect(card.getByText('Verified')).toBeOnTheScreen();
+    expect(card.queryByTestId('approval-flag', hiddenToo)).toBeNull();
+  });
+
+  it('flags an unlimited grant to an unverified app with a warning dot and the word', async () => {
+    setSpenderNames(kitSpenderNames);
+    await render(<ApprovalsView {...props([chain({ rows: [caution] })])} />);
+    const card = within(screen.getByTestId('approval-pendle'));
+    expect(card.getByText('Pendle')).toBeOnTheScreen();
+    expect(card.getByText('Unlimited USDT · 3 days')).toBeOnTheScreen();
+    expect(card.getByText('Unverified')).toBeOnTheScreen();
+    expect(card.getByTestId('approval-flag', hiddenToo)).toBeOnTheScreen();
+  });
+
+  it('marks a hacked app with the danger dot and keeps the amount in the sub-line', async () => {
+    setSpenderNames(kitSpenderNames);
+    await render(<ApprovalsView {...props([chain({ rows: [hacked] })])} />);
+    const card = within(screen.getByTestId('approval-fastbridge'));
+    expect(card.getByText('FastBridge')).toBeOnTheScreen();
+    expect(card.getByText('Unlimited USDC · 41 days')).toBeOnTheScreen();
+    expect(card.getByText('Hacked')).toBeOnTheScreen();
+    expect(card.getByTestId('approval-flag', hiddenToo)).toBeOnTheScreen();
+  });
+
+  it('shows the short address for an app nothing vouches for, and no dot for an old grant', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [unknown] })])} />);
+    const card = within(screen.getByTestId('approval-unknown'));
+    expect(card.getByText('0x7a9F…02cE')).toBeOnTheScreen();
+    expect(card.getByText('500 DAI · 4 months')).toBeOnTheScreen();
+    expect(card.getByText('Old')).toBeOnTheScreen();
+    expect(card.queryByTestId('approval-flag', hiddenToo)).toBeNull();
+  });
+
+  it('keeps the name out of the real list when the scenario is off', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [hacked] })])} />);
+    expect(screen.queryByText('FastBridge')).toBeNull();
+    expect(screen.getByText('0x7a9F…02cE')).toBeOnTheScreen();
+  });
+
+  it('titles the detail sheet with the same name', async () => {
+    setSpenderNames(kitSpenderNames);
+    await render(<ApprovalsView {...props([chain({ rows: [hacked] })])} />);
+    await fireEvent.press(screen.getByTestId('approval-fastbridge'));
+    expect(screen.getAllByText('FastBridge').length).toBeGreaterThan(1);
   });
 });

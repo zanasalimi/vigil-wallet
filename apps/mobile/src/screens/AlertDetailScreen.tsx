@@ -191,7 +191,7 @@ export function AlertDetailScreen({
   const atRisk = headline(rows, read);
   const hacked = alert.kind === 'contract_hacked' && spender;
   const name = nameOf(alert);
-  const knownName = spenderName(alert.address);
+  const knownName = spenderName(alert.address, alert.chainId);
   const symbol = rows[0]?.symbol ?? alertsCopy.atRisk;
   const view = presentAlert(alert, atRisk);
   const title = hacked
