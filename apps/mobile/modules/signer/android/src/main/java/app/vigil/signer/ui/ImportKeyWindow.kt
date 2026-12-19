@@ -2,11 +2,6 @@ package app.vigil.signer.ui
 
 import android.app.Activity
 import android.content.ClipboardManager
-import android.graphics.Typeface
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -14,7 +9,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.dynamicanimation.animation.DynamicAnimation
-import app.vigil.signer.core.AddressGroups
 import app.vigil.signer.core.ImportKeyText
 import app.vigil.signer.logic.SecretPurpose
 import kotlinx.coroutines.channels.Channel
@@ -219,22 +213,7 @@ internal class ImportKeyWindow(host: Activity, rules: SecretRules) : SecureDialo
 
   private fun fill(address: String) {
     walletRows.removeAllViews()
-    AddressGroups.rows(address).forEach { row ->
-      val line = SpannableStringBuilder()
-      row.forEachIndexed { index, group ->
-        if (index > 0) line.append(' ')
-        val start = line.length
-        line.append(group.text)
-        val ink = if (group.emphasised) Palette.textPrimary else Palette.textSecondary
-        line.setSpan(ForegroundColorSpan(ink), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (group.emphasised) line.setSpan(StyleSpan(Typeface.BOLD), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-      }
-      val view = context.text(line, ADDRESS_SP, Palette.textSecondary, gravity = Gravity.CENTER).tabular().apply {
-        typeface = Typeface.MONOSPACE
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-      }
-      walletRows.addView(view.spaced(top = if (walletRows.childCount == 0) 0 else Space.S1))
-    }
+    walletRows.addView(context.addressBlock(address, ADDRESS_SP, Gravity.CENTER))
   }
 
   // The card drops in from just above on the smooth spring, as the kit's slot does.

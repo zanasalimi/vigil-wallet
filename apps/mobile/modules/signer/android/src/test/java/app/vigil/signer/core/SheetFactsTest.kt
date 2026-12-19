@@ -450,4 +450,42 @@ class SheetFactsTest {
     assertEquals(IntentText.short(recipient), SheetFacts.recipientShort(sheet))
     assertTrue(SheetFacts.detailRows(sheet).any { it.second == recipient })
   }
+
+  private fun grantedApproval(spender: String, granted: Boolean = true) =
+    SheetApproval(spender = spender, token = token, amount = null, unlimited = true, granted = granted)
+
+  private fun rendered(address: String) = AddressGroups.rows(address).flatten().joinToString("") { it.text }
+
+  @Test
+  fun `the whole recipient address is always drawn, for a send and for a token transfer`() {
+    val send = model(transaction(recipient, null).copy(dataHex = ""))
+    val transfer = model(tokenTransfer)
+    listOf(send, transfer).forEach { sheet ->
+      val drawn = SheetFacts.cardAddresses(sheet).single { it.role == AddressRole.Recipient }
+      assertEquals(recipient, drawn.address)
+      assertEquals(recipient, rendered(drawn.address))
+    }
+  }
+
+  @Test
+  fun `the whole spender address of every granted approval is drawn`() {
+    val other = "0x5555555555555555555555555555555555555555"
+    val sheet = model(
+      transaction(token, null),
+      simulation = SimulationView.Success(emptyList(), listOf(grantedApproval(recipient), grantedApproval(other, granted = false), grantedApproval(other))),
+    )
+    assertEquals(listOf(recipient, other), SheetFacts.cardAddresses(sheet).filter { it.role == AddressRole.Spender }.map { it.address })
+  }
+
+  @Test
+  fun `the whole operator address of a grant is drawn`() {
+    val sheet = model(null).copy(operatorGrant = operatorGrant())
+    assertEquals(listOf(operator), SheetFacts.cardAddresses(sheet).filter { it.role == AddressRole.Operator }.map { it.address })
+    assertEquals(operator, rendered(operator))
+  }
+
+  @Test
+  fun `a request with no address to show draws none`() {
+    assertTrue(SheetFacts.cardAddresses(model(null)).isEmpty())
+  }
 }

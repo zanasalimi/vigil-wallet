@@ -22,8 +22,10 @@ import app.vigil.signer.core.AnswerCheck
 import app.vigil.signer.core.CheckMark
 import app.vigil.signer.core.DappLogo
 import app.vigil.signer.core.ChoiceResult
+import app.vigil.signer.core.AddressRole
 import app.vigil.signer.core.DetailField
 import app.vigil.signer.core.GrantCard
+import app.vigil.signer.core.IntentText
 import app.vigil.signer.core.IntentAnswer
 import app.vigil.signer.core.IntentChip
 import app.vigil.signer.core.IntentOptions
@@ -443,7 +445,12 @@ internal class ConfirmationSheet(
     if (grant != null) into.addView(grantCard(grant)) else model.transaction?.let { into.addView(transactionCard(it)) }
     (model.simulation as? SimulationView.Success)?.approvals.orEmpty().filter { it.granted }.forEach { approval ->
       val amount = if (approval.unlimited) SheetFacts.unlimitedShown(approval.amount) else approval.amount?.let(SheetFacts::shown) ?: Copy.UNREADABLE_AMOUNT
-      into.addView(context.card(context.listRow(Copy.APPROVES, sub = approval.spender, value = amount, valueColor = Palette.danger, lead = context.rowMark(Glyph.Key))).spaced(top = Space.S2))
+      into.addView(
+        context.card(
+          context.listRow(Copy.APPROVES, sub = IntentText.short(approval.spender), value = amount, valueColor = Palette.danger, lead = context.rowMark(Glyph.Key)),
+          fullAddress(approval.spender),
+        ).spaced(top = Space.S2),
+      )
     }
     (model.simulation as? SimulationView.Reverted)?.reason?.let {
       into.addView(context.banner(BannerKind.Warning, Copy.SIM_REVERTED, it).spaced(top = Space.S2))
@@ -491,6 +498,7 @@ internal class ConfirmationSheet(
       valueSub = model.chainName,
       lead = context.rowMark(Glyph.Link),
     ).also { it.testId("sign-recipient") }
+    SheetFacts.cardAddresses(model).firstOrNull { it.role == AddressRole.Recipient }?.let { rows += fullAddress(it.address) }
     rows += context.listRow(
       Copy.NETWORK_FEE,
       sub = Copy.feePaidTo(model.chainName),
@@ -501,12 +509,17 @@ internal class ConfirmationSheet(
     return context.card(*rows.toTypedArray())
   }
 
+  /** Never behind a toggle: the whole address, in the kit's groups, under the row that names it. */
+  private fun fullAddress(address: String): View =
+    context.addressBlock(address, ADDRESS_SP, Gravity.START).spaced(bottom = Space.S2_5)
+
   /** The kit's operator card: who can move what, for how long, and that nothing leaves now. */
   private fun grantCard(card: GrantCard): View {
-    val rows = mutableListOf(
+    val rows = mutableListOf<View>(
       context.listRow(card.title, sub = card.collection, value = card.scope, valueSub = card.lasts, lead = context.rowMark(Glyph.Image)),
     )
     if (card.leavesNothing) rows += context.listRow(Copy.LEAVES_NOW, value = Copy.NOTHING, lead = context.rowMark(Glyph.Send))
+    SheetFacts.cardAddresses(model).firstOrNull { it.role == AddressRole.Operator }?.let { rows += fullAddress(it.address) }
     return context.card(*rows.toTypedArray()).also { it.testId("sign-grant") }
   }
 
@@ -945,6 +958,7 @@ internal class ConfirmationSheet(
     const val CHECK_ICON = 16
     const val SECTION_TITLE_SP = 16.5f
     const val FROM_SP = 14.5f
+    const val ADDRESS_SP = 14.5f
     const val DETAILS_SP = 14f
     const val KV_SP = 14f
     const val CHEVRON = 16

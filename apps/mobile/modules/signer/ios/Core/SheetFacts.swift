@@ -28,9 +28,18 @@ struct GrantCard: Equatable {
   let leavesNothing: Bool
 }
 
+enum AddressRole { case recipient, spender, operatorGrant }
+
+/// A party that can receive or move the user's assets, drawn in full on the card.
+struct CardAddress: Equatable {
+  let role: AddressRole
+  let address: String
+}
+
 /// What the sheet states, chosen in one place so the confirmation digest and the screen cannot
-/// drift apart: everything the user confirms is drawn, and the party that receives the funds has a
-/// row of its own, short on the card and whole in the details.
+/// drift apart: everything the user confirms is drawn, and the party that receives the funds is
+/// never behind a toggle. A short form in a row title is only a label: the whole address is always
+/// drawn beside it, because an address that matches at both ends is how poisoning works.
 enum SheetFacts {
   /// For a token transfer the recipient is inside the calldata; `to` is only the contract.
   static func recipient(_ model: SheetModel) -> String? {
@@ -80,7 +89,22 @@ enum SheetFacts {
     return brief.below ? Copy.lessThan(brief.text) : brief.text
   }
 
-  /// The recipient in the short form that is easy to read; the whole address is in the details.
+  /// Every address that receives funds or gains the right to move them, for the card to draw in
+  /// full: the recipient, the spender of each granted approval and the operator of a grant.
+  static func cardAddresses(_ model: SheetModel) -> [CardAddress] {
+    var out: [CardAddress] = []
+    if let to = recipient(model) { out.append(CardAddress(role: .recipient, address: to)) }
+    if case let .success(_, approvals) = model.simulation {
+      var seen = Set<String>()
+      for approval in approvals where approval.granted && seen.insert(approval.spender.lowercased()).inserted {
+        out.append(CardAddress(role: .spender, address: approval.spender))
+      }
+    }
+    if let grant = model.operatorGrant { out.append(CardAddress(role: .operatorGrant, address: grant.operatorAddress)) }
+    return out
+  }
+
+  /// The recipient in the short form for a row title; the whole address is drawn beside it.
   static func recipientShort(_ model: SheetModel) -> String? {
     recipient(model).map(IntentText.short)
   }

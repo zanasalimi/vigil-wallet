@@ -248,6 +248,48 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertEqual(SheetFacts.recipientShort(sheet), IntentText.short(recipient))
     XCTAssertTrue(SheetFacts.detailRows(sheet).contains { $0.value == recipient })
   }
+  private func grantedApproval(_ spender: String, granted: Bool = true) -> SheetApproval {
+    SheetApproval(spender: spender, token: token, amount: nil, unlimited: true, granted: granted)
+  }
+
+  private func rendered(_ address: String) -> String {
+    AddressGroups.rows(address).flatMap { $0 }.map(\.text).joined()
+  }
+
+  func testTheWholeRecipientAddressIsAlwaysDrawnForASendAndATokenTransfer() {
+    let send = model(plainSend())
+    let transfer = model(
+      TransactionView(
+        to: token, value: amount("0 ETH"), transfer: SheetTransfer(recipient: recipient, amount: amount("25 USDC")),
+        nonce: 7, gasLimit: 60_000, feeCap: amount("0.0002 ETH"), l1FeeEstimate: nil, dataHex: "a9059cbb"))
+    for sheet in [send, transfer] {
+      let drawn = SheetFacts.cardAddresses(sheet).filter { $0.role == .recipient }
+      XCTAssertEqual(drawn.map(\.address), [recipient])
+      XCTAssertEqual(rendered(recipient), recipient)
+    }
+  }
+
+  func testTheWholeSpenderAddressOfEveryGrantedApprovalIsDrawn() {
+    let sheet = model(
+      transaction(to: token),
+      simulation: .success(
+        deltas: [], approvals: [grantedApproval(recipient), grantedApproval(spender, granted: false), grantedApproval(spender)]))
+    XCTAssertEqual(SheetFacts.cardAddresses(sheet).filter { $0.role == .spender }.map(\.address), [recipient, spender])
+  }
+
+  func testTheWholeOperatorAddressOfAGrantIsDrawn() {
+    var sheet = model(nil)
+    sheet.operatorGrant = OperatorGrantView(
+      operatorAddress: spender, operatorLabel: "OpenSea", collection: token, collectionLabel: "Pudgy Penguins",
+      allItems: true, lasts: "Until you revoke it", leavesNothingNow: true)
+    XCTAssertEqual(SheetFacts.cardAddresses(sheet).filter { $0.role == .operatorGrant }.map(\.address), [spender])
+    XCTAssertEqual(rendered(spender), spender)
+  }
+
+  func testARequestWithNoAddressToShowDrawsNone() {
+    XCTAssertTrue(SheetFacts.cardAddresses(model(nil)).isEmpty)
+  }
+
 }
 
 final class OperatorGrantTests: XCTestCase {
@@ -297,11 +339,12 @@ final class OperatorGrantTests: XCTestCase {
 
 /// A plain sheet for one request, shared by the sheet and intent tests.
 private func model(
-  _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
+  _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction,
+  simulation: SimulationView = .none
 ) -> SheetModel {
   SheetModel(
     kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
-    lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
+    lines: lines, reasons: [], simulation: simulation, transaction: transaction, message: nil, verdictExpiresAt: nil)
 }
 
 final class IntentTextTests: XCTestCase {

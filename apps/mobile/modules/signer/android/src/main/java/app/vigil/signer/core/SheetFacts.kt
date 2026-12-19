@@ -20,10 +20,16 @@ data class IntentCheck(val said: String, val status: IntentStatus, val detail: S
 /** The request card of an operator grant; every word but the fixed labels is the core's. */
 data class GrantCard(val title: String, val collection: String, val scope: String, val lasts: String, val leavesNothing: Boolean)
 
+enum class AddressRole { Recipient, Spender, Operator }
+
+/** A party that can receive or move the user's assets, drawn in full on the card. */
+data class CardAddress(val role: AddressRole, val address: String)
+
 /**
  * What the sheet states, chosen in one place so the confirmation digest and the screen cannot
- * drift apart: everything the user confirms is drawn, and the party that receives the funds has a
- * row of its own, short on the card and whole in the details.
+ * drift apart: everything the user confirms is drawn, and the party that receives the funds is
+ * never behind a toggle. A short form in a row title is only a label: the whole address is always
+ * drawn beside it, because an address that matches at both ends is how poisoning works.
  */
 object SheetFacts {
   /** For a token transfer the recipient is inside the calldata; `to` is only the contract. */
@@ -70,7 +76,18 @@ object SheetFacts {
     return if (brief.below) Copy.lessThan(brief.text) else brief.text
   }
 
-  /** The recipient in the short form that is easy to read; the whole address is in the details. */
+  /**
+   * Every address that receives funds or gains the right to move them, for the card to draw in
+   * full: the recipient, the spender of each granted approval and the operator of a grant.
+   */
+  fun cardAddresses(model: SheetModel): List<CardAddress> = buildList {
+    recipient(model)?.let { add(CardAddress(AddressRole.Recipient, it)) }
+    (model.simulation as? SimulationView.Success)?.approvals.orEmpty().filter { it.granted }.distinctBy { it.spender.lowercase() }
+      .forEach { add(CardAddress(AddressRole.Spender, it.spender)) }
+    model.operatorGrant?.let { add(CardAddress(AddressRole.Operator, it.operator)) }
+  }
+
+  /** The recipient in the short form for a row title; the whole address is drawn beside it. */
   fun recipientShort(model: SheetModel): String? = recipient(model)?.let(IntentText::short)
 
   /** The chain's own unit, read from the amount the core formatted, for amounts native code writes itself. */

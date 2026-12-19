@@ -616,10 +616,11 @@ struct ConfirmationSheetView: View {
       ForEach(Array(grantedApprovals.enumerated()), id: \.offset) { _, approval in
         Card {
           ListRow(
-            title: Copy.approves, sub: approval.spender,
+            title: Copy.approves, sub: IntentText.short(approval.spender),
             value: approval.unlimited
               ? SheetFacts.unlimitedShown(approval.amount) : (approval.amount.map(SheetFacts.shown) ?? Copy.unreadable),
             valueColor: Palette.danger, lead: .key)
+          AddressBlock(address: approval.spender).padding(.bottom, Space.s2_5)
         }
       }
       if case let .reverted(reason?) = model.sheet.simulation {
@@ -661,6 +662,9 @@ struct ConfirmationSheetView: View {
         valueSub: model.sheet.chainName, lead: .link
       )
       .accessibilityIdentifier("sign-recipient")
+      ForEach(SheetFacts.cardAddresses(model.sheet).filter { $0.role == .recipient }, id: \.address) { shown in
+        AddressBlock(address: shown.address).padding(.bottom, Space.s2_5)
+      }
       ListRow(
         title: Copy.networkFee, sub: Copy.feePaidTo(model.sheet.chainName),
         value: SheetFacts.feeBrief(model.sheet) ?? transaction.feeCap.text, valueSub: Copy.feeAtMost, lead: .gas)
@@ -672,6 +676,9 @@ struct ConfirmationSheetView: View {
     Card {
       ListRow(title: grant.title, sub: grant.collection, value: grant.scope, valueSub: grant.lasts, lead: .image)
       if grant.leavesNothing { ListRow(title: Copy.leavesNow, value: Copy.nothing, lead: .send) }
+      ForEach(SheetFacts.cardAddresses(model.sheet).filter { $0.role == .operatorGrant }, id: \.address) { shown in
+        AddressBlock(address: shown.address).padding(.bottom, Space.s2_5)
+      }
     }
     .accessibilityIdentifier("sign-grant")
   }

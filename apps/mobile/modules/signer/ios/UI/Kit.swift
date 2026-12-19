@@ -253,6 +253,38 @@ struct Card<Content: View>: View {
   }
 }
 
+/// The kit's address block: the whole address in groups of four on two lines of five, the first
+/// and last group bold because look-alike addresses match there. It is read out as one element.
+struct AddressBlock: View {
+  let address: String
+  var size: CGFloat = 14.5
+  var alignment: HorizontalAlignment = .leading
+
+  var body: some View {
+    VStack(alignment: alignment, spacing: Space.s1) {
+      ForEach(Array(AddressGroups.rows(address).enumerated()), id: \.offset) { _, row in
+        Text(line(row)).font(.system(size: size, weight: .regular, design: .monospaced)).monospacedDigit()
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(address)
+    .textSelection(.enabled)
+  }
+
+  private func line(_ row: [AddressGroups.Group]) -> AttributedString {
+    var out = AttributedString()
+    for (index, group) in row.enumerated() {
+      if index > 0 { out.append(AttributedString(" ")) }
+      var part = AttributedString(group.text)
+      part.foregroundColor = group.emphasised ? Palette.textPrimary : Palette.textSecondary
+      if group.emphasised { part.font = .system(size: size, weight: .bold, design: .monospaced) }
+      out.append(part)
+    }
+    return out
+  }
+}
+
 /// A round mark for a row: an icon on surface-2.
 struct RowMark: View {
   let glyph: Glyph

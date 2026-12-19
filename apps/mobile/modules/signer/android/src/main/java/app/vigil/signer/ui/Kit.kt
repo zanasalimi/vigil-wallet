@@ -2,10 +2,15 @@ package app.vigil.signer.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -15,6 +20,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.dynamicanimation.animation.DynamicAnimation
+import app.vigil.signer.core.AddressGroups
 import kotlin.math.hypot
 
 /**
@@ -260,3 +266,31 @@ internal class LiveChip(context: Context, label: String, pattern: DotPattern) : 
     const val LIVE_DOT_SIZE = 22
   }
 }
+
+/**
+ * The kit's address block: the whole address in groups of four on two lines of five, the first
+ * and last group bold because look-alike addresses match there. It is read out as one element.
+ */
+internal fun Context.addressBlock(address: String, sizeSp: Float, gravity: Int, spoken: String = address): LinearLayout =
+  LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    AddressGroups.rows(address).forEachIndexed { index, row ->
+      val line = SpannableStringBuilder()
+      row.forEachIndexed { position, group ->
+        if (position > 0) line.append(' ')
+        val start = line.length
+        line.append(group.text)
+        val ink = if (group.emphasised) Palette.textPrimary else Palette.textSecondary
+        line.setSpan(ForegroundColorSpan(ink), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (group.emphasised) line.setSpan(StyleSpan(Typeface.BOLD), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
+      val view = text(line, sizeSp, Palette.textSecondary, gravity = gravity).tabular().apply {
+        typeface = Typeface.MONOSPACE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      }
+      addView(view.spaced(top = if (index == 0) 0 else Space.S1))
+    }
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    isFocusable = true
+    contentDescription = spoken
+  }
