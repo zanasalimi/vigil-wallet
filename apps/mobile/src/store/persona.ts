@@ -334,8 +334,16 @@ export function characterCount(text: string): number {
   return Array.from(text).length;
 }
 
+/**
+ * What a person typed or pasted, without control and format characters: a direction override or a
+ * zero-width character would let one name look like another in a list the person trusts.
+ */
 export function cleanContactText(text: string): string {
-  return text.trim().replace(/\s+/g, ' ');
+  return text
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function cleanDetails(

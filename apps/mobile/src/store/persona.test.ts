@@ -109,6 +109,31 @@ describe('persona reducers', () => {
     expect(result.ok && result.data.contacts[0]).toEqual({ name: 'Mom', address: alice });
   });
 
+  it('strips invisible and direction-changing characters from a name and a note', () => {
+    const result = addContact(emptyPersona, {
+      name: '\u202EMom\u200B \u2066Smith\u2069\uFEFF',
+      address: alice,
+      note: 'a\u200Db\u202Ac\tnote',
+    });
+    expect(result.ok && result.data.contacts[0]).toEqual({
+      name: 'Mom Smith',
+      address: alice,
+      note: 'abc note',
+    });
+  });
+
+  it('counts a name made only of invisible characters as empty', () => {
+    expect(addContact(emptyPersona, { name: '\u200B\u202E\uFEFF', address: alice })).toEqual({
+      ok: false,
+      error: { kind: 'name-empty' },
+    });
+  });
+
+  it('measures the limit after the invisible characters are gone', () => {
+    const padded = 'x'.repeat(maxContactName) + '\u200B'.repeat(10);
+    expect(addContact(emptyPersona, { name: padded, address: alice }).ok).toBe(true);
+  });
+
   it('refuses an empty name, one over the limit and a note over the limit', () => {
     expect(addContact(emptyPersona, { name: '  ', address: alice })).toEqual({
       ok: false,
