@@ -931,15 +931,45 @@
     "kotlin": "STATUS_INTENT_ASK",
     "swift": "statusIntentAsk"
   },
-  "sheet.intent_repick": {
-    "text": "Pick again if you chose the wrong one.",
-    "kotlin": "INTENT_REPICK",
-    "swift": "intentRepick"
+  "sheet.intent_said": {
+    "text": "You said: {label:String}",
+    "kotlin": "intentSaid",
+    "swift": "intentSaid"
   },
-  "sheet.intent_acknowledged": {
-    "text": "You answered \u201C{said:String}\u201D. That is noted here; it is not a check.",
-    "kotlin": "intentAcknowledged",
-    "swift": "intentAcknowledged"
+  "sheet.intent_wrong": {
+    "text": "That isn\u2019t what this request does. {does:String} Pick again, or reject it.",
+    "kotlin": "intentWrong",
+    "swift": "intentWrong"
+  },
+  "sheet.intent_unsure_note": {
+    "text": "If you didn\u2019t start this, reject it. {does:String}",
+    "kotlin": "intentUnsureNote",
+    "swift": "intentUnsureNote"
+  },
+  "sheet.status_intent_checked": {
+    "text": "Checked. Hold to sign.",
+    "kotlin": "STATUS_INTENT_CHECKED",
+    "swift": "statusIntentChecked"
+  },
+  "sheet.status_intent_again": {
+    "text": "Answer again to continue",
+    "kotlin": "STATUS_INTENT_AGAIN",
+    "swift": "statusIntentAgain"
+  },
+  "sheet.status_intent_unsure": {
+    "text": "Only sign if you started this",
+    "kotlin": "STATUS_INTENT_UNSURE",
+    "swift": "statusIntentUnsure"
+  },
+  "sheet.check_does": {
+    "text": "What it does",
+    "kotlin": "CHECK_DOES",
+    "swift": "checkDoes"
+  },
+  "sheet.check_does_unsure": {
+    "text": "You weren\u2019t sure what it does",
+    "kotlin": "CHECK_DOES_UNSURE",
+    "swift": "checkDoesUnsure"
   },
   "sheet.show_less": {
     "text": "Show fewer checks",

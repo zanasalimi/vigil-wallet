@@ -134,6 +134,25 @@ class SheetChecksTest {
   }
 
   @Test
+  fun `an asked question puts What it does in the middle and never the user's own words as a pass`() {
+    val does = IntentAnswer.doesCheck(approvalOptions, AnswerCheck.Passed)
+    val sheet = model(intent = "Let Uniswap use 100 USDC", intentResult = IntentComparison.Acknowledged)
+    val rows = SheetChecks.checks(sheet, OutcomeKind.Safe, overlay = false, deviceWarning = false, does = does)
+    assertEquals(listOf(Copy.CHECK_SIMULATED, Copy.CHECK_DOES, Copy.CHECK_FINDINGS), rows.map { it.title })
+    assertEquals("Up to 100 USDC", rows[1].value)
+  }
+
+  @Test
+  fun `not sure turns the middle row amber instead of adding the older unsure row`() {
+    val does = IntentAnswer.doesCheck(approvalOptions, AnswerCheck.Unsure)
+    val sheet = model(intent = "you weren't sure", intentResult = IntentComparison.Unsure)
+    val rows = SheetChecks.checks(sheet, OutcomeKind.Caution, overlay = false, deviceWarning = false, does = does)
+    assertEquals(3, rows.size)
+    assertEquals(CheckMark.Warn, rows[1].mark)
+    assertEquals(Copy.CHECK_DOES_UNSURE, rows[1].value)
+  }
+
+  @Test
   fun `the close control follows the outcome a pick leads to`() {
     assertEquals(Copy.REJECT, SheetChecks.closeLabel(OutcomeKind.Safe))
     assertEquals(Copy.REJECT, SheetChecks.closeLabel(OutcomeKind.Caution))

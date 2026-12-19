@@ -1881,9 +1881,9 @@ final class SignerController: SecretHost, PhraseHost {
     var reverted = false
     if case .reverted = prepared.sheet.simulation { reverted = true }
     // Without the question the sheet cannot be cleared, so a failure here is a failure to sign.
-    var chips: [IntentChip]?
+    var asked: IntentOptions?
     if prepared.outcome != .blocked {
-      do { chips = try open.intentOptions(input, from: prepared.sheet.from) } catch { return ["status": "error"] }
+      do { asked = try open.intentOptions(input, from: prepared.sheet.from) } catch { return ["status": "error"] }
     }
     let firstFrom = prepared.sheet.from
     let attempt = input
@@ -1894,7 +1894,7 @@ final class SignerController: SecretHost, PhraseHost {
     let signed = await presenter.run(cancelValue: false) { finish in
       ConfirmationSheetView(
         model: ConfirmationSheetModel(
-          prepared: prepared, reverted: reverted, chips: chips,
+          prepared: prepared, reverted: reverted, options: asked,
           compare: { chip in
             guard let result = try? open.compareChoice(attempt, from: firstFrom, chipId: chip.id) else { return nil }
             if !result.blocked {

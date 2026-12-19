@@ -35,19 +35,34 @@ struct FlowLayout: Layout {
   }
 }
 
-/// The kit's chip: a 38 high pill on the raised surface, white with dark text once chosen.
+enum ChipLook { case rest, selected, refused }
+
+/// The kit's chip: a 38 high pill on the raised surface, white with dark text once chosen, and
+/// grey and struck through once the core has refused it as a decoy.
 struct IntentChipStyle: ButtonStyle {
   static let visualHeight: CGFloat = 38
-  let selected: Bool
+  let look: ChipLook
   @Environment(\.isEnabled) private var isEnabled
+
+  private var textColor: Color {
+    switch look {
+    case .rest: return Palette.textSecondary
+    case .selected: return Palette.onPrimary
+    case .refused: return Palette.textDisabled
+    }
+  }
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .font(KitType.textBold.font)
-      .foregroundColor(selected ? Palette.onPrimary : Palette.textSecondary)
+      .foregroundColor(textColor)
+      .strikethrough(look == .refused)
+      .multilineTextAlignment(.leading)
       .padding(.horizontal, Space.s3_5)
-      .frame(height: Self.visualHeight)
-      .background(Capsule().fill(selected ? Palette.actionPrimary : Palette.surface1))
+      // A long label wraps inside the pill, which then grows past the kit's 38.
+      .padding(.vertical, Space.s1_5)
+      .frame(minHeight: Self.visualHeight)
+      .background(Capsule().fill(look == .selected ? Palette.actionPrimary : Palette.surface1))
       .scaleEffect(configuration.isPressed ? Press.scaleMax : 1)
       .motion(configuration.isPressed ? Motion.snappy : Motion.bouncy, value: configuration.isPressed)
       .frame(minHeight: Size.touchMin)

@@ -278,7 +278,7 @@ interface CoreSession : AutoCloseable, FilterSession, WalletSession {
    * The answers to offer for the request [from] this address signs, already shuffled by the core, or null when this kind of
    * request has none and is prepared with no intent. Throws [SignFailure].
    */
-  fun intentOptions(input: SignInput, from: String): List<IntentChip>?
+  fun intentOptions(input: SignInput, from: String): IntentOptions?
 
   /**
    * The same policy as [prepare], with the pick folded in. The result carries the intent the core stands

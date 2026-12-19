@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The icons the native views draw, with the same outlines the app's own icon set uses.
 enum Glyph {
-  case eye, eyeOff, chevronDown, checkCircle, close, alert, blocked, info, link, gas, key, clipboard
+  case eye, eyeOff, chevronDown, check, checkCircle, close, alert, blocked, info, link, gas, key, clipboard
 
   /// SVG path data on a 24-unit grid.
   var outlines: [String] {
@@ -22,6 +22,8 @@ enum Glyph {
       return [
         "M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9",
       ]
+    case .check:
+      return ["M5 14L8.5 17.5L19 6.5"]
     case .checkCircle:
       return [
         "M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z",

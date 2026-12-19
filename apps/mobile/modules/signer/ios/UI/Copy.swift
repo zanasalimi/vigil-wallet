@@ -315,10 +315,20 @@ enum Copy {
   static let intentUnavailable = "Couldn't compare"
   static let intentAsk = "What were you trying to do?"
   static let statusIntentAsk = "I'll check it once you answer"
-  static let intentRepick = "Pick again if you chose the wrong one."
-  static func intentAcknowledged(_ said: String) -> String {
-    "You answered “\(said)”. That is noted here; it is not a check."
+  static func intentSaid(_ label: String) -> String {
+    "You said: \(label)"
   }
+  static func intentWrong(_ does: String) -> String {
+    "That isn’t what this request does. \(does) Pick again, or reject it."
+  }
+  static func intentUnsureNote(_ does: String) -> String {
+    "If you didn’t start this, reject it. \(does)"
+  }
+  static let statusIntentChecked = "Checked. Hold to sign."
+  static let statusIntentAgain = "Answer again to continue"
+  static let statusIntentUnsure = "Only sign if you started this"
+  static let checkDoes = "What it does"
+  static let checkDoesUnsure = "You weren’t sure what it does"
   static let showLess = "Show fewer checks"
   static let checkPassed = "Passed"
   static let checkWarning = "Needs a look"

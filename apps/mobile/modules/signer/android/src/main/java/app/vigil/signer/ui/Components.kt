@@ -44,8 +44,10 @@ internal class CheckRowView(context: Context, private val title: String) : Linea
     minimumHeight = context.dp(CHECK_ROW_HEIGHT)
     setPadding(0, context.dp(Space.S2), 0, context.dp(Space.S2))
     addView(dots, LayoutParams(context.dp(CHECK_DOT_SIZE), context.dp(CHECK_DOT_SIZE)))
-    addView(label.spaced(start = Space.S3), LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    addView(answer.spaced(start = Space.S2), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    // The label keeps one line; a long answer wraps under its right side.
+    label.maxLines = 1
+    addView(label.spaced(start = Space.S3), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    addView(answer.spaced(start = Space.S2), LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     answer.alpha = 0f
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     isFocusable = true

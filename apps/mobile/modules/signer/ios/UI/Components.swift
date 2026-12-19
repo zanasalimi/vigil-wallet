@@ -58,10 +58,11 @@ struct CheckRow: View {
     HStack(spacing: Space.s3) {
       DotsView(count: Self.dots, color: status.tint, pattern: status.pattern)
         .frame(width: Self.dotSize, height: Self.dotSize)
+      // The label keeps one line; a long answer wraps under its right side.
       Text(title).kit(KitType.checkTitle).foregroundColor(resolved ? Palette.textPrimary : Palette.textTertiary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
       Text(value ?? "").kit(KitType.rowSub).monospacedDigit().foregroundColor(answerTint)
-        .multilineTextAlignment(.trailing)
+        .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing)
         .offset(x: resolved ? 0 : -Self.answerTravel)
         .opacity(resolved ? 1 : 0)
     }

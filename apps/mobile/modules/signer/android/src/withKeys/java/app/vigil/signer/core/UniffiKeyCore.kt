@@ -90,6 +90,7 @@ import uniffi.vigil_core_ffi.SafeTx as FfiSafeTx
 import uniffi.vigil_core_ffi.VaultConfig as FfiVaultConfig
 import uniffi.vigil_core_ffi.VaultParams as FfiVaultParams
 import uniffi.vigil_core_ffi.Amount as FfiAmount
+import uniffi.vigil_core_ffi.ChipKind as FfiChipKind
 import uniffi.vigil_core_ffi.Intent as FfiIntent
 import uniffi.vigil_core_ffi.IntentResult as FfiIntentResult
 import uniffi.vigil_core_ffi.TypedDataKind
@@ -431,11 +432,27 @@ class UniffiKeyCore : KeyCore {
         }
       }
 
-    override fun intentOptions(input: SignInput, from: String): List<IntentChip>? =
+    override fun intentOptions(input: SignInput, from: String): IntentOptions? =
       guardSign {
         val request = input.request(::minted)
         try {
-          uniffi.vigil_core_ffi.intentOptions(request, from)?.chips?.map { IntentChip(it.id, it.label) }
+          uniffi.vigil_core_ffi.intentOptions(request, from)?.let { options ->
+            IntentOptions(
+              chips = options.chips.map {
+                IntentChip(
+                  it.id,
+                  it.label,
+                  when (it.kind) {
+                    FfiChipKind.DERIVED -> ChipKind.Derived
+                    FfiChipKind.DECOY -> ChipKind.Decoy
+                    FfiChipKind.NOT_SURE -> ChipKind.NotSure
+                  },
+                )
+              },
+              does = options.does,
+              row = options.row,
+            )
+          }
         } finally {
           request.finish(input)
         }
@@ -639,6 +656,7 @@ private class Built(val request: FfiGuardianRequest) : GuardianRequest {
 private fun nowSeconds(): ULong = System.currentTimeMillis().div(MILLIS_PER_SECOND).toULong()
 
 private const val GUARDIAN_KEYS = 64
+private const val INTENT_UNSURE = "intent_unsure"
 
 private inline fun <T> guardBackup(block: () -> T): T =
   try {
@@ -1006,7 +1024,8 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
     )
   }
   val covered = lines.mapNotNull { it.code }.toSet()
-  val reasons = codes.filter { it !in covered }.map {
+  // "Not sure" is the user's own answer, which the sheet already says in its amber line and its row.
+  val reasons = codes.filter { it !in covered && it != INTENT_UNSURE }.map {
     if (outcome == OutcomeKind.Guarded) Copy.guardedReason(it) else Copy.reason(it) ?: if (outcome == OutcomeKind.Blocked) Copy.GENERIC_BLOCKED else Copy.GENERIC_CAUTION
   }
   val simulation = summary.simulation?.let { simulation ->

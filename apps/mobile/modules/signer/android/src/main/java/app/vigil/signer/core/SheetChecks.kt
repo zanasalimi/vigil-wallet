@@ -22,10 +22,11 @@ object SheetChecks {
       else -> Copy.TITLE_SIGNATURE
     }
 
-  fun checks(model: SheetModel, outcome: OutcomeKind, overlay: Boolean, deviceWarning: Boolean): List<SheetCheck> =
+  /** [does] is the middle row of an asked question; it stands in for the older intent row, never beside it. */
+  fun checks(model: SheetModel, outcome: OutcomeKind, overlay: Boolean, deviceWarning: Boolean, does: SheetCheck? = null): List<SheetCheck> =
     buildList {
       simulation(model)?.let(::add)
-      SheetFacts.intentCheck(model)?.let { intent(it)?.let(::add) }
+      if (does != null) add(does) else SheetFacts.intentCheck(model)?.let { intent(it)?.let(::add) }
       add(findings(model, outcome, overlay, deviceWarning))
     }
 

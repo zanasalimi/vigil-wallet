@@ -2,6 +2,8 @@ package app.vigil.signer.ui
 
 import android.app.Activity
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -16,14 +18,16 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.dynamicanimation.animation.DynamicAnimation
 import app.vigil.signer.R
+import app.vigil.signer.core.AnswerCheck
 import app.vigil.signer.core.CheckMark
 import app.vigil.signer.core.DappLogo
 import app.vigil.signer.core.ChoiceResult
 import app.vigil.signer.core.DetailField
+import app.vigil.signer.core.IntentAnswer
 import app.vigil.signer.core.IntentChip
-import app.vigil.signer.core.IntentComparison
-import app.vigil.signer.core.IntentStatus
+import app.vigil.signer.core.IntentOptions
 import app.vigil.signer.core.LineSeverity
+import app.vigil.signer.core.NoteTone
 import app.vigil.signer.core.SheetAmount
 import app.vigil.signer.core.SheetChecks
 import app.vigil.signer.core.SheetFacts
@@ -62,25 +66,29 @@ internal sealed interface SheetEvent {
  */
 internal class ConfirmationSheet(
   private val host: Activity,
-  firstModel: SheetModel,
-  firstOutcome: OutcomeKind,
-  /** The core's answers to offer, or null when this request has no question to ask. */
-  private val chips: List<IntentChip>? = null,
+  private val firstModel: SheetModel,
+  private val firstOutcome: OutcomeKind,
+  /** The core's question and what the request does, or null when this request has no question to ask. */
+  private val options: IntentOptions? = null,
 ) : SecureDialog(host, onBack = { }) {
   val events = Channel<SheetEvent>(Channel.UNLIMITED)
 
   private var model = firstModel
   private var outcome = firstOutcome
+  // What the last pick meant; null until one has been compared.
+  private var answer: IntentAnswer? = null
   // Declared before the header is built, so building it can set it.
   private var closeButton: View? = null
   private var reverted = model.simulation is SimulationView.Reverted
-  private val asking = chips != null && outcome != OutcomeKind.Blocked
+  private val asking = options != null && outcome != OutcomeKind.Blocked
+  // True from the start until a pick is accepted; a refused decoy brings it back.
+  private var pickOpen = asking
   private val reduced = context.reducedMotion()
   private var controller = SheetController(
     outcome,
     reverted,
     twoStepInsteadOfHold = context.holdUnavailable(),
-    checksPending = !reduced,
+    checksPending = !reduced && !asking,
     intentPending = asking,
   )
   private var stopWatching: () -> Unit = { }
@@ -91,10 +99,20 @@ internal class ConfirmationSheet(
   private val header: View = headerRow()
   private val eyes = GuardianView(context, EYES_WIDTH, EYES_HEIGHT)
   private val status = context.text(if (asking) Copy.STATUS_INTENT_ASK else Copy.STATUS_CHECKING, STATUS_SP, Palette.textSecondary, weight = WEIGHT_MEDIUM)
-  private var checks = SheetChecks.checks(model, outcome, overlay = false, deviceWarning = IntegrityCache.warns)
+  private var checks = currentChecks()
   private var checkRows = checks.map { CheckRowView(context, it.title) }
   private val checksList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-  private val answerNote = context.text("", 14f, Palette.textSecondary).paragraph()
+  private val noteGlyph = GlyphView(context, Glyph.Check, Palette.textSecondary, NOTE_ICON)
+  private val noteText = context.text("", NOTE_SP, Palette.textSecondary).apply { setLineSpacing(0f, NOTE_LINE_HEIGHT) }
+  private val noteRow = LinearLayout(context).apply {
+    orientation = LinearLayout.HORIZONTAL
+    visibility = View.GONE
+    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    // The icon sits on the first line's centre, as the kit's does.
+    addView(noteGlyph, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(Space.S0_5) })
+    addView(noteText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(Space.S2) })
+  }
+  private val scroll = EndAwareScroll(context, ::scrollState)
   private val chipViews = mutableMapOf<String, TextView>()
   private val landings = mutableListOf<Runnable>()
   private var warningsExpanded = false
@@ -134,7 +152,7 @@ internal class ConfirmationSheet(
       controller.assistiveTechChanged(context.holdUnavailable())
       if (before != controller.step) renderControl()
     }
-    if (controller.checksPending) scheduleChecks() else landAllChecks()
+    if (pickOpen) eyes.setMood(GuardianMood.Idle) else if (controller.checksPending) scheduleChecks() else landAllChecks()
   }
 
   override fun onStop() {
@@ -191,23 +209,29 @@ internal class ConfirmationSheet(
 
   private fun checksLanded() {
     landings.clear()
-    if (asking && controller.step == SheetStep.Intent) {
-      eyes.setMood(GuardianMood.Scan)
-      controller.checksShown()
-      renderControl()
-      return
-    }
-    status.text = SheetChecks.status(outcome)
+    status.text = answer?.status(SheetChecks.status(outcome)) ?: SheetChecks.status(outcome)
     eyes.setMood(
-      when (outcome) {
-        OutcomeKind.Safe -> GuardianMood.Happy
-        OutcomeKind.Caution, OutcomeKind.Guarded -> GuardianMood.Warn
-        OutcomeKind.Blocked -> GuardianMood.Alarm
+      when {
+        outcome == OutcomeKind.Blocked -> GuardianMood.Alarm
+        danger || outcome == OutcomeKind.Guarded -> GuardianMood.Warn
+        else -> GuardianMood.Happy
       },
     )
     controller.checksShown()
     renderControl()
+    // The control that just arrived is the next thing to do, so it must not sit below the fold.
+    if (controller.step is SheetStep.Control) controlSlot.post { bringIntoView(controlSlot, below = BOTTOM_PADDING) }
   }
+
+  /** The checks as the sheet shows them now. The middle row is the core's "What it does" whenever a question is asked. */
+  private fun currentChecks() =
+    SheetChecks.checks(
+      model,
+      outcome,
+      overlay = false,
+      deviceWarning = IntegrityCache.warns,
+      does = options?.takeIf { asking }?.let { IntentAnswer.doesCheck(it, answer?.row ?: AnswerCheck.Open) },
+    )
 
   override fun onObscuredTouch() {
     if (controller.overlayDetected) return
@@ -271,8 +295,8 @@ internal class ConfirmationSheet(
       addView(context.text(SheetChecks.title(model), PAGE_TITLE_SP, tracking = PAGE_TITLE_TRACKING).asHeading().spaced(top = Space.S3, bottom = Space.S3_5))
       addView(warningSlot)
       addBody(this)
-      if (chips != null && asking) addView(chipsSection().spaced(top = Space.S5))
-      addView(answerNote.apply { visibility = View.GONE }.spaced(top = Space.S2, start = Space.S1))
+      if (options != null && asking) addView(chipsSection(options).spaced(top = Space.S5))
+      addView(noteRow.spaced(top = Space.S3))
       addView(statusRow().spaced(top = Space.S5, bottom = Space.S2))
       checkRows.forEach(checksList::addView)
       addView(checksList)
@@ -286,7 +310,7 @@ internal class ConfirmationSheet(
       addView(header)
       if (model.from.isNotEmpty()) addView(kv(Copy.FROM, SheetFacts.fromRow(model)).apply { setPadding(context.dp(Space.GUTTER), paddingTop, context.dp(Space.GUTTER), paddingBottom) })
       addView(
-        EndAwareScroll(context, ::scrollState).apply { addView(body) },
+        scroll.apply { addView(body) },
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
       )
       testId("sign-sheet")
@@ -569,14 +593,14 @@ internal class ConfirmationSheet(
     }
 
   /** The kit's question, with the core's answers as chips in the order the core gave them. */
-  private fun chipsSection(): View =
+  private fun chipsSection(question: IntentOptions): View =
     LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       addView(context.text(Copy.INTENT_ASK, SECTION_TITLE_SP, bold = true).asHeading().spaced(bottom = Space.S2))
       // The chip is drawn 38 high inside a full touch target, so the row gap is trimmed to keep the kit's 8 between chips.
       val inset = (Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2
       val flow = FlowLayout(context, context.dp(Space.S2), context.dp(Space.S2 - 2 * inset))
-      chips.orEmpty().forEach { chip ->
+      question.chips.forEach { chip ->
         val view = chipView(chip)
         chipViews[chip.id] = view
         flow.addView(view)
@@ -587,22 +611,34 @@ internal class ConfirmationSheet(
   private fun chipView(chip: IntentChip): TextView =
     context.text(chip.label, CHIP_TEXT_SP, Palette.textSecondary, bold = true, gravity = Gravity.CENTER).apply {
       minHeight = context.dp(Sizes.TOUCH_MIN)
-      setPadding(context.dp(Space.S3_5), 0, context.dp(Space.S3_5), 0)
+      // A long label wraps inside the pill, which then grows past the kit's 38.
+      val rest = context.dp((Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2 + Space.S1_5)
+      setPadding(context.dp(Space.S3_5), rest, context.dp(Space.S3_5), rest)
+      gravity = Gravity.CENTER_VERTICAL or Gravity.START
       isClickable = true
       isFocusable = true
       asButton()
       pressable()
       setOnClickListener { events.trySend(SheetEvent.Pick(chip.id)) }
       testId("intent-chip-${chip.id}")
-      styleChip(this, selected = false)
+      styleChip(this, ChipLook.Rest)
     }
 
-  /** The kit's resting chip is the raised surface; the chosen one is white with dark text. */
-  private fun styleChip(view: TextView, selected: Boolean) {
+  private enum class ChipLook { Rest, Selected, Refused }
+
+  /** The kit's resting chip is the raised surface; the chosen one is white with dark text; a refused decoy is grey and struck through. */
+  private fun styleChip(view: TextView, look: ChipLook) {
     val inset = context.dp((Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2)
-    view.setTextColor(if (selected) Palette.onPrimary else Palette.textSecondary)
+    view.setTextColor(
+      when (look) {
+        ChipLook.Rest -> Palette.textSecondary
+        ChipLook.Selected -> Palette.onPrimary
+        ChipLook.Refused -> Palette.textDisabled
+      },
+    )
+    view.paintFlags = if (look == ChipLook.Refused) view.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else view.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
     view.background = InsetDrawable(
-      context.roundedBackground(if (selected) Palette.actionPrimary else Palette.surface1, Radius.FULL),
+      context.roundedBackground(if (look == ChipLook.Selected) Palette.actionPrimary else Palette.surface1, Radius.FULL),
       0,
       inset,
       0,
@@ -615,8 +651,9 @@ internal class ConfirmationSheet(
     chipViews.forEach { (id, view) ->
       view.isEnabled = false
       view.alpha = if (id == chipId) 1f else DIMMED
-      styleChip(view, selected = id == chipId)
+      styleChip(view, if (id == chipId) ChipLook.Selected else ChipLook.Rest)
     }
+    noteRow.visibility = View.GONE
     status.text = Copy.STATUS_CHECKING
   }
 
@@ -625,7 +662,7 @@ internal class ConfirmationSheet(
     chipViews.forEach { (_, view) ->
       view.isEnabled = true
       view.alpha = 1f
-      styleChip(view, selected = false)
+      styleChip(view, ChipLook.Rest)
     }
     status.text = Copy.STATUS_INTENT_ASK
     failure.text = Copy.SIGN_FAILED
@@ -633,39 +670,35 @@ internal class ConfirmationSheet(
   }
 
   /**
-   * The core's verdict on a pick, drawn in the same sheet. A blocked pick keeps the chips open
-   * for another answer; any other pick locks them and brings the control the core's outcome
-   * calls for, red when the core asked for a hold.
+   * The core's verdict on a pick, drawn in the same sheet. A decoy is struck and the question stays
+   * open with nothing to sign. Any other pick locks the chips and runs the checks again, and the
+   * control the core's outcome calls for arrives once the last one has landed, red when the core
+   * asked for a hold or the user was not sure.
    */
   fun answered(chip: IntentChip, result: ChoiceResult) {
+    val question = options ?: return
     failure.visibility = View.GONE
+    val verdict = IntentAnswer.of(question, chip, result)
+    answer = verdict
+    showNote(verdict)
+    if (verdict is IntentAnswer.Wrong) {
+      askAgain(chip, verdict)
+      return
+    }
+    pickOpen = false
     val prepared = result.prepared
-    val said = chip.label
-    model = prepared.sheet.copy(intent = prepared.sheet.intent ?: said, intentResult = result.status)
+    model = prepared.sheet.copy(intentResult = result.status)
     outcome = prepared.outcome
     reverted = model.simulation is SimulationView.Reverted
-    holdRequired = result.holdRequired
+    // Not being sure never gets an easier control than the red hold.
+    holdRequired = result.holdRequired || verdict is IntentAnswer.Unsure
     val before = controller
-    controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable(), checksPending = false)
+    controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable(), checksPending = !reduced)
     if (before.overlayDetected) controller.overlayObscured()
-    checks = SheetChecks.checks(model, outcome, overlay = false, deviceWarning = IntegrityCache.warns)
-    checkRows = checks.map { CheckRowView(context, it.title) }
-    checksList.removeAllViews()
-    checkRows.forEachIndexed { index, row ->
-      checksList.addView(row)
-      row.resolve(checks[index].mark.status(), checks[index].value)
-    }
-    worst()?.let { controlSlot.haptic(it) }
-    val acknowledged = result.status == IntentComparison.Acknowledged
-    answerNote.text = if (acknowledged) Copy.intentAcknowledged(said) else ""
-    answerNote.visibility = if (acknowledged) View.VISIBLE else View.GONE
-    status.text = SheetChecks.status(outcome)
-    eyes.setMood(if (outcome == OutcomeKind.Blocked) GuardianMood.Alarm else if (danger) GuardianMood.Warn else GuardianMood.Happy)
-    val repick = result.blocked
     chipViews.forEach { (id, view) ->
-      view.isEnabled = repick
-      view.alpha = if (repick || id == chip.id) 1f else DIMMED
-      styleChip(view, selected = !repick && id == chip.id)
+      view.isEnabled = result.blocked
+      view.alpha = if (result.blocked || id == chip.id) 1f else DIMMED
+      styleChip(view, if (!result.blocked && id == chip.id) ChipLook.Selected else ChipLook.Rest)
     }
     closeButton?.apply {
       contentDescription = SheetChecks.closeLabel(outcome)
@@ -673,7 +706,79 @@ internal class ConfirmationSheet(
     }
     renderWarnings()
     renderControl()
-    status.announceForAccessibility(status.text)
+    restartChecks()
+    status.announceForAccessibility(verdict.note?.text ?: status.text)
+  }
+
+  /** A refused decoy: the sheet goes back to the question it first asked, with the chip struck and nothing to sign. */
+  private fun askAgain(chip: IntentChip, verdict: IntentAnswer.Wrong) {
+    pickOpen = true
+    model = firstModel
+    outcome = firstOutcome
+    reverted = model.simulation is SimulationView.Reverted
+    holdRequired = false
+    controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable(), checksPending = false, intentPending = true)
+    chipViews.forEach { (id, view) ->
+      view.isEnabled = true
+      view.alpha = 1f
+      styleChip(view, if (id == chip.id) ChipLook.Refused else ChipLook.Rest)
+    }
+    closeButton?.apply {
+      contentDescription = SheetChecks.closeLabel(outcome)
+      testId(SheetChecks.closeTestId(outcome))
+    }
+    checks = currentChecks()
+    resetRows()
+    status.text = verdict.status(fallback = Copy.STATUS_INTENT_ASK)
+    eyes.setMood(GuardianMood.Warn)
+    renderWarnings()
+    renderControl()
+    controlSlot.haptic(Haptic.Error)
+    noteRow.announceForAccessibility(verdict.note?.text.orEmpty())
+    // The red line is what the user must read next, with room left under it for the question to be seen again.
+    noteRow.post { bringIntoView(noteRow, below = NOTE_ROOM) }
+  }
+
+  private fun showNote(verdict: IntentAnswer) {
+    val line = verdict.note
+    if (line == null) {
+      noteRow.visibility = View.GONE
+      return
+    }
+    val color = when (line.tone) {
+      NoteTone.Neutral -> Palette.textSecondary
+      NoteTone.Danger -> Palette.danger
+      NoteTone.Warning -> Palette.warning
+    }
+    noteGlyph.glyph = if (line.tone == NoteTone.Neutral) Glyph.Check else Glyph.Alert
+    noteGlyph.tint = color
+    noteText.setTextColor(color)
+    noteText.text = line.text
+    noteRow.visibility = View.VISIBLE
+  }
+
+  /** Fresh rows for the current checks, each still scanning. */
+  private fun resetRows() {
+    landings.forEach(controlSlot::removeCallbacks)
+    landings.clear()
+    checkRows = checks.map { CheckRowView(context, it.title) }
+    checksList.removeAllViews()
+    checkRows.forEach(checksList::addView)
+  }
+
+  /** The kit runs the checks again after every accepted pick, so the new verdict is seen landing. */
+  private fun restartChecks() {
+    checks = currentChecks()
+    resetRows()
+    if (controller.checksPending) scheduleChecks() else landAllChecks()
+  }
+
+  /** Scrolls so that the bottom of [target] and [below] dp under it are on screen; never scrolls up. */
+  private fun bringIntoView(target: View, below: Int) {
+    val body = scroll.getChildAt(0) as? ViewGroup ?: return
+    val rect = Rect(0, 0, target.width, target.height + context.dp(below))
+    body.offsetDescendantRectToMyCoords(target, rect)
+    scroll.requestChildRectangleOnScreen(body, rect, reduced)
   }
 
   private fun renderControl() {
@@ -698,7 +803,7 @@ internal class ConfirmationSheet(
       if (step is SheetStep.Control) put(holdButton().apply { isEnabled = false })
       return
     }
-    if (controller.reviewPending) {
+    if (controller.reviewPending && step != SheetStep.Intent) {
       put(
         context.pillButton(Copy.SCROLL_TO_REVIEW, ButtonKind.Secondary, glyph = Glyph.Info) { }.apply {
           // Unavailable is a state the system announces, so the text stays readable at full strength.
@@ -708,7 +813,8 @@ internal class ConfirmationSheet(
       return
     }
     val view: View? = when (step) {
-      SheetStep.Intent -> holdButton().apply { isEnabled = false }
+      // Nothing is offered until a pick is accepted, but the room is kept so the sheet does not jump when it arrives.
+      SheetStep.Intent -> View(context).apply { minimumHeight = context.dp(Sizes.BUTTON_LG) }
       SheetStep.Blocked -> context.banner(BannerKind.Danger, Copy.SIGNING_BLOCKED, blockedReason())
       SheetStep.RevertGate -> context.pillButton(Copy.SIGN_ANYWAY, ButtonKind.DangerSoft) {
         controller.signAnyway()
@@ -821,5 +927,9 @@ internal class ConfirmationSheet(
     const val DIMMED = 0.45f
     const val CHIP_VISUAL_HEIGHT = 38
     const val CHIP_TEXT_SP = 14f
+    const val NOTE_SP = 14f
+    const val NOTE_LINE_HEIGHT = 1.45f
+    const val NOTE_ICON = 16
+    const val NOTE_ROOM = 64
   }
 }

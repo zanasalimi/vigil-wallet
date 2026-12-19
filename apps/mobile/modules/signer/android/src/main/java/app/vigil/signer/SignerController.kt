@@ -2179,7 +2179,7 @@ class SignerController(
       // Without the question the sheet cannot be cleared, so a failure here is a failure to sign.
       return SignOutcome.Failed
     }
-    val gate = asked?.let { IntentGate(it) }
+    val gate = asked?.let { IntentGate(it.chips) }
     val firstSheet = prepared.sheet
     val sheet = onMain { ConfirmationSheet(requireActivity(), prepared.sheet, prepared.outcome, asked).also { it.show() } }
     val unregister = register { sheet.events.trySend(SheetEvent.Reject) }
@@ -2188,7 +2188,7 @@ class SignerController(
         when (val event = sheet.events.receive()) {
           SheetEvent.Reject -> return SignOutcome.Rejected
           is SheetEvent.Pick -> {
-            val chip = asked?.firstOrNull { it.id == event.chipId }
+            val chip = asked?.chips?.firstOrNull { it.id == event.chipId }
             if (gate == null || chip == null || !gate.pick(event.chipId)) continue
             onMain { sheet.comparing(chip.id) }
             val result = try {

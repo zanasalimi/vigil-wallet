@@ -1,5 +1,6 @@
 package app.vigil.signer.logic
 
+import app.vigil.signer.core.ChipKind
 import app.vigil.signer.core.ChoiceResult
 import app.vigil.signer.core.IntentChip
 
@@ -40,7 +41,9 @@ class IntentGate(private val chips: List<IntentChip>) {
 
   fun compared(result: ChoiceResult) {
     val comparing = state as? IntentState.Comparing ?: return
-    state = if (result.blocked) IntentState.Repick(comparing.chipId, result) else IntentState.Cleared(comparing.chipId, result)
+    // A decoy is never cleared, whatever the core returned for it.
+    val decoy = chips.firstOrNull { it.id == comparing.chipId }?.kind == ChipKind.Decoy
+    state = if (result.blocked || decoy) IntentState.Repick(comparing.chipId, result) else IntentState.Cleared(comparing.chipId, result)
   }
 
   /** The core could not compare: the user is asked again and nothing is cleared. */

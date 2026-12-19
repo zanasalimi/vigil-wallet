@@ -3,11 +3,7 @@ import XCTest
 @testable import VigilSigner
 
 final class IntentGateTests: XCTestCase {
-  private let chips = [
-    IntentChip(id: "a", label: "Let Uniswap use 100 USDC"),
-    IntentChip(id: "b", label: "Claim an airdrop"),
-    IntentChip(id: "not_sure", label: "Not sure"),
-  ]
+  private let chips = IntentFixtures.options.chips
 
   func testNothingIsSignableBeforeAPick() {
     let gate = IntentGate(chips: chips)
@@ -17,7 +13,7 @@ final class IntentGateTests: XCTestCase {
 
   func testAPickAloneClearsNothingUntilTheCoreHasComparedIt() {
     let gate = IntentGate(chips: chips)
-    XCTAssertTrue(gate.pick("a"))
+    XCTAssertTrue(gate.pick("derived"))
     XCTAssertFalse(gate.signable)
   }
 
@@ -29,29 +25,39 @@ final class IntentGateTests: XCTestCase {
 
   func testAClearedPickMakesTheSheetSignableAndCannotBeSwapped() {
     let gate = IntentGate(chips: chips)
-    _ = gate.pick("a")
+    _ = gate.pick("derived")
     gate.compared(blocked: false)
     XCTAssertTrue(gate.signable)
-    XCTAssertFalse(gate.pick("b"))
-    XCTAssertEqual(gate.clearedChipId, "a")
+    XCTAssertFalse(gate.pick("airdrop"))
+    XCTAssertEqual(gate.clearedChipId, "derived")
   }
 
   func testABlockedPickAsksAgainAndSignsNothing() {
     let gate = IntentGate(chips: chips)
-    _ = gate.pick("b")
+    _ = gate.pick("airdrop")
     gate.compared(blocked: true)
     XCTAssertFalse(gate.signable)
-    XCTAssertTrue(gate.pick("a"))
+    XCTAssertTrue(gate.pick("derived"))
     gate.compared(blocked: false)
-    XCTAssertEqual(gate.clearedChipId, "a")
+    XCTAssertEqual(gate.clearedChipId, "derived")
   }
 
   func testAFailedComparisonLeavesTheUserAskedAndNothingCleared() {
     let gate = IntentGate(chips: chips)
-    _ = gate.pick("a")
+    _ = gate.pick("derived")
     gate.compareFailed()
     XCTAssertFalse(gate.signable)
-    XCTAssertTrue(gate.pick("a"))
+    XCTAssertTrue(gate.pick("derived"))
+  }
+
+  func testADecoyNeverClearsTheSheetEvenIfTheCoreDidNotBlockIt() {
+    let gate = IntentGate(chips: chips)
+    _ = gate.pick("airdrop")
+    gate.compared(blocked: false)
+    XCTAssertFalse(gate.signable)
+    XCTAssertTrue(gate.pick("derived"))
+    gate.compared(blocked: false)
+    XCTAssertTrue(gate.signable)
   }
 
   func testAResultWithNoPickPendingClearsNothing() {

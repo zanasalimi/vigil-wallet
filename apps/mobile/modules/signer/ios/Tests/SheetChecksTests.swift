@@ -97,6 +97,23 @@ final class SheetChecksTests: XCTestCase {
     XCTAssertEqual(SheetChecks.status(.blocked), Copy.statusBlocked)
   }
 
+  func testAnAskedQuestionPutsWhatItDoesInTheMiddle() {
+    let does = IntentAnswer.doesCheck(IntentFixtures.options, state: .passed)
+    let sheet = model(intent: "Let Uniswap use 100 USDC", intentResult: .acknowledged)
+    let rows = SheetChecks.checks(sheet, outcome: .safe, deviceWarning: false, does: does)
+    XCTAssertEqual(rows.map(\.title), [Copy.checkSimulated, Copy.checkDoes, Copy.checkFindings])
+    XCTAssertEqual(rows[1].value, "Up to 100 USDC")
+  }
+
+  func testNotSureTurnsTheMiddleRowAmberInsteadOfAddingTheOlderUnsureRow() {
+    let does = IntentAnswer.doesCheck(IntentFixtures.options, state: .unsure)
+    let sheet = model(intent: "you weren't sure", intentResult: .unsure)
+    let rows = SheetChecks.checks(sheet, outcome: .caution, deviceWarning: false, does: does)
+    XCTAssertEqual(rows.count, 3)
+    XCTAssertEqual(rows[1].mark, .warn)
+    XCTAssertEqual(rows[1].value, Copy.checkDoesUnsure)
+  }
+
   func testAnAcknowledgedPickIsANoteAndNeverAPassingRow() {
     let sheet = model(intent: "Let Uniswap use 100 USDC", intentResult: .acknowledged)
     XCTAssertEqual(SheetFacts.intentCheck(sheet)?.status, .acknowledged)

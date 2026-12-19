@@ -1,7 +1,7 @@
 package app.vigil.signer.flow
 
 import app.vigil.signer.core.ChoiceResult
-import app.vigil.signer.core.IntentChip
+import app.vigil.signer.core.IntentOptions
 import app.vigil.signer.core.BackupWritten
 import app.vigil.signer.core.CoreBackup
 import app.vigil.signer.core.CoreSeed
@@ -230,7 +230,7 @@ private class FakeSession(
 
   override fun prepare(input: SignInput, wallets: ByteArray): Prepared = error("unused")
 
-  override fun intentOptions(input: SignInput, from: String): List<IntentChip>? = error("unused")
+  override fun intentOptions(input: SignInput, from: String): IntentOptions? = error("unused")
 
   override fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult = error("unused")
 

@@ -42,7 +42,9 @@ final class IntentGate {
 
   func compared(blocked: Bool) {
     guard case let .comparing(chipId) = state else { return }
-    state = blocked ? .repick(chipId: chipId) : .cleared(chipId: chipId)
+    // A decoy is never cleared, whatever the core returned for it.
+    let decoy = chips.first { $0.id == chipId }?.kind == .decoy
+    state = blocked || decoy ? .repick(chipId: chipId) : .cleared(chipId: chipId)
   }
 
   /// The core could not compare: the user is asked again and nothing is cleared.

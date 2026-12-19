@@ -21,10 +21,15 @@ enum SheetChecks {
     return model.kind == .transaction ? Copy.titleTransaction : Copy.titleSignature
   }
 
-  static func checks(_ model: SheetModel, outcome: OutcomeKind, deviceWarning: Bool) -> [SheetCheck] {
+  /// `does` is the middle row of an asked question; it stands in for the older intent row, never beside it.
+  static func checks(_ model: SheetModel, outcome: OutcomeKind, deviceWarning: Bool, does: SheetCheck? = nil) -> [SheetCheck] {
     var rows: [SheetCheck] = []
     if let simulated = simulation(model) { rows.append(simulated) }
-    if let said = SheetFacts.intentCheck(model), let row = intent(said) { rows.append(row) }
+    if let does {
+      rows.append(does)
+    } else if let said = SheetFacts.intentCheck(model), let row = intent(said) {
+      rows.append(row)
+    }
     rows.append(findings(model, outcome: outcome, deviceWarning: deviceWarning))
     return rows
   }

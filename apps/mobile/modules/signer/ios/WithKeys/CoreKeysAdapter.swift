@@ -500,10 +500,21 @@ private final class AdapterSession: CoreSession {
     } catch { throw signFailure(error) }
   }
 
-  func intentOptions(_ input: SignInput, from: String) throws -> [IntentChip]? {
+  func intentOptions(_ input: SignInput, from: String) throws -> IntentOptions? {
     do {
-      let options = try CoreFfi.intentOptions(request: try mapRequest(input, replacement: minted), from: from)
-      return options?.chips.map { IntentChip(id: $0.id, label: $0.label) }
+      guard let options = try CoreFfi.intentOptions(request: try mapRequest(input, replacement: minted), from: from) else {
+        return nil
+      }
+      let chips = options.chips.map { chip -> IntentChip in
+        let kind: ChipKind
+        switch chip.kind {
+        case .derived: kind = .derived
+        case .decoy: kind = .decoy
+        case .notSure: kind = .notSure
+        }
+        return IntentChip(id: chip.id, label: chip.label, kind: kind)
+      }
+      return IntentOptions(chips: chips, does: options.does, row: options.row)
     } catch { throw signFailure(error) }
   }
 
@@ -1224,7 +1235,8 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   // Policy reasons (a contract call, a missing verdict) are not decoder findings, so they are
   // added here and the sheet draws their text from its own copy table.
   let present = Set(lines.compactMap(\.code))
-  for reason in outcomeReasons where !present.contains(wireName(reason)) {
+  // "Not sure" is the user's own answer, which the sheet already says in its amber line and its row.
+  for reason in outcomeReasons where !present.contains(wireName(reason)) && reason != .intentUnsure {
     let text = outcome == .guarded ? Copy.guardedReason(wireName(reason)) : ""
     lines.append(SheetLine(severity: outcome == .blocked ? .red : .caution, code: wireName(reason), text: text))
   }
