@@ -23,6 +23,7 @@ pub use approvals::{
 pub use chips::{
     ChipKind, ChoiceResult, IntentChip, IntentOptions, intent_for_choice, intent_options,
 };
+#[cfg(feature = "signer")]
 pub(crate) use chips::{choice_result, now};
 pub use reason::ReasonCode;
 pub use request::{

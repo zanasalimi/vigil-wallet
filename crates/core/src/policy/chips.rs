@@ -412,6 +412,7 @@ pub fn intent_for_choice(
 
 /// Whether the app may state `intent` for `request`. Where options are offered the app has only
 /// the core's own to choose from, so any other intent is not one this request can be signed with.
+#[cfg(feature = "signer")]
 pub(crate) fn intent_is_offered(
     request: &SignRequest,
     from: Address,

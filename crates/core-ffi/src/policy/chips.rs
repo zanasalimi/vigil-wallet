@@ -8,7 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vigil_core::policy as core;
 
 use super::request::{Intent, SignRequest};
-use super::summary::{IntentResult, PolicyOutcome, Prepared};
+#[cfg(feature = "signer")]
+use super::summary::PolicyOutcome;
+use super::summary::{IntentResult, Prepared};
 use super::{SignError, parse_address};
 use crate::guard::guarded;
 
@@ -117,6 +119,7 @@ pub fn intent_for_choice(
 }
 
 /// The result of picking `chip_id`: the same policy as `prepare`, with the pick as the intent.
+#[cfg(feature = "signer")]
 pub(crate) fn choice_result(prepared: Prepared, intent: core::Intent) -> ChoiceResult {
     ChoiceResult {
         intent: intent.into(),
