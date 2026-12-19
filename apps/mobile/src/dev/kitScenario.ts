@@ -208,6 +208,7 @@ export function kitSessions(account: Address, nowMs: number): readonly SessionSu
     domain,
     account,
     walletId: null,
+    verified: true,
     chains: [chain],
     connectedAt: nowMs - ageMs,
     lastUsedAt: nowMs - ageMs,

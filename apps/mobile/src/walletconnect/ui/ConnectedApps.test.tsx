@@ -27,6 +27,7 @@ const sessions: SessionSummary[] = [
     domain: 'app.uniswap.org',
     account,
     walletId: null,
+    verified: true,
     chains: [11155111, 84532],
     connectedAt: Date.UTC(2026, 11, 8, 9) / 1000,
     lastUsedAt: now - 2 * 3600,
@@ -36,6 +37,7 @@ const sessions: SessionSummary[] = [
     domain: 'aave.com',
     account,
     walletId: null,
+    verified: false,
     chains: [11155111],
     connectedAt: now - 86_400 * 3,
     lastUsedAt: now - 86_400 * 3,
@@ -56,7 +58,6 @@ function setup(overrides: Partial<ConnectedAppsProps> = {}) {
   const props: ConnectedAppsProps = {
     status: 'ready',
     sessions,
-    walletName: () => null,
     now,
     state: 'ready',
     waiting: [],
@@ -87,11 +88,34 @@ describe('Connected apps list', () => {
     expect(screen.getByText('aave.com')).toBeOnTheScreen();
   });
 
-  it('names the wallet each app is bound to, and falls back to the address when it is not named', async () => {
-    const { view } = setup({ walletName: (session) => (session.topic === 'a' ? 'Savings' : null) });
+  it('does not add a line for the wallet an app is connected to', async () => {
+    const { view } = setup();
     await render(view);
-    expect(screen.getByText(/^Savings · Sepolia/)).toBeOnTheScreen();
-    expect(screen.getByText(/^0x5290…9EE7 · Sepolia/)).toBeOnTheScreen();
+    expect(screen.queryByText(/0x5290/)).toBeNull();
+  });
+
+  it('puts a green check beside a verified domain and none beside the others', async () => {
+    const { view } = setup();
+    await render(view);
+    const checks = screen.getAllByTestId('verified-check', { includeHiddenElements: true });
+    expect(checks).toHaveLength(1);
+    expect(screen.getByLabelText(/^app\.uniswap\.org, Verified domain/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^aave\.com\./)).toBeOnTheScreen();
+  });
+
+  it('joins what the app calls itself and the networks into one wrapping line', async () => {
+    const [first, second] = sessions;
+    if (first === undefined || second === undefined) throw new Error('fixture');
+    const { view } = setup({ sessions: [{ ...first, claimedName: 'Uniswap' }, second] });
+    await render(view);
+    const line = screen.getByText(/^Calls itself \u201cUniswap\u201d, not verified \u00b7 /);
+    expect(line.props['numberOfLines']).toBeUndefined();
+  });
+
+  it('gives each row 10 points above and below, as the kit does', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.getByTestId('app-row-a')).toHaveStyle({ paddingVertical: 10 });
   });
 
   it('is a pushed screen with Back and a scan shortcut in the bar', async () => {
@@ -126,7 +150,7 @@ describe('Connected apps list', () => {
     const { view } = setup({ sessions: [{ ...first, claimedName: 'Uniswap Interface' }, second] });
     await render(view);
     expect(
-      screen.getByText('Calls itself \u201cUniswap Interface\u201d \u00b7 not verified'),
+      screen.getByText(/^Calls itself \u201cUniswap Interface\u201d, not verified \u00b7 /),
     ).toBeOnTheScreen();
     expect(screen.getAllByText('app.uniswap.org')).toHaveLength(1);
     expect(screen.queryByText(/Calls itself .*aave/)).toBeNull();

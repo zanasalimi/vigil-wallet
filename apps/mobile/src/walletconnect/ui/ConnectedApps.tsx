@@ -5,6 +5,7 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 import { Announce } from '../../components/Announce';
 import { AppText, Banner, Button, Skeleton, type ButtonProps } from '../../components';
 import { Dialog } from '../../components/Dialog';
+import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
 import { EmptyState } from '../../components/EmptyState';
 import { PermissionState } from '../../components/PermissionState';
@@ -19,7 +20,7 @@ import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { chainName } from '../chains';
 import { appsCopy, connectCopy } from '../copy';
-import { agoWords, shortAddress } from '../format';
+import { agoWords } from '../format';
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
 import { RequestWaitingSheet } from './RequestWaitingSheet';
@@ -29,8 +30,6 @@ import { DappLogo } from './DappLogo';
 export interface ConnectedAppsProps {
   status: ConnectedAppsStatus;
   sessions: readonly SessionSummary[];
-  /** The name of the wallet a session is bound to, or null when the list does not name it. */
-  walletName: (session: SessionSummary) => string | null;
   /** Unix seconds, for "Last used 2 h ago". */
   now: number;
   /** `reconnecting` while the relay connection is down. */
@@ -72,7 +71,6 @@ interface Removed {
 export function ConnectedApps({
   status,
   sessions,
-  walletName,
   now,
   state,
   waiting,
@@ -217,7 +215,6 @@ export function ConnectedApps({
                 <AppRow
                   key={session.topic}
                   session={session}
-                  wallet={walletName(session)}
                   now={now}
                   disconnecting={disconnecting.has(session.topic)}
                   busy={disconnectingAll}
@@ -314,7 +311,6 @@ function LoadingRows() {
 
 interface AppRowProps {
   session: SessionSummary;
-  wallet: string | null;
   now: number;
   disconnecting: boolean;
   /** Every app is being disconnected: the spinner shows, the one line lives under the button. */
@@ -322,31 +318,39 @@ interface AppRowProps {
   onDisconnect: () => void;
 }
 
-function AppRow({ session, wallet, now, disconnecting, busy, onDisconnect }: AppRowProps) {
-  const subtitle = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
+function AppRow({ session, now, disconnecting, busy, onDisconnect }: AppRowProps) {
+  const networks = `${session.chains.map(chainName).join(', ')} \u00b7 ${agoWords(session.lastUsedAt, now)}`;
+  // The kit runs what the app calls itself into the same line as the networks, and lets it wrap.
+  const detail =
+    session.claimedName === undefined
+      ? networks
+      : `${connectCopy.callsItselfInline(session.claimedName)} \u00b7 ${networks}`;
   const label = [
-    session.domain,
-    session.claimedName === undefined ? null : connectCopy.callsItself(session.claimedName),
-    subtitle,
-  ]
-    .filter((part) => part !== null)
-    .join('. ');
+    session.verified ? `${session.domain}, ${connectCopy.verified}` : session.domain,
+    detail,
+  ].join('. ');
   return (
     <Animated.View exiting={riseOut} layout={LinearTransition.springify()}>
-      <View style={styles.row}>
+      <View testID={`app-row-${session.topic}`} style={styles.row}>
         <View accessible accessibilityLabel={label} style={styles.rowMain}>
           <DappLogo host={session.domain} />
           <View style={styles.text}>
-            <AppText variant="body" weight="600" numberOfLines={1}>
-              {session.domain}
-            </AppText>
-            {session.claimedName === undefined ? null : (
-              <AppText variant="footnote" color="secondary" numberOfLines={1}>
-                {connectCopy.callsItself(session.claimedName)}
+            <View style={styles.domain}>
+              <AppText variant="row-title" weight="600" numberOfLines={1} style={styles.domainText}>
+                {session.domain}
               </AppText>
-            )}
-            <AppText variant="footnote" color="secondary" numberOfLines={1}>
-              {`${wallet ?? shortAddress(session.account)} · ${subtitle}`}
+              {session.verified ? (
+                <View testID="verified-check">
+                  <Icon
+                    name="checkCircle"
+                    size={theme.size['icon-sm']}
+                    color={theme.color.status.safe}
+                  />
+                </View>
+              ) : null}
+            </View>
+            <AppText variant="detail" color="secondary" style={styles.detail}>
+              {detail}
             </AppText>
           </View>
         </View>
@@ -414,20 +418,23 @@ function DisconnectAllButton({ busy, onPress }: { busy: boolean; onPress: () => 
 const styles = StyleSheet.create({
   // The kit leaves 8 points more above the mascot than the shared empty state does.
   empty: { marginTop: theme.space['2'] },
+  // The kit pads a row 10 above and below and sets its parts 14 apart.
   row: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: theme.space['3'],
-    minHeight: theme.size['row-min'],
+    gap: theme.space['3.5'],
+    paddingVertical: theme.space['2.5'],
   },
   rowMain: {
     alignItems: 'center',
     flex: 1,
     flexDirection: 'row',
-    gap: theme.space['3'],
-    minHeight: theme.size['row-min'],
+    gap: theme.space['3.5'],
   },
   text: { flex: 1, gap: theme.space['0.5'] },
+  domain: { alignItems: 'center', columnGap: theme.space['1.5'], flexDirection: 'row' },
+  domainText: { flexShrink: 1 },
+  detail: { lineHeight: 19 },
   note: { marginTop: theme.space['3'] },
   reconnecting: {
     alignItems: 'center',

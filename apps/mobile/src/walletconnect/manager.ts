@@ -135,6 +135,8 @@ export interface SessionSummary {
   /** The wallet the session was approved for, or null when it cannot be told. */
   walletId: WalletId | null;
   chains: readonly number[];
+  /** Verify confirmed the domain shown, so the list may mark it. Records older than the field are not. */
+  verified: boolean;
   connectedAt: number;
   lastUsedAt: number;
   /** The dapp's own name for itself, cleaned for display. Not verified. */
@@ -452,6 +454,7 @@ export class WalletConnectManager {
         account: session.account,
         walletId: record?.walletId ?? null,
         chains: session.chains,
+        verified: record?.verified === true && (record.verifiedHost ?? null) !== null,
         connectedAt: record?.connectedAt ?? 0,
         lastUsedAt: record?.lastUsedAt ?? record?.connectedAt ?? 0,
         ...claimedNameOf(session.peerName, record?.domain),

@@ -335,6 +335,8 @@ export const connectCopy = {
   checkingStuck: 'Checking is taking longer than usual.',
   keepWaiting: 'Keep waiting',
   callsItself: (name: string) => `Calls itself \u201c${name}\u201d \u00b7 not verified`,
+  /** The same fact as the start of a list line that goes on with the networks. */
+  callsItselfInline: (name: string) => `Calls itself \u201c${name}\u201d, not verified`,
 } as const;
 
 /** What the link capsule says above the lock screen while an app's link waits for the unlock. */

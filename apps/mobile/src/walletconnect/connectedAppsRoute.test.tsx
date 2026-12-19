@@ -30,6 +30,7 @@ const session: SessionSummary = {
   domain: 'app.example.org',
   account: '0x0000000000000000000000000000000000000001',
   walletId: null,
+  verified: false,
   chains: [11155111],
   connectedAt: 1_800_000_000 - 3600,
   lastUsedAt: 1_800_000_000 - 3600,

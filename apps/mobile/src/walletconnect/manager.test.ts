@@ -1038,6 +1038,7 @@ describe('sessions', () => {
         account,
         walletId: walletIdOf(1),
         chains: [11155111],
+        verified: true,
         connectedAt: 1_000,
         lastUsedAt: 1_000,
       },

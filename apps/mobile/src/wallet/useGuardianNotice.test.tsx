@@ -13,6 +13,7 @@ const session = (walletId: number | null): SessionSummary => ({
   domain: 'app.example.org',
   account: '0x0000000000000000000000000000000000000001',
   walletId: walletId === null ? null : walletIdOf(walletId),
+  verified: false,
   chains: [11155111],
   connectedAt: 1,
   lastUsedAt: 1,
