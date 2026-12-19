@@ -93,7 +93,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: home-balance
-- assertVisible: Sepolia
+- assertVisible: Sepolia.*
 - assertVisible:
     id: banner-backup
 

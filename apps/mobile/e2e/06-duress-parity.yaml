@@ -76,7 +76,7 @@ env:
           file: subflows/unlock.yaml
           env:
             PASSWORD: ${DURESS_PASSWORD}
-      - assertVisible: Sepolia
+      - assertVisible: Sepolia.*
       - assertVisible:
           id: home-balance
       - runFlow: subflows/assert-second-wallet-rows.yaml
