@@ -56,7 +56,17 @@ describe('VaultTabView', () => {
     expect(screen.getAllByText('Test mode')).toHaveLength(2);
     expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
+    await fireEvent.press(await screen.findByTestId('vault-add-create'));
     expect(props.onCreate).toHaveBeenCalled();
+  });
+
+  it('opens a sheet from the plus with both ways to add a vault, also once a vault exists', async () => {
+    const { props } = await setup({ owned: [owned('Savings', 'o1')] });
+    await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
+    expect(await screen.findByText('Add a vault')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('vault-add-existing'));
+    expect(props.onAddExisting).toHaveBeenCalledTimes(1);
+    expect(props.onCreate).not.toHaveBeenCalled();
   });
 
   it('offers Add an existing vault under Create a vault when nothing is owned yet', async () => {
@@ -137,6 +147,7 @@ describe('VaultTabView', () => {
       const { props } = await setup({ owned: [owned('Savings', 'a'), owned('Travel', 'b')] });
       expect(screen.queryByText('Create a vault')).toBeNull();
       await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
+      await fireEvent.press(await screen.findByTestId('vault-add-create'));
       expect(props.onCreate).toHaveBeenCalledTimes(1);
     });
 
