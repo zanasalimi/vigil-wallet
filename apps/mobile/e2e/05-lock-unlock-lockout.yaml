@@ -69,11 +69,21 @@ env:
 - extendedWaitUntil:
     notVisible: .*Too many tries.*
     timeout: 75000
+# The app opens on the tab it was left on, so Home is chosen before it is checked.
 - runFlow:
-    file: subflows/unlock.yaml
+    file: subflows/enter-password.yaml
     env:
+      LABEL: Password
       PASSWORD: ${PASSWORD}
-- assertVisible: Sepolia.*
+      SUBMIT: Unlock
+- extendedWaitUntil:
+    notVisible:
+      id: lock-screen
+- tapOn:
+    id: tab-home
+- extendedWaitUntil:
+    visible: Sepolia.*
+    timeout: 30000
 
 # Forgot password: the sheet says nobody can reset it and offers to keep trying or to erase.
 - pressKey: home
