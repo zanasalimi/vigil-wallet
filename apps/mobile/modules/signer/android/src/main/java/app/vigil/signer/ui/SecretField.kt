@@ -125,7 +125,12 @@ internal class SecretField(
   private val first = Entry(label, last = !repeat)
   private val second = if (repeat) Entry(Copy.PASSWORD_TYPE_AGAIN, last = true) else null
   private val entries = listOfNotNull(current, first, second)
-  private val currentStatus = context.text(BLANK, Typography.footnote.size, Palette.danger)
+  private val currentStatus = context.text("", Typography.footnote.size, Palette.danger).apply {
+    // One line stays reserved while the error is empty, as the kit does, without a hidden glyph
+    // for a screen reader to find.
+    minLines = 1
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+  }
   private val lengthRule = RuleRow(context, Copy.PASSWORD_RULE_LENGTH)
   private val commonRule = RuleRow(context, Copy.PASSWORD_RULE_COMMON)
   private val differentRule = RuleRow(context, Copy.PASSWORD_RULE_DIFFERENT, checkable = false)
@@ -167,7 +172,7 @@ internal class SecretField(
     addView(keyboardWarning.spaced(bottom = Space.S3))
     current?.let {
       addView(it.pill)
-      addView(currentStatus.spaced(top = Space.S1_5, bottom = Space.S1_5, start = Space.S1))
+      addView(currentStatus.spaced(top = Space.S2, bottom = Space.S2, start = Space.S1))
     }
     addView(fieldRow())
     if (purpose.choosesPassword) {
@@ -223,7 +228,7 @@ internal class SecretField(
     // On the lock screen the whole block is dimmed by the screen while locked out.
     entries.forEach { it.pill.alpha = if (next is FieldState.LockedOut && !inline) Sizes.DISABLED_ALPHA else 1f }
     entries.forEach { it.errored = false }
-    currentStatus.text = BLANK
+    currentStatus.text = ""
     status.setTextColor(Palette.textSecondary)
     when (next) {
       FieldState.Idle -> status.text = ""
@@ -377,7 +382,7 @@ internal class SecretField(
             if (count > 0 && entries.any { it.errored }) {
               entries.forEach { it.errored = false; it.draw() }
               status.text = ""
-              currentStatus.text = BLANK
+              currentStatus.text = ""
               status.setTextColor(Palette.textSecondary)
             }
           }
@@ -692,9 +697,6 @@ internal class SecretField(
     // dp per second: the kit kicks a rejected password harder than other fields.
     const val PIN_SHAKE_KICK = 1100
     const val RULE_GAP = 7
-
-    // Keeps the current password's error line in the layout while it is empty, as the kit does.
-    const val BLANK = "\u00A0"
   }
 }
 
