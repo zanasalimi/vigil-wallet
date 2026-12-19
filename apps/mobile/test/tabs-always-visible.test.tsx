@@ -47,7 +47,7 @@ describe('tab layout', () => {
         <TabsLayout />
       </WalletProvider>,
     );
-    expect(screen.getByText('Home')).toBeOnTheScreen();
-    expect(screen.getByText('Vault')).toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: /^Home/ })).toBeOnTheScreen();
+    expect(screen.getByRole('tab', { name: /^Vault/ })).toBeOnTheScreen();
   });
 });

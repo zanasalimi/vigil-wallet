@@ -119,12 +119,12 @@ export function TabBarIos({ items, onSelect }: TabBarProps) {
               >
                 <Defs>
                   <RadialGradient id={`${glintId}a`} cx="0.12" cy="-0.2" rx="1.2" ry="0.9">
-                    <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.2} />
-                    <Stop offset="0.45" stopColor="#FFFFFF" stopOpacity={0} />
+                    <Stop offset="0" stopColor={theme.color.text.primary} stopOpacity={0.2} />
+                    <Stop offset="0.45" stopColor={theme.color.text.primary} stopOpacity={0} />
                   </RadialGradient>
                   <RadialGradient id={`${glintId}b`} cx="1" cy="1.3" rx="0.8" ry="0.7">
-                    <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.1} />
-                    <Stop offset="0.5" stopColor="#FFFFFF" stopOpacity={0} />
+                    <Stop offset="0" stopColor={theme.color.text.primary} stopOpacity={0.1} />
+                    <Stop offset="0.5" stopColor={theme.color.text.primary} stopOpacity={0} />
                   </RadialGradient>
                 </Defs>
                 <Rect width="100%" height="100%" fill={`url(#${glintId}a)`} />
