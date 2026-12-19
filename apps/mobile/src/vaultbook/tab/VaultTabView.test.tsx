@@ -312,6 +312,14 @@ describe('VaultTabView', () => {
       expect(screen.getByTestId('ios-delay-note')).toBeOnTheScreen();
     });
 
+    it('puts the delay footnote after the Test mode note, as plain text with no icon', async () => {
+      await setup({}, { ios: true });
+      const tree = JSON.stringify(screen.toJSON());
+      expect(tree.indexOf('vault-test-note')).toBeGreaterThan(-1);
+      expect(tree.indexOf('vault-test-note')).toBeLessThan(tree.indexOf('ios-delay-note'));
+      expect(screen.getByTestId('ios-delay-note').type).toBe('Text');
+    });
+
     it('shows nothing about delays on Android', async () => {
       await setup({}, { ios: false });
       expect(screen.queryByTestId('ios-delay-note')).toBeNull();
