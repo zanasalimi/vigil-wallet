@@ -12,7 +12,10 @@ final class WalletWireTests: XCTestCase {
   func testAWalletCarriesOnlyWhatTheAppMaySee() {
     let wire = WalletWire.wallet(imported)
 
-    XCTAssertEqual(Set(wire.keys), ["id", "kind", "name", "address", "canSign", "ownsVault", "accountIndex"])
+    // Only a wallet from the recovery phrase has an account index; the others leave the key out.
+    XCTAssertEqual(Set(wire.keys), ["id", "kind", "name", "address", "canSign", "ownsVault"])
+    XCTAssertEqual(
+      Set(WalletWire.wallet(derived).keys), ["id", "kind", "name", "address", "canSign", "ownsVault", "accountIndex"])
     XCTAssertEqual(wire["kind"] as? String, "imported")
     XCTAssertEqual(wire["id"] as? Int, 4_000_000_000)
     XCTAssertFalse(wire.values.contains { $0 is Data })

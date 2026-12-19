@@ -79,7 +79,7 @@ private final class FakeSession: WalletSession {
     WalletChangeSetData(list: listOf(4), added: [])
   }
   func ownerAccountAddresses() throws -> [String] { (0..<64).map { "owner\($0)" } }
-  func firstWalletIndex() throws -> UInt32 { 1 }
+  func firstWalletIndex() throws -> UInt32 { 0 }
   func walletAddresses(list: Data) throws -> [String] { (0..<8).map { "addr\(list[0])-\($0)" } }
   func walletAddDerived(list: Data, name: String) throws -> WalletChangeData {
     try guardRefusal()
