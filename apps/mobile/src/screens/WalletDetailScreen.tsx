@@ -1,7 +1,7 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Wallet } from '../../modules/signer';
-import { AddressText } from '../components/AddressText';
+import { AddressBlock } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
@@ -75,7 +75,7 @@ export function WalletDetailScreen({
         </View>
 
         <View style={styles.address}>
-          <AddressText address={wallet.address} testID="detail-address" />
+          <AddressBlock address={wallet.address} testID="detail-address" />
           <View style={styles.buttons}>
             <Button
               label={detailCopy.copy}

@@ -199,20 +199,20 @@ describe('Sheet shape and detents', () => {
     });
   });
 
-  it('pins actions 40 above the screen edge, as the kit sheet does', async () => {
+  it('pins actions 40 above the screen edge, or 8 above the inset', async () => {
     await render(<Basic />);
     expect(screen.getByTestId('sheet-actions')).toHaveStyle({
-      paddingBottom: theme.size['sheet-bottom'],
+      paddingBottom: 34 + theme.space['2'],
     });
   });
 
-  it('keeps a sheet without actions 40 above the screen edge', async () => {
+  it('keeps a sheet without actions 8 above the bottom inset', async () => {
     await render(
       <Sheet visible title="Add a vault" onDismiss={noop}>
         <Text>Create a vault</Text>
       </Sheet>,
     );
-    expect(screen.getByTestId('sheet')).toHaveStyle({ paddingBottom: theme.size['sheet-bottom'] });
+    expect(screen.getByTestId('sheet')).toHaveStyle({ paddingBottom: 34 + theme.space['2'] });
   });
 });
 

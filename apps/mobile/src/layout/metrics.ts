@@ -65,11 +65,14 @@ export function footerInset(bottomInset: number): number {
   return Math.max(bottomInset, theme.space['4']);
 }
 
-/** Room under a sheet's last row: the kit's 40 from the screen edge, 28 on a short screen. */
+/**
+ * Room under a sheet's last row: the kit's 40 from the screen edge, 28 on a short screen, and
+ * never less than a gap of 8 clear of the system inset.
+ */
 export function sheetFooterInset(bottomInset: number, compactHeight: boolean): number {
   return Math.max(
-    bottomInset,
     compactHeight ? theme.size['sheet-bottom-sm'] : theme.size['sheet-bottom'],
+    bottomInset + theme.space['2'],
   );
 }
 

@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { chunkAddress, diffAddresses } from '../address/address';
 import { theme } from '../theme';
@@ -161,4 +161,58 @@ const styles = StyleSheet.create({
   line: { fontVariant: ['tabular-nums'], textAlign: 'center' },
   marked: { textDecorationLine: 'underline' },
   diff: { gap: theme.space['1.5'] },
+  block: { alignItems: 'center', gap: theme.space['1'] },
+  blockLine: { flexDirection: 'row', gap: theme.space['2.5'] },
+  blockLineNarrow: { gap: theme.space['2'] },
 });
+
+/** At or under this width the kit sets the address a little smaller and closer. */
+const narrowWidth = 370;
+const groupsPerLine = 5;
+
+/**
+ * An address shown on its own, as the kit's check and detail pages draw it: ten groups in two
+ * centred lines, the first and last bold and the rest quieter, since those are the ones that are
+ * compared by eye.
+ */
+export function AddressBlock({
+  address,
+  testID = 'address-block',
+}: {
+  address: string;
+  testID?: string;
+}) {
+  const { width } = useWindowDimensions();
+  const narrow = width <= narrowWidth;
+  const [first = '', ...rest] = chunkAddress(address);
+  const groups = [`0x${first}`, ...rest];
+  const lines = [groups.slice(0, groupsPerLine), groups.slice(groupsPerLine)];
+  return (
+    <View
+      testID={testID}
+      accessible
+      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
+      style={styles.block}
+    >
+      {lines.map((line, row) => (
+        <View key={row} style={[styles.blockLine, narrow ? styles.blockLineNarrow : null]}>
+          {line.map((group, at) => {
+            const edge = row === 0 && at === 0 ? true : row === 1 && at === line.length - 1;
+            return (
+              <AppText
+                key={at}
+                variant={narrow ? 'address-sm' : 'address'}
+                color={edge ? 'primary' : 'secondary'}
+                {...(edge ? { weight: '600' as const } : {})}
+                style={styles.mono}
+                importantForAccessibility="no"
+              >
+                {group}
+              </AppText>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+}

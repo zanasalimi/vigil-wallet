@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { setReduceMotion } from '../motion/reduceMotion';
 import { theme } from '../theme';
 import type { TabBarItem } from './TabBar';
 import { TabBarIos } from './TabBarIos';
@@ -45,6 +46,16 @@ describe('TabBarIos', () => {
       backgroundColor: theme.color.background['tab-thumb'],
     });
     expect(theme.size['tab-bar-offset']).toBe(28);
+  });
+
+  it('lights the rim with a soft glint, and drops it under reduced motion', async () => {
+    await render(<TabBarIos items={items('home')} onSelect={jest.fn()} />);
+    expect(screen.getByTestId('tab-glint')).toBeOnTheScreen();
+    await screen.unmount();
+    setReduceMotion(true);
+    await render(<TabBarIos items={items('home')} onSelect={jest.fn()} />);
+    expect(screen.queryByTestId('tab-glint')).toBeNull();
+    setReduceMotion(false);
   });
 
   it('reports the tab that was pressed', async () => {

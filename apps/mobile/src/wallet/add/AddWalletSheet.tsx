@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native';
 
 import type { ImportHandle, Wallet } from '../../../modules/signer';
-import { AddressText } from '../../components/AddressText';
+import { AddressBlock } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
@@ -506,7 +506,9 @@ export function AddWalletSheet({
         <AppText variant="footnote" color="secondary" accessibilityLiveRegion="polite">
           {addWalletCopy.watch.step}
         </AppText>
-        <AddressText address={step.address} testID="watch-address-full" />
+        <View style={styles.addressCard}>
+          <AddressBlock address={step.address} testID="watch-address-full" />
+        </View>
         {step.resolvedFrom === null ? null : (
           <AppText variant="footnote" color="secondary" testID="watch-resolved">
             {addWalletCopy.watch.resolved(sanitizeDappText(step.resolvedFrom, 64))}
@@ -580,7 +582,9 @@ export function AddWalletSheet({
     body = (
       <View style={styles.body}>
         <AppText color="secondary">{addWalletCopy.name.line}</AppText>
-        <AddressText address={step.address} testID="import-address" />
+        <View style={styles.addressCard}>
+          <AddressBlock address={step.address} testID="import-address" />
+        </View>
         <NameField
           value={name}
           onChangeText={(text) => {
@@ -616,6 +620,11 @@ export function AddWalletSheet({
 
 const styles = StyleSheet.create({
   body: { gap: theme.space['4'] },
+  addressCard: {
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.tile,
+    padding: theme.space['4'],
+  },
   list: { gap: theme.space['2'] },
   actions: { gap: theme.space['3'] },
   looking: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },

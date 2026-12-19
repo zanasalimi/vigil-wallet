@@ -173,7 +173,12 @@ export function StepLayout({
           ) : null}
         </ScrollView>
         {!scrollActions && actions !== undefined ? (
-          <View style={styles.actions}>{actionRows}</View>
+          <View
+            testID={testID === undefined ? undefined : `${testID}-actions`}
+            style={[styles.actions, compactHeight ? styles.actionsCompact : null]}
+          >
+            {actionRows}
+          </View>
         ) : null}
       </View>
     </Screen>
@@ -207,6 +212,7 @@ const styles = StyleSheet.create({
     paddingBottom: theme.space['6'],
     paddingTop: theme.space['4'],
   },
+  actionsCompact: { paddingBottom: theme.space['6'] },
   actions: {
     paddingHorizontal: theme.space['6'],
     paddingBottom: theme.space['10'],

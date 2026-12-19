@@ -8,6 +8,11 @@ import { WelcomeStep } from '../onboarding/WelcomeStep';
 import { theme } from '../theme';
 import { sheetFooterInset } from './metrics';
 
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 390, height: 640, scale: 3, fontScale: 1 }),
+}));
+
 let mockCompact = true;
 jest.mock('./useLayout', () => ({
   useLayout: () => ({
@@ -75,9 +80,18 @@ describe('the kit rules for a screen under 700 tall', () => {
     });
   });
 
+  it('leaves 24 under the actions of an onboarding page instead of 40', async () => {
+    await render(<WelcomeStep offline={false} onCreate={jest.fn()} onImport={jest.fn()} />);
+    expect(screen.getByTestId('step-welcome-actions')).toHaveStyle({
+      paddingBottom: theme.space['6'],
+    });
+  });
+
   it('leaves 28 under a sheet instead of 40', () => {
     expect(sheetFooterInset(0, true)).toBe(28);
     expect(sheetFooterInset(0, false)).toBe(40);
-    expect(sheetFooterInset(34, true)).toBe(34);
+    expect(sheetFooterInset(34, true)).toBe(42);
+    expect(sheetFooterInset(34, false)).toBe(42);
+    expect(sheetFooterInset(24, false)).toBe(40);
   });
 });
