@@ -108,6 +108,12 @@ export function morphPath(
   return d;
 }
 
+/** The line closed down to the baseline; empty when there is no line, which the Android parser would reject. */
+export function areaPath(line: string, height: number): string {
+  'worklet';
+  return line === '' ? '' : `${line}V${String(height)}H0Z`;
+}
+
 export function nearestPoint(count: number, x: number, width: number): number {
   'worklet';
   if (count <= 1 || width <= 0) return 0;
@@ -244,11 +250,12 @@ export function PriceChart({
   });
 
   const area = useAnimatedProps(() => ({
-    d: `${
+    d: areaPath(
       progress.value >= 1
         ? settledPath.value
-        : morphPath(fromYs.value, toYs.value, progress.value, width)
-    }V${String(height)}H0Z`,
+        : morphPath(fromYs.value, toYs.value, progress.value, width),
+      height,
+    ),
   }));
   const drawn = useAnimatedProps(() => ({
     d:
@@ -355,28 +362,32 @@ export function PriceChart({
               strokeDasharray="1 5"
               strokeLinecap="round"
             />
-            <AnimatedPath
-              animatedProps={area}
-              clipPath="url(#chart-past)"
-              fill="url(#chart-area)"
-            />
-            <AnimatedPath
-              animatedProps={drawn}
-              stroke={theme.color.text.tertiary}
-              strokeWidth={2}
-              fill="none"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-            <AnimatedPath
-              animatedProps={drawn}
-              clipPath="url(#chart-past)"
-              stroke={tone}
-              strokeWidth={2}
-              fill="none"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
+            {path === '' ? null : (
+              <>
+                <AnimatedPath
+                  animatedProps={area}
+                  clipPath="url(#chart-past)"
+                  fill="url(#chart-area)"
+                />
+                <AnimatedPath
+                  animatedProps={drawn}
+                  stroke={theme.color.text.tertiary}
+                  strokeWidth={2}
+                  fill="none"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <AnimatedPath
+                  animatedProps={drawn}
+                  clipPath="url(#chart-past)"
+                  stroke={tone}
+                  strokeWidth={2}
+                  fill="none"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
             <AnimatedLine
               y1={0}
               y2={height}

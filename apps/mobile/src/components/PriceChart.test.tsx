@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { setReduceMotion } from '../motion/reduceMotion';
 
 import type { PricePoint } from '../prices/prices';
-import { chartPath, morphPath, nearestPoint, PriceChart, resampleYs } from './PriceChart';
+import { areaPath, chartPath, morphPath, nearestPoint, PriceChart, resampleYs } from './PriceChart';
 
 const e18 = 10n ** 18n;
 const points: PricePoint[] = [
@@ -27,6 +27,17 @@ describe('range morph', () => {
     expect(morphPath([0, 0], [10, 20], 0, 100)).toBe('M0 0L100 0');
     expect(morphPath([0, 0], [10, 20], 1, 100)).toBe('M0 10L100 20');
     expect(morphPath([0, 0], [10, 20], 0.5, 100)).toBe('M0 5L100 10');
+  });
+});
+
+describe('areaPath', () => {
+  it('closes the line down to the baseline', () => {
+    expect(areaPath('M0 50L100 25', 50)).toBe('M0 50L100 25V50H0Z');
+  });
+
+  // react-native-svg's Android parser throws on a path that opens with a command other than M.
+  it('draws nothing for an empty line instead of a bare V command', () => {
+    expect(areaPath('', 170)).toBe('');
   });
 });
 
