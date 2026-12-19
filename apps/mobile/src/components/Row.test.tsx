@@ -246,6 +246,39 @@ describe('Row on one line', () => {
   });
 });
 
+describe('Row value that changes', () => {
+  it('keeps room for the longest value it may show, so the label column does not move', async () => {
+    await render(
+      <Row
+        variant="setting"
+        surface="card"
+        title="Vigil server"
+        subtitle="Simulations and risk checks"
+        value="Offline"
+        valueReserve={['Working', 'Not answering', 'Offline']}
+      />,
+    );
+    expect(screen.getByText('Offline')).toBeOnTheScreen();
+    const reserved = screen.getByText('Not answering', { includeHiddenElements: true });
+    expect(reserved).toBeOnTheScreen();
+    expect(screen.queryByText('Not answering')).toBeNull();
+    expect(screen.queryByText('Working')).toBeNull();
+  });
+
+  it('reads out only the value that is showing', async () => {
+    await render(
+      <Row
+        variant="setting"
+        surface="card"
+        title="Vigil server"
+        value="Offline"
+        valueReserve={['Not answering']}
+      />,
+    );
+    expect(screen.getByLabelText('Vigil server, Offline')).toBeOnTheScreen();
+  });
+});
+
 describe('Row states', () => {
   it.each(rowVariants)('%s default is transparent', async (variant) => {
     await render(<Row variant={variant} title="Title" onPress={jest.fn()} />);

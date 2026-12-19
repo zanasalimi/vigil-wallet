@@ -63,6 +63,11 @@ export interface RowProps {
   /** Already formatted by the shared formatter; the row never formats amounts. */
   value?: string;
   subValue?: string;
+  /**
+   * Other values this row may show later. The longest one is laid out invisibly beside the value,
+   * so the label column keeps its width and its lines when the value changes.
+   */
+  valueReserve?: readonly string[];
   valueTone?: RowValueTone;
   /** Tints the line under the value, for a change that went up or down. The sign still says which. */
   subValueTone?: 'default' | 'positive' | 'danger';
@@ -132,6 +137,13 @@ const noop = () => undefined;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+function longest(values: readonly string[]): string | undefined {
+  return values.reduce<string | undefined>(
+    (best, value) => (best === undefined || value.length > best.length ? value : best),
+    undefined,
+  );
+}
+
 function label(parts: readonly (string | undefined)[]): string {
   return parts.filter((part): part is string => part !== undefined && part !== '').join(', ');
 }
@@ -143,6 +155,7 @@ export function Row({
   leading,
   value,
   subValue,
+  valueReserve = [],
   valueTone = 'default',
   subValueTone = 'default',
   spokenContext,
@@ -292,6 +305,7 @@ export function Row({
   const actions = [...(swipeable ? revokeAction : []), ...heldAction];
 
   const sideBySide = oneLine && PixelRatio.getFontScale() <= oneLineMaxFontScale;
+  const reserved = longest(valueReserve);
   const accessibleLabel = label([title, spokenContext, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
     styles.row,
@@ -372,6 +386,18 @@ export function Row({
         <View style={[styles.trail, grouped ? styles.trailGrouped : null]}>
           {value === undefined ? null : (
             <View style={[styles.value, grouped ? styles.valueGrouped : null]}>
+              {reserved === undefined ? null : (
+                <AppText
+                  variant={grouped ? 'callout' : 'row-title'}
+                  weight={grouped ? '500' : '600'}
+                  numberOfLines={grouped ? 1 : undefined}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  style={[styles.money, grouped ? styles.moneyGrouped : null, styles.reserved]}
+                >
+                  {reserved}
+                </AppText>
+              )}
               <AppText
                 variant={grouped ? 'callout' : 'row-title'}
                 weight={grouped ? '500' : '600'}
@@ -380,6 +406,7 @@ export function Row({
                 style={[
                   styles.money,
                   grouped ? styles.moneyGrouped : null,
+                  reserved === undefined ? null : styles.reservedOver,
                   {
                     color: grouped
                       ? valueTone === 'positive'
@@ -607,6 +634,9 @@ const styles = StyleSheet.create({
   // In a card a long label gives way to the title instead of dropping under it.
   valueGrouped: { flexShrink: 1 },
   // Money is never truncated, shrunk or wrapped inside its number group.
+  reserved: { opacity: 0 },
+  // Lays the showing value over the invisible widest one, flush to the right.
+  reservedOver: { position: 'absolute', right: 0 },
   money: { fontVariant: ['tabular-nums'], flexShrink: 0 },
   moneyGrouped: { flexShrink: 1 },
   bled: { marginHorizontal: -rowBleed },

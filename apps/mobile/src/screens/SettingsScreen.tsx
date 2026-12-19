@@ -289,6 +289,7 @@ export function SettingsScreen({
             title={settingsCopy.backendRow}
             subtitle={settingsCopy.backendSubtitle}
             value={backendLabel}
+            valueReserve={Object.values(settingsCopy.backendStatus)}
             onPress={onNetworks}
             testID="settings-backend"
           />
