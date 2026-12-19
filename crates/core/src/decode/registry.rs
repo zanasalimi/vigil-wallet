@@ -294,7 +294,7 @@ const ENTRIES: &[(u64, &str, &str)] = &[
 ];
 
 /// The registry's name for `contract` on `chain_id`, if it has one.
-pub(crate) fn name(chain_id: u64, contract: Address) -> Option<&'static str> {
+pub fn name(chain_id: u64, contract: Address) -> Option<&'static str> {
     typed_known::label(contract).or_else(|| {
         ENTRIES
             .iter()

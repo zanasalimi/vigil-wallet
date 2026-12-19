@@ -5,8 +5,8 @@
 )]
 
 use vigil_core_ffi::{
-    ReasonCode, RevokeTarget, SignError, is_broad_grant, limit_approval, limit_approve_call,
-    permit2_allowance_reads, permit2_invalidate_call, revoke_call,
+    ReasonCode, RevokeTarget, SignError, contract_name, is_broad_grant, limit_approval,
+    limit_approve_call, permit2_allowance_reads, permit2_invalidate_call, revoke_call,
 };
 
 const TOKEN: &str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -177,4 +177,29 @@ fn a_limit_approve_refuses_what_is_not_a_limit() {
         );
     }
     assert!(limit_approve_call(1, "nope".into(), SPENDER.into(), "1".into(), None).is_err());
+}
+
+#[test]
+fn only_the_core_registry_names_a_contract_and_only_on_its_own_chain() {
+    let router = "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E";
+    assert_eq!(
+        contract_name(11_155_111, router.into()).as_deref(),
+        Some("Uniswap")
+    );
+    assert_eq!(
+        contract_name(11_155_111, router.to_lowercase()).as_deref(),
+        Some("Uniswap")
+    );
+    assert_eq!(contract_name(1, router.into()), None);
+    assert_eq!(contract_name(1, PERMIT2.into()).as_deref(), Some("Permit2"));
+    assert_eq!(contract_name(0, PERMIT2.into()).as_deref(), Some("Permit2"));
+    assert_eq!(contract_name(1, SPENDER.into()), None);
+    for bad in [
+        "",
+        "0x1234",
+        "nope",
+        "0x00000000000000000000000000000000000b0b0g",
+    ] {
+        assert_eq!(contract_name(1, bad.into()), None, "{bad:?}");
+    }
 }

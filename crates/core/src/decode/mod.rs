@@ -35,7 +35,7 @@ pub(crate) use typed_known::{PERMIT2, imitates_known_contract};
 mod registry;
 
 /// The name the core's own registry gives a contract on a chain, never one a dapp supplies.
-pub(crate) use registry::name as contract_name;
+pub use registry::name as contract_name;
 
 use alloy_primitives::{Address, address};
 

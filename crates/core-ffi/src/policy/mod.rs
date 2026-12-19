@@ -17,7 +17,7 @@ use vigil_core::policy as core;
 use vigil_core::signed_response::TrustAnchor;
 
 pub use approvals::{
-    RevokeCall, RevokeTarget, is_broad_grant, limit_approval, limit_approve_call,
+    RevokeCall, RevokeTarget, contract_name, is_broad_grant, limit_approval, limit_approve_call,
     permit2_allowance_reads, permit2_invalidate_call, revoke_call,
 };
 pub use chips::{

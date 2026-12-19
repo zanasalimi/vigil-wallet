@@ -209,3 +209,12 @@ pub fn is_broad_grant(
         ))
     })
 }
+
+/// The name the core's verified contract registry gives `address` on `chain_id`, such as
+/// "Uniswap". Only that registry names a contract: a name a dapp or the app supplies is never
+/// passed in, and an address that is not listed for the chain, or is not an address, has none.
+#[uniffi::export]
+pub fn contract_name(chain_id: u64, address: String) -> Option<String> {
+    let address = parse_address(&address).ok()?;
+    vigil_core::decode::contract_name(chain_id, address).map(str::to_owned)
+}
