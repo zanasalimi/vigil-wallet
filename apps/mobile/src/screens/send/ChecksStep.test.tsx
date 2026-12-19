@@ -30,6 +30,7 @@ const summary: ChecksSummary = {
   networkName: 'Sepolia',
   fee: {
     headline: 'about $0.03',
+    row: 'about $0.03',
     exact: 'up to 0.0000252 ETH',
     both: 'about $0.03 (up to 0.0000252 ETH)',
   },
@@ -241,5 +242,36 @@ describe('ChecksStep rows and check lines', () => {
     await render(setup().view);
     expect(screen.getByLabelText('Simulated, Only this ETH leaves')).toBeOnTheScreen();
     expect(screen.getByLabelText('Known address, Sent here before')).toBeOnTheScreen();
+  });
+});
+
+describe('ChecksStep card against the kit', () => {
+  it('draws the sending wallet as its identicon, not a wallet glyph', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.getByTestId('identicon', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('keeps the fee value short enough to sit on one line on a test network', async () => {
+    const { view } = setup({
+      summary: {
+        ...summary,
+        fee: {
+          headline: 'a small amount of test ETH',
+          row: 'test ETH',
+          exact: 'up to 0.0000004 ETH',
+          both: 'up to 0.0000004 ETH',
+        },
+      },
+    });
+    await render(view);
+    expect(screen.getByText('Test ETH')).toBeOnTheScreen();
+    expect(screen.queryByText('A small amount of test ETH')).toBeNull();
+  });
+
+  it('pulls Details up under the card by the step gap', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.getByTestId('checks-details')).toHaveStyle({ marginTop: -theme.space['3'] });
   });
 });

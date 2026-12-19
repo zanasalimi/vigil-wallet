@@ -110,6 +110,6 @@ describe('RadioCard', () => {
       borderColor: 'transparent',
     });
     const first = card.children[0];
-    expect(typeof first === 'object' && first.props.testID).toBe('rc-radio');
+    expect(typeof first === 'object' && first.props['testID']).toBe('rc-radio');
   });
 });

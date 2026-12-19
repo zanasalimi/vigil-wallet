@@ -12,6 +12,7 @@ describe('networkFee', () => {
     });
     expect(fee).toEqual({
       headline: 'about $0.03',
+      row: 'about $0.03',
       exact: 'up to 0.0000252 ETH',
       both: 'about $0.03 (up to 0.0000252 ETH)',
     });
@@ -36,6 +37,7 @@ describe('networkFee', () => {
       testnet: true,
     });
     expect(fee.headline).toBe('a small amount of test ETH');
+    expect(fee.row).toBe('test ETH');
     expect(fee.exact).toBe('up to 0.0000252 ETH');
   });
 

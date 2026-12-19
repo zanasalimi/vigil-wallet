@@ -11,10 +11,11 @@ import { GuardianMark } from '../../components/GuardianMark';
 import { HoldButton } from '../../components/HoldButton';
 import { haptic } from '../../components/haptics';
 import { Icon, type IconName } from '../../components/Icon';
+import { Identicon } from '../../components/Identicon';
 import { ProgressLine } from '../../components/ProgressLine';
 import type { RiskLevel } from '../../components/RiskBadge';
 import { Row } from '../../components/Row';
-import { tokenLogoSizeSmall } from '../../components/metrics';
+import { identiconSizes, tokenLogoSizeSmall } from '../../components/metrics';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { useReducedMotion } from '../../components/useReducedMotion';
 import { useSlowOp } from '../../components/useSlowOp';
@@ -209,7 +210,7 @@ export function ChecksStep({
             dense
             title={sendCopy.checks.from}
             subtitle={`${summary.from.name} \u00b7 ${shorten(summary.from.address)}`}
-            leading={<RowMark icon="wallet" />}
+            leading={<Identicon address={summary.from.address} size={identiconSizes.menu} />}
           />
           <Row
             variant="transaction"
@@ -250,27 +251,29 @@ export function ChecksStep({
             title={sendCopy.checks.fee}
             subtitle={sendCopy.checks.feePaidTo(summary.networkName)}
             leading={<RowMark icon="gas" />}
-            value={sendCopy.checks.feeValue(summary.fee.headline)}
+            value={sendCopy.checks.feeValue(summary.fee.row)}
             subValue={summary.fee.exact}
           />
         </View>
       </Enter>
 
       {view.kind === 'blocked' ? null : (
-        <Disclosure label={sendCopy.checks.details}>
-          <Fact label={sendCopy.checks.gasLimit} value={summary.technical.gasLimit} />
-          <Fact label={sendCopy.checks.maxPrice} value={summary.technical.maxPrice} />
-          <Fact
-            label={sendCopy.checks.nonce}
-            value={sendCopy.checks.nonceValue(summary.technical.nonce)}
-          />
-          <Fact label={sendCopy.checks.chainId} value={String(summary.technical.chainId)} />
-          <Fact label={sendCopy.checks.recipient} value={summary.address} />
-          {summary.technical.contract === null ? null : (
-            <Fact label={sendCopy.checks.contract} value={summary.technical.contract} />
-          )}
-          <Fact label={sendCopy.checks.data} value={summary.technical.data} />
-        </Disclosure>
+        <View testID="checks-details" style={styles.details}>
+          <Disclosure label={sendCopy.checks.details}>
+            <Fact label={sendCopy.checks.gasLimit} value={summary.technical.gasLimit} />
+            <Fact label={sendCopy.checks.maxPrice} value={summary.technical.maxPrice} />
+            <Fact
+              label={sendCopy.checks.nonce}
+              value={sendCopy.checks.nonceValue(summary.technical.nonce)}
+            />
+            <Fact label={sendCopy.checks.chainId} value={String(summary.technical.chainId)} />
+            <Fact label={sendCopy.checks.recipient} value={summary.address} />
+            {summary.technical.contract === null ? null : (
+              <Fact label={sendCopy.checks.contract} value={summary.technical.contract} />
+            )}
+            <Fact label={sendCopy.checks.data} value={summary.technical.data} />
+          </Disclosure>
+        </View>
       )}
 
       {view.kind === 'blocked' ? null : (
@@ -395,6 +398,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: tokenLogoSizeSmall,
   },
+  // The kit sets the toggle straight under the card, so the step's own gap is taken back.
+  details: { marginTop: -theme.space['3'] },
   reason: { paddingVertical: theme.space['1'] },
   blocked: { gap: theme.space['2'] },
   fact: {
