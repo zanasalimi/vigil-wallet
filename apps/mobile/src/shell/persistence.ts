@@ -27,7 +27,7 @@ export function createSessionStores(
   let dirty = false;
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let tail: Promise<void> = Promise.resolve();
+  let running: Promise<void> | null = null;
 
   const persona = createStore(opened.persona, () => {
     changed();
@@ -36,18 +36,30 @@ export function createSessionStores(
     changed();
   });
 
+  // One seal at a time: a slow native write must not pile up a queue of full-document
+  // snapshots. Changes made meanwhile stay dirty and the loop writes the latest state once.
   function write(): Promise<void> {
-    if (disposed || !dirty) return tail;
-    dirty = false;
-    const encoded = encodeDocument({ persona: persona.get(), settings: settings.get() });
-    tail = tail.then(() =>
-      seal(encoded).catch((error: unknown) => {
+    if (running !== null) return running;
+    if (disposed || !dirty) return Promise.resolve();
+    running = drain().finally(() => {
+      running = null;
+    });
+    return running;
+  }
+
+  async function drain(): Promise<void> {
+    while (dirty && !disposed) {
+      dirty = false;
+      const encoded = encodeDocument({ persona: persona.get(), settings: settings.get() });
+      try {
+        await seal(encoded);
+      } catch (error) {
         // The change is still unsaved, so the next flush writes it again.
         dirty = true;
         onError(error);
-      }),
-    );
-    return tail;
+        return;
+      }
+    }
   }
 
   function changed(): void {

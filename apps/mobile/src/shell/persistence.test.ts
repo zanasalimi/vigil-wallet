@@ -96,4 +96,77 @@ describe('session stores', () => {
     await stores.flush();
     expect(seal).toHaveBeenCalledTimes(2);
   });
+
+  it('never runs two seals at once and writes the latest state once after a slow one', async () => {
+    const finishers: (() => void)[] = [];
+    let active = 0;
+    let peak = 0;
+    const seal = jest.fn<Promise<void>, [string]>(
+      () =>
+        new Promise<void>((resolve) => {
+          active += 1;
+          peak = Math.max(peak, active);
+          finishers.push(() => {
+            active -= 1;
+            resolve();
+          });
+        }),
+    );
+    const stores = createSessionStores(doc, seal, jest.fn());
+    stores.persona.set((data) => ({ ...data, historyNoteSeen: true }));
+    await jest.advanceTimersByTimeAsync(300);
+    expect(seal).toHaveBeenCalledTimes(1);
+    for (let n = 0; n < 5; n += 1) {
+      stores.settings.set((value) => ({ ...value, autoLock: n % 2 === 0 ? '5m' : '1m' }));
+      await jest.advanceTimersByTimeAsync(300);
+    }
+    expect(seal).toHaveBeenCalledTimes(1);
+    finishers[0]?.();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(seal).toHaveBeenCalledTimes(2);
+    expect(decodeDocument(seal.mock.calls[1]?.[0] ?? '').settings.autoLock).toBe('5m');
+    finishers[1]?.();
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(seal).toHaveBeenCalledTimes(2);
+    expect(peak).toBe(1);
+  });
+
+  it('flush during a seal resolves only after the follow-up write', async () => {
+    const finishers: (() => void)[] = [];
+    const seal = jest.fn<Promise<void>, [string]>(
+      () =>
+        new Promise<void>((resolve) => {
+          finishers.push(resolve);
+        }),
+    );
+    const stores = createSessionStores(doc, seal, jest.fn());
+    stores.persona.set((data) => ({ ...data, historyNoteSeen: true }));
+    void stores.flush();
+    stores.persona.set((data) => ({ ...data, receiveBackupSheetSeen: true }));
+    let done = false;
+    void stores.flush().then(() => {
+      done = true;
+    });
+    finishers[0]?.();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(done).toBe(false);
+    expect(seal).toHaveBeenCalledTimes(2);
+    finishers[1]?.();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+  });
+
+  it('reports a failed seal and writes the change again on the next flush', async () => {
+    const onError = jest.fn();
+    const seal = jest
+      .fn<Promise<void>, [string]>()
+      .mockRejectedValueOnce(new Error('native'))
+      .mockResolvedValue(undefined);
+    const stores = createSessionStores(doc, seal, onError);
+    stores.persona.set((data) => ({ ...data, historyNoteSeen: true }));
+    await stores.flush();
+    expect(onError).toHaveBeenCalledTimes(1);
+    await stores.flush();
+    expect(seal).toHaveBeenCalledTimes(2);
+  });
 });
