@@ -110,4 +110,13 @@ describe('AlertSettingsRows', () => {
     }));
     expect(await screen.findByText(alertsCopy.watcher.behind('5 min'))).toBeOnTheScreen();
   });
+
+  it('counts a long silence in days, not in minutes', async () => {
+    const { services } = await show('granted');
+    alertsController(services).state.set((value) => ({
+      ...value,
+      watcher: { status: 'late', lagMs: 76_254 * 60_000 },
+    }));
+    expect(await screen.findByText(alertsCopy.watcher.behind('52 days'))).toBeOnTheScreen();
+  });
 });

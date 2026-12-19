@@ -1,6 +1,7 @@
 import { Icon } from '../components/Icon';
 import { Row } from '../components/Row';
 import { alertsCopy } from '../copy/alerts';
+import { formatSpan } from '../time/time';
 import { useNotificationPermission } from '../push/usePermission';
 import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
@@ -34,9 +35,7 @@ export function AlertSettingsRows() {
     watcher.lagMs === null || watcher.status === 'unknown'
       ? alertsCopy.watcher.never
       : watcher.status === 'late'
-        ? alertsCopy.watcher.behind(
-            `${String(Math.max(1, Math.round(watcher.lagMs / 60_000)))} min`,
-          )
+        ? alertsCopy.watcher.behind(formatSpan(watcher.lagMs))
         : alertsCopy.watcher.current;
 
   return (

@@ -1,4 +1,5 @@
 import { alertsCopy } from '../copy/alerts';
+import { formatSpan } from '../time/time';
 import type { NotificationPermission } from '../push/port';
 import type { AlertsState } from './controller';
 
@@ -17,10 +18,6 @@ export interface BannerInput {
   state: AlertsState;
   /** Null until the system has answered, so a wrong guess is never drawn and then taken back. */
   permission: NotificationPermission | null;
-}
-
-function agoText(lagMs: number): string {
-  return `${String(Math.max(1, Math.round(lagMs / 60_000)))} min`;
 }
 
 /**
@@ -42,7 +39,7 @@ export function bannersFor(input: BannerInput): AlertBanner[] {
       id: 'late',
       variant: 'warning',
       title: alertsCopy.watcher.lateTitle,
-      message: alertsCopy.watcher.lateBody(agoText(state.watcher.lagMs)),
+      message: alertsCopy.watcher.lateBody(formatSpan(state.watcher.lagMs)),
     });
   }
   if (state.gap) {

@@ -5,6 +5,7 @@ import {
   formatDayDate,
   formatWeekdayClock,
   formatRelative,
+  formatSpan,
   formatUpdated,
   groupByDay,
 } from './time';
@@ -65,5 +66,20 @@ describe('time formatting', () => {
       ['Today', ['a', 'b']],
       ['Yesterday', ['c']],
     ]);
+  });
+});
+
+describe('formatSpan', () => {
+  it.each([
+    [0, '1 min'],
+    [59_000, '1 min'],
+    [5 * 60_000, '5 min'],
+    [59 * 60_000 + 59_000, '59 min'],
+    [60 * 60_000, '1 hour'],
+    [3 * 3_600_000 + 59 * 60_000, '3 hours'],
+    [24 * 3_600_000, '1 day'],
+    [76_254 * 60_000, '52 days'],
+  ])('writes %i ms as %s', (elapsed, text) => {
+    expect(formatSpan(elapsed)).toBe(text);
   });
 });

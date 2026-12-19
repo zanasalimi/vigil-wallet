@@ -50,6 +50,13 @@ describe('bannersFor', () => {
     });
   });
 
+  it('counts a long silence in days, not in minutes', () => {
+    const late: AlertsState = { ...state, watcher: { status: 'late', lagMs: 76_254 * 60_000 } };
+    expect(bannersFor(input({ state: late }))[0]).toMatchObject({
+      message: alertsCopy.watcher.lateBody('52 days'),
+    });
+  });
+
   it('says limited protection when the feed has been out of reach, and not also "late"', () => {
     const limited: AlertsState = {
       ...state,

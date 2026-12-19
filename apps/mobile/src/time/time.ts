@@ -37,6 +37,16 @@ export function formatRelative(ms: number, now: number): string {
   return minutes < 1 ? 'just now' : `${String(minutes)} min ago`;
 }
 
+/** How long a gap is, in whole units: "5 min", "3 hours", "52 days". Never shorter than a minute. */
+export function formatSpan(elapsedMs: number): string {
+  const minutes = Math.max(1, Math.floor(elapsedMs / minuteMs));
+  if (minutes < 60) return `${String(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+  const days = Math.floor(hours / 24);
+  return `${String(days)} ${days === 1 ? 'day' : 'days'}`;
+}
+
 /** "2 min ago" under an hour, "8 Dec, 14:02" after. */
 export function formatUpdated(ms: number, now: number): string {
   return now - ms < hourMs ? formatRelative(ms, now) : formatAbsolute(ms);
