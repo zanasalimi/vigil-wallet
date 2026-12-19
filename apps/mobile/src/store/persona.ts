@@ -1,4 +1,4 @@
-import type { Address, Hex } from 'viem';
+import { getAddress, isAddress, type Address, type Hex } from 'viem';
 
 import type { WalletSelectionData } from '../wallet/selection';
 import { emptyAlerts, type AlertsData } from '../alerts/types';
@@ -305,14 +305,96 @@ export function setSentStatus(
   };
 }
 
-export type AddContactResult = { ok: true; data: PersonaData } | { ok: false; existing: string };
+export const maxContactName = 24;
+export const maxContactNote = 60;
 
-export function addContact(data: PersonaData, contact: Contact): AddContactResult {
-  const existing = data.contacts.find(
-    (entry) => entry.address.toLowerCase() === contact.address.toLowerCase(),
-  );
-  if (existing !== undefined) return { ok: false, existing: existing.name };
+export type ContactError =
+  | { kind: 'name-empty' }
+  | { kind: 'name-too-long' }
+  | { kind: 'note-too-long' }
+  | { kind: 'bad-address' }
+  | { kind: 'duplicate'; existing: string }
+  | { kind: 'missing' };
+
+export type ContactResult = { ok: true; data: PersonaData } | { ok: false; error: ContactError };
+
+export interface ContactInput {
+  name: string;
+  /** Typed or pasted by the person, so it is checked here, not trusted. */
+  address: string;
+  note?: string;
+}
+
+const sameContact = (entry: Contact, address: string): boolean =>
+  entry.address.toLowerCase() === address.toLowerCase();
+
+/** A name as the list shows it: one space between words, none at the ends, counted in characters. */
+function cleanText(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+function cleanDetails(
+  input: Pick<ContactInput, 'name' | 'note'>,
+): { name: string; note: string | undefined } | ContactError {
+  const name = cleanText(input.name);
+  if (name === '') return { kind: 'name-empty' };
+  if ([...name].length > maxContactName) return { kind: 'name-too-long' };
+  const note = cleanText(input.note ?? '');
+  if ([...note].length > maxContactNote) return { kind: 'note-too-long' };
+  return { name, note: note === '' ? undefined : note };
+}
+
+function isFailure(
+  value: { name: string; note: string | undefined } | ContactError,
+): value is ContactError {
+  return 'kind' in value;
+}
+
+export function addContact(data: PersonaData, input: ContactInput): ContactResult {
+  const details = cleanDetails(input);
+  if (isFailure(details)) return { ok: false, error: details };
+  // A wrong mixed-case checksum is a typo, not a different address.
+  if (!isAddress(input.address)) return { ok: false, error: { kind: 'bad-address' } };
+  const address = getAddress(input.address);
+  const existing = data.contacts.find((entry) => sameContact(entry, address));
+  if (existing !== undefined)
+    return { ok: false, error: { kind: 'duplicate', existing: existing.name } };
+  const contact: Contact =
+    details.note === undefined
+      ? { name: details.name, address }
+      : { name: details.name, address, note: details.note };
   return { ok: true, data: { ...data, contacts: [...data.contacts, contact] } };
+}
+
+/** Renames a contact or changes its note. The address is the key and never changes. */
+export function updateContact(
+  data: PersonaData,
+  address: string,
+  change: Pick<ContactInput, 'name' | 'note'>,
+): ContactResult {
+  const details = cleanDetails(change);
+  if (isFailure(details)) return { ok: false, error: details };
+  if (!data.contacts.some((entry) => sameContact(entry, address))) {
+    return { ok: false, error: { kind: 'missing' } };
+  }
+  return {
+    ok: true,
+    data: {
+      ...data,
+      contacts: data.contacts.map((entry) =>
+        sameContact(entry, address)
+          ? details.note === undefined
+            ? { name: details.name, address: entry.address }
+            : { name: details.name, address: entry.address, note: details.note }
+          : entry,
+      ),
+    },
+  };
+}
+
+export function removeContact(data: PersonaData, address: string): PersonaData {
+  if (!data.contacts.some((entry) => sameContact(entry, address))) return data;
+  return { ...data, contacts: data.contacts.filter((entry) => !sameContact(entry, address)) };
 }
 
 export function rememberResolution(data: PersonaData, name: string, address: Address): PersonaData {

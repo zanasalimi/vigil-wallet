@@ -3,6 +3,10 @@ import type { Address } from 'viem';
 import type { VaultRecord } from '../vaults/types';
 import {
   addContact,
+  maxContactName,
+  maxContactNote,
+  removeContact,
+  updateContact,
   emptyPersona,
   isBackedUp,
   markFileExported,
@@ -81,11 +85,120 @@ describe('persona reducers', () => {
     const first = addContact(emptyPersona, { name: 'Mom', address: alice });
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    const second = addContact(first.data, {
-      name: 'Other',
-      address: alice.toLowerCase() as typeof alice,
+    const second = addContact(first.data, { name: 'Other', address: alice.toLowerCase() });
+    expect(second).toEqual({ ok: false, error: { kind: 'duplicate', existing: 'Mom' } });
+  });
+
+  it('adds a contact with a trimmed, single-spaced name and the checksum address', () => {
+    const result = addContact(emptyPersona, {
+      name: '  Coinbase   deposit ',
+      address: alice.toLowerCase(),
+      note: '  your exchange ',
     });
-    expect(second).toEqual({ ok: false, existing: 'Mom' });
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        ...emptyPersona,
+        contacts: [{ name: 'Coinbase deposit', address: alice, note: 'your exchange' }],
+      },
+    });
+  });
+
+  it('leaves the note off when it is blank', () => {
+    const result = addContact(emptyPersona, { name: 'Mom', address: alice, note: '   ' });
+    expect(result.ok && result.data.contacts[0]).toEqual({ name: 'Mom', address: alice });
+  });
+
+  it('refuses an empty name, one over the limit and a note over the limit', () => {
+    expect(addContact(emptyPersona, { name: '  ', address: alice })).toEqual({
+      ok: false,
+      error: { kind: 'name-empty' },
+    });
+    expect(
+      addContact(emptyPersona, { name: 'x'.repeat(maxContactName + 1), address: alice }),
+    ).toEqual({ ok: false, error: { kind: 'name-too-long' } });
+    expect(addContact(emptyPersona, { name: 'x'.repeat(maxContactName), address: alice }).ok).toBe(
+      true,
+    );
+    expect(
+      addContact(emptyPersona, {
+        name: 'Mom',
+        address: alice,
+        note: 'x'.repeat(maxContactNote + 1),
+      }),
+    ).toEqual({ ok: false, error: { kind: 'note-too-long' } });
+  });
+
+  it('counts the name in characters people see, not in code units', () => {
+    const emoji = '\u{1F600}'.repeat(maxContactName);
+    expect(addContact(emptyPersona, { name: emoji, address: alice }).ok).toBe(true);
+  });
+
+  it('refuses an address that is not valid or whose checksum is wrong', () => {
+    const bad = { kind: 'bad-address' };
+    expect(addContact(emptyPersona, { name: 'Mom', address: '0x12' })).toEqual({
+      ok: false,
+      error: bad,
+    });
+    const wrongCase = alice.slice(0, -1) + (alice.endsWith('d') ? 'D' : 'd');
+    expect(addContact(emptyPersona, { name: 'Mom', address: wrongCase })).toEqual({
+      ok: false,
+      error: bad,
+    });
+  });
+
+  describe('updateContact', () => {
+    const saved = (): PersonaData => {
+      const result = addContact(emptyPersona, { name: 'Mom', address: alice, note: 'home' });
+      if (!result.ok) throw new Error('setup');
+      return result.data;
+    };
+
+    it('changes the name and note of the contact at that address, in place', () => {
+      const result = updateContact(saved(), alice.toLowerCase(), { name: ' Mum ', note: '' });
+      expect(result).toEqual({
+        ok: true,
+        data: { ...emptyPersona, contacts: [{ name: 'Mum', address: alice }] },
+      });
+    });
+
+    it('applies the same name and note rules as adding', () => {
+      expect(updateContact(saved(), alice, { name: '' })).toEqual({
+        ok: false,
+        error: { kind: 'name-empty' },
+      });
+      expect(updateContact(saved(), alice, { name: 'x'.repeat(25) })).toEqual({
+        ok: false,
+        error: { kind: 'name-too-long' },
+      });
+    });
+
+    it('reports a contact that is not there', () => {
+      expect(updateContact(emptyPersona, alice, { name: 'Mom' })).toEqual({
+        ok: false,
+        error: { kind: 'missing' },
+      });
+    });
+  });
+
+  describe('removeContact', () => {
+    it('takes the contact out whatever the case of the address', () => {
+      const added = addContact(emptyPersona, { name: 'Mom', address: alice });
+      if (!added.ok) throw new Error('setup');
+      expect(removeContact(added.data, alice.toLowerCase())).toEqual(emptyPersona);
+    });
+
+    it('leaves the data as it was when the address is not saved', () => {
+      expect(removeContact(emptyPersona, alice)).toBe(emptyPersona);
+    });
+  });
+
+  it('writes the same shape whichever persona holds the contact', () => {
+    // The decoy persona runs this same code on its own data, so a saved contact looks alike in both.
+    const real = addContact(emptyPersona, { name: 'Mom', address: alice, note: 'home' });
+    const decoy = addContact({ ...emptyPersona }, { name: 'Mom', address: alice, note: 'home' });
+    expect(real).toEqual(decoy);
+    expect(real.ok && Object.keys(real.data)).toEqual(Object.keys(emptyPersona));
   });
 
   it('keeps ENS resolutions per name and chain mode', () => {
