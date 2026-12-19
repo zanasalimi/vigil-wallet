@@ -17,3 +17,10 @@ export function padVaults(chainId: bigint): PadVaultRecord[] {
     steps: [],
   }));
 }
+
+const permit2Address = '0x000000000022d473030f116ddee9f6b43ac78ba3';
+
+/** Knows Permit2 only; the registry's own list is tested in the core. */
+export function contractName(_chainId: bigint, address: string): string | undefined {
+  return address.toLowerCase() === permit2Address ? 'Permit2' : undefined;
+}

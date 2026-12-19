@@ -1,6 +1,5 @@
-import { isAddressEqual, type Address } from 'viem';
-
-import { permit2 } from './confirm';
+import * as core from '@vigil/core-ffi';
+import { getAddress, type Address } from 'viem';
 
 /** Where an app's name comes from. Only a source the app itself trusts may be installed. */
 export interface SpenderNames {
@@ -9,12 +8,20 @@ export interface SpenderNames {
 }
 
 /**
- * What is compiled into the app. The core's contract registry would be read here too once it is
- * exposed through the FFI; until then only Permit2 is named and every other spender shows its
- * address.
+ * The core's verified contract registry: Permit2 and the routers, pools and relayers of the
+ * big protocols, each pinned to the chains it was published for. A spender it does not know, an
+ * unknown chain's router or anything that is not an address has no name, and the caller shows
+ * the short address. Where the chain is not known, only the contracts named on every chain
+ * (Permit2) answer.
  */
 export const registrySpenderNames: SpenderNames = {
-  nameOf: (spender) => (isAddressEqual(spender, permit2) ? 'Permit2' : null),
+  nameOf(spender, chainId) {
+    try {
+      return core.contractName(BigInt(chainId ?? 0), getAddress(spender)) ?? null;
+    } catch {
+      return null;
+    }
+  },
 };
 
 let active: SpenderNames = registrySpenderNames;
