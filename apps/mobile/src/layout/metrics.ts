@@ -60,9 +60,9 @@ export function pageTop(topInset: number, compactHeight: boolean): number {
   return Math.max(topInset, kitBar);
 }
 
-/** Room below a pinned footer's button: the system inset, never less than the gutter. */
-export function footerInset(bottomInset: number): number {
-  return Math.max(bottomInset, theme.space['4']);
+/** Room below a pinned footer's button: the system inset, never less than the clearance (the gutter by default). */
+export function footerInset(bottomInset: number, clearance: number = theme.space['4']): number {
+  return Math.max(bottomInset, clearance);
 }
 
 /**

@@ -47,6 +47,8 @@ export interface ScreenProps {
   emptyBar?: boolean;
   /** Pinned under the content, above the home indicator and the keyboard. */
   footer?: ReactNode;
+  /** Least space between the footer's button and the bottom edge, for a page the kit sets lower than the gutter. */
+  footerClearance?: number;
   children: ReactNode;
 }
 
@@ -66,6 +68,7 @@ export function Screen({
   heading = 'bar',
   emptyBar = false,
   footer,
+  footerClearance,
   children,
 }: ScreenProps) {
   const { side, column, insets, top, compactHeight } = useLayout();
@@ -162,7 +165,13 @@ export function Screen({
             )}
           </ScrollOffsetContext>
           {footer === undefined ? null : (
-            <View style={[styles.footer, { paddingBottom: footerInset(insets.bottom) }]}>
+            <View
+              testID="screen-footer"
+              style={[
+                styles.footer,
+                { paddingBottom: footerInset(insets.bottom, footerClearance) },
+              ]}
+            >
               {footer}
             </View>
           )}

@@ -17,6 +17,8 @@ export interface SecondPasswordIntroScreenProps {
 
 // Under the plate's own margin of 36 above and 28 below, as the kit draws it.
 const plateAbove = theme.space['8'] + theme.space['1'];
+// The kit keeps the button 34 above the bottom edge on every phone.
+const footerClearance = theme.space['8'] + theme.space['0.5'];
 const plateBelow = theme.space['6'] + theme.space['1'];
 
 /**
@@ -31,6 +33,7 @@ export function SecondPasswordIntroScreen({ onBack, onStart }: SecondPasswordInt
     <Screen
       title={secondPasswordCopy.title}
       onBack={onBack}
+      footerClearance={footerClearance}
       footer={<Button label={copy.start} onPress={onStart} />}
     >
       <ScrollView contentContainerStyle={styles.content}>
@@ -48,10 +51,11 @@ export function SecondPasswordIntroScreen({ onBack, onStart }: SecondPasswordInt
             <View key={point.text} style={styles.point}>
               <Icon
                 name={point.icon}
-                size={theme.size['icon-md']}
+                size={theme.size['icon-field']}
                 color={theme.color.text.primary}
+                testID="intro-point-icon"
               />
-              <AppText variant="sub" color="secondary" style={styles.pointText}>
+              <AppText variant="callout" color="secondary" style={styles.pointText}>
                 {point.text}
               </AppText>
             </View>

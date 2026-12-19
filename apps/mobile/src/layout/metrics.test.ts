@@ -104,6 +104,11 @@ describe('footerInset', () => {
   it('uses the system inset when it is larger', () => {
     expect(footerInset(34)).toBe(34);
   });
+
+  it('lifts the button to the screen clearance when the inset is smaller', () => {
+    expect(footerInset(28, 34)).toBe(34);
+    expect(footerInset(48, 34)).toBe(48);
+  });
 });
 
 describe('clearanceAboveTabBar', () => {

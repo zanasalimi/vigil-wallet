@@ -39,6 +39,17 @@ describe('SecondPasswordIntroScreen', () => {
     }
   });
 
+  it('sets the button 34 above the bottom edge and the promises in 15 over 20 text, as the kit does', async () => {
+    await mount();
+    expect(screen.getByTestId('screen-footer')).toHaveStyle({ paddingBottom: 34 });
+    for (const point of secondPasswordCopy.intro.points) {
+      expect(screen.getByText(point.text)).toHaveStyle({ fontSize: 15, lineHeight: 20 });
+    }
+    for (const icon of screen.getAllByTestId('intro-point-icon', { includeHiddenElements: true })) {
+      expect(icon).toHaveProp('width', 20);
+    }
+  });
+
   it('starts setting one from a full-width button', async () => {
     const { onStart } = await mount();
     await fireEvent.press(screen.getByRole('button', { name: secondPasswordCopy.intro.start }));
