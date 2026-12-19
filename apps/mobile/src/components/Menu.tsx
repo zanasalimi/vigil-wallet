@@ -175,7 +175,7 @@ function RowView({ row, index, platform, onPress }: RowViewProps) {
         <Face row={row} />
         <View style={styles.text} importantForAccessibility="no-hide-descendants">
           <AppText
-            variant="callout"
+            variant="menu-title"
             weight="600"
             color={row.selected ? 'primary' : 'secondary'}
             numberOfLines={1}
@@ -183,9 +183,9 @@ function RowView({ row, index, platform, onPress }: RowViewProps) {
             {row.title}
           </AppText>
           {row.loading === true ? (
-            <Skeleton text="footnote" ratio={0.5} radius="sm" />
+            <Skeleton text="detail" ratio={0.5} radius="sm" />
           ) : (
-            <AppText variant="footnote" color="secondary" numberOfLines={1} style={styles.tabular}>
+            <AppText variant="detail" color="secondary" numberOfLines={1} style={styles.tabular}>
               {row.subtitle}
             </AppText>
           )}

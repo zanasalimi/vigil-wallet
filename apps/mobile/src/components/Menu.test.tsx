@@ -1,6 +1,7 @@
 import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { theme } from '../theme';
 import {
   Menu,
   menuGeometry,
@@ -95,6 +96,13 @@ describe('Menu', () => {
     expect(
       screen.getByText('$96,000.00 \u00b7 24h delay', { includeHiddenElements: true }),
     ).toBeOnTheScreen();
+  });
+
+  it('sets the row title at 15.5 and the second line at 13.5, as the kit menu does', async () => {
+    await render(<Menu {...setup()} />);
+    const second = screen.getByText('$96,000.00 \u00b7 24h delay', { includeHiddenElements: true });
+    expect(second).toHaveStyle({ fontSize: theme.typography.detail.fontSize });
+    expect(theme.typography['menu-title'].fontSize).toBe(15.5);
   });
 
   it('shows the explainer line above the rows only when it is given', async () => {

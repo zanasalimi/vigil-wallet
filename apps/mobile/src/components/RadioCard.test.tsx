@@ -100,6 +100,21 @@ describe('RadioCard', () => {
     });
   });
 
+  it('sets the subtitle at 13.5', async () => {
+    await render(
+      <RadioCard
+        title="Fast"
+        subtitle="About a minute"
+        variant="choice"
+        selected
+        onSelect={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('About a minute')).toHaveStyle({
+      fontSize: theme.typography.detail.fontSize,
+    });
+  });
+
   it('choice puts the radio first and marks the selection by fill alone', async () => {
     await render(
       <RadioCard title="Fast" variant="choice" selected onSelect={jest.fn()} testID="rc" />,

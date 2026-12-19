@@ -94,7 +94,7 @@ export function ActionTile({
           >
             <Icon
               name={icon}
-              size={theme.size['icon-lg']}
+              size={theme.size['icon-base']}
               color={primary ? theme.color.action['on-primary'] : theme.color.text.primary}
             />
           </Animated.View>

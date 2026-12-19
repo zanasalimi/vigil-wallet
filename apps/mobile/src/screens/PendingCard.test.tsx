@@ -7,6 +7,7 @@ import type { HistoryEntry } from '../history/build';
 import type { ChainReader } from '../rpc/reader';
 import type { TransactionSigner } from '../signing/signer';
 import type { SentRecord } from '../store/persona';
+import { theme } from '../theme';
 import { WalletProvider } from '../wallet/context';
 import { PendingCard, settleMs } from './PendingCard';
 
@@ -115,6 +116,11 @@ const status = () => screen.getByTestId(`pending-status-${entry.id}`);
 describe('PendingCard', () => {
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('sets the status line at 13.5, as the kit pending card does', async () => {
+    await show();
+    expect(status()).toHaveStyle({ fontSize: theme.typography.detail.fontSize });
   });
 
   it('says how long it has been pending and offers Speed up and Cancel', async () => {

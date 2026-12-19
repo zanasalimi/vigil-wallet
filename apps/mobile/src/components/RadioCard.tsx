@@ -101,7 +101,7 @@ export function RadioCard({
           )}
         </View>
         {subtitle === undefined ? null : (
-          <AppText variant="footnote" color="secondary">
+          <AppText variant="detail" color="secondary">
             {subtitle}
           </AppText>
         )}

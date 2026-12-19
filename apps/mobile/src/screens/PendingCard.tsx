@@ -155,7 +155,7 @@ export function PendingCard({ entry, offline, account, onOpen, onSent }: Pending
             {title}
           </AppText>
           <MorphText
-            variant="subhead"
+            variant="detail"
             align="start"
             morphKey={statusKey}
             numberOfLines={1}

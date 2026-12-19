@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { setReduceMotion } from '../motion/reduceMotion';
 import { theme } from '../theme';
+
 import { ActionTile, actionTileStates, actionTileVariants } from './ActionTile';
 import { haptic } from './haptics';
 
@@ -87,6 +88,13 @@ describe('ActionTile badge, glyph and reflow', () => {
     expect(screen.getByTestId('action-tile-wrapper')).toHaveStyle({
       minWidth: theme.size['action-tile'],
     });
+  });
+
+  it('draws the glyph at the kit default icon size', async () => {
+    await render(<ActionTile label="Send" icon="send" />);
+    const drawing = screen.getByTestId('action-tile-glyph').children[0];
+    expect(typeof drawing === 'object' && drawing.props['width']).toBe(theme.size['icon-base']);
+    expect(theme.size['icon-base']).toBe(24);
   });
 
   it('draws a glyph that plays its own gesture when tapped, and sits still under reduced motion', async () => {
