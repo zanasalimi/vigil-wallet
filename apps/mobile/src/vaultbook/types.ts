@@ -148,6 +148,8 @@ export type FailReason =
   | 'stale'
   /** The network took the transaction and refused it, so nothing changed. */
   | 'reverted'
+  /** The transaction was sent and the chain has not shown it yet, so it may still land. */
+  | 'unconfirmed'
   | 'unknown';
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: FailReason };

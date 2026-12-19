@@ -16,7 +16,9 @@ export interface FrameQrProps {
   /** The text parts the core produced, in order. */
   parts: readonly string[];
   /** Hands the parts, one per line, to the system share sheet. They are public by design. */
-  onShare: (text: string) => void;
+  onShare?: (text: string) => void;
+  /** Dims the code once it can no longer be used. */
+  dimmed?: boolean;
   testID?: string;
 }
 
@@ -25,7 +27,7 @@ export interface FrameQrProps {
  * reduced motion on nothing moves on its own. The parts can also be shared as text, which is
  * the way in for a screen reader user and for a phone whose camera is denied.
  */
-export function FrameQr({ parts, onShare, testID = 'frame-qr' }: FrameQrProps) {
+export function FrameQr({ parts, onShare, dimmed = false, testID = 'frame-qr' }: FrameQrProps) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const reduced = useReducedMotion();
@@ -50,7 +52,7 @@ export function FrameQr({ parts, onShare, testID = 'frame-qr' }: FrameQrProps) {
   const value = parts[shown];
   if (value === undefined) return null;
   return (
-    <View style={styles.box} testID={testID}>
+    <View style={[styles.box, dimmed ? styles.dim : null]} testID={testID}>
       <QrCode value={value} label={copy.pairing.qrLabel(shown + 1, total)} />
       {total > 1 ? (
         <>
@@ -90,22 +92,25 @@ export function FrameQr({ parts, onShare, testID = 'frame-qr' }: FrameQrProps) {
           </View>
         </>
       ) : null}
-      <Button
-        label={copy.pairing.shareFrames}
-        variant="ghost"
-        size="md"
-        width="auto"
-        onPress={() => {
-          onShare(parts.join('\n'));
-        }}
-        testID="frame-qr-share"
-      />
+      {onShare === undefined ? null : (
+        <Button
+          label={copy.pairing.shareFrames}
+          variant="ghost"
+          size="md"
+          width="auto"
+          onPress={() => {
+            onShare(parts.join('\n'));
+          }}
+          testID="frame-qr-share"
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', gap: theme.space['3'] },
+  dim: { opacity: theme.opacity.disabled },
   controls: {
     flexDirection: 'row',
     flexWrap: 'wrap',

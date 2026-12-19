@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 
 import { setReduceMotion } from '../motion/reduceMotion';
+import { theme } from '../theme';
 import { FrameQr, partIntervalMs } from './FrameQr';
 
 const noop = () => undefined;
@@ -96,5 +97,18 @@ describe('FrameQr', () => {
   it('labels each code for screen readers', async () => {
     await render(<FrameQr parts={parts} onShare={noop} />);
     expect(screen.getByLabelText('Pairing code, part 1 of 3')).toBeTruthy();
+  });
+
+  it('has no share button when nothing is given to share with', async () => {
+    await render(<FrameQr parts={parts} />);
+    expect(screen.queryByTestId('frame-qr-share')).toBeNull();
+  });
+
+  it('dims the code once it can no longer be used', async () => {
+    await render(<FrameQr parts={parts} dimmed />);
+    const style = StyleSheet.flatten(screen.getByTestId('frame-qr').props['style']) as {
+      opacity: number;
+    };
+    expect(style.opacity).toBe(theme.opacity.disabled);
   });
 });

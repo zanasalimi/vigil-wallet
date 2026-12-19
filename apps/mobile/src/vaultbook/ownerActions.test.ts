@@ -391,6 +391,32 @@ describe('early release', () => {
     });
   });
 
+  it('does not call a release done until the chain shows it', async () => {
+    const { actions } = early();
+    vaultNonce.mockResolvedValue(6n);
+    safeNonce.mockResolvedValue(6n);
+    sentCall.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    receipt.mockResolvedValue({ kind: 'pending' });
+    await actions.startEarlyRelease(pairingA, 7n, recipient);
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: false,
+      reason: 'unconfirmed',
+    });
+  });
+
+  it('reports a release the network refused', async () => {
+    const { actions } = early();
+    vaultNonce.mockResolvedValue(6n);
+    safeNonce.mockResolvedValue(6n);
+    sentCall.mockResolvedValue({ kind: 'sent', hash: '0xabc', itemHash: null });
+    receipt.mockResolvedValue({ kind: 'reverted' });
+    await actions.startEarlyRelease(pairingA, 7n, recipient);
+    expect(await actions.finishEarlyRelease(['vgp1:1/1:BBBB'])).toEqual({
+      ok: false,
+      reason: 'reverted',
+    });
+  });
+
   it('does not send when the vault moved on after the request', async () => {
     const { actions } = early();
     vaultNonce.mockResolvedValue(6n);

@@ -1,15 +1,17 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
+import { confirmHold } from '../../../test/fakes/hold';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
 import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
-import { WithdrawScreen } from './WithdrawScreen';
+import { WithdrawScreen, type WithdrawScreenProps } from './WithdrawScreen';
 
 const to = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
 
-function setup(over: Partial<VaultsService> = {}) {
+function setup(over: Partial<VaultsService> = {}, release?: WithdrawScreenProps['releaseNow']) {
   const onClose = jest.fn();
   const service = fakeVaultsService({
     snapshot: () =>
@@ -35,6 +37,7 @@ function setup(over: Partial<VaultsService> = {}) {
             ownName="Main"
             onReceive={jest.fn()}
             onClose={onClose}
+            {...(release === undefined ? {} : { releaseNow: release })}
           />
         </VaultsProvider>
       </WalletProvider>
@@ -81,5 +84,33 @@ describe('WithdrawScreen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: '1' }));
     await fireEvent.press(screen.getByText('Review'));
     expect(await screen.findByTestId('withdraw-quote-error')).toBeOnTheScreen();
+  });
+
+  it('signs the release for this vault, the reviewed amount and this wallet, and nothing else', async () => {
+    jest.useFakeTimers();
+    const startEarlyRelease = jest.fn(() =>
+      Promise.resolve({ ok: false, reason: 'rejected' } as const),
+    );
+    const { ui } = setup(
+      { startEarlyRelease },
+      {
+        permission: 'granted',
+        onRequestPermission: jest.fn(),
+        renderCamera: () => <Text>camera</Text>,
+        readText: () => Promise.resolve(''),
+        onCopy: jest.fn(),
+      },
+    );
+    await render(ui);
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
+    await fireEvent.press(screen.getByText('Review'));
+    await screen.findByText('After the 48-hour wait');
+    await act(() => {
+      jest.advanceTimersByTime(3_000);
+    });
+    await fireEvent.press(screen.getByTestId('withdraw-release-now'));
+    await confirmHold('early-hold');
+    expect(startEarlyRelease).toHaveBeenCalledWith('aa', 10n ** 18n, to);
+    jest.useRealTimers();
   });
 });

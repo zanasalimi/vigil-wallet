@@ -1,4 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
+
+import { testServices } from '../../../test/fakes/services';
+import { fakeVaultsService } from '../../../test/fakes/vaultsService';
+import { WalletProvider } from '../../wallet/context';
+import { VaultsProvider } from '../context';
 
 import { formatClock, formatDayDate, formatWeekdayClock } from '../../time/time';
 import type { WithdrawQuote } from '../service';
@@ -222,9 +228,58 @@ describe('WithdrawView review', () => {
     expect(screen.getByRole('button', { name: /Hold to start the wait/ })).toBeEnabled();
   });
 
-  it('has no release-now shortcut in the review', async () => {
+  it('has no release-now button where there is no camera to read the answer', async () => {
     await toReview({ quote: { status: 'ready', quote } });
     expect(screen.queryByText('Release now with your guardian')).toBeNull();
+  });
+
+  describe('release now', () => {
+    const releaseNow = {
+      vaultId: 'aa',
+      permission: 'granted' as const,
+      onRequestPermission: jest.fn(),
+      renderCamera: () => <Text>camera</Text>,
+      readText: () => Promise.resolve(''),
+      onCopy: jest.fn(),
+    };
+
+    async function review(over: Partial<WithdrawViewProps> = {}) {
+      const startEarlyRelease = jest.fn(() =>
+        Promise.resolve({ ok: false, reason: 'rejected' } as const),
+      );
+      const service = fakeVaultsService({ startEarlyRelease });
+      const made = setup({ quote: { status: 'ready', quote }, releaseNow, ...over });
+      await render(
+        <WalletProvider services={testServices()}>
+          <VaultsProvider service={service}>{made.ui}</VaultsProvider>
+        </WalletProvider>,
+      );
+      await fill('1');
+      await fireEvent.press(screen.getByText('Review'));
+      return { ...made, startEarlyRelease };
+    }
+
+    it('sits under the hold, off until the checks have landed', async () => {
+      await review();
+      expect(screen.getByRole('button', { name: 'Release now with your guardian' })).toBeDisabled();
+      await act(() => {
+        jest.advanceTimersByTime(3_000);
+      });
+      expect(screen.getByRole('button', { name: 'Release now with your guardian' })).toBeEnabled();
+    });
+
+    it('opens the release page for the amount under review, signs nothing yet, and goes back', async () => {
+      const { startEarlyRelease } = await review();
+      await act(() => {
+        jest.advanceTimersByTime(3_000);
+      });
+      await fireEvent.press(screen.getByTestId('withdraw-release-now'));
+      expect(screen.getByText('Release now with Sam')).toBeOnTheScreen();
+      expect(screen.getByText('1.0000 ETH arrives in Main')).toBeOnTheScreen();
+      expect(startEarlyRelease).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByTestId('withdraw-review')).toBeOnTheScreen();
+    });
   });
 
   it('error: a failed quote offers a retry', async () => {

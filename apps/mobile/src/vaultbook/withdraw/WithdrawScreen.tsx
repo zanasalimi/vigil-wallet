@@ -11,7 +11,12 @@ import { useWallet } from '../../wallet/context';
 import { vaultChainId } from '../network';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { WithdrawQuote } from '../service';
-import { WithdrawView, type QuoteStatus, type StartStatus } from './WithdrawView';
+import {
+  WithdrawView,
+  type QuoteStatus,
+  type ReleaseNowWiring,
+  type StartStatus,
+} from './WithdrawView';
 
 export interface WithdrawScreenProps {
   vaultId: string;
@@ -19,6 +24,8 @@ export interface WithdrawScreenProps {
   ownName: string;
   onReceive: () => void;
   onClose: () => void;
+  /** Absent in a host with no camera, which leaves out releasing early. */
+  releaseNow?: Omit<ReleaseNowWiring, 'vaultId'>;
 }
 
 /** Quotes and starts a withdrawal through the service; a started one is never retried on its own. */
@@ -101,6 +108,7 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
           );
         });
       }}
+      {...(props.releaseNow === undefined ? {} : { releaseNow: { ...props.releaseNow, vaultId } })}
       onReceive={onReceive}
       onKeepWaiting={() => {
         setAttempt((value) => value + 1);

@@ -44,4 +44,9 @@ describe('StatusCard', () => {
     expect(style.backgroundColor).toBe(theme.color.status['warning-bg']);
     expect(screen.getByText('Not backed up')).toBeOnTheScreen();
   });
+
+  it('turns dots instead of the icon while it waits', async () => {
+    await render(<StatusCard icon="timer" title="Waiting" subtitle="Soon" busy />);
+    expect(screen.getByTestId('spinner', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
 });

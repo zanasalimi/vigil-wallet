@@ -63,12 +63,21 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
 
   async function settle(
     result: OperationResult,
+    // A release must not be called done before both nodes show it mined and successful.
+    mustConfirm = false,
   ): Promise<{ ok: true; hash: Hex } | { ok: false; reason: FailReason }> {
     if (result.kind !== 'sent') return { ok: false, reason: operationFailure(result) };
     const pair = vaultPair(deps.access);
     if (pair !== null) {
       const look = await awaitReceipt(pair, result.hash, settleAttempts, sleep);
-      if (look.kind === 'reverted') return { ok: false, reason: 'unknown' };
+      if (look.kind === 'reverted')
+        return { ok: false, reason: mustConfirm ? 'reverted' : 'unknown' };
+      if (look.kind === 'pending' && mustConfirm) {
+        snap.changed();
+        return { ok: false, reason: 'unconfirmed' };
+      }
+    } else if (mustConfirm) {
+      return { ok: false, reason: 'unconfirmed' };
     }
     snap.changed();
     return { ok: true, hash: result.hash };
@@ -345,7 +354,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       walletId: signer,
       call,
     });
-    const settled = await settle(sent);
+    const settled = await settle(sent, true);
     return settled.ok ? ok(undefined) : fail(settled.reason);
   }
 

@@ -15,6 +15,7 @@ import { theme } from '../../theme';
 import { coinLogo, networkLogoOf } from '../../tokens/logos';
 import type { WithdrawQuote } from '../service';
 import type { FailReason } from '../types';
+import { EarlyReleaseFlow, type EarlyReleaseFlowProps } from './EarlyReleaseFlow';
 import { WithdrawDone } from './WithdrawDone';
 import { WithdrawReview } from './WithdrawReview';
 
@@ -31,6 +32,12 @@ export type StartStatus =
   | { status: 'working' }
   | { status: 'error'; reason: FailReason }
   | { status: 'done'; hours: number; readyAt: number; value: bigint };
+
+/** What releasing early needs from the route: the camera, the clipboard and which vault this is. */
+export type ReleaseNowWiring = Pick<
+  EarlyReleaseFlowProps,
+  'vaultId' | 'permission' | 'onRequestPermission' | 'renderCamera' | 'readText' | 'onCopy'
+>;
 
 export interface WithdrawViewProps {
   vaultName: string;
@@ -58,6 +65,8 @@ export interface WithdrawViewProps {
   onCheckLater: () => void;
   onDone: () => void;
   onBack: () => void;
+  /** Absent where there is no camera to read the guardian's answer; the button is then not offered. */
+  releaseNow?: ReleaseNowWiring;
 }
 
 /** Amount, then a review that spells out the wait before anything starts. */
@@ -66,6 +75,7 @@ export function WithdrawView(props: WithdrawViewProps) {
   const [amountText, setAmountText] = useState('');
   const to = props.ownAddress;
   const [reviewing, setReviewing] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const logo = coinLogo(symbol);
   const networkLogo = networkLogoOf(props.chainId);
   const avatarLogo = {
@@ -100,6 +110,27 @@ export function WithdrawView(props: WithdrawViewProps) {
     );
   }
 
+  const quote = props.quote.status === 'ready' ? props.quote.quote : null;
+  if (releasing && value !== null && quote !== null && props.releaseNow !== undefined) {
+    return (
+      <EarlyReleaseFlow
+        {...props.releaseNow}
+        value={value}
+        to={to}
+        guardianName={props.guardianName ?? props.vaultName}
+        walletName={props.ownName}
+        symbol={symbol}
+        decimals={decimals}
+        hours={quote.hours}
+        nowMs={props.nowMs}
+        onDone={props.onDone}
+        onBack={() => {
+          setReleasing(false);
+        }}
+      />
+    );
+  }
+
   if (reviewing && value !== null) {
     return (
       <WithdrawReview
@@ -109,6 +140,13 @@ export function WithdrawView(props: WithdrawViewProps) {
         onLeave={() => {
           setReviewing(false);
         }}
+        onReleaseNow={
+          props.releaseNow === undefined
+            ? null
+            : () => {
+                setReleasing(true);
+              }
+        }
       />
     );
   }

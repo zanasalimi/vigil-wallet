@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { theme } from '../theme';
 import { AppText } from './AppText';
 import { Icon, type IconName } from './Icon';
+import { Spinner } from './Spinner';
 
 export const statusCardTones = ['ok', 'warning', 'neutral'] as const;
 export type StatusCardTone = (typeof statusCardTones)[number];
@@ -13,6 +14,8 @@ export interface StatusCardProps {
   /** One line under the title, such as a date. The words carry the state, the tint only supports them. */
   subtitle: string;
   tone?: StatusCardTone;
+  /** Turns the dots in the chip while something is still being waited for. */
+  busy?: boolean;
   testID?: string;
 }
 
@@ -35,7 +38,14 @@ const looks: Readonly<Record<StatusCardTone, { chip: string; ink: string; surfac
 };
 
 /** The kit's status card: an icon chip, a word and a line under it, read out as one item. */
-export function StatusCard({ icon, title, subtitle, tone = 'neutral', testID }: StatusCardProps) {
+export function StatusCard({
+  icon,
+  title,
+  subtitle,
+  tone = 'neutral',
+  busy = false,
+  testID,
+}: StatusCardProps) {
   const look = looks[tone];
   return (
     <View
@@ -45,7 +55,11 @@ export function StatusCard({ icon, title, subtitle, tone = 'neutral', testID }: 
       {...(testID === undefined ? {} : { testID })}
     >
       <View style={[styles.chip, { backgroundColor: look.chip }]}>
-        <Icon name={icon} size={theme.size['icon-md']} color={look.ink} />
+        {busy ? (
+          <Spinner color={look.ink} />
+        ) : (
+          <Icon name={icon} size={theme.size['icon-md']} color={look.ink} />
+        )}
       </View>
       <View style={styles.text}>
         <AppText variant="headline">{title}</AppText>

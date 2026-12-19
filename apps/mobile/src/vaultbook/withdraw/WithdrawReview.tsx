@@ -71,6 +71,8 @@ export interface WithdrawReviewProps extends WithdrawViewProps {
   value: bigint;
   to: string;
   onLeave: () => void;
+  /** Null when this screen has no way to scan the guardian's answer, which hides the button. */
+  onReleaseNow: (() => void) | null;
 }
 
 /** What is about to be queued, drawn as the Send review is: the card, Details, then the checks. */
@@ -255,6 +257,19 @@ export function WithdrawReview(props: WithdrawReviewProps) {
             props.onStart(value, to);
           }}
         />
+        {props.onReleaseNow === null || props.guardianName === null ? null : (
+          <Button
+            label={text.releaseNow}
+            variant="ghost"
+            width="full"
+            state={blocked || working ? 'disabled' : 'default'}
+            icon={
+              <Icon name="guardian" size={theme.size['icon-sm']} color={theme.color.text.primary} />
+            }
+            onPress={props.onReleaseNow}
+            testID="withdraw-release-now"
+          />
+        )}
         {props.start.status === 'error' ? (
           <AppText color="secondary" testID="withdraw-start-error">
             {text.error}
