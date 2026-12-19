@@ -67,4 +67,18 @@ describe('sending from a token screen', () => {
     expect(activeChain(wallet.settings.get()).id).toBe(baseSepolia);
     expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('/send'));
   });
+
+  it('names no token for the native coin, so the send opens on it', async () => {
+    mockPush.mockClear();
+    await render(
+      <WalletProvider services={services()}>
+        <TokenRoute />
+      </WalletProvider>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await fireEvent.press(await screen.findByText('Send'));
+    expect(mockPush).toHaveBeenCalledWith('/send');
+  });
 });
