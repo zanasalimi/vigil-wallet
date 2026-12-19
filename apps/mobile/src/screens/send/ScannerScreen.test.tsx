@@ -143,6 +143,35 @@ describe('ScannerScreen', () => {
       ).toBeOnTheScreen();
     });
 
+    describe('on a short window', () => {
+      beforeEach(() => {
+        jest
+          .spyOn(Dimensions, 'get')
+          .mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 1 });
+      });
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("hangs the icon 110 from the top, on the kit's smaller plate with a 20 gap", async () => {
+        await show('undetermined');
+        expect(screen.getByTestId('scan-page')).toHaveStyle({ paddingTop: 110 });
+        expect(screen.getByTestId('scan-plate', { includeHiddenElements: true })).toHaveStyle({
+          width: 96,
+          height: 96,
+          borderRadius: 32,
+        });
+        expect(screen.getByTestId('scan-page-title')).toHaveStyle({ marginTop: theme.space['5'] });
+      });
+
+      it('lifts the camera frame to 42 percent', async () => {
+        await show('granted');
+        expect(screen.getByTestId('scan-middle')).toHaveStyle({
+          paddingBottom: 640 * (1 - 2 * 0.42),
+        });
+      });
+    });
+
     it('stays black until the system has answered', async () => {
       await show('undetermined', to, undefined, { ready: false });
       expect(screen.queryByText('Continue')).toBeNull();

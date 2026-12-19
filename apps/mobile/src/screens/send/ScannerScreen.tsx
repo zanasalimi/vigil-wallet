@@ -68,10 +68,13 @@ export interface ScannerScreenProps {
 const unusableMs = 3200;
 // The kit centres the frame at 44 percent of the screen height, a little above the middle.
 const frameCentre = 0.44;
+const frameCentreCompact = 0.42;
 // The kit keeps the camera footer 34 from the bottom edge, whatever the system inset.
 const footInset = theme.space['8'] + theme.space['0.5'];
-// The kit's centred pages hang the icon 164 from the top edge, not from the middle.
+// The kit's centred pages hang the icon 164 from the top edge, not from the middle; a short window
+// takes 110 and a 20 gap under the smaller plate.
 const pageIconTop = 164;
+const pageIconTopCompact = 110;
 // A name such as sara.eth has no scheme or prefix; the send flow resolves and checks it.
 const looksLikeName = (text: string) => /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u.test(text);
 
@@ -96,7 +99,7 @@ export function ScannerScreen({
   const wallet = useWallet();
   const { mode } = useSettings();
   const insets = useSafeAreaInsets();
-  const { top, height } = useLayout();
+  const { top, height, compactHeight } = useLayout();
   const contacts = useStore(wallet.persona, (value) => value.contacts);
   const [error, setError] = useState<string | null>(null);
   const [unusable, setUnusable] = useState(false);
@@ -315,15 +318,30 @@ export function ScannerScreen({
       <View style={styles.screen}>
         {ready ? (
           <View
-            style={[styles.page, { paddingBottom: insets.bottom + theme.space['4'] }]}
+            style={[
+              styles.page,
+              {
+                paddingTop: compactHeight ? pageIconTopCompact : pageIconTop,
+                paddingBottom: insets.bottom + theme.space['4'],
+              },
+            ]}
             testID="scan-page"
           >
             <View style={styles.pageBody}>
-              <IconPlate icon="camera" crossed={blocked} testID="scan-plate" />
+              <IconPlate
+                icon="camera"
+                crossed={blocked}
+                compact={compactHeight}
+                testID="scan-plate"
+              />
               <AppText
                 variant="title-1"
                 accessibilityRole="header"
-                style={[styles.center, styles.pageTitle]}
+                style={[
+                  styles.center,
+                  styles.pageTitle,
+                  compactHeight ? styles.pageTitleCompact : null,
+                ]}
                 testID="scan-page-title"
               >
                 {blocked ? scanCopy.denied.title : scanCopy.ask.title}
@@ -390,7 +408,10 @@ export function ScannerScreen({
       )}
       {bar}
       <View
-        style={[styles.middle, { paddingBottom: height * (1 - 2 * frameCentre) }]}
+        style={[
+          styles.middle,
+          { paddingBottom: height * (1 - 2 * (compactHeight ? frameCentreCompact : frameCentre)) },
+        ]}
         pointerEvents="box-none"
         testID="scan-middle"
       >
@@ -489,7 +510,6 @@ const styles = StyleSheet.create({
   page: {
     flex: 1,
     justifyContent: 'space-between',
-    paddingTop: pageIconTop,
     paddingHorizontal: theme.space['6'],
   },
   pageBody: { flex: 1, alignItems: 'center' },
@@ -500,5 +520,6 @@ const styles = StyleSheet.create({
     marginTop: theme.space['6'] + theme.space['1'],
     marginBottom: theme.space['8'] + theme.space['1'],
   },
+  pageTitleCompact: { marginTop: theme.space['5'] },
   pageActions: { gap: theme.space['2'] },
 });
