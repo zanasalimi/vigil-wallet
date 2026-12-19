@@ -1,8 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { snapshotOf, testnet, vaultSummary } from '../../../test/fakes/vaultsService';
 import type { VaultsSnapshot } from '../types';
+import { navigateAfterSheetMs } from './AddVaultSheet';
 import { VaultTabView, type VaultTabViewProps } from './VaultTabView';
+
+const afterSheet = () =>
+  act(() => {
+    jest.advanceTimersByTime(navigateAfterSheetMs);
+  });
 
 const now = 100_000;
 const owned = (name: string, id: string) => vaultSummary({ id, name, peerName: 'Sam' });
@@ -36,6 +42,13 @@ async function setup(
 }
 
 describe('VaultTabView', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('shows the title, the Test mode chip and the two segments', async () => {
     await setup();
     expect(screen.getAllByText('Vault').length).toBeGreaterThan(0);
@@ -57,6 +70,8 @@ describe('VaultTabView', () => {
     expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
     await fireEvent.press(await screen.findByTestId('vault-add-create'));
+    expect(props.onCreate).not.toHaveBeenCalled();
+    await afterSheet();
     expect(props.onCreate).toHaveBeenCalled();
   });
 
@@ -65,6 +80,7 @@ describe('VaultTabView', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
     expect(await screen.findByText('Add a vault')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('vault-add-existing'));
+    await afterSheet();
     expect(props.onAddExisting).toHaveBeenCalledTimes(1);
     expect(props.onCreate).not.toHaveBeenCalled();
   });
@@ -148,6 +164,7 @@ describe('VaultTabView', () => {
       expect(screen.queryByText('Create a vault')).toBeNull();
       await fireEvent.press(screen.getByRole('button', { name: 'New vault' }));
       await fireEvent.press(await screen.findByTestId('vault-add-create'));
+      await afterSheet();
       expect(props.onCreate).toHaveBeenCalledTimes(1);
     });
 

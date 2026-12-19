@@ -12,15 +12,13 @@ import type { SlowOpPhase } from '../../components/slowOp';
 import { VaultRowCard } from '../../components/VaultRowCard';
 import { vaultTabCopy } from '../../copy/vaults';
 import { IconButton } from '../../components/IconButton';
-import { Icon } from '../../components/Icon';
-import { Row } from '../../components/Row';
-import { Sheet } from '../../components/Sheet';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { formatCountdown } from '../../vaults/format';
 import { formatTokenFixed } from '../../money/amount';
 import type { VaultNetwork, VaultsSnapshot, VaultSummary } from '../types';
+import { AddVaultSheet } from './AddVaultSheet';
 import { guardedRow, ownedRow } from './rows';
 import { IosDelayNote } from './IosDelayNote';
 import { VaultIntro } from './VaultIntro';
@@ -60,10 +58,6 @@ const age = (now: number, then: number): string => {
 export function VaultTabView(props: VaultTabViewProps) {
   const { stage, segment } = props;
   const [adding, setAdding] = useState(false);
-  const choose = (next: () => void) => () => {
-    setAdding(false);
-    next();
-  };
   const snapshot = stage.kind === 'ready' ? stage.snapshot : null;
   const waiting = snapshot?.guarded.reduce((sum, vault) => sum + vault.queue.length, 0) ?? 0;
   const test = snapshot?.network.test ?? true;
@@ -236,33 +230,14 @@ export function VaultTabView(props: VaultTabViewProps) {
         )
       }
     >
-      <Sheet
+      <AddVaultSheet
         visible={adding}
-        title={text.addSheet.title}
         onDismiss={() => {
           setAdding(false);
         }}
-        testID="vault-add-sheet"
-      >
-        <Row
-          variant="navigation"
-          title={text.addSheet.create}
-          leading={
-            <Icon name="plus" size={theme.size['icon-md']} color={theme.color.text.primary} />
-          }
-          onPress={choose(props.onCreate)}
-          testID="vault-add-create"
-        />
-        <Row
-          variant="navigation"
-          title={text.addExisting}
-          leading={
-            <Icon name="vault" size={theme.size['icon-md']} color={theme.color.text.primary} />
-          }
-          onPress={choose(props.onAddExisting)}
-          testID="vault-add-existing"
-        />
-      </Sheet>
+        onCreate={props.onCreate}
+        onAddExisting={props.onAddExisting}
+      />
       <ScreenScroll
         {...(props.tabBarHeight === undefined ? {} : { tabBarHeight: props.tabBarHeight })}
       >
