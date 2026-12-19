@@ -33,6 +33,7 @@ import {
 import type { SendPrefill } from '../../send/scan';
 import { useFeeEstimate } from '../../send/useFeeEstimate';
 import { useRecipient } from '../../send/useRecipient';
+import { sameAddress } from '../../address/address';
 import { coreRiskSubjects } from '../../signing/riskSubjects';
 import { useStore } from '../../store/store';
 import { theme } from '../../theme';
@@ -47,6 +48,7 @@ import { SuccessStep, type SuccessView } from './SuccessStep';
 import { AppText } from '../../components/AppText';
 import { WalletChip } from '../../components/WalletChip';
 import { RecipientStep } from './RecipientStep';
+import { useContactEditor } from './useContactEditor';
 import type { HomeRow } from '../../home/model';
 
 export interface SendScreenProps {
@@ -170,6 +172,7 @@ export function SendScreen({
       ? (walletsState.wallets.find((entry) => entry.id === account.walletId)?.kind ?? 'derived')
       : 'derived';
   const { state, recheck } = useRecipient(text, ownWallets, asset?.token);
+  const contacts = useContactEditor(ownWallets);
   const fee = useFeeEstimate(chain, asset?.token === null, feeAttempt);
   const native = nativeInfo(chain);
   const nativeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
@@ -359,6 +362,35 @@ export function SendScreen({
     after();
   }
 
+  /** Offered for someone who is not in the address book, and not one of the person's own wallets. */
+  function saveContact(address: string): {
+    contact?: { savedAs: string | null; onSave: () => void };
+  } {
+    const savedAs = contacts.savedHere(address);
+    if (savedAs !== null) {
+      return {
+        contact: {
+          savedAs,
+          onSave: () => undefined,
+        },
+      };
+    }
+    if (
+      contacts.isSaved(address) ||
+      ownWallets.some((entry) => sameAddress(entry.address, address))
+    ) {
+      return {};
+    }
+    return {
+      contact: {
+        savedAs: null,
+        onSave: () => {
+          contacts.open(address, 'save');
+        },
+      },
+    };
+  }
+
   function trailingFiat(job: CheckJob): { trailing?: string } {
     const fiat = summaryOf(job).fiat;
     return fiat === null ? {} : { trailing: fiat };
@@ -472,6 +504,9 @@ export function SendScreen({
             onContinue={() => {
               void continueFromRecipient();
             }}
+            onEditContact={(address) => {
+              contacts.open(address, 'edit');
+            }}
           />
         ) : stage.step === 'amount' ? (
           <AmountStep
@@ -558,6 +593,7 @@ export function SendScreen({
               setStage({ step: 'checks', job: stage.job });
             }}
             {...explorer(stage.job)}
+            {...saveContact(stage.job.draft.recipient)}
             confirmation={
               confirmation === null
                 ? null
@@ -578,7 +614,17 @@ export function SendScreen({
           />
         )}
       </ScrollView>
-      {stage.step === 'done' ? (
+      {contacts.dialogs}
+      {contacts.toast === null ? null : (
+        <Toast
+          visible
+          kind="success"
+          caption={contacts.toast.caption}
+          message={contacts.toast.message}
+          onDismiss={contacts.clearToast}
+        />
+      )}
+      {stage.step === 'done' && contacts.toast === null ? (
         <Toast
           visible={toastOpen && stage.view.kind === 'sent'}
           caption={sendCopy.sentTo(

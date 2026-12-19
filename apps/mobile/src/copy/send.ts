@@ -181,6 +181,7 @@ export const sendCopy = {
     saveAs: 'Save as contact',
     savedAs: (name: string) => `Saved as ${name}`,
     saved: 'Contact saved',
+    failed: "Couldn't save this contact. Try again.",
     removed: 'Contact removed',
     saveTitle: 'Save contact',
     editTitle: 'Edit contact',

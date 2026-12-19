@@ -446,7 +446,7 @@ describe('RecipientStep editing the address book', () => {
     const row = screen.getByTestId(`contact-${bo}`);
     await fireEvent(row, 'longPress');
     expect(onEditContact).toHaveBeenCalledWith(bo);
-    expect(row.props.accessibilityActions).toEqual(
+    expect(row.props['accessibilityActions']).toEqual(
       expect.arrayContaining([expect.objectContaining({ label: 'Edit Mom' })]),
     );
   });

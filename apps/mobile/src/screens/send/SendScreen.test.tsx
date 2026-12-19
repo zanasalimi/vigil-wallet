@@ -489,4 +489,118 @@ describe('SendScreen', () => {
     expect(screen.getAllByText('Connect to the internet to send.').length).toBeGreaterThan(0);
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
+
+  describe('contacts', () => {
+    const mom = '0x3Bd2F0a91c77E4b2D10e8aC5b6F4D2e9a01d19aC';
+    const sam = '0x1111111111111111111111111111111111111111';
+
+    function withMom() {
+      const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+      wallet.persona.set((data) => ({
+        ...data,
+        contacts: [{ name: 'Mom', address: mom as typeof sam, note: 'home' }],
+      }));
+      return wallet;
+    }
+
+    /** Sends to `other` and stops on the success page. */
+    async function sendTo(wallet: ReturnType<typeof services>, recipient = other) {
+      await show(wallet);
+      await fireEvent.changeText(screen.getByTestId('send-recipient-input'), recipient);
+      await settle();
+      // Someone already saved moves on by themselves.
+      const next = screen.queryByTestId('send-continue');
+      if (next !== null) await fireEvent.press(next);
+      await settle();
+      await toChecks();
+      await confirmHold('checks-hold');
+      await settle();
+    }
+
+    it('saves the recipient from the success page and says so', async () => {
+      const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+      await sendTo(wallet);
+      await fireEvent.press(screen.getByRole('button', { name: 'Save as contact' }));
+      await fireEvent.changeText(screen.getByLabelText('Name'), '  Coinbase deposit 2 ');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+      expect(wallet.persona.get().contacts).toEqual([
+        { name: 'Coinbase deposit 2', address: other },
+      ]);
+      expect(screen.getByRole('button', { name: 'Saved as Coinbase deposit 2' })).toBeDisabled();
+      expect(within(screen.getByTestId('toast')).getByText('Contact saved')).toBeOnTheScreen();
+    });
+
+    it('offers nothing on the success page for someone already saved', async () => {
+      const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+      wallet.persona.set((data) => ({ ...data, contacts: [{ name: 'Sam', address: sam }] }));
+      await sendTo(wallet);
+      expect(screen.queryByText('Save as contact')).toBeNull();
+    });
+
+    it('holds a look-alike of a saved contact until the person holds to save', async () => {
+      const wallet = services({ kind: 'signed', rawTransaction: '0x02' });
+      wallet.persona.set((data) => ({ ...data, contacts: [{ name: 'Sam', address: sam }] }));
+      await show(wallet);
+      await fireEvent.changeText(
+        screen.getByTestId('send-recipient-input'),
+        '0x1111222222222222222222222222222222221111',
+      );
+      await settle();
+      await fireEvent.press(screen.getByLabelText(/I checked every character/));
+      await fireEvent.press(screen.getByTestId('send-continue'));
+      await settle();
+      await toChecks();
+      await confirmHold('checks-hold');
+      await settle();
+      await fireEvent.press(screen.getByRole('button', { name: 'Save as contact' }));
+      expect(screen.getByText("Looks like Sam, but isn't.")).toBeOnTheScreen();
+      await fireEvent.changeText(screen.getByLabelText('Name'), 'Fake Sam');
+      await confirmHold('contact-hold');
+      expect(wallet.persona.get().contacts.map((entry) => entry.name)).toEqual(['Sam', 'Fake Sam']);
+    });
+
+    it('edits a contact from Edit on the address book header', async () => {
+      const wallet = withMom();
+      await show(wallet);
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+      await fireEvent.press(screen.getByText('Mom'));
+      expect(screen.getByText('Edit contact')).toBeOnTheScreen();
+      await fireEvent.changeText(screen.getByLabelText('Name'), 'Mum');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+      expect(wallet.persona.get().contacts).toEqual([{ name: 'Mum', address: mom, note: 'home' }]);
+      expect(within(screen.getByTestId('toast')).getByText('Contact saved')).toBeOnTheScreen();
+    });
+
+    it('opens the same sheet on a long press', async () => {
+      await show(withMom());
+      await fireEvent(screen.getByTestId(`contact-${mom}`), 'longPress');
+      expect(screen.getByText('Edit contact')).toBeOnTheScreen();
+    });
+
+    it('asks before removing, then removes and says so', async () => {
+      const wallet = withMom();
+      await show(wallet);
+      await fireEvent(screen.getByTestId(`contact-${mom}`), 'longPress');
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove contact' }));
+      expect(screen.getByText('Remove Mom?')).toBeOnTheScreen();
+      expect(
+        screen.getByText(
+          'Mom leaves your address book. Nothing is sent, and your past sends stay in Activity.',
+        ),
+      ).toBeOnTheScreen();
+      expect(wallet.persona.get().contacts).toHaveLength(1);
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove' }));
+      expect(wallet.persona.get().contacts).toEqual([]);
+      expect(within(screen.getByTestId('toast')).getByText('Contact removed')).toBeOnTheScreen();
+    });
+
+    it('keeps the contact when the removal is cancelled', async () => {
+      const wallet = withMom();
+      await show(wallet);
+      await fireEvent(screen.getByTestId(`contact-${mom}`), 'longPress');
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove contact' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      expect(wallet.persona.get().contacts).toHaveLength(1);
+    });
+  });
 });

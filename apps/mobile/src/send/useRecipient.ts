@@ -128,7 +128,8 @@ export function useRecipient(
   };
 }
 
-function recentsOf(sent: readonly { to: string; sentAtMs: number }[]) {
+/** One entry per address this persona sent to, with when it last did and how often. */
+export function recentsOf(sent: readonly { to: string; sentAtMs: number }[]) {
   const byAddress = new Map<string, { address: string; lastUsedAt: number; count: number }>();
   for (const record of sent) {
     const key = record.to.toLowerCase();
