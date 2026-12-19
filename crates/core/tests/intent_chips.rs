@@ -466,3 +466,15 @@ fn the_derived_option_does_not_suppress_checks_that_exist_without_an_intent() {
         }
     }
 }
+
+#[test]
+fn a_spender_from_the_verified_registry_is_named_on_its_own_chain_only() {
+    let sepolia_router = address!("3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E");
+    let named = derived_label(&approve_to(sepolia_router, U256::from(5_000_000u64)));
+    assert_eq!(named, "Let Uniswap SwapRouter02 spend up to 5 USDC");
+    // The mainnet router address means nothing on Sepolia, where it is just an address.
+    let mainnet_router = address!("68b3465833fb72A70ecDF485E0e4C7bD8665Fc45");
+    let unnamed = derived_label(&approve_to(mainnet_router, U256::from(5_000_000u64)));
+    assert!(!unnamed.contains("Uniswap"), "{unnamed}");
+    assert!(unnamed.contains("0x68b3\u{2026}Fc45"), "{unnamed}");
+}

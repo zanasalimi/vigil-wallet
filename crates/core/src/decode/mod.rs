@@ -32,10 +32,10 @@ pub use typed_data::{decode_typed_data, typed_data_digest};
 pub(crate) use typed_known::SEAPORT;
 pub(crate) use typed_known::{PERMIT2, imitates_known_contract};
 
-/// The name the core's own registry gives a contract, never one a dapp supplies.
-pub(crate) fn contract_name(contract: alloy_primitives::Address) -> Option<&'static str> {
-    typed_known::label(contract)
-}
+mod registry;
+
+/// The name the core's own registry gives a contract on a chain, never one a dapp supplies.
+pub(crate) use registry::name as contract_name;
 
 use alloy_primitives::{Address, address};
 

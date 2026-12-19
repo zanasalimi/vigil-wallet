@@ -96,7 +96,7 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
         }
         let amount = format::units(fields.value, NATIVE_DECIMALS, symbol)?;
         return Some(Derived {
-            label: format!("Send {amount} to {}", party(to)),
+            label: format!("Send {amount} to {}", party(chain_id, to)),
             basis: Basis::Send {
                 asset: Asset::Native,
                 recipient: to,
@@ -115,7 +115,7 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
             label: format!(
                 "Send {} to {}",
                 token_amount(chain_id, to, amount),
-                party(recipient)
+                party(chain_id, recipient)
             ),
             basis: Basis::Send {
                 asset: Asset::Erc20 { token: to },
@@ -137,8 +137,8 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
         } if !operator.is_zero() => Some(Derived {
             label: format!(
                 "Let {} move every item you hold in {}",
-                party(operator),
-                party(to)
+                party(chain_id, operator),
+                party(chain_id, to)
             ),
             basis: Basis::OperatorGrant {
                 token: to,
@@ -189,8 +189,8 @@ fn derive_permit(chain_id: u64, json: &[u8], from: Address, now: u64) -> Option<
 
 /// A spender or contract is named only by the core's own registry; anything else is its
 /// shortened checksummed address. A name from a dapp's metadata never gets here.
-fn party(address: Address) -> String {
-    decode::contract_name(address).map_or_else(|| short(address), str::to_owned)
+fn party(chain_id: u64, address: Address) -> String {
+    decode::contract_name(chain_id, address).map_or_else(|| short(address), str::to_owned)
 }
 
 fn short(address: Address) -> String {
@@ -218,7 +218,7 @@ fn spend_label(chain_id: u64, token: Address, spender: Address, amount: U256) ->
     } else {
         format!("up to {}", token_amount(chain_id, token, amount))
     };
-    format!("Let {} spend {what}", party(spender))
+    format!("Let {} spend {what}", party(chain_id, spender))
 }
 
 /// The decoys for a request: a pretext that moves nothing for a grant, the one that gets
