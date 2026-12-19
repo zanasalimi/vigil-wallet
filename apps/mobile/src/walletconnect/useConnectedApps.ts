@@ -25,7 +25,8 @@ export interface ConnectedAppsData {
   /** True while a disconnect of every app has not finished. */
   disconnectingAll: boolean;
   disconnect: (topic: string) => void;
-  disconnectAll: () => void;
+  /** Disconnects exactly these apps; one that cannot be reached does not keep the others connected. */
+  disconnectAll: (topics: readonly string[]) => void;
   /** Stops waiting on one request; its app is told it was rejected. */
   decline: (topic: string, id: number) => void;
   /** Runs the read a waiting request is stuck on again. */
@@ -123,12 +124,13 @@ export function useConnectedApps(): ConnectedAppsData {
           });
         });
     },
-    disconnectAll: () => {
+    disconnectAll: (topics) => {
       setDisconnectingAll(true);
-      walletConnect
-        .disconnectAll()
-        .catch(() => {
-          if (mounted.current) setFailure(disconnectFailedCopy());
+      void Promise.allSettled(topics.map((topic) => walletConnect.disconnect(topic)))
+        .then((results) => {
+          if (mounted.current && results.some((result) => result.status === 'rejected')) {
+            setFailure(disconnectFailedCopy());
+          }
         })
         .finally(() => {
           if (mounted.current) setDisconnectingAll(false);

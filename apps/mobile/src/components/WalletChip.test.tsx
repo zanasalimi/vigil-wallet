@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
 import { WalletChip, walletChipKinds } from './WalletChip';
+
+jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
 const address = '0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F';
 
@@ -59,5 +61,33 @@ describe('WalletChip', () => {
     const long = 'A wallet with a rather long name';
     await render(<WalletChip name={long} address={address} kind="derived" />);
     expect(screen.getByText(long, { includeHiddenElements: true })).not.toHaveProp('numberOfLines');
+  });
+
+  describe('when it changes the wallet', () => {
+    it('is a button with its own spoken label and a chevron', async () => {
+      const onPress = jest.fn();
+      await render(
+        <WalletChip
+          name="Main"
+          address={address}
+          kind="derived"
+          onPress={onPress}
+          pressLabel="Apps for Main. Change wallet"
+        />,
+      );
+      const chip = screen.getByRole('button', { name: 'Apps for Main. Change wallet' });
+      await fireEvent.press(chip);
+      expect(onPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('still says an imported wallet is imported when no label is given', async () => {
+      await render(
+        <WalletChip name="Old key" address={address} kind="imported" onPress={jest.fn()} />,
+      );
+      expect(screen.getByRole('button', { name: 'Old key, imported' })).toBeOnTheScreen();
+      expect(
+        screen.getByText('\u00b7 Imported', { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
+    });
   });
 });

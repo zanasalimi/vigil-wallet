@@ -497,16 +497,6 @@ export class WalletConnectManager {
     await this.forget(topic);
   }
 
-  async disconnectAll(): Promise<void> {
-    if (this.kit === null) throw new Error('WalletConnect is not running');
-    // One app that cannot be reached does not keep the others connected.
-    const results = await Promise.allSettled(
-      this.kit.activeSessions().map(({ topic }) => this.disconnect(topic)),
-    );
-    const failed = results.find((result) => result.status === 'rejected');
-    if (failed !== undefined) throw failed.reason;
-  }
-
   /**
    * The wallet a session may sign with right now: the one it was approved for, if the signer still
    * lists it as able to sign and it still has the session's address. Anything else means the session is gone.

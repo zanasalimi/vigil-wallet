@@ -2,6 +2,7 @@ import { useCameraPermissions } from 'expo-camera';
 
 import { Toast } from '../src/components/Toast';
 import { useWallet } from '../src/wallet/context';
+import { useWallets } from '../src/wallet/useWallets';
 import { ConnectedApps } from '../src/walletconnect/ui/ConnectedApps';
 import { useConnectedApps } from '../src/walletconnect/useConnectedApps';
 import { useNav } from '../src/nav/useNav';
@@ -11,11 +12,20 @@ export default function ConnectedAppsRoute() {
   const wallet = useWallet();
   const [permission] = useCameraPermissions();
   const data = useConnectedApps();
+  const { state } = useWallets();
+  // Only a wallet that can sign holds a connection, so a watch-only one would be an empty page.
+  const wallets =
+    state.status === 'ready'
+      ? state.wallets.filter((wallet) => wallet.canSign)
+      : state.status === 'unreadable'
+        ? [state.first]
+        : [];
   return (
     <>
       <ConnectedApps
         status={data.status}
         sessions={data.sessions}
+        wallets={wallets}
         now={data.now}
         state={data.relay}
         waiting={data.waiting}

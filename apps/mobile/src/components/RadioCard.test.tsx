@@ -1,3 +1,4 @@
+import { Text } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
@@ -6,6 +7,20 @@ import { RadioCard, radioCardStates, radioCardVariants } from './RadioCard';
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
 describe('RadioCard', () => {
+  it('shows a leading picture without changing what is read', async () => {
+    await render(
+      <RadioCard
+        title="Main"
+        subtitle="3 apps"
+        leading={<Text testID="picture">face</Text>}
+        selected={false}
+        onSelect={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('picture', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByRole('radio')).toHaveAccessibleName('Main, 3 apps');
+  });
+
   it('lifts to surface-2 with a white outline when selected', async () => {
     await render(
       <RadioCard

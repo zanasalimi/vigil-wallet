@@ -50,7 +50,6 @@ async function mount() {
   const control: SessionControl = {
     sessions: () => list,
     disconnect,
-    disconnectAll: jest.fn(() => Promise.resolve()),
     onSessionsChanged: (listener) => {
       listeners.add(listener);
       return () => {

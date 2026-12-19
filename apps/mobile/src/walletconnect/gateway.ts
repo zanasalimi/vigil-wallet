@@ -8,7 +8,6 @@ export type RelayState = 'ready' | 'reconnecting';
 export interface SessionControl {
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
-  disconnectAll(): Promise<void>;
   /** Ends every session bound to a wallet, locally first. Used before the wallet is removed. */
   endSessionsFor?(walletId: WalletId): Promise<void>;
   onSessionsChanged(listener: () => void): () => void;
@@ -24,7 +23,6 @@ export interface WalletConnectGateway {
   /** Empty while the wallet is locked or WalletConnect is not running. */
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
-  disconnectAll(): Promise<void>;
   /** Ends the sessions of a wallet that is about to be removed; a locked wallet has none. */
   endSessionsFor(walletId: WalletId): Promise<void>;
   /** True once the unlocked wallet's manager is running, so an empty list means no apps. */
@@ -103,11 +101,6 @@ export function createWalletConnectGateway(): AttachableGateway {
       const control = manager?.control;
       if (control === undefined) throw new Error('WalletConnect is not running');
       await control.disconnect(topic);
-    },
-    disconnectAll: async () => {
-      const control = manager?.control;
-      if (control === undefined) throw new Error('WalletConnect is not running');
-      await control.disconnectAll();
     },
     endSessionsFor: async (walletId) => {
       await manager?.control?.endSessionsFor?.(walletId);

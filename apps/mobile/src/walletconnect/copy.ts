@@ -303,8 +303,17 @@ export const appsCopy = {
     `${network ?? 'The network'} is taking longer than usual`,
   waitingStuck: 'Nothing has been signed. Keep waiting, try again, or cancel.',
   all: {
-    title: 'Disconnect all apps?',
-    body: "They won't see your address or send requests until you connect again.",
+    title: (wallet: string | null) =>
+      wallet === null ? 'Disconnect all apps?' : `Disconnect all apps from ${wallet}?`,
+    body: (wallet: string | null) =>
+      `They won't see ${wallet === null ? 'your' : `${wallet}'s`} address or send requests until you connect again.`,
+  },
+  wallet: {
+    chipLabel: (wallet: string) => `Apps for ${wallet}. Change wallet`,
+    sheetTitle: 'Show apps for',
+    count: (apps: number) =>
+      apps === 0 ? 'No apps' : apps === 1 ? '1 app' : `${String(apps)} apps`,
+    note: "Each app connects to one wallet and only sees that wallet's address.",
   },
 } as const;
 

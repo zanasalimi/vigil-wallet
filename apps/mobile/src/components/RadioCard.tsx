@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
@@ -24,6 +25,8 @@ export interface RadioCardProps {
   /** A short green label beside the title, such as "Recommended". */
   tag?: string;
   icon?: IconName;
+  /** A picture that leads the card, such as a wallet's identicon. It is decoration: the title is what is read. */
+  leading?: ReactNode;
   variant?: RadioCardVariant;
   selected: boolean;
   onSelect: () => void;
@@ -38,6 +41,7 @@ export function RadioCard({
   value,
   tag,
   icon,
+  leading,
   variant = 'option',
   selected,
   onSelect,
@@ -84,6 +88,7 @@ export function RadioCard({
       ]}
     >
       {variant === 'choice' ? radio : null}
+      {leading === undefined ? null : <View importantForAccessibility="no">{leading}</View>}
       {icon === undefined ? null : (
         <View testID={`${testID}-icon`} style={styles.icon}>
           <Icon name={icon} size={theme.size['icon-md']} color={theme.color.text.primary} />

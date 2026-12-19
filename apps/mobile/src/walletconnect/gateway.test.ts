@@ -15,12 +15,10 @@ const session: SessionSummary = {
 
 function fakeControl() {
   const disconnect = jest.fn<Promise<void>, [string]>(() => Promise.resolve());
-  const disconnectAll = jest.fn(() => Promise.resolve());
   const listeners = new Set<() => void>();
   const control: SessionControl = {
     sessions: () => [session],
     disconnect,
-    disconnectAll,
     onSessionsChanged: (listener) => {
       listeners.add(listener);
       return () => {
@@ -33,7 +31,7 @@ function fakeControl() {
       listener();
     });
   };
-  return { control, disconnect, disconnectAll, change };
+  return { control, disconnect, change };
 }
 const pairAndWait = () => Promise.resolve({ ok: true } as const);
 
@@ -105,18 +103,15 @@ describe('WalletConnect gateway', () => {
       const gateway = createWalletConnectGateway();
       expect(gateway.sessions()).toEqual([]);
       await expect(gateway.disconnect('a')).rejects.toThrow('WalletConnect is not running');
-      await expect(gateway.disconnectAll()).rejects.toThrow('WalletConnect is not running');
     });
 
     it('reads and changes sessions through the attached manager', async () => {
       const gateway = createWalletConnectGateway();
-      const { control, disconnect, disconnectAll } = fakeControl();
+      const { control, disconnect } = fakeControl();
       gateway.attach({ pairAndWait, control });
       expect(gateway.sessions()).toEqual([session]);
       await gateway.disconnect('a');
-      await gateway.disconnectAll();
       expect(disconnect).toHaveBeenCalledWith('a');
-      expect(disconnectAll).toHaveBeenCalledTimes(1);
     });
 
     it('forgets the sessions on detach', () => {

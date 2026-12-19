@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
+import type { Wallet, WalletId } from '../../../modules/signer';
 import { Announce } from '../../components/Announce';
 import { AppText, Banner, Button, Skeleton, type ButtonProps } from '../../components';
 import { Dialog } from '../../components/Dialog';
@@ -12,6 +13,7 @@ import { PermissionState } from '../../components/PermissionState';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Spinner } from '../../components/Spinner';
 import { Toast } from '../../components/Toast';
+import { WalletChip } from '../../components/WalletChip';
 import { explainAfterMs } from '../../components/slowOp';
 import { useSlowOp } from '../../components/useSlowOp';
 import { riseOut } from '../../motion/rise';
@@ -25,11 +27,17 @@ import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
 import { RequestWaitingSheet } from './RequestWaitingSheet';
 import type { ConnectedAppsStatus } from '../useConnectedApps';
+import { AppsWalletSheet } from './AppsWalletSheet';
 import { DappLogo } from './DappLogo';
 
 export interface ConnectedAppsProps {
   status: ConnectedAppsStatus;
   sessions: readonly SessionSummary[];
+  /**
+   * The wallets that can hold a connection. With any, the list shows one wallet's apps at a time and the
+   * chip under the title changes it; without, every app is listed.
+   */
+  wallets?: readonly Wallet[];
   /** Unix seconds, for "Last used 2 h ago". */
   now: number;
   /** `reconnecting` while the relay connection is down. */
@@ -46,7 +54,8 @@ export interface ConnectedAppsProps {
   onOpenSettings: () => void;
   onRetry: () => void;
   onDisconnect: (topic: string) => void;
-  onDisconnectAll: () => void;
+  /** Gets the apps of the wallet on screen, and only those. */
+  onDisconnectAll: (topics: readonly string[]) => void;
   onDecline: (topic: string, id: number) => void;
   /** Runs the read a waiting request is stuck on again; it never repeats a signing request. */
   onRetryRead: (topic: string, id: number) => void;
@@ -71,6 +80,7 @@ interface Removed {
 export function ConnectedApps({
   status,
   sessions,
+  wallets = [],
   now,
   state,
   waiting,
@@ -88,6 +98,8 @@ export function ConnectedApps({
   onRetryRead,
 }: ConnectedAppsProps) {
   const [confirmingAll, setConfirmingAll] = useState(false);
+  const [pickedWallet, setPickedWallet] = useState<WalletId | null>(null);
+  const [choosingWallet, setChoosingWallet] = useState(false);
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [sheet, setSheet] = useState<Shown | null>(null);
   // The request the user cancelled, so a list that still holds it for a moment does not bring the sheet back.
@@ -126,9 +138,19 @@ export function ConnectedApps({
   // The latest disconnect and removal, for the cleanup that must not miss a pending one.
   const latest = useRef({ removed, onDisconnect });
   latest.current = { removed, onDisconnect };
-  const shown = sessions.filter(
-    (session) => !(removed?.pending && removed.topic === session.topic),
+  // Like the kit, the first wallet is the one on screen until another is picked.
+  const walletShown = wallets.find((wallet) => wallet.id === pickedWallet) ?? wallets[0];
+  const scoped =
+    walletShown === undefined
+      ? sessions
+      : sessions.filter((session) => session.walletId === walletShown.id);
+  const counts = new Map<WalletId, number>(
+    wallets.map((wallet) => [
+      wallet.id,
+      sessions.filter((session) => session.walletId === wallet.id).length,
+    ]),
   );
+  const shown = scoped.filter((session) => !(removed?.pending && removed.topic === session.topic));
   const listed = status === 'ready' && shown.length > 0;
   // An iPhone toast only says Disconnected once the app has really left the list.
   const listedTopics = new Set(sessions.map((session) => session.topic));
@@ -164,6 +186,24 @@ export function ConnectedApps({
       trailing={<IconButton icon="scan" label={appsCopy.scan} onPress={onScan} testID="scan" />}
     >
       <ScreenScroll>
+        {walletShown === undefined || status === 'loading' ? null : (
+          <View style={styles.wallet}>
+            <WalletChip
+              name={walletShown.name}
+              address={walletShown.address}
+              kind={walletShown.kind}
+              {...(wallets.length > 1
+                ? {
+                    onPress: () => {
+                      setChoosingWallet(true);
+                    },
+                    pressLabel: appsCopy.wallet.chipLabel(walletShown.name),
+                  }
+                : {})}
+              testID="apps-wallet-chip"
+            />
+          </View>
+        )}
         {state === 'reconnecting' ? (
           <View style={styles.reconnecting} testID="reconnecting">
             <Spinner size={theme.size['icon-sm']} />
@@ -242,13 +282,13 @@ export function ConnectedApps({
         variant="destructive"
         icon="unlink"
         tone="neutral"
-        title={appsCopy.all.title}
-        body={appsCopy.all.body}
+        title={appsCopy.all.title(walletShown?.name ?? null)}
+        body={appsCopy.all.body(walletShown?.name ?? null)}
         confirm={{
           label: appsCopy.disconnectAll,
           onPress: () => {
             setConfirmingAll(false);
-            onDisconnectAll();
+            onDisconnectAll(scoped.map((session) => session.topic));
           },
         }}
         cancel={{
@@ -258,6 +298,22 @@ export function ConnectedApps({
           },
         }}
       />
+
+      {walletShown === undefined ? null : (
+        <AppsWalletSheet
+          visible={choosingWallet}
+          wallets={wallets}
+          selected={walletShown.id}
+          counts={counts}
+          onPick={(wallet) => {
+            setPickedWallet(wallet.id);
+            setChoosingWallet(false);
+          }}
+          onDismiss={() => {
+            setChoosingWallet(false);
+          }}
+        />
+      )}
 
       <Toast
         visible={removed !== null && (removed.pending || !listedTopics.has(removed.topic))}
@@ -436,6 +492,8 @@ const styles = StyleSheet.create({
   domainText: { flexShrink: 1 },
   detail: { lineHeight: 19 },
   note: { marginTop: theme.space['3'] },
+  // The kit tucks the chip 6 under the title and leaves 14 before the list.
+  wallet: { marginBottom: theme.space['3.5'], marginTop: -theme.space['1.5'] },
   reconnecting: {
     alignItems: 'center',
     flexDirection: 'row',

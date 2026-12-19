@@ -163,11 +163,6 @@ function scenarioGateway(account: Address, nowMs: () => number): WalletConnectGa
       changed();
       return Promise.resolve();
     },
-    disconnectAll: () => {
-      sessions = [];
-      changed();
-      return Promise.resolve();
-    },
     endSessionsFor: () => Promise.resolve(),
     ready: () => true,
     waiting: () => [],

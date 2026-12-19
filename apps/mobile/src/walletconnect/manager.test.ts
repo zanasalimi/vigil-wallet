@@ -1100,7 +1100,7 @@ describe('sessions', () => {
     expect(manager.sessions()[0]).toMatchObject({ topic: 'orphan', domain: 'unknown' });
   });
 
-  it('disconnects one session and all sessions', async () => {
+  it('disconnects a session', async () => {
     const { manager, kits, section } = setup();
     await manager.start(section);
     if (kits[0] !== undefined) {
@@ -1110,28 +1110,12 @@ describe('sessions', () => {
       ];
     }
     await manager.disconnect('a');
-    await manager.disconnectAll();
-    expect(kits[0]?.disconnected).toEqual(['a', 'a', 'b']);
-  });
-
-  it('disconnects every other app when one cannot be reached, then reports the failure', async () => {
-    const { manager, kits, section } = setup();
-    await manager.start(section);
-    if (kits[0] !== undefined) {
-      kits[0].sessions = [
-        { topic: 'a', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
-        { topic: 'b', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
-      ];
-      kits[0].unreachable.add('a');
-    }
-    await expect(manager.disconnectAll()).rejects.toThrow('relay down');
-    expect(kits[0]?.disconnected).toEqual(['b']);
+    expect(kits[0]?.disconnected).toEqual(['a']);
   });
 
   it('refuses to disconnect before the client is running', async () => {
     const { manager } = setup();
     await expect(manager.disconnect('a')).rejects.toThrow('WalletConnect is not running');
-    await expect(manager.disconnectAll()).rejects.toThrow('WalletConnect is not running');
   });
 
   it('removes a session the dapp ended and says so', async () => {
