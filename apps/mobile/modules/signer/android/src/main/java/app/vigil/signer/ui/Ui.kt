@@ -260,6 +260,17 @@ internal fun View.shake(spring: Spring = Springs.shakeField, kick: Int = SHAKE_K
 // dp per second, as the kit kicks the word picker and the hold button.
 internal const val SHAKE_KICK = 800
 
+/**
+ * Keeps another app's overlay from collecting a tap on this view, and from Android 14 keeps what it
+ * shows to accessibility tools alone. Used on the views that carry a recovery phrase.
+ */
+internal fun View.guardAgainstOverlays() {
+  filterTouchesWhenObscured = true
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+  }
+}
+
 /** True in every build a user can install; only a debug build made with the fixtures flag lets capture through. */
 internal fun capturePolicyBlocks(): Boolean = CapturePolicy.blocked(BuildConfig.DEBUG, BuildConfig.DEV_FIXTURES)
 

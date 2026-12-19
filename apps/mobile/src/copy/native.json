@@ -299,6 +299,16 @@
     "kotlin": "wordSlot",
     "swift": "wordSlot"
   },
+  "words.word_filled": {
+    "text": "Word {position:Int}, filled",
+    "platform": "android",
+    "kotlin": "wordFilled"
+  },
+  "words.word_typing": {
+    "text": "Word {position:Int}, typing",
+    "platform": "android",
+    "kotlin": "wordTyping"
+  },
   "words.empty_slot": {
     "text": "empty",
     "kotlin": "EMPTY_SLOT",

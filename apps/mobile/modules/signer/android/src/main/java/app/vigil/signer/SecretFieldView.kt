@@ -2,8 +2,11 @@ package app.vigil.signer
 
 import android.app.Activity
 import android.content.Context
+import android.os.Build
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import app.vigil.signer.logic.Holds
 import app.vigil.signer.logic.Placeholder
 import app.vigil.signer.logic.SecretOutcome
 import app.vigil.signer.logic.SecretPurpose
@@ -230,6 +233,11 @@ class SecretFieldView(context: Context, appContext: AppContext) : ExpoView(conte
 internal object ScreenSecurity {
   private var screen = false
   private var fields = 0
+  private val phrases = Holds()
+  private var saved: WindowState? = null
+
+  /** What the window was before a phrase field changed it, so it can be put back exactly. */
+  private class WindowState(val sensitive: Boolean, val filterTouches: Boolean)
 
   fun setScreen(activity: Activity, secure: Boolean) {
     screen = secure
@@ -244,6 +252,43 @@ internal object ScreenSecurity {
   fun fieldHidden(activity: Activity) {
     fields = (fields - 1).coerceAtLeast(0)
     apply(activity)
+  }
+
+  /**
+   * While a phrase is on screen the whole window is kept from other apps: only accessibility tools
+   * may read it, touches under an overlay are dropped and overlay windows are hidden. Counted like
+   * the secure flag, so two fields and a screen never switch it off under each other.
+   */
+  fun phraseShown(activity: Activity) {
+    if (!phrases.take()) return
+    activity.runOnUiThread {
+      val decor = activity.window.decorView
+      if (saved == null) {
+        saved = WindowState(
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && decor.isAccessibilityDataSensitive,
+          decor.filterTouchesWhenObscured,
+        )
+      }
+      decor.filterTouchesWhenObscured = true
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        decor.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) activity.window.setHideOverlayWindows(true)
+    }
+  }
+
+  fun phraseHidden(activity: Activity) {
+    if (!phrases.release()) return
+    activity.runOnUiThread {
+      val before = saved ?: return@runOnUiThread
+      saved = null
+      val decor = activity.window.decorView
+      decor.filterTouchesWhenObscured = before.filterTouches
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) decor.setAccessibilityDataSensitive(
+          if (before.sensitive) View.ACCESSIBILITY_DATA_SENSITIVE_YES else View.ACCESSIBILITY_DATA_SENSITIVE_AUTO,
+        )
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) activity.window.setHideOverlayWindows(false)
+    }
   }
 
   private fun apply(activity: Activity) {

@@ -29,6 +29,7 @@ import app.vigil.signer.ui.Space
 import app.vigil.signer.ui.Springs
 import app.vigil.signer.ui.asButton
 import app.vigil.signer.ui.dp
+import app.vigil.signer.ui.guardAgainstOverlays
 import app.vigil.signer.ui.pillButton
 import app.vigil.signer.ui.reducedMotion
 import app.vigil.signer.ui.roundedBackground
@@ -94,6 +95,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   init {
     // The box shakes sideways past its own edge.
     clipChildren = false
+    guardAgainstOverlays()
   }
 
   /** Builds the field once the signer is known. */
@@ -156,6 +158,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       isClickable = true
       isFocusable = true
       asButton()
+      guardAgainstOverlays()
       testId("word-key-$letter")
       setOnClickListener { typed(letter) }
     }
@@ -168,6 +171,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       isClickable = true
       isFocusable = true
       asButton()
+      guardAgainstOverlays()
       testId("word-key-${Copy.DELETE}")
       setOnClickListener {
         val current = picker ?: return@setOnClickListener
@@ -237,7 +241,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       val typing = position == current.selected && current.prefix.isNotEmpty()
       if (word == PhrasePicker.EMPTY && !typing) continue
       val label = if (word != PhrasePicker.EMPTY) words.word(word) else current.prefix
-      val chip = chip(position, label, selected = position == current.selected && (typing || tapped))
+      val chip = chip(position, label, selected = position == current.selected && (typing || tapped), typing = word == PhrasePicker.EMPTY)
       box.addView(chip)
       shown += 1
       if (pop != null && position in pop) popIn(chip, (position - pop.first) * POP_STAGGER_MILLIS)
@@ -253,6 +257,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
           isClickable = true
           isFocusable = true
           asButton()
+          guardAgainstOverlays()
           testId("word-suggestion-${words.word(word)}")
           setOnClickListener { choose(word) }
         },
@@ -263,7 +268,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     report(current.filled, current.wordCount)
   }
 
-  private fun chip(position: Int, label: String, selected: Boolean): View =
+  private fun chip(position: Int, label: String, selected: Boolean, typing: Boolean): View =
     LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -271,11 +276,13 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       setPadding(context.dp(CHIP_PAD), 0, context.dp(CHIP_PAD), 0)
       background = context.roundedBackground(Palette.surface3, CHIP_RADIUS, if (selected) Palette.textSecondary else null)
       addView(context.text("${position + 1}", 11.5f, Palette.textTertiary))
-      addView(context.text(label, 14.5f).spaced(start = Space.S1_5))
+      addView(context.text(label, 14.5f).spaced(start = Space.S1_5).apply { guardAgainstOverlays() })
       isClickable = true
       isFocusable = true
       asButton()
-      contentDescription = Copy.wordSlot(position + 1) + ", " + label
+      guardAgainstOverlays()
+      // The word is on screen for the person; a screen reader gets its place and state, not the word.
+      contentDescription = if (typing) Copy.wordTyping(position + 1) else Copy.wordFilled(position + 1)
       setOnClickListener {
         picker?.select(position)
         tapped = true
@@ -346,10 +353,14 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     val activity = appContext.currentActivity ?: return
     secured = activity
     ScreenSecurity.fieldShown(activity)
+    ScreenSecurity.phraseShown(activity)
   }
 
   override fun onDetachedFromWindow() {
-    secured?.let(ScreenSecurity::fieldHidden)
+    secured?.let {
+      ScreenSecurity.phraseHidden(it)
+      ScreenSecurity.fieldHidden(it)
+    }
     secured = null
     super.onDetachedFromWindow()
   }

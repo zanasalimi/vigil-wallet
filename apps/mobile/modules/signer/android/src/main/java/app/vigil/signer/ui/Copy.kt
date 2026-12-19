@@ -154,6 +154,8 @@ internal object Copy {
   const val CLEAR = "Clear"
   const val KEEP_EDITING = "Keep editing"
   fun wordSlot(position: Int) = "Word ${position}"
+  fun wordFilled(position: Int) = "Word ${position}, filled"
+  fun wordTyping(position: Int) = "Word ${position}, typing"
   const val EMPTY_SLOT = "empty"
   const val WORDS_KEYBOARD_THIRD_PARTY = "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your password."
   const val WORDS_KEYBOARD_CHANGE = "Change keyboard"
