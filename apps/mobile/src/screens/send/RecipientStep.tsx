@@ -12,6 +12,8 @@ import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Enter } from '../../components/Enter';
 import { Icon } from '../../components/Icon';
+import { Identicon } from '../../components/Identicon';
+import { identiconSizes } from '../../components/metrics';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Row } from '../../components/Row';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -207,6 +209,9 @@ export function RecipientStep({
     onContinue();
   }, [wantsOn, goesOn]);
   const listed = recents.length > 0;
+  // The kit lists each person once, so the book holds only the contacts not already in Recent.
+  const recentKeys = new Set(recents.map((person) => person.address.toLowerCase()));
+  const bookOnly = contacts.filter((contact) => !recentKeys.has(contact.address.toLowerCase()));
 
   return (
     <View style={styles.step}>
@@ -369,6 +374,7 @@ export function RecipientStep({
                 <Enter key={person.address} index={index}>
                   <Row
                     variant="contact"
+                    leading={<Identicon address={person.address} size={identiconSizes.card} />}
                     title={person.name ?? shortAddress(person.address)}
                     subtitle={`${shortAddress(person.address)} \u00b7 ${person.when}`}
                     onPress={() => {
@@ -385,13 +391,14 @@ export function RecipientStep({
               {sendCopy.recents.empty}
             </AppText>
           )}
-          {contacts.length > 0 ? (
+          {bookOnly.length > 0 ? (
             <>
               <SectionHeader title={sendCopy.recents.book} />
-              {contacts.map((contact, index) => (
+              {bookOnly.map((contact, index) => (
                 <Enter key={contact.address} index={index}>
                   <Row
                     variant="contact"
+                    leading={<Identicon address={contact.address} size={identiconSizes.card} />}
                     title={contact.name}
                     subtitle={sendCopy.recents.bookLine(
                       shortAddress(contact.address),

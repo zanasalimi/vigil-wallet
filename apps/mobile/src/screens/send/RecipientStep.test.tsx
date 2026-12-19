@@ -296,6 +296,58 @@ describe('RecipientStep moving on', () => {
     expect(handlers.onContinue).not.toHaveBeenCalled();
   });
 
+  it('draws an identicon on every recent and address book row', async () => {
+    await render(
+      setup({
+        recents: [{ address: ana, name: 'Ana', when: 'yesterday' }],
+        contacts: [{ name: 'Mom', address: bo, sends: 3 }],
+      }).view,
+    );
+    const avatars = screen.getAllByTestId('identicon', { includeHiddenElements: true });
+    expect(avatars).toHaveLength(2);
+    for (const avatar of avatars) {
+      expect(avatar).toHaveProp('width', 44);
+      expect(avatar).toHaveProp('height', 44);
+    }
+  });
+
+  it('lists a person once: the address book skips anyone already in recents, in any letter case', async () => {
+    await render(
+      setup({
+        recents: [{ address: ana, name: 'Ana', when: 'yesterday' }],
+        contacts: [
+          { name: 'Ana', address: ana.toLowerCase(), sends: 2 },
+          { name: 'Mom', address: bo, sends: 3 },
+        ],
+      }).view,
+    );
+    expect(screen.getAllByText('Ana')).toHaveLength(1);
+    expect(screen.getByText('0x71C9…8a3F · yesterday')).toBeOnTheScreen();
+    expect(screen.queryByText('0x71C9…8a3F · 2 sends')).toBeNull();
+    expect(screen.getByText('Mom')).toBeOnTheScreen();
+  });
+
+  it('drops the address book heading when every contact is already in recents', async () => {
+    await render(
+      setup({
+        recents: [{ address: ana, name: 'Ana', when: 'today' }],
+        contacts: [{ name: 'Ana', address: ana, sends: 1 }],
+      }).view,
+    );
+    expect(screen.queryByText('Address book')).toBeNull();
+  });
+
+  it('shows the time on a recent row and the send count on an address book row', async () => {
+    await render(
+      setup({
+        recents: [{ address: ana, name: 'Ana', when: 'last week' }],
+        contacts: [{ name: 'Mom', address: bo, sends: 1 }],
+      }).view,
+    );
+    expect(screen.getByText('0x71C9…8a3F · last week')).toBeOnTheScreen();
+    expect(screen.getByText('0x3Bd2…19aC · 1 send')).toBeOnTheScreen();
+  });
+
   it('draws the address book with the number of sends and a chevron', async () => {
     await render(
       setup({
