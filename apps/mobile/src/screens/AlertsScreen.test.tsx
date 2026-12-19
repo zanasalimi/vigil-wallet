@@ -16,6 +16,7 @@ import type { ProtectionStatus } from '../protection/status';
 import { testAccount, testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
+import { readExposure } from '../alerts/exposure';
 import { AlertsScreen } from './AlertsScreen';
 
 jest.mock('../signing/coreLimit', () => ({ coreIsBroadGrant: () => false }));
@@ -40,6 +41,13 @@ jest.mock('../components/PullToRefresh', () => {
       ),
   };
 });
+
+// The list reads what each hack alert puts at risk; a test that cares sets the answer.
+jest.mock('../alerts/exposure', () => ({
+  ...jest.requireActual<typeof import('../alerts/exposure')>('../alerts/exposure'),
+  chainExposureDeps: jest.fn(() => ({})),
+  readExposure: jest.fn(() => Promise.reject(new Error('not read'))),
+}));
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -212,6 +220,48 @@ function withApprovals(services: WalletServices, rows: ApprovalRow[]) {
 }
 
 describe('AlertsScreen card actions', () => {
+  afterEach(() => {
+    jest.mocked(readExposure).mockImplementation(() => Promise.reject(new Error('not read')));
+  });
+
+  it('says what the hack puts at risk and what the button does', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    withApprovals(services, [hackedRow]);
+    jest.mocked(readExposure).mockResolvedValue({
+      items: [
+        {
+          record: {
+            token: hackedRow.token,
+            spender: hackedRow.spender,
+            standard: 'erc20',
+            amount: hackedRow.amount,
+            tokenId: null,
+            blockNumber: 1n,
+            approvedAtMs: null,
+            tokenListed: true,
+          },
+          confirmation: { kind: 'active', amount: hackedRow.amount },
+          exposed: 2_950_000_000n,
+        },
+      ],
+      live: true,
+      unknown: false,
+    });
+    await show(services);
+    expect(await screen.findByText(alertsCopy.red.bodyRevoke('2,950', 'USDT'))).toBeOnTheScreen();
+  });
+
+  it('keeps to plain words when the amount cannot be read', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
+    withApprovals(services, [hackedRow]);
+    await show(services);
+    expect(screen.getByText(alertsCopy.red.bodyRevokeUnknown)).toBeOnTheScreen();
+  });
+
   it('puts Revoke · one tap on a hack card and starts the same signer review', async () => {
     const services = testServices();
     services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
@@ -503,7 +553,7 @@ describe('AlertsScreen loading, error and offline', () => {
     await show(services);
     expect(screen.getByText('Offline')).toBeOnTheScreen();
     expect(screen.getByTestId(`alert-card-${hacked.key}`)).toBeOnTheScreen();
-    expect(screen.getByText(/^Updated 5 min ago/)).toBeOnTheScreen();
+    expect(screen.queryByText(/^Updated /)).toBeNull();
   });
 
   it('renders the same tree for either persona', async () => {

@@ -6,7 +6,8 @@ import { AlertActivity } from '../alerts/AlertActivity';
 import { shortAge } from '../alerts/age';
 import { segmentEnter } from '../alerts/enter';
 import { suggestLimit } from '../alerts/limitSuggestion';
-import { nameOf, presentAlert } from '../alerts/present';
+import { nameOf, presentAlert, type AtRisk } from '../alerts/present';
+import { useAtRisk } from '../alerts/useAtRisk';
 import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { handledAlerts, openAlerts } from '../alerts/state';
 import type { ApprovalRow } from '../approvals/rows';
@@ -45,7 +46,7 @@ import { NotificationPrePrompt } from '../push/NotificationPrePrompt';
 import { useNotificationPermission } from '../push/usePermission';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
-import { formatAbsolute, formatUpdated } from '../time/time';
+import { formatAbsolute } from '../time/time';
 import { useAccounts, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
 import { Screen } from './Screen';
@@ -79,14 +80,23 @@ function variantOf(alert: Alert): AlertCardVariant {
 
 interface AlertItemProps {
   alert: Alert;
+  atRisk: AtRisk | null;
   action: AlertCardProps['action'] | undefined;
   now: number;
   onOpen: (key: string) => void;
   onUndo: (key: string) => void;
 }
 
-const AlertItem = memo(function AlertItem({ alert, action, now, onOpen, onUndo }: AlertItemProps) {
-  const view = presentAlert(alert, null);
+const AlertItem = memo(function AlertItem({
+  alert,
+  atRisk,
+  action,
+  now,
+  onOpen,
+  onUndo,
+}: AlertItemProps) {
+  const view = presentAlert(alert, atRisk);
+  const revokeCard = alert.kind === 'contract_hacked' && action?.icon === 'revoke';
   const variant = variantOf(alert);
   const until = alert.expectedUntilMs;
   return (
@@ -94,7 +104,13 @@ const AlertItem = memo(function AlertItem({ alert, action, now, onOpen, onUndo }
       <AlertCard
         variant={variant}
         title={view.title}
-        body={view.body}
+        body={
+          revokeCard
+            ? atRisk === null
+              ? alertsCopy.red.bodyRevokeUnknown
+              : alertsCopy.red.bodyRevoke(atRisk.amount, atRisk.symbol)
+            : view.body
+        }
         time={shortAge(alert.lastSeenMs, now)}
         repeats={alert.count}
         {...(variant === 'expected' && until !== null
@@ -181,6 +197,12 @@ export function AlertsScreen({
         : [{ kind: 'activity' } as const]),
     ],
     [open, seen, tab, activity.entries.length],
+  );
+
+  const atRisk = useAtRisk(
+    account,
+    open,
+    approvalState.chains.flatMap((view) => view.rows),
   );
 
   const failedFirst = !state.loaded && state.feed !== 'ok' && data.items.length === 0;
@@ -465,6 +487,7 @@ export function AlertsScreen({
           ) : (
             <AlertItem
               alert={item.alert}
+              atRisk={atRisk.get(item.alert.key) ?? null}
               action={actionFor(item.alert)}
               now={now}
               onOpen={onOpenAlert}
@@ -474,15 +497,6 @@ export function AlertsScreen({
         }
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
-        {...(state.lastCheckedMs === null
-          ? {}
-          : {
-              ListFooterComponent: (
-                <AppText variant="footnote" color="secondary" style={styles.updated}>
-                  {alertsCopy.updated(formatUpdated(state.lastCheckedMs, now))}
-                </AppText>
-              ),
-            })}
         refreshing={state.checking && !loading}
         onRefresh={() => {
           refresh();
@@ -591,5 +605,4 @@ const styles = StyleSheet.create({
   },
   item: { gap: theme.space['1'], alignItems: 'stretch', paddingBottom: theme.space['3'] },
   skeletons: { gap: theme.space['3'] },
-  updated: { textAlign: 'center' },
 });
