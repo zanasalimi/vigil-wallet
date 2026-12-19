@@ -280,6 +280,9 @@ enum Copy {
   static let from = "From"
   static let to = "To"
   static let contract = "Contract"
+  static func verifiedName(_ who: String) -> String {
+    "\(who) · verified"
+  }
   static let amount = "Amount"
   static let nonce = "Nonce"
   static let networkFee = "Network fee"

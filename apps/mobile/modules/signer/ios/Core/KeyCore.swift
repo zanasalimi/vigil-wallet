@@ -267,9 +267,9 @@ protocol CoreSession: FilterSession, PasswordSession, PairingSession, WalletSess
   /// The answers to offer for the request `from` this address signs, already shuffled by the core, or nil
   /// when this kind of request has none and is prepared with no intent. Throws `SignFailure`.
   func intentOptions(_ input: SignInput, from: String) throws -> IntentOptions?
-  /// The same policy as `prepare`, with the pick folded in. The result carries the intent the core stands
-  /// behind, to be signed with; an id that was not offered is refused. Throws `SignFailure`.
-  func compareChoice(_ input: SignInput, from: String, chipId: String) throws -> ChoiceResult
+  /// The same policy as `prepare` for the same wallet, with the pick folded in. The result carries the
+  /// intent the core stands behind, to be signed with; an id that was not offered is refused. Throws `SignFailure`.
+  func compareChoice(_ input: SignInput, wallets: Data, chipId: String) throws -> ChoiceResult
   /// Throws `SignFailure`. Returns the signed transaction or the signature.
   func sign(
     _ input: SignInput, wallets: Data, confirmDigest: Data, confirmation: Confirmation, hardware: HardwareDevice

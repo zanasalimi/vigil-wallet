@@ -121,6 +121,7 @@ data class VaultGuardian(val label: String, val address: String)
 data class OperatorGrantView(
   val operator: String,
   val operatorLabel: String,
+  val operatorVerified: Boolean,
   val collection: String,
   val collectionLabel: String,
   val allItems: Boolean,

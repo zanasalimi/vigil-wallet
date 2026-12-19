@@ -368,6 +368,7 @@ class SheetFactsTest {
   private fun operatorGrant(allItems: Boolean = true, leavesNothingNow: Boolean = true) = OperatorGrantView(
     operator = operator,
     operatorLabel = "OpenSea",
+    operatorVerified = true,
     collection = collection,
     collectionLabel = "Pudgy Penguins",
     allItems = allItems,
@@ -381,6 +382,7 @@ class SheetFactsTest {
     assertEquals(Copy.operatorCanMove("OpenSea"), card?.title)
     assertEquals("Pudgy Penguins", card?.collection)
     assertEquals(Copy.ALL_ITEMS, card?.scope)
+    assertEquals("OpenSea", card?.verifiedOperator)
     assertEquals("Until you revoke it", card?.lasts)
     assertEquals(true, card?.leavesNothing)
   }

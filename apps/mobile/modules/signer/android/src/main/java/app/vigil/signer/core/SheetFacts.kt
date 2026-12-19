@@ -18,7 +18,15 @@ enum class IntentStatus { Matches, Mismatch, Unsure, Acknowledged, Changed, Unav
 data class IntentCheck(val said: String, val status: IntentStatus, val detail: String?)
 
 /** The request card of an operator grant; every word but the fixed labels is the core's. */
-data class GrantCard(val title: String, val collection: String, val scope: String, val lasts: String, val leavesNothing: Boolean)
+/** [verifiedOperator] is set only when the core named the operator from its verified registry. */
+data class GrantCard(
+  val title: String,
+  val collection: String,
+  val scope: String,
+  val lasts: String,
+  val leavesNothing: Boolean,
+  val verifiedOperator: String?,
+)
 
 enum class AddressRole { Recipient, Spender, Operator }
 
@@ -160,7 +168,10 @@ object SheetFacts {
   /** Null unless the core says the grant covers every item, so a narrower one is never drawn as this card. */
   fun grantCard(model: SheetModel): GrantCard? {
     val grant = model.operatorGrant?.takeIf { it.allItems } ?: return null
-    return GrantCard(Copy.operatorCanMove(grant.operatorLabel), grant.collectionLabel, Copy.ALL_ITEMS, grant.lasts, grant.leavesNothingNow)
+    return GrantCard(
+      Copy.operatorCanMove(grant.operatorLabel), grant.collectionLabel, Copy.ALL_ITEMS, grant.lasts, grant.leavesNothingNow,
+      grant.operatorLabel.takeIf { grant.operatorVerified },
+    )
   }
 
   /** The labels on the card can be shortened or a brand, so the full addresses are one tap away. */

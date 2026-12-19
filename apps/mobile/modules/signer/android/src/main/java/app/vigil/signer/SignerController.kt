@@ -2180,7 +2180,6 @@ class SignerController(
       return SignOutcome.Failed
     }
     val gate = asked?.let { IntentGate(it.chips) }
-    val firstSheet = prepared.sheet
     val sheet = onMain { ConfirmationSheet(requireActivity(), prepared.sheet, prepared.outcome, asked).also { it.show() } }
     val unregister = register { sheet.events.trySend(SheetEvent.Reject) }
     try {
@@ -2192,7 +2191,7 @@ class SignerController(
             if (gate == null || chip == null || !gate.pick(event.chipId)) continue
             onMain { sheet.comparing(chip.id) }
             val result = try {
-              withContext(Dispatchers.Default) { open.compareChoice(input, firstSheet.from, chip.id) }
+              withContext(Dispatchers.Default) { open.compareChoice(input, signingList(), chip.id) }
             } catch (failure: SignFailure) {
               gate.compareFailed()
               onMain { sheet.comparisonFailed() }

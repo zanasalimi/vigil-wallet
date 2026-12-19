@@ -300,7 +300,7 @@ final class OperatorGrantTests: XCTestCase {
     var sheet = model(nil)
     if granting {
       sheet.operatorGrant = OperatorGrantView(
-        operatorAddress: operatorAddress, operatorLabel: "OpenSea", collection: collectionAddress,
+        operatorAddress: operatorAddress, operatorLabel: "OpenSea", operatorVerified: true, collection: collectionAddress,
         collectionLabel: "Pudgy Penguins", allItems: allItems, lasts: "Until you revoke it",
         leavesNothingNow: leavesNothingNow)
     }

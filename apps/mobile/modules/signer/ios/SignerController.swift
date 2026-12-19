@@ -1885,8 +1885,8 @@ final class SignerController: SecretHost, PhraseHost {
     if prepared.outcome != .blocked {
       do { asked = try open.intentOptions(input, from: prepared.sheet.from) } catch { return ["status": "error"] }
     }
-    let firstFrom = prepared.sheet.from
     let attempt = input
+    guard let attemptWallets = try? signingList() else { return ["status": "error"] }
 
     var signature: Data?
     var stale = false
@@ -1896,7 +1896,7 @@ final class SignerController: SecretHost, PhraseHost {
         model: ConfirmationSheetModel(
           prepared: prepared, reverted: reverted, options: asked,
           compare: { chip in
-            guard let result = try? open.compareChoice(attempt, from: firstFrom, chipId: chip.id) else { return nil }
+            guard let result = try? open.compareChoice(attempt, wallets: attemptWallets, chipId: chip.id) else { return nil }
             if !result.blocked {
               // The core folds this pick into the digest it signs, so a different pick cannot reuse the confirmation.
               input.context.intent = result.intent

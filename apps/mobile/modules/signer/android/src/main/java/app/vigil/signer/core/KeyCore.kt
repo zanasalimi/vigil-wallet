@@ -281,10 +281,11 @@ interface CoreSession : AutoCloseable, FilterSession, WalletSession {
   fun intentOptions(input: SignInput, from: String): IntentOptions?
 
   /**
-   * The same policy as [prepare], with the pick folded in. The result carries the intent the core stands
-   * behind, to be signed with; an id that was not offered is refused. Throws [SignFailure].
+   * The same policy as [prepare] for the same wallet, with the pick folded in. The result carries the
+   * intent the core stands behind, to be signed with; an id that was not offered is refused. Throws
+   * [SignFailure].
    */
-  fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult
+  fun compareChoice(input: SignInput, wallets: ByteArray, chipId: String): ChoiceResult
 
   /** Throws [SignFailure]. Returns the signed transaction or the signature. */
   fun sign(

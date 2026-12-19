@@ -726,6 +726,11 @@
     "kotlin": "CONTRACT",
     "swift": "contract"
   },
+  "sheet.verified_name": {
+    "text": "{who:String} \u00b7 verified",
+    "kotlin": "verifiedName",
+    "swift": "verifiedName"
+  },
   "sheet.amount": {
     "text": "Amount",
     "kotlin": "AMOUNT",

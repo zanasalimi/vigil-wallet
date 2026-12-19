@@ -518,11 +518,11 @@ private final class AdapterSession: CoreSession {
     } catch { throw signFailure(error) }
   }
 
-  func compareChoice(_ input: SignInput, from: String, chipId: String) throws -> ChoiceResult {
+  func compareChoice(_ input: SignInput, wallets: Data, chipId: String) throws -> ChoiceResult {
     do {
-      let result = try CoreFfi.compareChoice(
+      let result = try session.compareChoice(
         request: try mapRequest(input, replacement: minted), verdicts: mapVerdicts(input),
-        context: try mapContext(input.context, vaults: input.vaults), from: from, chipId: chipId)
+        context: try mapContext(input.context, vaults: input.vaults), wallets: wallets, chipId: chipId)
       return ChoiceResult(
         intent: intentData(result.intent), status: result.status.map(comparison), holdRequired: result.holdRequired,
         blocked: result.blocked, prepared: mapPrepared(result.prepared, context: input.context))
@@ -1292,7 +1292,7 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
   model.vault = summary.vault.map { VaultView(safe: $0.safe, kind: mapVaultKind($0.kind)) }
   model.operatorGrant = summary.operatorGrant.map {
     OperatorGrantView(
-      operatorAddress: $0.operator, operatorLabel: $0.operatorLabel, collection: $0.collection,
+      operatorAddress: $0.operator, operatorLabel: $0.operatorLabel, operatorVerified: $0.operatorVerified, collection: $0.collection,
       collectionLabel: $0.collectionLabel, allItems: $0.allItems, lasts: $0.lasts,
       leavesNothingNow: $0.leavesNothingNow)
   }

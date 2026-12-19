@@ -458,11 +458,11 @@ class UniffiKeyCore : KeyCore {
         }
       }
 
-    override fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult =
+    override fun compareChoice(input: SignInput, wallets: ByteArray, chipId: String): ChoiceResult =
       guardSign {
         val request = input.request(::minted)
         try {
-          uniffi.vigil_core_ffi.compareChoice(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), from, chipId).let {
+          session.compareChoice(request, input.verdicts.toFfi(), input.context.toFfi(input.vaults), wallets, chipId).let {
             ChoiceResult(
               intent = intentData(it.intent),
               status = it.status?.let(::comparison),
@@ -1102,7 +1102,7 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
       )
     },
     operatorGrant = summary.operatorGrant?.let {
-      OperatorGrantView(it.operator, it.operatorLabel, it.collection, it.collectionLabel, it.allItems, it.lasts, it.leavesNothingNow)
+      OperatorGrantView(it.operator, it.operatorLabel, it.operatorVerified, it.collection, it.collectionLabel, it.allItems, it.lasts, it.leavesNothingNow)
     },
     delegations = summary.delegations.map { DelegationView(it.delegate, it.chainId, it.nonce, it.clears) },
     calls = summary.calls.map {

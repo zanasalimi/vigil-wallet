@@ -232,7 +232,7 @@ private class FakeSession(
 
   override fun intentOptions(input: SignInput, from: String): IntentOptions? = error("unused")
 
-  override fun compareChoice(input: SignInput, from: String, chipId: String): ChoiceResult = error("unused")
+  override fun compareChoice(input: SignInput, wallets: ByteArray, chipId: String): ChoiceResult = error("unused")
 
   override fun sign(input: SignInput, wallets: ByteArray, confirmDigest: ByteArray, confirmation: Confirmation, hardware: HardwareDevice): ByteArray =
     error("unused")

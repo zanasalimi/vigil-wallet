@@ -84,6 +84,7 @@ struct VaultView: Equatable {
 struct OperatorGrantView: Equatable {
   let operatorAddress: String
   let operatorLabel: String
+  let operatorVerified: Bool
   let collection: String
   let collectionLabel: String
   let allItems: Bool
