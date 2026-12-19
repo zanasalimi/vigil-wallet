@@ -8,7 +8,6 @@ import type { ChainReader } from '../rpc/reader';
 import type { TransactionSigner } from '../signing/signer';
 import type { SentRecord } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
-import type { WalletServices } from '../wallet/services';
 import { PendingCard, settleMs } from './PendingCard';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -79,6 +78,10 @@ interface Options {
 
 async function settle(ms = 30) {
   await act(async () => {
+    if (jest.isMockFunction(setTimeout) || 'clock' in setTimeout) {
+      await jest.advanceTimersByTimeAsync(ms);
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
@@ -86,16 +89,16 @@ async function settle(ms = 30) {
 async function show(options: Options = {}) {
   const signer =
     options.signer ?? fakeSigner({ kind: 'signed', rawTransaction: '0x02' }, [testAccount]);
-  const wallet: WalletServices = testServices({
+  const wallet = testServices({
     access: accessWith([options.reader ?? node('a'), node('b')]),
     signer,
   });
   const onSent = jest.fn();
+  wallet.clock.now = 42_000;
   await render(
     <WalletProvider services={wallet}>
       <PendingCard
         entry={entry}
-        seconds={42}
         offline={options.offline ?? false}
         account={{ ...testAccount, name: 'Account 1' }}
         onOpen={jest.fn()}
@@ -104,17 +107,57 @@ async function show(options: Options = {}) {
     </WalletProvider>,
   );
   await settle();
-  return { signer, onSent };
+  return { signer, onSent, wallet };
 }
 
 const status = () => screen.getByTestId(`pending-status-${entry.id}`);
 
 describe('PendingCard', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('says how long it has been pending and offers Speed up and Cancel', async () => {
     await show();
     expect(status()).toHaveTextContent('Pending 42 s');
     expect(screen.getByTestId(`speed-up-${entry.id}`)).toBeOnTheScreen();
     expect(screen.getByTestId(`cancel-${entry.id}`)).toBeOnTheScreen();
+  });
+
+  it('draws the dots ring on the icon instead of a clock badge', async () => {
+    await show();
+    expect(
+      screen.getByTestId('tx-icon-spinner', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+  });
+
+  it('counts up in place: a tick changes the digits and starts no morph', async () => {
+    jest.useFakeTimers();
+    const { wallet } = await show();
+    wallet.clock.now = 43_000;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(status()).toHaveTextContent('Pending 43 s');
+    expect(screen.queryByTestId('morph-previous', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('rolls over to minutes at the minute', async () => {
+    jest.useFakeTimers();
+    const { wallet } = await show();
+    wallet.clock.now = 60_000;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(status()).toHaveTextContent('Pending 1 min');
+  });
+
+  it('morphs when the card changes state, not when the clock moves', async () => {
+    await show();
+    await fireEvent.press(screen.getByTestId(`speed-up-${entry.id}`));
+    expect(
+      screen.getAllByTestId('morph-previous', { includeHiddenElements: true }).length,
+    ).toBeGreaterThan(0);
   });
 
   it('rests both buttons offline and says why', async () => {
@@ -182,7 +225,7 @@ describe('PendingCard once sent', () => {
 
   it('reads Sped up, folds the buttons away and lets the list read again after a beat', async () => {
     const signer = fakeSigner({ kind: 'signed', rawTransaction: '0x02' }, [testAccount]);
-    const wallet: WalletServices = testServices({
+    const wallet = testServices({
       access: accessWith([node('a'), node('b')]),
       signer,
     });
@@ -191,7 +234,6 @@ describe('PendingCard once sent', () => {
       <WalletProvider services={wallet}>
         <PendingCard
           entry={entry}
-          seconds={42}
           offline={false}
           account={{ ...testAccount, name: 'Account 1' }}
           onOpen={jest.fn()}

@@ -20,6 +20,13 @@ export interface MorphTextProps extends Omit<AppTextProps, 'children'> {
    * through a blur, as the wallet name does when the wallet changes.
    */
   kind?: 'button' | 'name';
+  /**
+   * What the words are about. They morph only when this changes; a change of words under the same key,
+   * such as a ticking count, is drawn in place. Defaults to the words themselves.
+   */
+  morphKey?: string;
+  /** `start` sets the words against the leading edge of a row of text; `center` is for labels. */
+  align?: 'center' | 'start';
 }
 
 /**
@@ -27,35 +34,39 @@ export interface MorphTextProps extends Omit<AppTextProps, 'children'> {
  * into view while they scale up from 96 percent, and the old ones lift away. It starts settled,
  * so a screen that mounts is not animated, and under reduced motion the swap is a cross-fade.
  */
-export function MorphText({ children, style, kind = 'button', ...rest }: MorphTextProps) {
-  const [layers, setLayers] = useState<{ current: string; previous: string | null }>({
-    current: children,
-    previous: null,
-  });
+export function MorphText({
+  children,
+  style,
+  kind = 'button',
+  morphKey = children,
+  align = 'center',
+  ...rest
+}: MorphTextProps) {
+  const [previous, setPrevious] = useState<string | null>(null);
   const progress = useSharedValue(1);
-  const shown = useRef(children);
+  const shown = useRef({ key: morphKey, text: children });
   // The travel of the name morph is a share of the line, so the line is measured.
   const lineHeight = useSharedValue(0);
 
   useEffect(() => {
-    if (shown.current === children) return;
-    const previous = shown.current;
-    shown.current = children;
-    setLayers({ current: children, previous });
+    const last = shown.current;
+    shown.current = { key: morphKey, text: children };
+    if (last.key === morphKey) return;
+    setPrevious(last.text);
     progress.value = 0;
     progress.value = settle(1, 'smooth');
-  }, [children, progress]);
+  }, [children, morphKey, progress]);
 
   // The old layer stays only while the new one is arriving.
   useEffect(() => {
-    if (layers.previous === null) return;
+    if (previous === null) return;
     const timer = setTimeout(() => {
-      setLayers((now) => ({ ...now, previous: null }));
+      setPrevious(null);
     }, settleMs);
     return () => {
       clearTimeout(timer);
     };
-  }, [layers]);
+  }, [previous]);
 
   const incoming = useAnimatedStyle(() => {
     if (kind === 'name') {
@@ -97,17 +108,17 @@ export function MorphText({ children, style, kind = 'button', ...rest }: MorphTe
   });
 
   return (
-    <View style={styles.cell}>
-      {layers.previous === null ? null : (
+    <View style={[styles.cell, align === 'start' ? styles.cellStart : null]}>
+      {previous === null ? null : (
         <Animated.View
           testID="morph-previous"
           pointerEvents="none"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={[styles.previous, outgoing]}
+          style={[styles.previous, align === 'start' ? styles.previousStart : null, outgoing]}
         >
           <AppText {...rest} style={style}>
-            {layers.previous}
+            {previous}
           </AppText>
         </Animated.View>
       )}
@@ -118,7 +129,7 @@ export function MorphText({ children, style, kind = 'button', ...rest }: MorphTe
         }}
       >
         <AppText {...rest} style={style}>
-          {layers.current}
+          {children}
         </AppText>
       </Animated.View>
     </View>
@@ -130,5 +141,7 @@ const settleMs = 700;
 
 const styles = StyleSheet.create({
   cell: { alignItems: 'center', justifyContent: 'center', flexShrink: 1 },
+  cellStart: { alignItems: 'flex-start' },
+  previousStart: { alignItems: 'flex-start' },
   previous: { alignItems: 'center', justifyContent: 'center', position: 'absolute' },
 });

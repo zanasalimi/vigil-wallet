@@ -87,7 +87,7 @@ describe('Home Activity', () => {
   it('lists a send that is still pending as soon as it was made', async () => {
     await showActivity();
     expect(screen.getByTestId(`activity-${hash}:local`)).toBeOnTheScreen();
-    expect(screen.getByText(/^Pending \d+ s$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^Pending \d+ (s|min)/)).toBeOnTheScreen();
   });
 
   it('has no day headings, so a settled row names its own day', async () => {

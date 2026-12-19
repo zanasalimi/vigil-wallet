@@ -257,7 +257,7 @@ describe('HistoryScreen', () => {
 
     it('counts a pending send in seconds', async () => {
       await show(build(true).wallet);
-      expect(screen.getByText(/^Pending \d+ s$/)).toBeOnTheScreen();
+      expect(screen.getByText(/^Pending \d+ (s|min)/)).toBeOnTheScreen();
     });
 
     it('draws a pending send as a card with its clock badge, what is being sent and to whom', async () => {
@@ -360,7 +360,7 @@ describe('HistoryScreen', () => {
       await act(() => {
         wallet.connectivity.set({ offline: true });
       });
-      expect(screen.getByText(/^Pending \d+ s$/)).toBeOnTheScreen();
+      expect(screen.getByText(/^Pending \d+ (s|min)/)).toBeOnTheScreen();
       expect(screen.getByText(/^Updated /)).toBeOnTheScreen();
       expect(screen.getByTestId(`speed-up-0x${'b'.repeat(64)}:local`)).toBeDisabled();
       expect(screen.getByTestId(`cancel-0x${'b'.repeat(64)}:local`)).toBeDisabled();

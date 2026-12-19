@@ -125,7 +125,6 @@ export const ActivityRow = memo(function ActivityRow({
     return (
       <PendingCard
         entry={entry}
-        seconds={seconds}
         offline={offline}
         account={account}
         onOpen={onOpen}

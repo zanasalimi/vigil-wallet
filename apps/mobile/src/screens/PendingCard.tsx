@@ -23,6 +23,7 @@ import type { ReplaceKind } from '../send/replace';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
+import { useElapsedSeconds } from './useElapsedSeconds';
 import type { WalletAccount } from '../wallet/services';
 
 /** How long the finished words ("Sped up", "Cancelled") stay before the card folds and the list reads again. */
@@ -30,7 +31,6 @@ export const settleMs = 1400;
 
 export interface PendingCardProps {
   entry: HistoryEntry;
-  seconds: number;
   offline: boolean;
   account: WalletAccount;
   onOpen: (entry: HistoryEntry) => void;
@@ -42,15 +42,9 @@ export interface PendingCardProps {
  * A send still waiting on the chain. Speed up and Cancel work in place: the status line morphs to
  * the extra fee, a hold confirms it, and the buttons fold away once it is sent.
  */
-export function PendingCard({
-  entry,
-  seconds,
-  offline,
-  account,
-  onOpen,
-  onSent,
-}: PendingCardProps) {
+export function PendingCard({ entry, offline, account, onOpen, onSent }: PendingCardProps) {
   const wallet = useWallet();
+  const seconds = useElapsedSeconds(entry.atMs, wallet.nowMs);
   const prices = useStore(wallet.prices, (value) => value);
   const [kind, setKind] = useState<ReplaceKind | null>(null);
   const [done, setDone] = useState<ReplaceKind | null>(null);
@@ -128,6 +122,15 @@ export function PendingCard({
                   : cancel
                     ? activityCopy.morph.cancelFee(money(extra))
                     : replaceCopy.extra(money(extra));
+  // The words morph when the card changes state; a ticking count under the same state is drawn in place.
+  const statusKey =
+    done !== null
+      ? `done-${done}`
+      : sending
+        ? 'sending'
+        : kind === null
+          ? 'idle'
+          : `${kind}-${view.kind}-${extra === null ? 'wait' : 'fee'}`;
   const settled = done !== null;
   const disabled = offline && kind === null;
 
@@ -148,11 +151,14 @@ export function PendingCard({
       >
         <TxIcon direction="sent" status={settled ? 'confirmed' : 'pending'} />
         <View style={styles.cardText}>
-          <AppText variant="row-title" numberOfLines={1}>
+          <AppText variant="body" weight="600" numberOfLines={1}>
             {title}
           </AppText>
           <MorphText
-            variant="sub"
+            variant="subhead"
+            align="start"
+            morphKey={statusKey}
+            numberOfLines={1}
             style={settled ? styles.doneLine : styles.pendingLine}
             testID={`pending-status-${entry.id}`}
           >
@@ -183,7 +189,7 @@ export function PendingCard({
                 testID={`speed-up-${entry.id}`}
               />
               <Button
-                variant="destructive-soft"
+                variant="cancel"
                 size="md"
                 width="fill"
                 state={disabled ? 'disabled' : 'default'}
@@ -257,15 +263,15 @@ export function PendingCard({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.tile,
     gap: theme.space['3'],
-    marginBottom: theme.space['2'],
-    padding: theme.space['3'],
+    marginTop: theme.space['2.5'],
+    padding: theme.space['3.5'],
   },
   cardHead: { alignItems: 'center', flexDirection: 'row', gap: theme.space['3'] },
-  cardText: { flex: 1 },
-  pendingLine: { color: theme.color.status.warning },
-  doneLine: { color: theme.color.status.safe },
+  cardText: { flex: 1, gap: theme.space['1'], minWidth: 0 },
+  pendingLine: { color: theme.color.status.warning, fontVariant: ['tabular-nums'] },
+  doneLine: { color: theme.color.status.safe, fontVariant: ['tabular-nums'] },
   actions: { gap: theme.space['2'] },
   buttons: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   hold: { flex: 1 },

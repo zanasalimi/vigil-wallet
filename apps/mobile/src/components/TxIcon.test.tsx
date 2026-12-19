@@ -1,4 +1,6 @@
-import { render, screen } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
+
+import { setReduceMotion } from '../motion/reduceMotion';
 
 import { theme } from '../theme';
 import { TxIcon, txStatuses } from './TxIcon';
@@ -32,6 +34,20 @@ describe('TxIcon', () => {
     await rerender(<TxIcon direction="received" status="failed" />);
     expect(screen.getByTestId('tx-icon-failed', hidden)).toHaveStyle({
       backgroundColor: theme.color.status.danger,
+    });
+  });
+
+  it('turns a ring of dots in the corner while pending, and holds it still under reduced motion', async () => {
+    const { rerender } = await render(<TxIcon direction="sent" status="pending" />);
+    expect(screen.getByTestId('tx-icon-spinner', hidden)).toBeOnTheScreen();
+    expect(screen.queryByTestId('tx-icon-spinner-still', hidden)).toBeNull();
+    await act(() => {
+      setReduceMotion(true);
+    });
+    await rerender(<TxIcon direction="sent" status="pending" />);
+    expect(screen.getByTestId('tx-icon-spinner-still', hidden)).toBeOnTheScreen();
+    await act(() => {
+      setReduceMotion(false);
     });
   });
 

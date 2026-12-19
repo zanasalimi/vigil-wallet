@@ -19,6 +19,7 @@ export const buttonVariants = [
   'ghost-destructive',
   'destructive',
   'destructive-soft',
+  'cancel',
   'confirm',
 ] as const;
 export const buttonSizes = ['lg', 'md', 'sm'] as const;
@@ -93,6 +94,12 @@ export const buttonColors: Readonly<Record<ButtonVariant, Colors>> = {
     background: theme.color.status['danger-bg'],
     foreground: theme.color.status.danger,
     pressedBackground: null,
+  },
+  // The kit's Cancel on a pending send: a dark pill with red words, not a red wash.
+  cancel: {
+    background: theme.color.background['surface-2'],
+    foreground: theme.color.status.danger,
+    pressedBackground: theme.color.background['surface-3'],
   },
   confirm: {
     background: theme.color.action.confirm,

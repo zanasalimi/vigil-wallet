@@ -25,6 +25,21 @@ describe('MorphText', () => {
     expect(screen.getByTestId('morph-previous', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
+  it('updates in place, without a morph, while the morph key stays the same', async () => {
+    const { rerender } = await render(<MorphText morphKey="idle">Pending 42 s</MorphText>);
+    await rerender(<MorphText morphKey="idle">Pending 43 s</MorphText>);
+    expect(screen.getByText('Pending 43 s')).toBeOnTheScreen();
+    expect(screen.queryByText('Pending 42 s', { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByTestId('morph-previous', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('morphs when the morph key changes', async () => {
+    const { rerender } = await render(<MorphText morphKey="idle">Pending 43 s</MorphText>);
+    await rerender(<MorphText morphKey="ask">Speed up this send?</MorphText>);
+    expect(screen.getByTestId('morph-previous', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByText('Pending 43 s', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
   it('drops the old words once the spring has settled', async () => {
     jest.useFakeTimers();
     const { rerender } = await render(<MorphText>Copy</MorphText>);

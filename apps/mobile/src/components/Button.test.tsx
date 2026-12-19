@@ -14,6 +14,7 @@ const filled = {
   'ghost-destructive': { bg: 'transparent', fg: theme.color.status.danger },
   destructive: { bg: theme.color.action.destructive, fg: theme.color.action['on-destructive'] },
   'destructive-soft': { bg: theme.color.status['danger-bg'], fg: theme.color.status.danger },
+  cancel: { bg: theme.color.background['surface-2'], fg: theme.color.status.danger },
   confirm: { bg: theme.color.action.confirm, fg: theme.color.action['on-confirm'] },
 } as const;
 
@@ -108,6 +109,13 @@ describe('Button states', () => {
     },
   );
 
+  it('shows a cancel press on the next surface up', async () => {
+    await render(<Button label="Go" variant="cancel" state="pressed" />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-3'],
+    });
+  });
+
   it('follows a live press when no state is forced', async () => {
     await render(<Button label="Go" variant="secondary" />);
     const button = screen.getByRole('button');
@@ -198,6 +206,7 @@ describe('Button haptics', () => {
     'ghost-destructive',
     'destructive',
     'destructive-soft',
+    'cancel',
     'confirm',
   ] as const)('stays quiet for %s because the outcome owns its feedback', async (variant) => {
     await render(<Button label="Go" variant={variant} onPress={jest.fn()} />);

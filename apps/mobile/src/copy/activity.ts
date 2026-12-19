@@ -13,7 +13,16 @@ export const activityCopy = {
     cancelled: 'Cancelled',
     notSent: 'Not sent',
   },
-  pendingFor: (seconds: number) => `Pending ${String(seconds)} s`,
+  pendingFor: (seconds: number, feeLow = false) => {
+    const minutes = Math.floor(seconds / 60);
+    const age =
+      seconds < 60
+        ? `${String(seconds)} s`
+        : minutes < 60
+          ? `${String(minutes)} min`
+          : `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+    return `Pending ${age}${feeLow ? ' \u00b7 fee is low right now' : ''}`;
+  },
   revoking: (who: string) => `Revoking ${who}`,
   sendingTo: (amount: string, who: string) => `Sending ${amount} to ${who}`,
   failedLine: 'Failed. Nothing was sent. You paid a network fee.',
