@@ -77,8 +77,10 @@ enum Radius {
 enum Space {
   static let s0: CGFloat = 0
   static let s0_5: CGFloat = 2
+  static let s0_75: CGFloat = 3
   static let s1: CGFloat = 4
   static let s1_5: CGFloat = 6
+  static let s1_75: CGFloat = 7
   static let s2: CGFloat = 8
   static let s2_5: CGFloat = 10
   static let s3: CGFloat = 12
@@ -132,6 +134,8 @@ enum Size {
   static let guardianHero: CGFloat = 240
   static let iconXl: CGFloat = 56
   static let iconPlate: CGFloat = 112
+  static let walletChip: CGFloat = 30
+  static let tag: CGFloat = 22
   static let iconBio: CGFloat = 28
   static let disabledOpacity: Double = 0.35
   static let scrim: Double = 0.5
@@ -183,7 +187,7 @@ enum Typography {
   static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
   static let body = TypeStyle(size: 16, weight: .regular, lineHeight: 22, letterSpacing: -0.01, textStyle: .body)
-  static let menuTitle = TypeStyle(size: 15.5, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .callout)
+  static let itemTitle = TypeStyle(size: 15.5, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .callout)
   static let rowTitle = TypeStyle(size: 16.5, weight: .medium, lineHeight: 23, letterSpacing: -0.015, textStyle: .headline)
   static let callout = TypeStyle(size: 15, weight: .regular, lineHeight: 20, letterSpacing: -0.01, textStyle: .callout)
   static let lead = TypeStyle(size: 16, weight: .regular, lineHeight: 23, letterSpacing: -0.01, textStyle: .callout)
@@ -193,6 +197,10 @@ enum Typography {
   static let detail = TypeStyle(size: 13.5, weight: .regular, lineHeight: 19, letterSpacing: -0.01, textStyle: .footnote)
   static let footnote = TypeStyle(size: 13, weight: .regular, lineHeight: 18, letterSpacing: -0.01, textStyle: .footnote)
   static let caption = TypeStyle(size: 12, weight: .regular, lineHeight: 16, letterSpacing: -0.01, textStyle: .caption1)
+  static let tokenAmount = TypeStyle(size: 34, weight: .semibold, lineHeight: 39, letterSpacing: -0.04, textStyle: .largeTitle)
+  static let amountEntry = TypeStyle(size: 64, weight: .semibold, lineHeight: 67, letterSpacing: -0.05, textStyle: .largeTitle)
+  static let label = TypeStyle(size: 12.5, weight: .regular, lineHeight: 17, letterSpacing: -0.01, textStyle: .footnote)
+  static let tag = TypeStyle(size: 11.5, weight: .semibold, lineHeight: 16, letterSpacing: -0.01, textStyle: .caption1)
 }
 
 enum Motion {

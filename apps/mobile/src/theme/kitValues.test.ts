@@ -33,8 +33,14 @@ describe('kit values in the tokens', () => {
     expect(theme.typography['row-title'].fontSize).toBe(16.5);
     expect(theme.typography.message.fontSize).toBe(14.5);
     expect(theme.typography.detail.fontSize).toBe(13.5);
-    expect(theme.typography['menu-title'].fontSize).toBe(15.5);
+    expect(theme.typography['item-title'].fontSize).toBe(15.5);
     expect(theme.size['icon-base']).toBe(24);
+    expect(theme.typography.label.fontSize).toBe(12.5);
+    expect(theme.typography.tag.fontSize).toBe(11.5);
+    expect(theme.typography['token-amount'].fontSize).toBe(34);
+    expect(theme.typography['amount-entry'].fontSize).toBe(64);
+    expect(theme.space['0.75']).toBe(3);
+    expect(theme.space['1.75']).toBe(7);
   });
 
   it('sets copy, notes and captions in regular weight, as the kit does by default', () => {

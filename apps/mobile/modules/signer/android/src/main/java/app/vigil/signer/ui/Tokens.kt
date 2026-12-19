@@ -67,8 +67,10 @@ internal object Radius {
 internal object Space {
   const val S0 = 0
   const val S0_5 = 2
+  const val S0_75 = 3
   const val S1 = 4
   const val S1_5 = 6
+  const val S1_75 = 7
   const val S2 = 8
   const val S2_5 = 10
   const val S3 = 12
@@ -122,6 +124,8 @@ internal object Sizes {
   const val GUARDIAN_HERO = 240
   const val ICON_XL = 56
   const val ICON_PLATE = 112
+  const val WALLET_CHIP = 30
+  const val TAG = 22
   const val ICON_BIO = 28
   const val DISABLED_ALPHA = 0.35f
   const val SCRIM_ALPHA = 0.5f
@@ -169,7 +173,7 @@ internal object Typography {
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
   val body = TypeStyle(16f, 400, 22f, -0.01f)
-  val menuTitle = TypeStyle(15.5f, 600, 22f, -0.015f)
+  val itemTitle = TypeStyle(15.5f, 600, 22f, -0.015f)
   val rowTitle = TypeStyle(16.5f, 500, 23f, -0.015f)
   val callout = TypeStyle(15f, 400, 20f, -0.01f)
   val lead = TypeStyle(16f, 400, 23f, -0.01f)
@@ -179,6 +183,10 @@ internal object Typography {
   val detail = TypeStyle(13.5f, 400, 19f, -0.01f)
   val footnote = TypeStyle(13f, 400, 18f, -0.01f)
   val caption = TypeStyle(12f, 400, 16f, -0.01f)
+  val tokenAmount = TypeStyle(34f, 600, 39f, -0.04f)
+  val amountEntry = TypeStyle(64f, 600, 67f, -0.05f)
+  val label = TypeStyle(12.5f, 400, 17f, -0.01f)
+  val tag = TypeStyle(11.5f, 600, 16f, -0.01f)
 }
 
 internal object Durations {
