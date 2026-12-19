@@ -98,6 +98,9 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   let inflight: Promise<void> | null = null;
   // Set when the cache could not cover what this persona missed; cleared once the chain has.
   let rescanPending = false;
+  // The cache gap a finished rescan already covered. The same gap stays true until a newer flag
+  // arrives, and reading every vault's queue again for it on each poll would only repeat itself.
+  let coveredThrough = 0n;
 
   function counts(): Pick<AlertsState, 'openCount' | 'redOpen'> {
     const open = openAlerts(deps.persona.get().alerts);
@@ -137,6 +140,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
    * read from the chain instead.
    */
   async function rescan(): Promise<boolean> {
+    const gap = deps.install.get().droppedThrough;
     const found = await rescanVaults({
       slots: await deps.slots(),
       chains: deps.chains(),
@@ -152,7 +156,10 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
         alerts: applyDrafts(data.alerts, drafts, now).data,
       }));
     }
-    if (found.complete) rescanPending = false;
+    if (found.complete) {
+      rescanPending = false;
+      coveredThrough = gap;
+    }
     return drafts.length > 0;
   }
 
@@ -210,7 +217,8 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     }
     deps.health.succeeded(now);
     const alerts = deps.persona.get().alerts;
-    if (alerts.watermark > 0n && alerts.watermark < deps.install.get().droppedThrough) {
+    const dropped = deps.install.get().droppedThrough;
+    if (alerts.watermark > 0n && alerts.watermark < dropped && dropped > coveredThrough) {
       rescanPending = true;
     }
     const result = runMatch();

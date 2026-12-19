@@ -40,7 +40,7 @@ export async function rescanVaults(input: {
     const chain =
       input.chains.find((item) => item.id === vault.chainId) ??
       (slot.real ? undefined : chainById(vault.chainId));
-    const pair = chain === undefined ? null : input.access.signingPair(chain);
+    const pair = chain === undefined ? null : input.access.signingPair(chain, 'background');
     const state = pair === null ? null : await readDelayState(pair, vault.delay, input.sleep);
     if (!slot.real) continue;
     if (state === null) {

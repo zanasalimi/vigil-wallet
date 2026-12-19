@@ -552,6 +552,24 @@ describe('a persona that is behind the cache', () => {
       expect(parts.persona.get().alerts.items).toEqual([]);
     });
 
+    it('reads the vault queues once for a gap it has already covered, not on every poll', async () => {
+      const reads = recordedReads();
+      const parts = setup({
+        persona: behind,
+        install: stale,
+        vaults: [vault],
+        access: reads.access,
+        feed: [ok([], '100'), ok([], '100'), ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      const first = reads.calls.length;
+      expect(first).toBeGreaterThan(0);
+      await parts.controller.refresh('poll');
+      await parts.controller.refresh('poll');
+      const later = reads.calls.slice(first).filter((call) => !call.endsWith(':head'));
+      expect(later).toEqual([]);
+    });
+
     it('does not ask about a persona with no vault when it is up to date', async () => {
       const reads = recordedReads();
       await setup({
