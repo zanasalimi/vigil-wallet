@@ -7,10 +7,10 @@ import { maxFeePerGas as feeCap } from '../send/fees';
 import { saveVault } from '../store/persona';
 import { verifyVault } from '../vaults/chainRead';
 import { findCreationBlock } from '../vaults/creationBlock';
-import { shuffled } from '../vaults/padding';
+import { padVaults, shuffled } from '../vaults/padding';
 import { loadQueue, queueMemoryFor, type QueueLoad } from '../vaults/queue';
 import { recordFor } from '../vaults/slots';
-import { vaultReadSlots, type VaultRecord } from '../vaults/types';
+import type { VaultRecord } from '../vaults/types';
 import { emptyBook } from './bookStore';
 import { vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
@@ -143,26 +143,49 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     real: boolean;
   }
 
-  /** The slots to read: the signer's plan, or only the real vaults when the plan is not available. */
-  async function planSlots(held: readonly HeldVault[]): Promise<readonly PlannedSlot[]> {
+  interface SlotReads {
+    slots: readonly PlannedSlot[];
+    /** Addresses besides the real payers' whose balance is read, so every persona reads the same. */
+    spare: readonly string[];
+    /** How many payer balances are read in all. */
+    payerReads: number;
+  }
+
+  /**
+   * The slots to read: the signer's plan. Without it the real vaults are read as they are, and the
+   * payer reads are still padded here from the pad vaults so they do not tell how many vaults there
+   * are; padding the slot reads as well would cost a full queue read for every pad.
+   */
+  async function planSlots(held: readonly HeldVault[]): Promise<SlotReads> {
     const plan = await deps.vault.bookSlotPlan(String(vaultChainId));
-    return plan.status === 'ok'
-      ? plan.slots
-      : held.map((entry) => ({
-          chainId: entry.vault.vault.chainId,
-          safe: entry.vault.vault.safe,
-          delay: entry.vault.vault.delay,
-          real: true,
-        }));
+    if (plan.status === 'ok') {
+      const pads = plan.slots.filter((slot) => !slot.real).map((slot) => slot.safe);
+      return {
+        slots: plan.slots,
+        spare: [...plan.reserves, ...pads],
+        payerReads: plan.slots.length,
+      };
+    }
+    const limits = deps.vault.vaultLimits();
+    return {
+      slots: held.map((entry) => ({
+        chainId: entry.vault.vault.chainId,
+        safe: entry.vault.vault.safe,
+        delay: entry.vault.vault.delay,
+        real: true,
+      })),
+      spare: padVaults(vaultChainId).map((pad) => pad.safe),
+      payerReads: limits.owned + limits.guarded,
+    };
   }
 
   async function readSlots(
     held: readonly HeldVault[],
-    planned: Promise<readonly PlannedSlot[]>,
+    planned: Promise<SlotReads>,
   ): Promise<boolean> {
     const pair = vaultPair(deps.access);
     if (pair === null) return false;
-    const slots = await planned;
+    const { slots } = await planned;
     const memory = queueMemoryFor(deps.book);
     let answered = false;
     // Every slot is asked together, in a random order: the requests are the same as one after
@@ -240,12 +263,12 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   }
 
   /**
-   * The fee and the balance of each real payer, padded with pad vaults' addresses to as many
-   * balances as there are slots, in a random order, so a persona with no vault asks for the same.
+   * The fee and the balance of each real payer, padded with the plan's reserve and pad addresses to
+   * one balance per slot, in a random order, so a persona with any number of vaults asks for the same.
    */
   async function payerBalances(
     held: readonly HeldVault[],
-    planned: Promise<readonly PlannedSlot[]>,
+    planned: Promise<SlotReads>,
   ): Promise<{
     balance: bigint | null;
     perStop: bigint;
@@ -264,10 +287,12 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
           : entry.vault.vault.guardian) as Address,
         real: true,
       }));
-    const decoys = (await planned)
-      .filter((slot) => !slot.real)
-      .slice(0, Math.max(0, vaultReadSlots - payers.length))
-      .map((slot) => ({ address: slot.safe as Address, real: false }));
+    const { spare, payerReads } = await planned;
+    const taken = new Set(payers.map((payer) => payer.address.toLowerCase()));
+    const decoys = spare
+      .filter((candidate) => !taken.has(candidate.toLowerCase()))
+      .slice(0, Math.max(0, payerReads - payers.length))
+      .map((candidate) => ({ address: candidate as Address, real: false }));
     const reads = await Promise.all(
       shuffled([...payers, ...decoys], deps.random).map(async (payer) => ({
         real: payer.real,
