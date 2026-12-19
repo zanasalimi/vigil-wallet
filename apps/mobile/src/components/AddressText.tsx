@@ -2,6 +2,7 @@ import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { chunkAddress, diffAddresses } from '../address/address';
 import { theme } from '../theme';
+import { monoStyle } from '../theme/mono';
 import { AppText } from './AppText';
 
 export interface AddressTextProps {
@@ -169,6 +170,8 @@ const styles = StyleSheet.create({
 /** At or under this width the kit sets the address a little smaller and closer. */
 const narrowWidth = 370;
 const groupsPerLine = 5;
+const addressLarge = theme.typography.address.fontSize;
+const addressSmall = theme.typography['address-sm'].fontSize;
 
 /**
  * An address shown on its own, as the kit's check and detail pages draw it: ten groups in two
@@ -204,7 +207,7 @@ export function AddressBlock({
                 variant={narrow ? 'address-sm' : 'address'}
                 color={edge ? 'primary' : 'secondary'}
                 {...(edge ? { weight: '600' as const } : {})}
-                style={styles.mono}
+                style={monoStyle(narrow ? addressSmall : addressLarge, edge ? '600' : '500')}
                 importantForAccessibility="no"
               >
                 {group}

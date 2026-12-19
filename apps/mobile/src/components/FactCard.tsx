@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
+import { monoScale, monoStyle } from '../theme/mono';
 import { AppText } from './AppText';
 
 export interface Fact {
@@ -59,5 +60,5 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space['2'],
   },
   value: { flexShrink: 1, textAlign: 'right' },
-  mono: { fontVariant: ['tabular-nums'] },
+  mono: monoStyle(theme.typography.subhead.fontSize * monoScale, '500'),
 });

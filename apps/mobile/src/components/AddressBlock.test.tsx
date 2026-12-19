@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react-native';
 import { useWindowDimensions } from 'react-native';
 
 import { theme } from '../theme';
+import { monoFamily } from '../theme/mono';
 import { AddressBlock } from './AddressText';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -29,6 +30,12 @@ describe('AddressBlock', () => {
       color: theme.color.text.primary,
     });
     expect(screen.getByText('0e3a')).toHaveStyle({ color: theme.color.text.secondary });
+  });
+
+  it('sets the groups in the system monospace', async () => {
+    await render(<AddressBlock address={address} />);
+    expect(screen.getByText('0e3a')).toHaveStyle({ fontFamily: monoFamily });
+    expect(screen.getByText('0x71C9')).toHaveStyle({ fontWeight: '600' });
   });
 
   it('sets the groups at 15.5 on a screen 370 wide or narrower', async () => {
