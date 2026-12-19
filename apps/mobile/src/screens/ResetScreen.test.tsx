@@ -63,6 +63,19 @@ describe('ResetScreen', () => {
     expect(vault.calls).toContain('setScreenSecure:true');
   });
 
+  it('goes back with the chevron, as the kit draws it, not with a close cross', async () => {
+    await mount(true);
+    expect(screen.getByLabelText('Back')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Close')).toBeNull();
+  });
+
+  it('sets each consequence in 15 over 20 text beside a 20 icon, as the kit does', async () => {
+    await mount(true);
+    expect(screen.getByText(eraseCopy.rows.keys)).toHaveStyle({ fontSize: 15, lineHeight: 20 });
+    for (const icon of screen.getAllByTestId('reset-row-icon', { includeHiddenElements: true }))
+      expect(icon).toHaveProp('width', 20);
+  });
+
   it('shows the backup status in words, with the file date when there is one', async () => {
     await mount(true);
     expect(screen.getByLabelText(new RegExp(eraseCopy.status.ok))).toBeOnTheScreen();

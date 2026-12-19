@@ -79,7 +79,7 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
 
   const dialog = backedUp ? eraseCopy.dialog.backed : eraseCopy.dialog.none;
   return (
-    <Screen title={eraseCopy.title} onBack={onBack} leading="close">
+    <Screen title={eraseCopy.title} onBack={onBack}>
       <ScrollView contentContainerStyle={styles.content}>
         <AppText variant="sub" color="secondary" style={styles.intro}>
           {eraseCopy.intro(name)}
@@ -87,8 +87,13 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
         <View style={styles.rows}>
           {consequences(owners, ownsVault).map((row) => (
             <View key={row.text} style={styles.row}>
-              <Icon name={row.icon} size={theme.size['icon-md']} color={theme.color.text.primary} />
-              <AppText variant="sub" color="secondary" style={styles.rowText}>
+              <Icon
+                name={row.icon}
+                size={theme.size['icon-field']}
+                color={theme.color.text.primary}
+                testID="reset-row-icon"
+              />
+              <AppText variant="callout" color="secondary" style={styles.rowText}>
                 {row.text}
               </AppText>
             </View>
