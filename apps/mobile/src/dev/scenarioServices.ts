@@ -1,5 +1,8 @@
 import { type Address } from 'viem';
 
+import { emptyInstallFlags } from '../alerts/cache';
+import { createFeedHealth } from '../alerts/freshness';
+import type { AlertServices } from '../alerts/services';
 import type { AlertsData } from '../alerts/types';
 import { emptyAlerts } from '../alerts/types';
 import type { ApprovalsPage, ApprovalRecord, SpenderRisk } from '../approvals/types';
@@ -80,6 +83,22 @@ function scenarioPersona(
   };
 }
 
+// A fresh cache, health and no storage, filter or notifications: the real feed, its saved cache
+// and the push registration are never read or written while the scenario's alerts are shown.
+function scenarioAlerts(real: AlertServices): AlertServices {
+  return {
+    ...real,
+    install: createStore(emptyInstallFlags),
+    storage: null,
+    health: createFeedHealth(),
+    filter: null,
+    notifications: null,
+    wakes: null,
+    pushSchedule: createStore({ nextAtMs: null }),
+    vaultsOf: () => [],
+  };
+}
+
 function approvalsPage(chainId: number, nowMs: number): ApprovalsPage {
   const grants = kitGrants.filter((grant) => grant.chainId === chainId);
   const approvals: ApprovalRecord[] = grants.map((grant, at) => ({
@@ -112,6 +131,16 @@ function scenarioBackend(real: BackendServices, nowMs: () => number): BackendSer
   return {
     ...real,
     status: createStore<BackendStatus>({ available: true }),
+    // An empty, verified feed: the scenario's alerts are the only ones in play.
+    flags: () =>
+      Promise.resolve({
+        ok: true,
+        flags: [],
+        pages: [],
+        next: '0',
+        watcherHead: [],
+        restarted: false,
+      }),
     approvals: (query) =>
       Promise.resolve({ ok: true, page: approvalsPage(query.chainId, nowMs()) }),
   };
@@ -186,6 +215,7 @@ export function withKitScenario(
       list: () => Promise.resolve({ ok: true, snapshot: kitPrices(nowMs()) }),
     },
     backend: scenarioBackend(real.backend, nowMs),
+    alerts: scenarioAlerts(real.alerts),
     walletConnect: scenarioGateway(account, nowMs),
   };
   wrapped.add(next);

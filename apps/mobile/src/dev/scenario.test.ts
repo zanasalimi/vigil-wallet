@@ -7,6 +7,7 @@ import { chainById } from '../chains/chains';
 import { testServices } from '../../test/fakes/services';
 import { kitScenarioOn } from './scenarioState';
 import { holdings, kitGrants, kitPrices, mainnetIds, usdcBase } from './kitScenario';
+import { alertsController } from '../alerts/useAlerts';
 import { scenarioReader } from './scenarioReader';
 import { isScenarioServices, withKitScenario } from './scenarioServices';
 
@@ -33,6 +34,42 @@ describe('kit scenario', () => {
       'Mom',
       'Cold storage',
     ]);
+  });
+
+  it('keeps the real alert feed, cache and push registration out of the scenario', async () => {
+    const real = testServices();
+    const fetched = jest.fn(real.backend.flags);
+    const realSave = jest.fn(() => Promise.resolve());
+    const wired = {
+      ...real,
+      backend: { ...real.backend, flags: fetched },
+      alerts: {
+        ...real.alerts,
+        storage: { load: () => Promise.resolve(null), save: realSave },
+      },
+    };
+    const scenario = withKitScenario(wired, account);
+    expect(scenario.alerts.install).not.toBe(real.alerts.install);
+    expect(scenario.alerts.storage).toBeNull();
+    expect(scenario.alerts.notifications).toBeNull();
+    expect(
+      scenario.alerts.vaultsOf(scenario.persona.get(), scenario.book.store.get().book),
+    ).toEqual([]);
+    const before = scenario.persona
+      .get()
+      .alerts.items.map((alert) => alert.kind)
+      .sort();
+    expect(before).toEqual(['contract_hacked', 'unlimited_approval']);
+    await alertsController(scenario).refresh('start');
+    expect(fetched).not.toHaveBeenCalled();
+    expect(realSave).not.toHaveBeenCalled();
+    expect(
+      scenario.persona
+        .get()
+        .alerts.items.filter((alert) => alert.state === 'open')
+        .map((alert) => alert.kind)
+        .sort(),
+    ).toEqual(['contract_hacked', 'unlimited_approval']);
   });
 
   it('refuses every way to sign', async () => {
