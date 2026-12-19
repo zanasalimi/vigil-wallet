@@ -22,6 +22,21 @@ export interface HomeData {
   refresh: () => Promise<void>;
 }
 
+// Home and Send both mount this hook. They share when each network was last read, so a second
+// screen on top of the first adds a view of the same balances, not a second polling loop.
+const lastRuns = new WeakMap<object, Map<string, number>>();
+
+const runKey = (chainId: number, account: Address): string =>
+  `${String(chainId)}|${account.toLowerCase()}`;
+
+function lastRunsOf(wallet: object): Map<string, number> {
+  const existing = lastRuns.get(wallet);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, number>();
+  lastRuns.set(wallet, created);
+  return created;
+}
+
 export function useHomeData(account: Address): HomeData {
   const wallet = useWallet();
   const settings = useSettings();
@@ -32,7 +47,7 @@ export function useHomeData(account: Address): HomeData {
   const offline = useStore(wallet.connectivity, (value) => value.offline);
   const [unreachable, setUnreachable] = useState<readonly number[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const lastRun = useRef(new Map<number, number>());
+  const lastRun = lastRunsOf(wallet);
   const unreachableRef = useRef(new Set<number>());
   const deviceOnline = useRef(true);
   const personaRef = useRef(persona);
@@ -40,7 +55,7 @@ export function useHomeData(account: Address): HomeData {
 
   const run = useCallback(
     async (chain: SupportedChain) => {
-      lastRun.current.set(chain.id, wallet.nowMs());
+      lastRun.set(runKey(chain.id, account), wallet.nowMs());
       const result = await refreshBalances({
         access: wallet.access,
         chain,
@@ -59,7 +74,7 @@ export function useHomeData(account: Address): HomeData {
       }
       setUnreachable([...unreachableRef.current]);
     },
-    [account, wallet],
+    [account, lastRun, wallet],
   );
 
   // A phone that reports no connection is offline at once; waiting for every read to time out
@@ -94,7 +109,7 @@ export function useHomeData(account: Address): HomeData {
       const now = wallet.nowMs();
       const due = chains.filter(
         (chain) =>
-          now - (lastRun.current.get(chain.id) ?? -Infinity) >=
+          now - (lastRun.get(runKey(chain.id, account)) ?? -Infinity) >=
           (chain.id === active.id ? activeRefreshMs : otherRefreshMs),
       );
       if (due.length === 0) return;
@@ -112,7 +127,7 @@ export function useHomeData(account: Address): HomeData {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [active.id, chains, publishConnectivity, run, wallet]);
+  }, [account, active.id, chains, lastRun, publishConnectivity, run, wallet]);
 
   const snapshots = Object.fromEntries(
     chains.map((chain) => [String(chain.id), persona.balances[balanceKey(chain.id, account)]]),

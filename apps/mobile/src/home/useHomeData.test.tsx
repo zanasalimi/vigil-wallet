@@ -106,6 +106,31 @@ describe('useHomeData', () => {
     expect(calls.length - first).toBeGreaterThanOrEqual(10);
   });
 
+  it('reads once for two screens that show the same balances', async () => {
+    const calls: string[] = [];
+    const reader = fakeReader('a', {
+      head: () => {
+        calls.push('head');
+        return Promise.resolve(head);
+      },
+      balance: () => Promise.resolve(1n),
+      tokenBalances: (_owner, tokens) => Promise.resolve(tokens.map(() => 0n)),
+    });
+    const services = testServices({ access: accessWith([reader]) });
+    await renderHook(() => useHomeData(testAccount.address), { wrapper: wrapper(services) });
+    await renderHook(() => useHomeData(testAccount.address), { wrapper: wrapper(services) });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    const first = calls.length;
+    expect(first).toBe(10);
+    services.clock.now += 12_000;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(12_000);
+    });
+    expect(calls.length - first).toBe(2);
+  });
+
   it('pull to refresh reloads every network', async () => {
     let reads = 0;
     const reader = fakeReader('a', {
