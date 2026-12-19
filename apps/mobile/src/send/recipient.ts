@@ -1,6 +1,12 @@
 import type { Address, Hex } from 'viem';
 
-import { blockedReason, findLookalike, sameAddress, type BlockedReason } from '../address/address';
+import {
+  blockedReason,
+  findLookalike,
+  sameAddress,
+  type BlockedReason,
+  type KnownAddress,
+} from '../address/address';
 import type { Reading } from '../rpc/crossCheck';
 import type { ClientCaution } from '../signing/signer';
 
@@ -62,20 +68,11 @@ const delegatedPrefix = '0xef0100';
 /** A 7702 designator is exactly the prefix and a 20-byte address: 23 bytes. */
 const delegatedLength = 2 + 23 * 2;
 
-/** Ranks what is known about a recipient: blocked, then similar, name changed, contract, own, new, known. */
-export function analyzeRecipient(address: Address, context: RecipientContext): RecipientAnalysis {
-  const blocked = blockedReason(address, context.tokenContracts);
-  if (blocked !== null) {
-    return {
-      status: { kind: 'blocked', reason: blocked },
-      cautions: [],
-      acknowledgement: false,
-      canContinue: false,
-    };
-  }
-
-  const cautions: ClientCaution[] = [];
-  const known = [
+/** Every address the person has saved, sent to or owns, with the name to show for it. */
+export function knownAddresses(
+  context: Pick<RecipientContext, 'contacts' | 'recents' | 'own'>,
+): KnownAddress[] {
+  return [
     ...context.contacts.map((entry) => ({
       address: entry.address,
       label: entry.name,
@@ -94,6 +91,22 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
       lastUsedAt: null,
     })),
   ];
+}
+
+/** Ranks what is known about a recipient: blocked, then similar, name changed, contract, own, new, known. */
+export function analyzeRecipient(address: Address, context: RecipientContext): RecipientAnalysis {
+  const blocked = blockedReason(address, context.tokenContracts);
+  if (blocked !== null) {
+    return {
+      status: { kind: 'blocked', reason: blocked },
+      cautions: [],
+      acknowledgement: false,
+      canContinue: false,
+    };
+  }
+
+  const cautions: ClientCaution[] = [];
+  const known = knownAddresses(context);
   const mismatch = context.clipboardMismatch;
   if (mismatch !== null) cautions.push('clipboard_mismatch');
   const lookalike = findLookalike(address, known, context.now);
