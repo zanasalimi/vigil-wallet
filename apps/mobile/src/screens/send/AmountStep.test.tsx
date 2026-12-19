@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { HomeRow } from '../../home/model';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
-import { AmountStep, type AmountStepProps } from './AmountStep';
+import { amountMessage, AmountStep, type AmountStepProps } from './AmountStep';
 
 jest.mock('../../components/useReducedMotion', () => ({
   useReducedMotion: () => false,
@@ -110,7 +110,7 @@ describe('AmountStep', () => {
 
   it('says what is held and what can be sent when the amount is too big', async () => {
     await render(setup({ text: '2' }).view);
-    expect(screen.getByText('You have 1.25 ETH. Enter 1.2499748 ETH or less.')).toBeOnTheScreen();
+    expect(screen.getByText('You have 1.25 ETH. Enter 1.2499 ETH or less.')).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 
@@ -207,5 +207,22 @@ describe('AmountStep fee estimate', () => {
     expect(screen.getByTestId('send-review')).toBeDisabled();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(handlers.onRetryFee).toHaveBeenCalled();
+  });
+});
+
+describe('amountMessage over balance', () => {
+  it('shows the most that can be sent in the balance format, rounded down', () => {
+    // A balance of 0.012 ETH less a fee leaves 0.012027...: the full digits must not reach the screen.
+    const balance = 12_027_540_978_246_458n;
+    const held = { ...eth, balance };
+    const message = amountMessage({ kind: 'over-balance' }, held, 'ETH', 'Main', balance);
+    expect(message).toBe('You have 0.012 ETH. Enter 0.012 ETH or less.');
+  });
+
+  it('never rounds the maximum up past what is owned', () => {
+    const balance = 1_999_999_999_999_999_999n;
+    const held = { ...eth, balance };
+    const message = amountMessage({ kind: 'over-balance' }, held, 'ETH', 'Main', balance);
+    expect(message).toBe('You have 1.9999 ETH. Enter 1.9999 ETH or less.');
   });
 });

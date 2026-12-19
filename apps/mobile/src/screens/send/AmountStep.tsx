@@ -67,7 +67,7 @@ export function amountMessage(
     case 'over-balance':
       return sendCopy.amount.overBalance(
         `${formatTokenList(asset.balance, asset.decimals)} ${asset.symbol}`,
-        `${formatTokenDetail(max, asset.decimals)} ${asset.symbol}`,
+        `${formatTokenList(max, asset.decimals)} ${asset.symbol}`,
       );
     case 'fee-shortfall':
       return sendCopy.amount.cannotCoverFee(
