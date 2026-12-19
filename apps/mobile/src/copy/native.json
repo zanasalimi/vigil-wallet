@@ -921,6 +921,26 @@
     "kotlin": "INTENT_UNAVAILABLE",
     "swift": "intentUnavailable"
   },
+  "sheet.intent_ask": {
+    "text": "What were you trying to do?",
+    "kotlin": "INTENT_ASK",
+    "swift": "intentAsk"
+  },
+  "sheet.status_intent_ask": {
+    "text": "I'll check it once you answer",
+    "kotlin": "STATUS_INTENT_ASK",
+    "swift": "statusIntentAsk"
+  },
+  "sheet.intent_repick": {
+    "text": "Pick again if you chose the wrong one.",
+    "kotlin": "INTENT_REPICK",
+    "swift": "intentRepick"
+  },
+  "sheet.intent_acknowledged": {
+    "text": "You answered \u201C{said:String}\u201D. That is noted here; it is not a check.",
+    "kotlin": "intentAcknowledged",
+    "swift": "intentAcknowledged"
+  },
   "sheet.show_less": {
     "text": "Show fewer checks",
     "kotlin": "SHOW_LESS",

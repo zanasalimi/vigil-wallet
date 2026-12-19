@@ -1,8 +1,8 @@
 import type { Address, Hex } from 'viem';
 
-import type { IntentInput, WalletId, WalletKind } from '../../modules/signer';
+import type { WalletId, WalletKind } from '../../modules/signer';
 
-export type { IntentInput, WalletId, WalletKind };
+export type { WalletId, WalletKind };
 
 /** Reasons the app itself can raise; the core adds the rest and can only make an outcome stricter. */
 export type ClientCaution =

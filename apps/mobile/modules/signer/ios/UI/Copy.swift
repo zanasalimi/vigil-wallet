@@ -315,8 +315,9 @@ enum Copy {
   static let intentUnavailable = "Couldn't compare"
   static let intentAsk = "What were you trying to do?"
   static let statusIntentAsk = "I'll check it once you answer"
+  static let intentRepick = "Pick again if you chose the wrong one."
   static func intentAcknowledged(_ said: String) -> String {
-    "You answered \u{201C}\(said)\u{201D}. That is noted here; it is not a check."
+    "You answered “\(said)”. That is noted here; it is not a check."
   }
   static let showLess = "Show fewer checks"
   static let checkPassed = "Passed"

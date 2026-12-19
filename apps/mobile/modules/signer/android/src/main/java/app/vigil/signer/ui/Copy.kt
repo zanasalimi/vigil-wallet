@@ -283,8 +283,7 @@ internal object Copy {
   const val INTENT_ASK = "What were you trying to do?"
   const val STATUS_INTENT_ASK = "I'll check it once you answer"
   const val INTENT_REPICK = "Pick again if you chose the wrong one."
-
-  fun intentAcknowledged(said: String) = "You answered \u201C$said\u201D. That is noted here; it is not a check."
+  fun intentAcknowledged(said: String) = "You answered “${said}”. That is noted here; it is not a check."
   const val SHOW_LESS = "Show fewer checks"
   const val CHECK_PASSED = "Passed"
   const val CHECK_WARNING = "Needs a look"
