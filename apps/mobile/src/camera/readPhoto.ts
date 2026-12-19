@@ -6,16 +6,22 @@ export interface PhotoReader {
   pick: () => Promise<string | null>;
   /** The data of every QR code found in the image. */
   scan: (uri: string) => Promise<readonly string[]>;
+  /** Removes the copy the picker made, so a photo of a code does not stay in the app's cache. */
+  discard: (uri: string) => Promise<void>;
 }
 
 /**
  * Finds the one code in a chosen photo. A photo that shows two different codes is refused rather
  * than guessed at: the wrong one could be an address the user never meant to pay.
  */
-export async function readPhotoCode({ pick, scan }: PhotoReader): Promise<PhotoRead> {
+export async function readPhotoCode({ pick, scan, discard }: PhotoReader): Promise<PhotoRead> {
   const uri = await pick();
   if (uri === null) return { kind: 'cancelled' };
-  const found = new Set(await scan(uri));
-  const [only] = found;
-  return found.size === 1 && only !== undefined ? { kind: 'code', data: only } : { kind: 'none' };
+  try {
+    const found = new Set(await scan(uri));
+    const [only] = found;
+    return found.size === 1 && only !== undefined ? { kind: 'code', data: only } : { kind: 'none' };
+  } finally {
+    await discard(uri);
+  }
 }

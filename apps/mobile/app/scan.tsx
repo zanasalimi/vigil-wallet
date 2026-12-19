@@ -1,4 +1,5 @@
 import { CameraView, scanFromURLAsync } from 'expo-camera';
+import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { StyleSheet } from 'react-native';
 
@@ -43,6 +44,11 @@ export default function ScanRoute() {
             return picked.canceled ? null : (picked.assets[0]?.uri ?? null);
           },
           scan: async (uri) => (await scanFromURLAsync(uri, ['qr'])).map((code) => code.data),
+          discard: (uri) => {
+            const copy = new File(uri);
+            if (copy.exists) copy.delete();
+            return Promise.resolve();
+          },
         })
       }
       onResult={(outcome) => {
