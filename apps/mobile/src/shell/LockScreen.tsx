@@ -92,7 +92,8 @@ export function LockScreen({
   const unlocking = phase === 'unlocking';
   // Read first: it is what notices that the enrolled biometrics changed.
   const mustUsePassword = vault.passwordRequired();
-  const [biometricsChanged] = useState(() => vault.biometricsChanged());
+  // Read again after a prompt, since the signer finds out a key was invalidated only when it opens it.
+  const [biometricsChanged, setBiometricsChanged] = useState(() => vault.biometricsChanged());
   const passwordNeeded = mustUsePassword || biometricsChanged;
   const offerBiometrics = !passwordNeeded && vault.biometricsEnrolled();
   const slow = useSlowOp({ running: unlocking, attempt });
@@ -100,10 +101,17 @@ export function LockScreen({
   const small = lockFaceSize(height) === 'compact';
   const hideFace = keyboard && (small || fontScale >= lockKeyboardScale);
 
+  async function tryBiometrics() {
+    await shell.unlock();
+    setBiometricsChanged(vault.biometricsChanged());
+  }
+
   useEffect(() => {
     // Biometric first: the system prompt opens as the screen settles. A cancelled prompt leaves the
     // field as it is. Never while the password is required.
-    if (offerBiometrics && !lockedOut && phase === 'locked') void shell.unlock();
+    if (offerBiometrics && !lockedOut && phase === 'locked' && shell.claimAutoUnlock()) {
+      void tryBiometrics();
+    }
   }, []);
 
   // The amber look is a flinch, not a state: the message below keeps saying what went wrong.
@@ -307,7 +315,7 @@ export function LockScreen({
                 accessibilityState={{ disabled: lockedOut }}
                 disabled={lockedOut}
                 onPress={() => {
-                  void shell.unlock();
+                  void tryBiometrics();
                 }}
                 style={[styles.bio, lockedOut ? styles.fieldOff : undefined]}
                 testID="lock-biometric"

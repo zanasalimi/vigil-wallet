@@ -84,6 +84,31 @@ describe('S02 lock, default', () => {
     expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(1);
   });
 
+  it('does not open the prompt again when the screen is shown again, such as after a remount', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.results.unlock = { status: 'cancelled' };
+    const { shell } = await setup(vault);
+    await screen.unmount();
+    await render(<LockScreen shell={shell} vault={vault} />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5000);
+    });
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(1);
+    expect(screen.getByTestId('lock-biometric')).toBeOnTheScreen();
+  });
+
+  it('offers the prompt by itself again after the wallet locks again', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    vault.results.unlock = { status: 'cancelled' };
+    const { shell } = await setup(vault);
+    vault.unlocked = true;
+    await shell.finishSetup();
+    await shell.lock();
+    await screen.unmount();
+    await render(<LockScreen shell={shell} vault={vault} />);
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(2);
+  });
+
   it('opens the wallet when the native field says unlocked', async () => {
     const { vault } = await setup();
     await answer({ outcome: 'unlocked', mustSetPassword: false });
@@ -96,6 +121,23 @@ describe('S02 lock, default', () => {
     await setup(vault);
     await fireEvent.press(screen.getByTestId('lock-biometric'));
     expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(2);
+  });
+});
+
+describe('S02 lock, biometric key no longer usable', () => {
+  it('says so in words and leaves the password field when the key turns out to be gone', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    const answerOnce = vault.unlock.bind(vault);
+    vault.unlock = () => {
+      // The signer finds the key invalidated while opening the prompt and switches biometrics off.
+      vault.biometricsChangedFlag = true;
+      return answerOnce();
+    };
+    vault.results.unlock = { status: 'cancelled' };
+    await setup(vault);
+    expect(screen.getByTestId('lock-biometrics-changed')).toBeOnTheScreen();
+    expect(screen.queryByTestId('lock-biometric')).toBeNull();
+    expect(secretFieldHarness.latest().purpose).toBe('unlock');
   });
 });
 

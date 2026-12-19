@@ -57,6 +57,12 @@ export interface Shell {
   start(): void;
   /** Biometric unlock: the system prompt, then the persona store. A password goes through `opened`. */
   unlock(): Promise<void>;
+  /**
+   * True once for each time the wallet is locked or the app starts. The lock screen opens the
+   * biometric prompt by itself only when this says so, so a screen that is built again, or a
+   * prompt that was dismissed, never brings the prompt back. A tap on the button always can.
+   */
+  claimAutoUnlock(): boolean;
   /** The native password field opened the wallet; `mustSetPassword` sends the person to the password step first. */
   opened(mustSetPassword: boolean): Promise<void>;
   /** The password step is done: loads the persona store. */
@@ -75,6 +81,7 @@ export function createShell(deps: ShellDeps): Shell {
   let leftAt: ClockReading | null = null;
   let systemTrip = false;
   let busy = false;
+  let autoUnlockSpent = false;
   // Setup learned things (a passed phrase check) but the native session locked before the store
   // opened, for example while the user was in system settings. They belong to the persona that
   // setup just created, so they wait for the next unlock instead of being dropped.
@@ -151,12 +158,14 @@ export function createShell(deps: ShellDeps): Shell {
     // The phase changes only after teardown so no screen reads state that is being dropped.
     await teardown(true);
     await vault.lock();
+    autoUnlockSpent = false;
     phase.set({ kind: 'locked' });
   }
 
   return {
     phase,
     start() {
+      autoUnlockSpent = false;
       try {
         if (!vault.walletExists()) {
           phase.set({ kind: 'onboarding', entry: 'welcome' });
@@ -171,6 +180,11 @@ export function createShell(deps: ShellDeps): Shell {
       } catch {
         phase.set({ kind: 'unavailable' });
       }
+    },
+    claimAutoUnlock() {
+      if (autoUnlockSpent) return false;
+      autoUnlockSpent = true;
+      return true;
     },
     async unlock() {
       if (busy) return;
