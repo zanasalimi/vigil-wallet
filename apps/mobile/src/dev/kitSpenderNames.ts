@@ -7,6 +7,8 @@ const names: readonly (readonly [Address, string])[] = [
   [spenders.fastBridge, 'FastBridge'],
   [spenders.pendle, 'Pendle'],
   [spenders.uniswap, 'Uniswap'],
+  [spenders.oneInch, '1inch Router'],
+  [spenders.gmx, 'GMX'],
 ];
 
 /** The names the kit shows for its fake spenders. They live here, never in the real registry. */

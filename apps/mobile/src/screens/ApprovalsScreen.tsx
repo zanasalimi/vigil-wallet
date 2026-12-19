@@ -1,12 +1,11 @@
 import { useMemo } from 'react';
 
+import { openAlerts } from '../alerts/state';
+import { useAlerts } from '../alerts/useAlerts';
 import { ApprovalsView } from './ApprovalsView';
-import { revokedItems } from '../approvals/revoked';
 import { useApprovals } from '../approvals/useApprovals';
 import { useRefreshOnFocus } from '../approvals/useRefreshOnFocus';
-import { useRevokeAll } from '../approvals/useRevokeAll';
 import { useTabBarClearance } from '../shell/TabBar';
-import { useStore } from '../store/store';
 import { useWallet } from '../wallet/context';
 import type { Wallet } from '../../modules/signer';
 import { chipOf } from '../wallet/chipOf';
@@ -18,16 +17,21 @@ export interface ApprovalsScreenProps {
   focused: boolean;
   /** The wallet the account came from; a watched one makes the list read only. */
   walletShown?: Wallet | null;
+  onOpenAlert?: (key: string) => void;
 }
 
 /** The Approvals tab: one scan per account, shared with Home, and revoke through the native sheet. */
-export function ApprovalsScreen({ account, focused, walletShown = null }: ApprovalsScreenProps) {
+export function ApprovalsScreen({
+  account,
+  focused,
+  walletShown = null,
+  onOpenAlert,
+}: ApprovalsScreenProps) {
   const wallet = useWallet();
   const { state, controller } = useApprovals(account);
   const clearance = useTabBarClearance();
-  const sent = useStore(wallet.persona, (data) => data.sent);
-  const revoked = useMemo(() => revokedItems(sent), [sent]);
-  const all = useRevokeAll(controller);
+  const { data: alertData } = useAlerts();
+  const alerts = useMemo(() => openAlerts(alertData), [alertData]);
   const refreshing = state.chains.some((chain) => chain.status === 'loading');
   useRefreshOnFocus(() => {
     void controller.load();
@@ -39,17 +43,11 @@ export function ApprovalsScreen({ account, focused, walletShown = null }: Approv
       watchOnly={walletShown !== null && !walletShown.canSign}
       walletChip={chipOf(walletShown)}
       bottomClearance={clearance}
-      revoked={revoked}
+      alerts={alerts}
+      {...(onOpenAlert === undefined ? {} : { onOpenAlert })}
       refreshing={refreshing}
       onRefresh={() => {
         void controller.load();
-      }}
-      revokeAll={{
-        state: all.state,
-        onStart: all.start,
-        onStop: all.stop,
-        onKeepWaiting: all.keepWaiting,
-        onReset: all.reset,
       }}
       onRevoke={(row) => {
         void controller.revoke(row);

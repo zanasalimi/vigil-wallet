@@ -2,7 +2,6 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import type { ApprovalsState, ChainView, Notice } from '../approvals/controller';
-import type { RevokedItem } from '../approvals/revoked';
 import {
   ageText,
   amountText,
@@ -15,9 +14,10 @@ import {
   type ApprovalFilter,
   type ApprovalRow,
 } from '../approvals/rows';
+import type { Alert } from '../alerts/types';
+import { alertForRow } from '../approvals/alertForRow';
 import { ApprovalLogo, approvalFlag } from '../approvals/ApprovalLogo';
 import { spenderName } from '../approvals/spenderName';
-import type { RevokeAllState } from '../approvals/useRevokeAll';
 import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Badge } from '../components/Badge';
@@ -28,11 +28,9 @@ import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { GuardPill, type GuardPillTone } from '../components/GuardPill';
 import { IconButton } from '../components/IconButton';
-import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ProgressLine } from '../components/ProgressLine';
 import { Row } from '../components/Row';
-import { SectionHeader } from '../components/SectionHeader';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Sheet } from '../components/Sheet';
 import { Skeleton } from '../components/Skeleton';
@@ -53,14 +51,6 @@ import { formatAbsolute, formatUpdated } from '../time/time';
 import { Screen } from './Screen';
 import { ScreenList } from './ScreenList';
 
-export interface RevokeAllControl {
-  state: RevokeAllState;
-  onStart: (rows: ApprovalRow[]) => void;
-  onStop: () => void;
-  onKeepWaiting: () => void;
-  onReset: () => void;
-}
-
 export interface ApprovalsViewProps {
   state: ApprovalsState;
   nowMs: number;
@@ -71,11 +61,11 @@ export interface ApprovalsViewProps {
   onRevoke: (row: ApprovalRow) => void;
   onRetry: (chainId: number) => void;
   onDismissNotice: () => void;
-  /** Revokes that went through, newest first. */
-  revoked: readonly RevokedItem[];
   refreshing: boolean;
   onRefresh: () => void;
-  revokeAll: RevokeAllControl;
+  /** Alerts still open; a row about one of these opens the alert's page instead of the sheet. */
+  alerts?: readonly Alert[];
+  onOpenAlert?: (key: string) => void;
   bottomClearance?: number;
 }
 
@@ -157,10 +147,18 @@ interface ItemProps {
   nowMs: number;
   canSwipe: boolean;
   onOpen: (key: string) => void;
+  onTap: (row: ApprovalRow) => void;
 }
 
 // One approval. It owns its wait, so a slow revoke on one row never moves another.
-const ApprovalItem = memo(function ApprovalItem({ row, busy, nowMs, canSwipe, onOpen }: ItemProps) {
+const ApprovalItem = memo(function ApprovalItem({
+  row,
+  busy,
+  nowMs,
+  canSwipe,
+  onOpen,
+  onTap,
+}: ItemProps) {
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({ running: busy, attempt });
   const badge = badgeCopy(row.risk.badge);
@@ -184,7 +182,7 @@ const ApprovalItem = memo(function ApprovalItem({ row, busy, nowMs, canSwipe, on
         badge={{ label: badge.label, variant: badge.variant }}
         state={busy ? 'disabled' : 'default'}
         onPress={() => {
-          onOpen(row.key);
+          onTap(row);
         }}
         {...(canSwipe
           ? {
@@ -220,10 +218,10 @@ export function ApprovalsView({
   onRevoke,
   onRetry,
   onDismissNotice,
-  revoked,
   refreshing,
   onRefresh,
-  revokeAll,
+  alerts = [],
+  onOpenAlert,
   bottomClearance = 0,
 }: ApprovalsViewProps) {
   const [filter, setFilter] = useState<ApprovalFilter>('all');
@@ -231,7 +229,6 @@ export function ApprovalsView({
   const [selected, setSelected] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [filtering, setFiltering] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [tried, setTried] = useState<ApprovalRow | null>(null);
   // The kit's capsule names the app and token with a logo; Android's snackbar keeps the sentence.
   const islandShape = Platform.OS !== 'android';
@@ -295,27 +292,19 @@ export function ApprovalsView({
   const canRevoke = !watchOnly && !(open !== null && chainOf(state, open)?.status === 'offline');
   const swipeable = !watchOnly && !offline;
 
-  // A network that cannot be reached cannot take a revoke, so its approvals wait for another run.
-  const offlineChains = useMemo(
-    () => new Set(state.chains.filter((chain) => chain.status === 'offline').map((c) => c.chainId)),
-    [state],
-  );
-  const revocable = useMemo(
-    () =>
-      counted.filter((row) => row.revocable && !offlineChains.has(row.chainId)).sort(compareRows),
-    [counted, offlineChains],
-  );
-  const skipped = counted.filter((row) => row.revocable && offlineChains.has(row.chainId)).length;
-  const running = revokeAll.state.phase === 'running';
-  const allPhase = useSlowOp({
-    running,
-    attempt: revokeAll.state.place * 1000 + revokeAll.state.keeps,
-  });
-
   const openRow = useCallback((key: string) => {
     setSelected(key);
     setHelpOpen(false);
   }, []);
+
+  const tapRow = useCallback(
+    (tapped: ApprovalRow) => {
+      const about = onOpenAlert === undefined ? null : alertForRow(tapped, alerts);
+      if (about === null) openRow(tapped.key);
+      else onOpenAlert?.(about.key);
+    },
+    [alerts, onOpenAlert, openRow],
+  );
 
   const retryAll = (ids: readonly number[]) => {
     ids.forEach((id) => {
@@ -480,80 +469,6 @@ export function ApprovalsView({
           {copy.approvals.scanning(allRows.length)}
         </AppText>
       ) : null}
-
-      {watchOnly ||
-      (revocable.length === 0 && skipped === 0 && revokeAll.state.phase === 'idle') ? null : (
-        <View style={styles.revokeAll} testID="approvals-revoke-all-block">
-          {running ? (
-            <View style={styles.progress} testID="approvals-revoke-all-progress">
-              <View style={styles.progressLine}>
-                <Spinner />
-                <AppText variant="callout" accessibilityLiveRegion="polite">
-                  {approvalsCopy.revokeAll.progress(revokeAll.state.place, revokeAll.state.total)}
-                </AppText>
-              </View>
-              <ProgressLine
-                phase={allPhase}
-                words={approvalsCopy.removing}
-                actions={[
-                  {
-                    label: approvalsCopy.revokeAll.keepWaiting,
-                    onPress: revokeAll.onKeepWaiting,
-                  },
-                  { label: approvalsCopy.revokeAll.stop, onPress: revokeAll.onStop },
-                ]}
-                testID="approvals-revoke-all-wait"
-              />
-            </View>
-          ) : revokeAll.state.phase === 'idle' ? null : (
-            <View style={styles.progress} testID="approvals-revoke-all-result">
-              <AppText variant="callout">
-                {revokeAll.state.phase === 'finished'
-                  ? approvalsCopy.revokeAll.finished
-                  : approvalsCopy.revokeAll.stopped(revokeAll.state.revoked)}
-              </AppText>
-              <Button
-                label={approvalsCopy.revokeAll.done}
-                variant="ghost"
-                size="sm"
-                width="auto"
-                onPress={revokeAll.onReset}
-                testID="approvals-revoke-all-done"
-              />
-            </View>
-          )}
-          {revocable.length === 0 && skipped === 0 ? null : (
-            <Button
-              label={approvalsCopy.revokeAll.action}
-              variant="destructive-soft"
-              width="full"
-              state={running || revocable.length === 0 ? 'disabled' : 'default'}
-              {...(revocable.length === 0 ? { reason: approvalsCopy.offlineReason } : {})}
-              onPress={() => {
-                setConfirming(true);
-              }}
-              testID="approvals-revoke-all"
-            />
-          )}
-        </View>
-      )}
-
-      {revoked.length === 0 ? null : (
-        <View testID="approvals-revoked">
-          <SectionHeader title={approvalsCopy.revokedHeader} testID="approvals-revoked-header" />
-          {revoked.map((item) => (
-            <Row
-              key={item.key}
-              variant="transaction"
-              title={nameOf(item)}
-              subtitle={[item.symbol, formatUpdated(item.atMs, nowMs)].join(' · ')}
-              leading={<TokenAvatar symbol={item.symbol} />}
-              badge={{ label: approvalsCopy.revokedRow, variant: 'neutral' }}
-              testID={`approvals-revoked-${item.key}`}
-            />
-          ))}
-        </View>
-      )}
     </View>
   );
 
@@ -578,7 +493,7 @@ export function ApprovalsView({
       <ScreenList
         testID="approvals-list"
         data={visible}
-        extraData={{ revoking: state.revoking, nowMs, swipeable }}
+        extraData={{ revoking: state.revoking, nowMs, swipeable, alerts }}
         keyExtractor={(row) => row.key}
         renderItem={({ item }) => (
           <ApprovalItem
@@ -587,6 +502,7 @@ export function ApprovalsView({
             nowMs={nowMs}
             canSwipe={swipeable}
             onOpen={openRow}
+            onTap={tapRow}
           />
         )}
         ListHeaderComponent={header}
@@ -661,31 +577,6 @@ export function ApprovalsView({
           ))}
         </View>
       </Sheet>
-
-      <Dialog
-        visible={confirming}
-        variant="destructive"
-        title={approvalsCopy.revokeAll.title}
-        body={
-          skipped === 0
-            ? approvalsCopy.revokeAll.body(revocable.length)
-            : `${approvalsCopy.revokeAll.body(revocable.length)} ${approvalsCopy.revokeAll.skipped(skipped)}`
-        }
-        confirm={{
-          label: approvalsCopy.revokeAll.action,
-          onPress: () => {
-            setConfirming(false);
-            revokeAll.onStart(revocable);
-          },
-        }}
-        cancel={{
-          label: approvalsCopy.revokeAll.cancel,
-          onPress: () => {
-            setConfirming(false);
-          },
-        }}
-        testID="revoke-all-dialog"
-      />
 
       <Toast
         visible={state.notice?.kind === 'revoked'}
@@ -843,9 +734,6 @@ const styles = StyleSheet.create({
   item: { paddingBottom: theme.space['2'] },
   loadingNote: { paddingVertical: theme.space['1'] },
   footer: { gap: theme.space['4'], paddingTop: theme.space['2'] },
-  revokeAll: { gap: theme.space['3'] },
-  progress: { gap: theme.space['2'] },
-  progressLine: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   detail: { gap: theme.space['3'] },
   badgeRow: {
     alignItems: 'center',

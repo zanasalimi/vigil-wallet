@@ -224,8 +224,13 @@ export const spenders = {
   fastBridge: addr('0x7a9F5b1C3e8D2a406F7b9C1d3E5f70a802cE02cE'),
   uniswap: addr('0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD'),
   pendle: addr('0x888888888889758F76e7103c6CbF23ABbF58F946'),
+  oneInch: addr('0x111111125421cA6dc452d289314280a0f8842A65'),
+  gmx: addr('0x7C68C7866A64FA2160F78EEaE12217FFbf871fa8'),
+  // The kit's fourth row: an app nobody has named, so it shows as its short address.
+  stranger: addr('0x7a9F0e8B5c2D41a97E3b6F1d80C4a5b7e9d302cE'),
 };
 
+export const daiEthereum: Address = addr('0x6b175474e89094c44da98b954eedeac495271d0f');
 export const wethBase: Address = addr('0x4200000000000000000000000000000000000006');
 export const usdtEthereum: Address = addr('0xdAC17F958D2ee523a2206206994597C13D831ec7');
 export const unlimited = 2n ** 256n - 1n;
@@ -265,6 +270,15 @@ export const kitGrants: readonly KitGrant[] = [
     amount: unlimited,
     ageMs: hour,
     level: 'caution',
+    reasons: ['unverified_contract'],
+  },
+  {
+    chainId: mainnetIds.ethereum,
+    token: usdtEthereum,
+    spender: spenders.oneInch,
+    amount: unlimited,
+    ageMs: 9 * day,
+    level: 'safe',
     reasons: [],
   },
   {
@@ -273,6 +287,24 @@ export const kitGrants: readonly KitGrant[] = [
     spender: spenders.uniswap,
     amount: parseUnits('0.5', 18),
     ageMs: 3 * day,
+    level: 'safe',
+    reasons: [],
+  },
+  {
+    chainId: mainnetIds.ethereum,
+    token: daiEthereum,
+    spender: spenders.stranger,
+    amount: parseUnits('500', 18),
+    ageMs: 120 * day,
+    level: 'safe',
+    reasons: [],
+  },
+  {
+    chainId: mainnetIds.arbitrum,
+    token: arbArbitrum,
+    spender: spenders.gmx,
+    amount: parseUnits('200', 18),
+    ageMs: 12 * day,
     level: 'safe',
     reasons: [],
   },

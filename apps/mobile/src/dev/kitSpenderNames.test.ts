@@ -9,6 +9,12 @@ describe('kit scenario spender names', () => {
     expect(kitSpenderNames.nameOf(spenders.uniswap, 8453)).toBe('Uniswap');
   });
 
+  it('names the rest of the kit list, and leaves the fourth row as its address', () => {
+    expect(kitSpenderNames.nameOf(spenders.oneInch, 1)).toBe('1inch Router');
+    expect(kitSpenderNames.nameOf(spenders.gmx, 42161)).toBe('GMX');
+    expect(kitSpenderNames.nameOf(spenders.stranger, 1)).toBeNull();
+  });
+
   it('matches an address in any case and leaves every other address unnamed', () => {
     const lower = spenders.fastBridge.toLowerCase() as typeof spenders.fastBridge;
     expect(kitSpenderNames.nameOf(lower, 8453)).toBe('FastBridge');
