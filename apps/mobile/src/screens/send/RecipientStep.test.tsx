@@ -132,6 +132,12 @@ describe('RecipientStep slow, loading and offline', () => {
     expect(screen.queryByText("Couldn't look it up. Paste the address instead.")).toBeNull();
   });
 
+  it('shows a checking row while an address is read, with Continue off', async () => {
+    await render(setup({ text: ana, state: { kind: 'looking-up' } }).view);
+    expect(screen.getByText('Checking this address…')).toBeOnTheScreen();
+    expect(screen.queryByText('Looking up name…')).toBeNull();
+  });
+
   it('says a name needs a connection and does not pretend to look it up', async () => {
     await render(setup({ text: 'ana.eth', state: { kind: 'looking-up' }, offline: true }).view);
     expect(

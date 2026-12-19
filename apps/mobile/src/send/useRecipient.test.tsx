@@ -6,7 +6,7 @@ import { accessWith, testAccount, testServices } from '../../test/fakes/services
 import { listedTokensFor } from '../tokens/lists';
 import { useActiveChain, WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
-import { codeRetryPausesMs, useRecipient } from './useRecipient';
+import { codeCheckCapMs, codeRetryPausesMs, useRecipient } from './useRecipient';
 
 const other = '0x1111111111111111111111111111111111111111';
 const node = (code: `0x${string}` = '0x') =>
@@ -181,6 +181,79 @@ describe('useRecipient', () => {
     expect(result.current.state).toMatchObject({
       kind: 'ready',
       status: { kind: 'blocked', reason: 'token-contract' },
+    });
+  });
+
+  describe('a check that does not finish', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    const hanging = () =>
+      fakeReader('a', { code: () => new Promise<`0x${string}`>(() => undefined) });
+
+    it('keeps showing the checking state while a retry runs and keeps Continue off', async () => {
+      const services = testServices({ access: accessWith([hanging(), hanging()]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(codeCheckCapMs);
+      });
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: false });
+      await act(async () => {
+        result.current.recheck();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.state).toEqual({ kind: 'looking-up' });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(codeCheckCapMs - 1);
+      });
+      expect(result.current.state).toEqual({ kind: 'looking-up' });
+    });
+
+    it('gives up after the cap and brings the failure back', async () => {
+      const services = testServices({ access: accessWith([hanging(), hanging()]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(codeCheckCapMs - 1);
+      });
+      expect(result.current.state).toEqual({ kind: 'looking-up' });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1);
+      });
+      expect(result.current.state).toMatchObject({ kind: 'ready', canContinue: false });
+    });
+
+    it('ignores Try again while a check is running', async () => {
+      let calls = 0;
+      const counted = fakeReader('a', {
+        code: () => {
+          calls += 1;
+          return new Promise<`0x${string}`>(() => undefined);
+        },
+      });
+      const services = testServices({ access: accessWith([counted, counted]) });
+      const { result } = await renderHook(() => useRecipient(other, []), {
+        wrapper: wrapper(services),
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      const before = calls;
+      await act(() => {
+        result.current.recheck();
+        result.current.recheck();
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(calls).toBe(before);
     });
   });
 });

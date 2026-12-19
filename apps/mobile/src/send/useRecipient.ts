@@ -35,6 +35,13 @@ export type RecipientState =
 export const codeRetryPausesMs = [600, 1800] as const;
 
 /**
+ * Hard upper bound for the whole code check, retries included. Without it a source that
+ * never answers leaves the check running with nothing to show; at the cap the check ends
+ * as "unavailable", which keeps Continue off and brings Try again back.
+ */
+export const codeCheckCapMs = 20_000;
+
+/**
  * Two-source code read that tries again when a source did not answer. Sources that answered
  * but disagree are never asked again: asking until they agree would hide the disagreement.
  */
@@ -44,12 +51,35 @@ async function readRecipientCode(
   address: Address,
   ticket: { live: boolean },
 ): Promise<Reading<Hex>> {
+  const budget = { over: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const capped = new Promise<Reading<Hex>>((resolve) => {
+    timer = setTimeout(() => {
+      budget.over = true;
+      resolve({ kind: 'unavailable' });
+    }, codeCheckCapMs);
+  });
+  try {
+    return await Promise.race([readWithRetries(access, chain, address, ticket, budget), capped]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readWithRetries(
+  access: ChainAccess,
+  chain: SupportedChain,
+  address: Address,
+  ticket: { live: boolean },
+  budget: { over: boolean },
+): Promise<Reading<Hex>> {
   for (let attempt = 0; ; attempt += 1) {
     // The pair is chosen again each time, since a source that failed may have been swapped out.
     const pair = access.signingPair(chain);
     const code = pair === null ? ({ kind: 'unavailable' } as const) : await readCode(pair, address);
     const pause = codeRetryPausesMs[attempt];
-    if (code.kind !== 'unavailable' || pause === undefined || !ticket.live) return code;
+    if (code.kind !== 'unavailable' || pause === undefined || !ticket.live || budget.over)
+      return code;
     await new Promise<void>((resolve) => setTimeout(resolve, pause));
   }
 }
@@ -67,6 +97,8 @@ export function useRecipient(
   const [state, setState] = useState<RecipientState>({ kind: 'empty' });
   // Bumped to analyse the same text again once the clipboard guard learned something new.
   const [round, setRound] = useState(0);
+  // A second tap while a check runs must not start a parallel one.
+  const checking = useRef(false);
   // Callers pass a fresh array every render; the effect keys on its content instead.
   const ownKey = JSON.stringify(ownWallets);
   const ownRef = useRef(ownWallets);
@@ -88,6 +120,7 @@ export function useRecipient(
     }
     const ticket = { live: true };
     setState({ kind: 'looking-up' });
+    checking.current = true;
     void (async () => {
       let address: Address;
       let name: string | null = null;
@@ -96,6 +129,7 @@ export function useRecipient(
         const result = await resolveName(wallet.access, settings.mode, chain, parsed.name);
         if (!ticket.live) return;
         if (result.kind !== 'resolved') {
+          checking.current = false;
           setState({ kind: 'name-problem', problem: result });
           return;
         }
@@ -107,6 +141,7 @@ export function useRecipient(
       }
       const code = await readRecipientCode(wallet.access, chain, address, ticket);
       if (!ticket.live) return;
+      checking.current = false;
       const analysis = analyzeRecipient(address, {
         contacts: persona.contacts,
         recents: recentsOf(persona.sent),
@@ -134,6 +169,7 @@ export function useRecipient(
     })();
     return () => {
       ticket.live = false;
+      checking.current = false;
     };
   }, [
     text,
@@ -151,6 +187,7 @@ export function useRecipient(
   return {
     state,
     recheck: () => {
+      if (checking.current) return;
       setRound((value) => value + 1);
     },
   };

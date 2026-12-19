@@ -190,6 +190,8 @@ export function RecipientStep({
   const isRawAddress = isAddress(text.trim(), { strict: false });
   // Only a name is looked up by name; an address, such as a tapped recent, is just being read.
   const lookingUp = state.kind === 'looking-up' && !isRawAddress;
+  // Reading an address's code can take a few seconds or retry; the area must never go blank.
+  const checkingAddress = state.kind === 'looking-up' && isRawAddress;
   const phase = useSlowOp({ running: lookingUp, timeoutMs: slowOpTimeouts.chainRead });
   // A name needs the network; a pasted address does not.
   const needsNetwork = offline && text.trim() !== '' && !isRawAddress;
@@ -309,6 +311,14 @@ export function RecipientStep({
             <Spinner size={theme.size['icon-md']} />
             <AppText variant="callout" color="secondary">
               {sendCopy.lookup.working}
+            </AppText>
+          </View>
+        ) : null}
+        {checkingAddress ? (
+          <View style={styles.looking} testID="send-checking-address" {...liveRegion('polite')}>
+            <Spinner size={theme.size['icon-md']} />
+            <AppText variant="callout" color="secondary">
+              {sendCopy.lookup.checking}
             </AppText>
           </View>
         ) : null}

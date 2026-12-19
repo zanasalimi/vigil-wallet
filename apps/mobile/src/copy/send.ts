@@ -53,6 +53,7 @@ export const sendCopy = {
   },
   lookup: {
     working: 'Looking up name…',
+    checking: 'Checking this address…',
     explain: 'Looking up that name…',
     stuck: "Couldn't look it up. Paste the address instead.",
     offline: 'Names need a connection. Paste an address instead.',
