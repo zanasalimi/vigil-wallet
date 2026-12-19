@@ -474,7 +474,7 @@ export function SendScreen({
       }
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {step === 'amount' || step === 'checks' ? (
+        {step === 'amount' ? (
           <View style={styles.from} testID="send-from">
             <AppText variant="footnote" color="secondary">
               {sendCopy.from}

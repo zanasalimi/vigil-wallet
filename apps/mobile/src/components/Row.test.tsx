@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { rowSettingLines } from './metrics';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { PixelRatio, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native';
 
 import { theme } from '../theme';
@@ -224,6 +224,25 @@ describe('Row content by variant', () => {
   it.each(rowVariants)('%s is not pressable without a handler', async (variant) => {
     await render(<Row variant={variant} title="Title" />);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('Row on one line', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('keeps a long value beside the title instead of dropping it under', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    await render(<Row variant="transaction" oneLine title="Network fee" value="Test ETH" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ flexWrap: 'nowrap' });
+    expect(screen.getByTestId('row-main')).toHaveStyle({ minWidth: 0 });
+  });
+
+  it('wraps again at large text sizes, where one line would not fit', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
+    await render(<Row variant="transaction" oneLine title="Network fee" value="Test ETH" />);
+    expect(screen.getByTestId('row')).toHaveStyle({ flexWrap: 'wrap' });
   });
 });
 

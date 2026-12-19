@@ -314,12 +314,15 @@ describe('SendScreen', () => {
     expect(screen.queryByLabelText('Close')).toBeNull();
   });
 
-  it('pins the paying wallet above the amount and keeps it off the recipient step', async () => {
+  it('pins the paying wallet above the amount and keeps it off the recipient step and the review', async () => {
     await show(services({ kind: 'unavailable' }));
     expect(screen.queryByTestId('send-from')).toBeNull();
     await toAmountStep();
     expect(screen.getByTestId('send-from')).toBeOnTheScreen();
     expect(screen.getByTestId('wallet-chip')).toBeOnTheScreen();
+    await toChecks();
+    expect(screen.queryByTestId('send-from')).toBeNull();
+    expect(screen.getByText('From')).toBeOnTheScreen();
   });
 
   it('names the asset and the network above the amount', async () => {

@@ -32,6 +32,7 @@ const summary: ChecksSummary = {
     headline: 'about $0.03',
     row: 'about $0.03',
     exact: 'up to 0.0000252 ETH',
+    rowDetail: 'up to 0.0000252 ETH',
     both: 'about $0.03 (up to 0.0000252 ETH)',
   },
   technical: {
@@ -260,6 +261,7 @@ describe('ChecksStep card against the kit', () => {
           headline: 'a small amount of test ETH',
           row: 'test ETH',
           exact: 'up to 0.0000004 ETH',
+          rowDetail: '0.0000004 ETH',
           both: 'up to 0.0000004 ETH',
         },
       },
@@ -267,6 +269,7 @@ describe('ChecksStep card against the kit', () => {
     await render(view);
     expect(screen.getByText('Test ETH')).toBeOnTheScreen();
     expect(screen.queryByText('A small amount of test ETH')).toBeNull();
+    expect(screen.getByText('0.0000004 ETH')).toBeOnTheScreen();
   });
 
   it('pulls Details up under the card by the step gap', async () => {

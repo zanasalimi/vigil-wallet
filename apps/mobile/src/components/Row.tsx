@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  PixelRatio,
   Pressable,
   StyleSheet,
   View,
@@ -89,6 +90,8 @@ export interface RowProps {
   plate?: boolean;
   /** A 60 point row for a short list inside a card, where 68 would look loose. */
   dense?: boolean;
+  /** Keeps the value beside the title as the kit's review card does, until text is scaled up a lot. */
+  oneLine?: boolean;
   /** Forces a state for previews. A live press shows the pressed treatment on its own. */
   state?: RowState;
   /** For a row that opens or closes more rows below it; read out as expanded or collapsed. */
@@ -156,6 +159,7 @@ export function Row({
   expanded,
   surface = 'canvas',
   dense = false,
+  oneLine = false,
   destructive = false,
   plate = false,
   testID = 'row',
@@ -287,12 +291,14 @@ export function Row({
       : [];
   const actions = [...(swipeable ? revokeAction : []), ...heldAction];
 
+  const sideBySide = oneLine && PixelRatio.getFontScale() <= oneLineMaxFontScale;
   const accessibleLabel = label([title, spokenContext, subtitle, value, subValue, badge?.label]);
   const rowStyle = [
     styles.row,
     grouped ? styles.grouped : plate ? styles.plated : styles.listed,
     // The swipe wrapper carries the bleed, or it would clip the row's own.
     swipeable ? styles.unbled : null,
+    sideBySide ? styles.sideBySide : null,
     {
       minHeight: grouped
         ? variant === 'contact'
@@ -323,7 +329,14 @@ export function Row({
     </>
   ) : (
     <>
-      <View testID="row-main" style={[styles.main, grouped ? styles.mainGrouped : null]}>
+      <View
+        testID="row-main"
+        style={[
+          styles.main,
+          grouped ? styles.mainGrouped : null,
+          sideBySide ? styles.mainSideBySide : null,
+        ]}
+      >
         {leading === undefined ? null : (
           <View
             testID="row-leading"
@@ -532,7 +545,12 @@ export function Row({
   );
 }
 
+// Past this the value no longer fits beside the title, so the row wraps as it always does.
+const oneLineMaxFontScale = 1.3;
+
 const styles = StyleSheet.create({
+  sideBySide: { flexWrap: 'nowrap' },
+  mainSideBySide: { minWidth: 0 },
   row: {
     flexDirection: 'row',
     // Wrapping is the large-text rule: when the value would take more than 40% of the row it

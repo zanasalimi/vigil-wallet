@@ -26,6 +26,7 @@ function setup(props: Partial<SuccessStepProps> = {}) {
           headline: 'about $0.03',
           exact: 'up to 0.0000252 ETH',
           row: 'about $0.03',
+          rowDetail: 'up to 0.0000252 ETH',
           both: 'about $0.03 (up to 0.0000252 ETH)',
         }}
         {...handlers}

@@ -16,6 +16,8 @@ export interface NetworkFeeText {
   exact: string;
   /** The short value for a row that must keep it on one line beside its title. */
   row: string;
+  /** The line under the short value on a review row, kept short enough for one line. */
+  rowDetail: string;
   /** Both together, as the signing sheet writes them. */
   both: string;
 }
@@ -28,11 +30,13 @@ export function networkFee(input: NetworkFeeInput): NetworkFeeText {
       headline: `a small amount of test ${input.symbol}`,
       row: `test ${input.symbol}`,
       exact,
+      rowDetail: `${formatFeeCeiling(input.maxFee, 18)} ${input.symbol}`,
       both: exact,
     };
   }
-  if (input.priceUsdE18 === null) return { headline: exact, row: exact, exact, both: exact };
+  if (input.priceUsdE18 === null)
+    return { headline: exact, row: exact, exact, rowDetail: exact, both: exact };
   const dollars = formatFiat(fiatValueE18(input.maxFee, 18, input.priceUsdE18));
   const headline = dollars.startsWith('<') ? `less than ${dollars.slice(2)}` : `about ${dollars}`;
-  return { headline, row: headline, exact, both: `${headline} (${exact})` };
+  return { headline, row: headline, exact, rowDetail: exact, both: `${headline} (${exact})` };
 }

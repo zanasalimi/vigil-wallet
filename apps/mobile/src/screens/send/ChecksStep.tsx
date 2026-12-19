@@ -208,6 +208,7 @@ export function ChecksStep({
           <Row
             variant="transaction"
             dense
+            oneLine
             title={sendCopy.checks.from}
             subtitle={`${summary.from.name} \u00b7 ${shorten(summary.from.address)}`}
             leading={<Identicon address={summary.from.address} size={identiconSizes.menu} />}
@@ -215,6 +216,7 @@ export function ChecksStep({
           <Row
             variant="transaction"
             dense
+            oneLine
             title={sendCopy.checks.youSend}
             subtitle={sendCopy.checks.to(summary.recipientName, shorten(summary.address))}
             leading={
@@ -234,6 +236,7 @@ export function ChecksStep({
           <Row
             variant="transaction"
             dense
+            oneLine
             title={sendCopy.checks.network}
             subtitle={sendCopy.checks.arrives(arrivalSeconds(summary.technical.chainId))}
             leading={
@@ -248,11 +251,12 @@ export function ChecksStep({
           <Row
             variant="transaction"
             dense
+            oneLine
             title={sendCopy.checks.fee}
             subtitle={sendCopy.checks.feePaidTo(summary.networkName)}
             leading={<RowMark icon="gas" />}
             value={sendCopy.checks.feeValue(summary.fee.row)}
-            subValue={summary.fee.exact}
+            subValue={summary.fee.rowDetail}
           />
         </View>
       </Enter>
