@@ -1,22 +1,13 @@
 import { Tabs } from 'expo-router';
-import { Platform } from 'react-native';
 
 import { Icon } from '../components/Icon';
 import { navIconSize } from '../components/metrics';
 import { TabBar } from './TabBar';
-import { TabBarIos } from './TabBarIos';
 import { theme } from '../theme';
 import { useGuardWaiting } from '../vaultbook/useGuardWaiting';
 
-// iOS closed tabs are white at 62% over the frosted bar; Material's are the secondary grey.
 const tint = (focused: boolean) =>
-  focused
-    ? theme.color.text.primary
-    : Platform.OS === 'ios'
-      ? theme.color.text['tab-inactive']
-      : theme.color.text.secondary;
-
-const Bar = Platform.OS === 'ios' ? TabBarIos : TabBar;
+  focused ? theme.color.text.primary : theme.color.text.secondary;
 
 /** The kit draws navigation icons at 2 and the open one a quarter heavier. */
 const iconStroke = (focused: boolean) => (focused ? 2.25 : 2);
@@ -30,7 +21,7 @@ export function AppTabs() {
         sceneStyle: { backgroundColor: theme.color.background.canvas },
       }}
       tabBar={({ state, descriptors, navigateToTab }) => (
-        <Bar
+        <TabBar
           items={state.routes.map((route, position) => {
             const options = descriptors[route.key]?.options;
             const focused = state.index === position;

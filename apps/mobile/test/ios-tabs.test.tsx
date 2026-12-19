@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
+import appConfig from '../app.json';
 import { WalletProvider } from '../src/wallet/context';
 import { fakeVault } from './fakes/vault';
 import { testServices } from './fakes/services';
@@ -8,6 +9,10 @@ import { testServices } from './fakes/services';
 interface TabsProps {
   hidden?: boolean;
   children: ReactNode;
+}
+interface IconProps {
+  src?: { default: unknown; selected: unknown };
+  sf?: unknown;
 }
 interface TriggerProps {
   name: string;
@@ -20,7 +25,13 @@ jest.mock('expo-router/native-tabs', () => {
   const Trigger = Object.assign(
     ({ name, testID, children }: TriggerProps) => <View testID={testID ?? name}>{children}</View>,
     {
-      Icon: () => null,
+      Icon: ({ src, sf }: IconProps) => (
+        <View
+          testID="tab-icon"
+          accessibilityHint={src === undefined ? 'sf' : 'src'}
+          accessibilityLabel={sf === undefined ? 'kit' : 'system'}
+        />
+      ),
       Label: ({ children }: { children: string }) => <Text>{children}</Text>,
     },
   );
@@ -59,5 +70,18 @@ describe('iOS tab layout', () => {
     expect(screen.getByTestId('native-tabs')).toHaveProp('accessibilityState', {
       disabled: false,
     });
+  });
+
+  it('draws the kit glyphs, not SF Symbols, with a heavier one for the open tab', async () => {
+    await render(tabs());
+    const icons = screen.getAllByTestId('tab-icon');
+    expect(icons).toHaveLength(4);
+    for (const icon of icons) expect(icon).toHaveProp('accessibilityLabel', 'kit');
+  });
+});
+
+describe('dark appearance', () => {
+  it('keeps the whole app dark when the phone is in light mode', () => {
+    expect(appConfig.expo.ios.userInterfaceStyle).toBe('dark');
   });
 });

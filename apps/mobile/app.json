@@ -8,6 +8,7 @@
     "ios": {
       "bundleIdentifier": "app.vigil.wallet",
       "supportsTablet": false,
+      "userInterfaceStyle": "dark",
       "infoPlist": {
         "LSApplicationQueriesSchemes": ["cydia", "sileo", "zbra", "filza"]
       }
