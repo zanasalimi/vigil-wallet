@@ -4,6 +4,9 @@ appId: app.vigil.wallet
 - launchApp:
     clearState: true
     stopApp: true
+    # Review pictures turn on the simulator-only switch that draws the secure fields in them.
+    arguments:
+      VigilPlainCanvas: ${PLAIN_CANVAS == 'on' ? 'on' : 'off'}
     # The emulator image grants the camera at install; a new user has not been asked yet.
     permissions:
       camera: unset

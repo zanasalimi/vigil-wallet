@@ -7,7 +7,10 @@ env:
   PASSWORD: 'vigil e2e password 1'
   WRONG_PASSWORD: 'not the password at all'
 ---
-- runFlow: subflows/launch.yaml
+- runFlow:
+    file: subflows/launch.yaml
+    env:
+      PLAIN_CANVAS: 'on'
 - takeScreenshot: welcome
 - tapOn:
     id: have-wallet

@@ -81,7 +81,6 @@ final class SecureContainerView: UIView {
     super.layoutSubviews()
     field.layoutIfNeeded()
     contentView.frame = contentView.superview?.bounds ?? bounds
-    NSLog("VIGILDBG layout self=%@ content=%@ secured=%d", String(describing: bounds), String(describing: contentView.frame), isLayerSecured ? 1 : 0)
   }
 
   // The field and its canvas must never end up the touch target, so touches inside this view
@@ -97,10 +96,26 @@ final class SecureContainerView: UIView {
     if window != nil { secureContent() }
   }
 
+  #if targetEnvironment(simulator)
+    /// The simulator's screenshots leave out the capture-protected canvas, so the pictures taken for
+    /// design review would show none of the content. A review run launches the app with this switch;
+    /// it is compiled only into simulator builds, which never reach a user.
+    private static let wantsPlainCanvas: Bool = {
+      let arguments = ProcessInfo.processInfo.arguments
+      guard let at = arguments.firstIndex(where: { $0.hasSuffix("VigilPlainCanvas") }),
+        arguments.indices.contains(at + 1)
+      else { return false }
+      return arguments[at + 1] == "on"
+    }()
+  #endif
+
   /// The field builds its canvas lazily, so this is tried again once the view is on screen.
   private func secureContent() {
     guard !isLayerSecured else { return }
     field.layoutIfNeeded()
+    #if targetEnvironment(simulator)
+      if Self.wantsPlainCanvas { return }
+    #endif
     guard let secureLayer = field.layer.sublayers?.first,
       let canvas = field.subviews.first(where: { $0.layer === secureLayer })
     else { return }
