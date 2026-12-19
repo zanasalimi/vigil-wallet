@@ -280,7 +280,7 @@ final class SheetFactsTests: XCTestCase {
   func testTheWholeOperatorAddressOfAGrantIsDrawn() {
     var sheet = model(nil)
     sheet.operatorGrant = OperatorGrantView(
-      operatorAddress: spender, operatorLabel: "OpenSea", collection: token, collectionLabel: "Pudgy Penguins",
+      operatorAddress: spender, operatorLabel: "OpenSea", operatorVerified: false, collection: token, collectionLabel: "Pudgy Penguins",
       allItems: true, lasts: "Until you revoke it", leavesNothingNow: true)
     XCTAssertEqual(SheetFacts.cardAddresses(sheet).filter { $0.role == .operatorGrant }.map(\.address), [spender])
     XCTAssertEqual(rendered(spender), spender)
