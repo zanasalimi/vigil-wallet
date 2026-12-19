@@ -107,7 +107,7 @@ describe('lengths', () => {
 describe('type scale', () => {
   test('writes sizes and line heights for sp on Android', () => {
     assert.match(kotlin, /val body = TypeStyle\(16f, 400, 22f, -0\.01f\)/);
-    assert.match(kotlin, /val displayLg = TypeStyle\(52f, 600, 56f, -0\.035f\)/);
+    assert.match(kotlin, /val displayLg = TypeStyle\(52f, 600, 56f, -0\.05f\)/);
     assert.match(kotlin, /val subhead = TypeStyle\(14f, 400, 20f, -0\.01f\)/);
   });
 

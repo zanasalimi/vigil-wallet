@@ -28,14 +28,18 @@ enum Palette {
   static let navigation = Color(hex: 0x141414)
   static let island = Color(hex: 0x000000)
   static let indicator = Color(hex: 0xFFFFFF29, alpha: true)
+  static let tabBar = Color(hex: 0x2626284D, alpha: true)
+  static let tabThumb = Color(hex: 0xFFFFFF21, alpha: true)
   static let glass = Color(hex: 0x2C2C2E8C, alpha: true)
   static let textPrimary = Color(hex: 0xFFFFFF)
+  static let textTabInactive = Color(hex: 0xFFFFFF9E, alpha: true)
   static let textSecondary = Color(hex: 0xA1A1A8)
   static let textTertiary = Color(hex: 0x6E6E75)
   static let textDisabled = Color(hex: 0x4A4A50)
   static let textInverse = Color(hex: 0x000000)
   static let textLink = Color(hex: 0x9EC1FF)
   static let hairline = Color(hex: 0xFFFFFF12, alpha: true)
+  static let borderGlass = Color(hex: 0xFFFFFF1A, alpha: true)
   static let borderControl = Color(hex: 0x6E6E75)
   static let safe = Color(hex: 0x34D35A)
   static let safeBackground = Color(hex: 0x34D35A24, alpha: true)
@@ -70,6 +74,8 @@ enum Radius {
   static let row: CGFloat = 20
   static let snackbar: CGFloat = 16
   static let dialog: CGFloat = 30
+  static let tabThumb: CGFloat = 27
+  static let qrSm: CGFloat = 30
   static let skeleton: CGFloat = 8
   static let full: CGFloat = 9999
 }
@@ -79,6 +85,7 @@ enum Space {
   static let s0_5: CGFloat = 2
   static let s0_75: CGFloat = 3
   static let s1: CGFloat = 4
+  static let s1_25: CGFloat = 5
   static let s1_5: CGFloat = 6
   static let s1_75: CGFloat = 7
   static let s2: CGFloat = 8
@@ -111,11 +118,15 @@ enum Size {
   static let fieldMin: CGFloat = 52
   static let iconField: CGFloat = 20
   static let fieldPill: CGFloat = 58
+  static let bioPlateSm: CGFloat = 60
   static let bioPlate: CGFloat = 74
   static let sheetHandleWidth: CGFloat = 38
   static let sheetHandleHeight: CGFloat = 5
   static let checkbox: CGFloat = 26
   static let actionTile: CGFloat = 72
+  static let qrCodeSm: CGFloat = 196
+  static let sheetBottom: CGFloat = 40
+  static let sheetBottomSm: CGFloat = 28
   static let qrCode: CGFloat = 228
   static let scanFrame: CGFloat = 240
   static let frameDotWidth: CGFloat = 22
@@ -127,6 +138,7 @@ enum Size {
   static let guardPill: CGFloat = 30
   static let guardianBadge: CGFloat = 26
   static let guardianSm: CGFloat = 56
+  static let guardianCompact: CGFloat = 132
   static let guardianMd: CGFloat = 96
   static let guardianSheet: CGFloat = 120
   static let guardianLg: CGFloat = 168
@@ -136,6 +148,8 @@ enum Size {
   static let iconPlate: CGFloat = 112
   static let walletChip: CGFloat = 30
   static let tag: CGFloat = 22
+  static let tabBarOffset: CGFloat = 28
+  static let tabFade: CGFloat = 170
   static let iconBio: CGFloat = 28
   static let disabledOpacity: Double = 0.35
   static let scrim: Double = 0.5
@@ -177,12 +191,15 @@ struct TypeStyle {
 }
 
 enum Typography {
-  static let displayLg = TypeStyle(size: 52, weight: .semibold, lineHeight: 56, letterSpacing: -0.035, textStyle: .largeTitle)
+  static let displayLg = TypeStyle(size: 52, weight: .semibold, lineHeight: 56, letterSpacing: -0.05, textStyle: .largeTitle)
   static let displayMd = TypeStyle(size: 40, weight: .semibold, lineHeight: 42, letterSpacing: -0.045, textStyle: .largeTitle)
-  static let display = TypeStyle(size: 44, weight: .semibold, lineHeight: 48, letterSpacing: -0.03, textStyle: .largeTitle)
-  static let title1 = TypeStyle(size: 28, weight: .semibold, lineHeight: 34, letterSpacing: -0.02, textStyle: .title1)
+  static let display = TypeStyle(size: 44, weight: .semibold, lineHeight: 48, letterSpacing: -0.045, textStyle: .largeTitle)
+  static let displaySm = TypeStyle(size: 34, weight: .semibold, lineHeight: 36, letterSpacing: -0.045, textStyle: .largeTitle)
+  static let titleSm = TypeStyle(size: 24, weight: .semibold, lineHeight: 29, letterSpacing: -0.035, textStyle: .title2)
+  static let title1 = TypeStyle(size: 28, weight: .semibold, lineHeight: 34, letterSpacing: -0.035, textStyle: .title1)
   static let pageTitle = TypeStyle(size: 30, weight: .semibold, lineHeight: 39, letterSpacing: -0.04, textStyle: .title1)
-  static let title2 = TypeStyle(size: 22, weight: .semibold, lineHeight: 28, letterSpacing: -0.015, textStyle: .title2)
+  static let pageTitleSm = TypeStyle(size: 28, weight: .semibold, lineHeight: 36, letterSpacing: -0.04, textStyle: .title1)
+  static let title2 = TypeStyle(size: 22, weight: .semibold, lineHeight: 28, letterSpacing: -0.03, textStyle: .title2)
   static let sheetTitle = TypeStyle(size: 19, weight: .semibold, lineHeight: 24, letterSpacing: -0.025, textStyle: .title3)
   static let title3 = TypeStyle(size: 18, weight: .semibold, lineHeight: 24, letterSpacing: -0.01, textStyle: .title3)
   static let headline = TypeStyle(size: 17, weight: .semibold, lineHeight: 22, letterSpacing: -0.015, textStyle: .headline)
@@ -198,6 +215,7 @@ enum Typography {
   static let footnote = TypeStyle(size: 13, weight: .regular, lineHeight: 18, letterSpacing: -0.01, textStyle: .footnote)
   static let caption = TypeStyle(size: 12, weight: .regular, lineHeight: 16, letterSpacing: -0.01, textStyle: .caption1)
   static let tokenAmount = TypeStyle(size: 34, weight: .semibold, lineHeight: 39, letterSpacing: -0.04, textStyle: .largeTitle)
+  static let amountEntrySm = TypeStyle(size: 50, weight: .semibold, lineHeight: 53, letterSpacing: -0.05, textStyle: .largeTitle)
   static let amountEntry = TypeStyle(size: 64, weight: .semibold, lineHeight: 67, letterSpacing: -0.05, textStyle: .largeTitle)
   static let label = TypeStyle(size: 12.5, weight: .regular, lineHeight: 17, letterSpacing: -0.01, textStyle: .footnote)
   static let tag = TypeStyle(size: 11.5, weight: .semibold, lineHeight: 16, letterSpacing: -0.01, textStyle: .caption1)

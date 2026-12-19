@@ -18,14 +18,18 @@ internal object Palette {
   val navigation = Color.parseColor("#141414")
   val island = Color.parseColor("#000000")
   val indicator = Color.parseColor("#29FFFFFF")
+  val tabBar = Color.parseColor("#4D262628")
+  val tabThumb = Color.parseColor("#21FFFFFF")
   val glass = Color.parseColor("#8C2C2C2E")
   val textPrimary = Color.parseColor("#FFFFFF")
+  val textTabInactive = Color.parseColor("#9EFFFFFF")
   val textSecondary = Color.parseColor("#A1A1A8")
   val textTertiary = Color.parseColor("#6E6E75")
   val textDisabled = Color.parseColor("#4A4A50")
   val textInverse = Color.parseColor("#000000")
   val textLink = Color.parseColor("#9EC1FF")
   val hairline = Color.parseColor("#12FFFFFF")
+  val borderGlass = Color.parseColor("#1AFFFFFF")
   val borderControl = Color.parseColor("#6E6E75")
   val safe = Color.parseColor("#34D35A")
   val safeBackground = Color.parseColor("#2434D35A")
@@ -60,6 +64,8 @@ internal object Radius {
   const val ROW = 20
   const val SNACKBAR = 16
   const val DIALOG = 30
+  const val TAB_THUMB = 27
+  const val QR_SM = 30
   const val SKELETON = 8
   const val FULL = 9999
 }
@@ -69,6 +75,7 @@ internal object Space {
   const val S0_5 = 2
   const val S0_75 = 3
   const val S1 = 4
+  const val S1_25 = 5
   const val S1_5 = 6
   const val S1_75 = 7
   const val S2 = 8
@@ -101,11 +108,15 @@ internal object Sizes {
   const val FIELD_MIN = 52
   const val ICON_FIELD = 20
   const val FIELD_PILL = 58
+  const val BIO_PLATE_SM = 60
   const val BIO_PLATE = 74
   const val SHEET_HANDLE_WIDTH = 38
   const val SHEET_HANDLE_HEIGHT = 5
   const val CHECKBOX = 26
   const val ACTION_TILE = 72
+  const val QR_CODE_SM = 196
+  const val SHEET_BOTTOM = 40
+  const val SHEET_BOTTOM_SM = 28
   const val QR_CODE = 228
   const val SCAN_FRAME = 240
   const val FRAME_DOT_WIDTH = 22
@@ -117,6 +128,7 @@ internal object Sizes {
   const val GUARD_PILL = 30
   const val GUARDIAN_BADGE = 26
   const val GUARDIAN_SM = 56
+  const val GUARDIAN_COMPACT = 132
   const val GUARDIAN_MD = 96
   const val GUARDIAN_SHEET = 120
   const val GUARDIAN_LG = 168
@@ -126,6 +138,8 @@ internal object Sizes {
   const val ICON_PLATE = 112
   const val WALLET_CHIP = 30
   const val TAG = 22
+  const val TAB_BAR_OFFSET = 28
+  const val TAB_FADE = 170
   const val ICON_BIO = 28
   const val DISABLED_ALPHA = 0.35f
   const val SCRIM_ALPHA = 0.5f
@@ -163,12 +177,15 @@ internal object Fonts {
 }
 
 internal object Typography {
-  val displayLg = TypeStyle(52f, 600, 56f, -0.035f)
+  val displayLg = TypeStyle(52f, 600, 56f, -0.05f)
   val displayMd = TypeStyle(40f, 600, 42f, -0.045f)
-  val display = TypeStyle(44f, 600, 48f, -0.03f)
-  val title1 = TypeStyle(28f, 600, 34f, -0.02f)
+  val display = TypeStyle(44f, 600, 48f, -0.045f)
+  val displaySm = TypeStyle(34f, 600, 36f, -0.045f)
+  val titleSm = TypeStyle(24f, 600, 29f, -0.035f)
+  val title1 = TypeStyle(28f, 600, 34f, -0.035f)
   val pageTitle = TypeStyle(30f, 600, 39f, -0.04f)
-  val title2 = TypeStyle(22f, 600, 28f, -0.015f)
+  val pageTitleSm = TypeStyle(28f, 600, 36f, -0.04f)
+  val title2 = TypeStyle(22f, 600, 28f, -0.03f)
   val sheetTitle = TypeStyle(19f, 600, 24f, -0.025f)
   val title3 = TypeStyle(18f, 600, 24f, -0.01f)
   val headline = TypeStyle(17f, 600, 22f, -0.015f)
@@ -184,6 +201,7 @@ internal object Typography {
   val footnote = TypeStyle(13f, 400, 18f, -0.01f)
   val caption = TypeStyle(12f, 400, 16f, -0.01f)
   val tokenAmount = TypeStyle(34f, 600, 39f, -0.04f)
+  val amountEntrySm = TypeStyle(50f, 600, 53f, -0.05f)
   val amountEntry = TypeStyle(64f, 600, 67f, -0.05f)
   val label = TypeStyle(12.5f, 400, 17f, -0.01f)
   val tag = TypeStyle(11.5f, 600, 16f, -0.01f)
