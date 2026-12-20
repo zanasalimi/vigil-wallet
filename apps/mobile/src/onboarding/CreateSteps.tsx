@@ -211,10 +211,9 @@ const styles = StyleSheet.create({
   centerText: { textAlign: 'center' },
   // Android lays the field out inside its minimum; iOS needs the whole pair's height or the lower
   // rows, with the button, fall outside the view and take no touches.
-  field: Platform.select({
-    ios: { height: secretPairHeight, width: '100%' },
-    default: { minHeight: theme.size['button-lg'] * 4, width: '100%' },
-  }),
+  // The native field cannot be measured from here, so both platforms reserve its full height,
+  // Continue button included; a smaller box clips the button off the page.
+  field: { height: secretPairHeight, width: '100%' },
   problem: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   problemText: { color: theme.color.status.danger, flex: 1 },
 });
