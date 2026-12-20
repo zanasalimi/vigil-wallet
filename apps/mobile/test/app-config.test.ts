@@ -54,3 +54,16 @@ describe('background notifications', () => {
     expect(entry.indexOf('./src/push/wakeTask')).toBeLessThan(entry.indexOf('expo-router/entry'));
   });
 });
+
+describe('permissions', () => {
+  it('asks iOS for no photo library access, since the system picker needs none', () => {
+    const plugins = (appJson.expo['plugins'] ?? []) as unknown[];
+    const picker = plugins.find(
+      (entry) => Array.isArray(entry) && entry[0] === 'expo-image-picker',
+    );
+    expect(picker).toEqual([
+      'expo-image-picker',
+      expect.objectContaining({ photosPermission: false }),
+    ]);
+  });
+});

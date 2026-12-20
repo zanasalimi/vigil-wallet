@@ -38,7 +38,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Vigil reads only the photo you choose, to find a QR code in it.",
+          "photosPermission": false,
           "cameraPermission": false,
           "microphonePermission": false
         }
