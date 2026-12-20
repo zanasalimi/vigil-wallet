@@ -37,7 +37,8 @@ func fieldState(for outcome: SecretOutcome) -> FieldState {
   }
 }
 
-/// A full-screen window with one password field, shown in the capture-blocking host.
+/// A bottom sheet with one password field, shown in the capture-blocking host over the dimmed app.
+/// A tap outside it, a swipe down and Cancel all cancel.
 struct SecretWindowView: View {
   let spec: SecretWindowSpec
   let cancel: () -> Void
@@ -83,29 +84,74 @@ struct SecretWindowView: View {
     _model = StateObject(wrappedValue: model)
   }
 
+  @State private var drag: CGFloat = 0
+  @State private var height: CGFloat = 0
+
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Space.s4) {
-        Button(Copy.cancel, action: cancel).buttonStyle(GhostButtonStyle())
-        Text(spec.title).font(.title.weight(.semibold)).foregroundColor(Palette.textPrimary)
-          .accessibilityAddTraits(.isHeader)
-        if !spec.body.isEmpty {
-          Text(spec.body).font(.callout).foregroundColor(Palette.textSecondary)
-        }
-        if let warning = spec.warning {
-          Label(warning, systemImage: "exclamationmark.triangle.fill").font(.callout)
-            .foregroundColor(Palette.textPrimary).padding(Space.s3)
-            .background(Palette.warningBackground)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        }
-        SecretFieldContent(model: model, repeatModel: again)
-      }
-      .padding(Space.gutter)
+    VStack(spacing: 0) {
+      // The scrim itself belongs to the presentation; this only catches the tap.
+      Color.clear.contentShape(Rectangle()).onTapGesture(perform: cancel)
+        .accessibilityHidden(true)
+      sheet
     }
-    .background(Palette.canvas.ignoresSafeArea())
     .onAppear {
       if let notice = spec.notice { model.apply(.message(notice)) }
     }
+  }
+
+  private var sheet: some View {
+    VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 0) {
+        Capsule().fill(Palette.surface4)
+          .frame(width: Size.sheetHandleWidth, height: Size.sheetHandleHeight)
+          .frame(maxWidth: .infinity, minHeight: Space.s6)
+          .accessibilityHidden(true)
+        Text(spec.title).font(.title2.weight(.semibold)).foregroundColor(Palette.textPrimary)
+          .accessibilityAddTraits(.isHeader)
+        if !spec.body.isEmpty {
+          Text(spec.body).font(.callout).foregroundColor(Palette.textSecondary).padding(.top, Space.s2)
+        }
+      }
+      .padding(.horizontal, Space.gutter)
+      .contentShape(Rectangle())
+      .gesture(swipeDown)
+      ScrollView {
+        VStack(alignment: .leading, spacing: Space.s4) {
+          if let warning = spec.warning {
+            Label(warning, systemImage: "exclamationmark.triangle.fill").font(.callout)
+              .foregroundColor(Palette.textPrimary).padding(Space.s3)
+              .background(Palette.warningBackground)
+              .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+          }
+          SecretFieldContent(model: model, repeatModel: again)
+          Button(Copy.cancel, action: cancel).buttonStyle(PillButtonStyle(kind: .secondary))
+        }
+        .padding(.horizontal, Space.gutter)
+        .padding(.top, Space.s4)
+        .padding(.bottom, Size.sheetBottomSm)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity)
+    .background(
+      UnevenRoundedRectangle(topLeadingRadius: Radius.plate, topTrailingRadius: Radius.plate, style: .continuous)
+        .fill(Palette.sheet).ignoresSafeArea(edges: .bottom)
+    )
+    .background(GeometryReader { proxy in Color.clear.onAppear { height = proxy.size.height } })
+    .offset(y: drag)
+  }
+
+  private var swipeDown: some Gesture {
+    DragGesture()
+      .onChanged { drag = max(0, $0.translation.height) }
+      .onEnded { value in
+        if SheetLayout.shouldDismiss(
+            drag: value.translation.height, predictedEnd: value.predictedEndTranslation.height, height: height) {
+          cancel()
+        } else {
+          withAnimation(Motion.smooth) { drag = 0 }
+        }
+      }
   }
 }
 

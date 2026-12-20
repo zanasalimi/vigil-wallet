@@ -136,12 +136,16 @@ final class SecureHostingController<Content: View>: UIViewController {
   /// Called after the system dismisses the view, for example by an interactive swipe down.
   var onDismissed: (() -> Void)?
 
-  init(rootView: Content) {
+  /// A sheet is clear, so the app shows through the scrim behind it; a page covers the screen.
+  private let backdrop: UIColor
+
+  init(rootView: Content, sheet: Bool = false) {
     hosting = UIHostingController(rootView: rootView)
+    backdrop = sheet ? .clear : UIColor(Palette.canvas)
     super.init(nibName: nil, bundle: nil)
-    modalPresentationStyle = .fullScreen
+    modalPresentationStyle = sheet ? .overFullScreen : .fullScreen
     transitioningDelegate = spring
-    view.backgroundColor = UIColor(Palette.canvas)
+    view.backgroundColor = backdrop
   }
 
   @available(*, unavailable)
@@ -154,7 +158,7 @@ final class SecureHostingController<Content: View>: UIViewController {
     guard let container = view as? SecureContainerView else { return }
     addChild(hosting)
     hosting.view.translatesAutoresizingMaskIntoConstraints = false
-    hosting.view.backgroundColor = UIColor(Palette.canvas)
+    hosting.view.backgroundColor = backdrop
     container.contentView.addSubview(hosting.view)
     NSLayoutConstraint.activate([
       hosting.view.topAnchor.constraint(equalTo: container.contentView.topAnchor),

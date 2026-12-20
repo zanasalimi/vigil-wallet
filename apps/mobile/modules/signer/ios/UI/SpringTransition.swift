@@ -53,7 +53,12 @@ private final class SpringAnimator: NSObject, UIViewControllerAnimatedTransition
         page.frame = transitionContext.finalFrame(for: controller)
       }
     } else {
-      container.insertSubview(scrim, aboveSubview: transitionContext.view(forKey: .to) ?? container)
+      // A sheet leaves the app in place, so there is no view below to put the scrim above.
+      if let below = transitionContext.view(forKey: .to) {
+        container.insertSubview(scrim, aboveSubview: below)
+      } else {
+        container.insertSubview(scrim, at: 0)
+      }
     }
     let hidden = CGAffineTransform(translationX: 0, y: container.bounds.height)
     let finish: (UIViewAnimatingPosition) -> Void = { _ in

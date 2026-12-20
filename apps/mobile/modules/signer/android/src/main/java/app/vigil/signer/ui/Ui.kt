@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -30,6 +31,7 @@ import app.vigil.signer.BuildConfig
 import app.vigil.signer.logic.AssistiveTech
 import app.vigil.signer.logic.CapturePolicy
 import app.vigil.signer.logic.Overlay
+import app.vigil.signer.logic.SheetLayout
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -279,8 +281,9 @@ internal fun Context.capturePolicyBlocks(): Boolean = CapturePolicy.blocked(isDe
  * first frame, system bars are drawn behind, and the back gesture, predictive or not, goes
  * through [onBack] so a screen can refuse or confirm it.
  */
-internal open class SecureDialog(host: Activity, private val onBack: () -> Unit) :
-  ComponentDialog(host, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
+internal open class SecureDialog(host: Activity, private val onBack: () -> Unit, private val sheet: Boolean = false) :
+  // A sheet keeps the status bar, so it cannot use the fullscreen theme the pages do.
+  ComponentDialog(host, if (sheet) android.R.style.Theme_Translucent_NoTitleBar else android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
   init {
     window?.let { window ->
       if (host.capturePolicyBlocks()) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -299,6 +302,14 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
       window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
       window.setWindowAnimations(0)
       WindowCompat.setDecorFitsSystemWindows(window, false)
+      if (sheet) {
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        // The sheet places itself above the keyboard from the insets, so the system must not also resize the window.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+      }
       WindowCompat.getInsetsController(window, window.decorView).apply {
         isAppearanceLightStatusBars = false
         isAppearanceLightNavigationBars = false
@@ -357,6 +368,92 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
     setContentView(stage)
   }
 
+  /** What a tap on the dimmed area, or a swipe down on the sheet, does. */
+  protected open fun onSheetDismissed() = Unit
+
+  /**
+   * Shows [content] as a bottom sheet over the app: the app stays visible behind the scrim, the
+   * status bar is kept, and the sheet rides above the keyboard and the navigation bar. A tap on the
+   * scrim and a swipe down on [dragHandles] both end in [onSheetDismissed].
+   */
+  fun setSheet(content: View, paneTitle: String, dragHandles: List<View> = emptyList()) {
+    content.filterTouchesWhenObscured = true
+    ViewCompat.setAccessibilityPaneTitle(page, paneTitle)
+    window?.setTitle(paneTitle)
+    page.background = GradientDrawable().apply {
+      setColor(Palette.sheet)
+      val top = context.dp(Radius.XL).toFloat()
+      cornerRadii = floatArrayOf(top, top, top, top, 0f, 0f, 0f, 0f)
+    }
+    val grabber = View(context).apply {
+      background = context.roundedBackground(Palette.surface4, Radius.FULL)
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val grabZone = android.widget.FrameLayout(context).apply {
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      addView(
+        grabber,
+        android.widget.FrameLayout.LayoutParams(context.dp(Sizes.SHEET_HANDLE_WIDTH), context.dp(Sizes.SHEET_HANDLE_HEIGHT), Gravity.CENTER),
+      )
+    }
+    val column = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      addView(grabZone, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(Space.S6)))
+      addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    page.addView(column, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    (listOf(grabZone) + dragHandles).forEach(::dragToDismiss)
+    scrim.setOnClickListener { if (!leaving) onSheetDismissed() }
+    val stage = android.widget.FrameLayout(context).apply {
+      addView(scrim, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+      addView(
+        page,
+        android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
+      )
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(stage) { view, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      view.setPadding(bars.left, SheetLayout.topClearance(bars.top, context.dp(Space.S4)), bars.right, 0)
+      page.setPadding(0, 0, 0, SheetLayout.bottomInset(bars.bottom, keyboard) + context.dp(Sizes.SHEET_BOTTOM_SM))
+      WindowInsetsCompat.CONSUMED
+    }
+    setContentView(stage)
+  }
+
+  private fun dragToDismiss(handle: View) {
+    var startY = 0f
+    var tracker: VelocityTracker? = null
+    handle.setOnTouchListener { _, event ->
+      if (leaving) return@setOnTouchListener true
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          startY = event.rawY
+          tracker = VelocityTracker.obtain().also { it.addMovement(event) }
+        }
+        MotionEvent.ACTION_MOVE -> {
+          tracker?.addMovement(event)
+          page.translationY = (event.rawY - startY).coerceAtLeast(0f)
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          val velocity = tracker?.let {
+            it.addMovement(event)
+            it.computeCurrentVelocity(VELOCITY_UNITS)
+            it.yVelocity
+          } ?: 0f
+          tracker?.recycle()
+          tracker = null
+          if (event.actionMasked == MotionEvent.ACTION_UP && SheetLayout.shouldDismiss(page.translationY, velocity, page.height.toFloat())) {
+            onSheetDismissed()
+          } else {
+            page.spring(DynamicAnimation.TRANSLATION_Y, 0f, Springs.smooth)
+          }
+        }
+      }
+      true
+    }
+  }
+
   /** The page rises from the bottom edge on the smooth spring while the scrim behind it darkens. */
   override fun onStart() {
     super.onStart()
@@ -387,3 +484,5 @@ internal open class SecureDialog(host: Activity, private val onBack: () -> Unit)
     }
   }
 }
+
+private const val VELOCITY_UNITS = 1000

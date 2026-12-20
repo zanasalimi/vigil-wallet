@@ -177,7 +177,7 @@ final class SignerController: SecretHost, PhraseHost {
     let attempts = self.attempts
     // Choosing a new secret guesses nothing, so only checks of an existing one wait out a lock-out.
     let gate: () -> AttemptGate = counted ? { attempts.gate() } : { .open }
-    return await presenter.run(cancelValue: false) { finish in
+    return await presenter.run(cancelValue: false, sheet: true) { finish in
       SecretWindowView(spec: spec, rules: self, gate: gate, answer: answer, finish: finish)
     }
   }

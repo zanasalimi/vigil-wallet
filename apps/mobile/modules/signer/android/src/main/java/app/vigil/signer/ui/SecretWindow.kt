@@ -34,15 +34,16 @@ internal data class SecretWindowSpec(
 )
 
 /**
- * A native window around the password field, for the flows a module function starts: checking
- * the current password, choosing a new one, the signing fallback and the backup password. Capture
- * is blocked from the first frame. Back cancels.
+ * A bottom sheet around the password field, for the flows a module function starts: checking
+ * the current password, choosing a new one, the signing fallback and the backup password. The app
+ * stays visible behind the scrim. Capture is blocked from the first frame. Back, a tap outside,
+ * a swipe down and Cancel all cancel.
  */
 internal class SecretWindow(host: Activity, spec: SecretWindowSpec, rules: SecretRules) :
-  SecureDialog(host, onBack = { }) {
+  SecureDialog(host, onBack = { }, sheet = true) {
   val events = Channel<SecretEvent>(Channel.UNLIMITED)
 
-  private val title = context.text(spec.title, Typography.title1.size, bold = true).asHeading()
+  private val title = context.text(spec.title, Typography.title2.size, bold = true).asHeading()
   private val body = context.text(spec.body, Typography.callout.size, Palette.textSecondary)
   private val field = SecretField(
     context,
@@ -64,19 +65,19 @@ internal class SecretWindow(host: Activity, spec: SecretWindowSpec, rules: Secre
   init {
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(context.dp(Space.GUTTER), context.dp(Space.S8), context.dp(Space.GUTTER), context.dp(Space.S6))
+      setPadding(context.dp(Space.GUTTER), context.dp(Space.S1), context.dp(Space.GUTTER), 0)
       addView(title)
-      addView(body.spaced(top = Space.S2, bottom = Space.S6))
+      addView(body.spaced(top = Space.S2, bottom = Space.S4))
       spec.warning?.let { addView(context.banner(BannerKind.Warning, spec.title, it).spaced(bottom = Space.S4)) }
       addView(field)
-      addView(cancelLink().spaced(top = Space.S4))
+      addView(cancelButton().spaced(top = Space.S2))
     }
-    setScreen(
+    setSheet(
       ScrollView(context).apply {
-        isFillViewport = true
         addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       },
       spec.title,
+      dragHandles = listOf(title, body),
     )
     onBackPressedDispatcher.addCallback(
       this,
@@ -109,14 +110,9 @@ internal class SecretWindow(host: Activity, spec: SecretWindowSpec, rules: Secre
     super.dismiss()
   }
 
-  private fun cancelLink(): View =
-    context.text(Copy.CANCEL, Typography.callout.size, Palette.textSecondary, gravity = android.view.Gravity.CENTER).apply {
-      minHeight = context.dp(Sizes.TOUCH_MIN)
-      isClickable = true
-      isFocusable = true
-      asButton()
-      setOnClickListener { requestCancel() }
-    }
+  override fun onSheetDismissed() = requestCancel()
+
+  private fun cancelButton(): View = context.pillButton(Copy.CANCEL, ButtonKind.Secondary) { requestCancel() }
 }
 
 internal enum class HoldEvent { Confirmed, Cancelled }
