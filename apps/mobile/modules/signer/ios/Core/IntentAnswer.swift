@@ -15,8 +15,9 @@ enum AnswerCheck: Equatable { case open, passed, unsure }
 /// Nothing here is worded by the app: the lines take the core's sentence for the request.
 enum IntentAnswer: Equatable {
   /// The derived answer. `clear` is true only when the core acknowledged it and asks for no caution;
-  /// otherwise its own status stands.
-  case said(label: String, clear: Bool)
+  /// otherwise its own status stands. `compared` is false when the core only named what
+  /// the request is, so the status must not say it was checked.
+  case said(label: String, clear: Bool, compared: Bool = true)
   /// A decoy. Nothing can be signed; the user answers again or rejects.
   case wrong(does: String)
   case unsure(does: String)
@@ -30,7 +31,7 @@ enum IntentAnswer: Equatable {
       return .wrong(does: options.does)
     case .derived:
       if result.blocked { return .refused }
-      return .said(label: chip.label, clear: isClear(result))
+      return .said(label: chip.label, clear: isClear(result), compared: result.status != .described)
     case .notSure:
       return result.blocked ? .refused : .unsure(does: options.does)
     }
@@ -39,14 +40,14 @@ enum IntentAnswer: Equatable {
   private static func isClear(_ result: ChoiceResult) -> Bool {
     guard let status = result.status else { return false }
     switch status {
-    case .acknowledged: return !result.holdRequired && result.prepared.outcome == .safe
+    case .acknowledged, .described: return !result.holdRequired && result.prepared.outcome == .safe
     case .matched, .mismatch, .unsure, .notCompared: return false
     }
   }
 
   var note: AnswerNote? {
     switch self {
-    case let .said(label, _): return AnswerNote(tone: .neutral, text: Copy.intentSaid(label))
+    case let .said(label, _, _): return AnswerNote(tone: .neutral, text: Copy.intentSaid(label))
     case let .wrong(does): return AnswerNote(tone: .danger, text: Copy.intentWrong(does))
     case let .unsure(does): return AnswerNote(tone: .warning, text: Copy.intentUnsureNote(does))
     case .refused: return nil
@@ -64,7 +65,9 @@ enum IntentAnswer: Equatable {
   /// `fallback` is the line the core's outcome calls for, used whenever this answer has none of its own.
   func status(fallback: String) -> String {
     switch self {
-    case let .said(_, clear): return clear ? Copy.statusIntentChecked : fallback
+    case let .said(_, clear, compared):
+      if !clear { return fallback }
+      return compared ? Copy.statusIntentChecked : Copy.statusIntentDescribed
     case .wrong: return Copy.statusIntentAgain
     case .unsure: return Copy.statusIntentUnsure
     case .refused: return fallback

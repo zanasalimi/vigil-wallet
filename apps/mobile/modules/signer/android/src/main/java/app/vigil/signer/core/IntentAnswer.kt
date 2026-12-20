@@ -16,8 +16,8 @@ enum class AnswerCheck { Open, Passed, Unsure }
  * Nothing here is worded by the app: the lines take the core's sentence for the request.
  */
 sealed interface IntentAnswer {
-  /** The derived answer. [clear] is true only when the core acknowledged it and asks for no caution; otherwise its own status stands. */
-  data class Said(val label: String, val clear: Boolean) : IntentAnswer
+  /** The derived answer. [clear] is true only when the core acknowledged it and asks for no caution; otherwise its own status stands. [compared] is false when the core only named what the request is, so the status must not say it was checked. */
+  data class Said(val label: String, val clear: Boolean, val compared: Boolean = true) : IntentAnswer
 
   /** A decoy. Nothing can be signed; the user answers again or rejects. */
   data class Wrong(val does: String) : IntentAnswer
@@ -45,19 +45,25 @@ sealed interface IntentAnswer {
   /** [fallback] is the line the core's outcome calls for, used whenever this answer has none of its own. */
   fun status(fallback: String): String =
     when (this) {
-      is Said -> if (clear) Copy.STATUS_INTENT_CHECKED else fallback
+      is Said -> if (!clear) fallback else if (compared) Copy.STATUS_INTENT_CHECKED else Copy.STATUS_INTENT_DESCRIBED
       is Wrong -> Copy.STATUS_INTENT_AGAIN
       is Unsure -> Copy.STATUS_INTENT_UNSURE
       Refused -> fallback
     }
 
   companion object {
+    private val COMPARISONS_THE_CORE_CLEARS = setOf(IntentComparison.Acknowledged, IntentComparison.Described)
+
     fun of(options: IntentOptions, chip: IntentChip, result: ChoiceResult): IntentAnswer =
       when (chip.kind) {
         // Whatever the core returned, a decoy is never an answer to the request.
         ChipKind.Decoy -> Wrong(options.does)
         ChipKind.Derived ->
-          if (result.blocked) Refused else Said(chip.label, clear = result.status == IntentComparison.Acknowledged && !result.holdRequired && result.prepared.outcome == OutcomeKind.Safe)
+          if (result.blocked) Refused else Said(
+            chip.label,
+            clear = result.status in COMPARISONS_THE_CORE_CLEARS && !result.holdRequired && result.prepared.outcome == OutcomeKind.Safe,
+            compared = result.status != IntentComparison.Described,
+          )
         ChipKind.NotSure -> if (result.blocked) Refused else Unsure(options.does)
       }
 

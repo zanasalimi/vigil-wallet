@@ -51,6 +51,18 @@ final class IntentAnswerTests: XCTestCase {
     XCTAssertEqual(wrong.row, .open)
   }
 
+  func testAPickTheCoreOnlyDescribedIsNeverCalledChecked() {
+    let said = IntentAnswer.of(
+      messageOptions, chip: messageOptions.chips[0], result: IntentFixtures.result(status: .described))
+    XCTAssertEqual(said, .said(label: "Something else: sign a message", clear: true, compared: false))
+    XCTAssertEqual(said.status(fallback: "x"), Copy.statusIntentDescribed)
+    XCTAssertEqual(Copy.statusIntentDescribed, "Not compared with what it does. Hold to sign.")
+    let cautioned = IntentAnswer.of(
+      messageOptions, chip: messageOptions.chips[0],
+      result: IntentFixtures.result(status: .described, outcome: .caution, holdRequired: true))
+    XCTAssertEqual(cautioned.status(fallback: "core status"), "core status")
+  }
+
   func testASomethingElsePickIsSaidInTheUsersOwnWordsAndTheRowIsTheCores() {
     let said = IntentAnswer.of(
       messageOptions, chip: messageOptions.chips[0], result: IntentFixtures.result(status: .acknowledged))

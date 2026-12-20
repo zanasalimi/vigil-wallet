@@ -343,6 +343,7 @@ enum Copy {
     "If you didn’t start this, reject it. \(does)"
   }
   static let statusIntentChecked = "Checked. Hold to sign."
+  static let statusIntentDescribed = "Not compared with what it does. Hold to sign."
   static let statusIntentAgain = "Answer again to continue"
   static let statusIntentUnsure = "Only sign if you started this"
   static let checkDoes = "What it does"

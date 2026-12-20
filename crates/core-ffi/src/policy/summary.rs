@@ -333,6 +333,9 @@ pub enum IntentResult {
     /// The derived option was compared and nothing differed: the request does what it says,
     /// which is not the same as doing what the user meant.
     Acknowledged,
+    /// "Something else" was picked: the core named what the request is, but had nothing to compare
+    /// it with. Nothing was checked.
+    Described,
     Mismatch,
     Unsure,
     /// There was no simulation that ran to the end to compare against.
@@ -344,6 +347,7 @@ impl From<core::IntentResult> for IntentResult {
         match result {
             core::IntentResult::Matched => Self::Matched,
             core::IntentResult::Acknowledged => Self::Acknowledged,
+            core::IntentResult::Described => Self::Described,
             core::IntentResult::Mismatch => Self::Mismatch,
             core::IntentResult::Unsure => Self::Unsure,
             core::IntentResult::NotCompared => Self::NotCompared,

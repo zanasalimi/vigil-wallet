@@ -1311,6 +1311,8 @@ impl<'a> Builder<'a> {
             IntentResult::Mismatch
         } else if needs_simulation && self.counted_success().is_none() {
             IntentResult::NotCompared
+        } else if matches!(basis, Some(Basis::Other { .. })) {
+            IntentResult::Described
         } else if intent == Intent::Derived {
             IntentResult::Acknowledged
         } else {

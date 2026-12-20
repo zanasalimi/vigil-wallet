@@ -310,7 +310,7 @@ fn a_sign_in_message_never_offers_the_sign_in_decoy() {
     assert!(intent_for_choice(&request, ALICE, NOW, "decoy_sign_in").is_err());
     // The honest answer works, and the wrong ones still block.
     let p = status(&request, &[], "derived");
-    assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+    assert_eq!(p.summary.intent_status, Some(IntentResult::Described));
     let p = status(&request, &[], "decoy_send");
     assert_eq!(p.summary.intent_status, Some(IntentResult::Mismatch));
     assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
@@ -335,7 +335,7 @@ fn requests_that_grant_or_move_value_get_a_pretext_and_the_sign_in_decoy() {
 fn the_something_else_option_is_described_and_never_matched() {
     for request in [message(), typed("seaport_listing.json"), unknown_call()] {
         let p = status(&request, &[], "derived");
-        assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
+        assert_eq!(p.summary.intent_status, Some(IntentResult::Described));
         assert!(!reasons(&p).contains(&R::IntentMismatch));
     }
 }
@@ -812,4 +812,20 @@ fn the_validate_pretext_blocks_whatever_the_transaction_is() {
 fn the_true_answer_for_an_unknown_call_is_not_blocked() {
     let p = status(&unknown_call(), &[], "derived");
     assert!(!matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
+fn a_compared_pick_is_acknowledged_and_an_uncompared_one_is_described() {
+    let grant = approve_to(BOB, U256::from(5u8));
+    let mut body = body_for(&grant, json!([]));
+    body["approvals"] = erc20_approval(BOB, "5");
+    let compared = status(&grant, &[verdict(&body)], "derived");
+    assert_eq!(
+        compared.summary.intent_status,
+        Some(IntentResult::Acknowledged)
+    );
+    for request in [message(), unknown_call(), deployment()] {
+        let p = status(&request, &[], "derived");
+        assert_eq!(p.summary.intent_status, Some(IntentResult::Described));
+    }
 }

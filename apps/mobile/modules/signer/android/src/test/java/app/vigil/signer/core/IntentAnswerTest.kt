@@ -71,6 +71,22 @@ class IntentAnswerTest {
   }
 
   @Test
+  fun `a pick the core only described is never called checked`() {
+    val chip = messageOptions.chips[0]
+    val said = IntentAnswer.of(messageOptions, chip, choiceResult(status = IntentComparison.Described))
+    assertEquals(IntentAnswer.Said(chip.label, clear = true, compared = false), said)
+    assertEquals(Copy.STATUS_INTENT_DESCRIBED, said.status(fallback = "x"))
+    assertEquals("Not compared with what it does. Hold to sign.", Copy.STATUS_INTENT_DESCRIBED)
+  }
+
+  @Test
+  fun `a described pick on a request the core cautions about keeps the core status`() {
+    val chip = messageOptions.chips[0]
+    val said = IntentAnswer.of(messageOptions, chip, choiceResult(status = IntentComparison.Described, outcome = OutcomeKind.Caution))
+    assertEquals("core status", said.status(fallback = "core status"))
+  }
+
+  @Test
   fun `a something-else pick is said in the users own words and the row is the core's`() {
     val chip = messageOptions.chips[0]
     val said = IntentAnswer.of(messageOptions, chip, choiceResult(status = IntentComparison.Acknowledged))

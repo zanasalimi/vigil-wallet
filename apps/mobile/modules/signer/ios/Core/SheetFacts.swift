@@ -239,7 +239,7 @@ enum SheetFacts {
       // Above "changed": the app can raise that caution, so it must not be able to relabel
       // what the core could not decide.
       status = .unsure
-    } else if model.intentResult == .acknowledged {
+    } else if model.intentResult == .acknowledged || model.intentResult == .described {
       status = .acknowledged
     } else if model.codes.contains("intent_changed") {
       status = .changed

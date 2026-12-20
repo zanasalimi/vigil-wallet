@@ -119,6 +119,12 @@ class SheetChecksTest {
   }
 
   @Test
+  fun `a described pick is a note and never a passing row`() {
+    val sheet = model(intent = "Something else: sign a message", intentResult = IntentComparison.Described)
+    assertEquals(IntentStatus.Acknowledged, SheetFacts.intentCheck(sheet)?.status)
+  }
+
+  @Test
   fun `an acknowledged pick is a note and never a passing row`() {
     val sheet = model(intent = "Let Uniswap use 100 USDC", intentResult = IntentComparison.Acknowledged)
     assertEquals(SheetFacts.intentCheck(sheet)?.status, IntentStatus.Acknowledged)

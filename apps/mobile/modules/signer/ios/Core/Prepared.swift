@@ -136,6 +136,8 @@ enum IntentComparison {
   case matched, mismatch, unsure
   /// The pick was the core's own reading of the request. It is noted, never counted as a check.
   case acknowledged
+  /// The pick named what the request is, but the core had nothing to compare it with. It is never worded as checked.
+  case described
   case notCompared
 }
 

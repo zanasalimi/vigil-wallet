@@ -1123,6 +1123,7 @@ private func comparison(_ result: CoreFfi.IntentResult) -> IntentComparison {
   switch result {
   case .matched: return .matched
   case .acknowledged: return .acknowledged
+  case .described: return .described
   case .mismatch: return .mismatch
   case .unsure: return .unsure
   case .notCompared: return .notCompared

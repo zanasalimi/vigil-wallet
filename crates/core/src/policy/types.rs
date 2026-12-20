@@ -423,6 +423,9 @@ pub enum IntentResult {
     /// The user picked the option the core derived from the request itself. It says what the
     /// request does, not what the user meant, so it is never `Matched`.
     Acknowledged,
+    /// The user picked "Something else", which names what the request is but has nothing to
+    /// compare it with. Nothing was checked, so no screen may say it was.
+    Described,
     Mismatch,
     /// The user said they were not sure, so there is nothing to compare.
     Unsure,

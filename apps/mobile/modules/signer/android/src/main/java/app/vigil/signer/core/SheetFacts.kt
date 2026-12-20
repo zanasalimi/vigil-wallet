@@ -199,7 +199,7 @@ object SheetFacts {
       // Above "changed": the app can raise that caution, so it must not be able to relabel
       // what the core could not decide.
       model.intentResult == IntentComparison.Unsure -> IntentStatus.Unsure
-      model.intentResult == IntentComparison.Acknowledged -> IntentStatus.Acknowledged
+      model.intentResult == IntentComparison.Acknowledged || model.intentResult == IntentComparison.Described -> IntentStatus.Acknowledged
       "intent_changed" in model.codes -> IntentStatus.Changed
       model.intentResult == IntentComparison.Matched -> IntentStatus.Matches
       else -> IntentStatus.Unavailable

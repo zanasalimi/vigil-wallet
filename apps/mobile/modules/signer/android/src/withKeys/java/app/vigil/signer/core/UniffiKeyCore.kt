@@ -1125,6 +1125,7 @@ private fun comparison(status: FfiIntentResult): IntentComparison =
   when (status) {
     FfiIntentResult.MATCHED -> IntentComparison.Matched
     FfiIntentResult.ACKNOWLEDGED -> IntentComparison.Acknowledged
+    FfiIntentResult.DESCRIBED -> IntentComparison.Described
     FfiIntentResult.MISMATCH -> IntentComparison.Mismatch
     FfiIntentResult.UNSURE -> IntentComparison.Unsure
     FfiIntentResult.NOT_COMPARED -> IntentComparison.NotCompared

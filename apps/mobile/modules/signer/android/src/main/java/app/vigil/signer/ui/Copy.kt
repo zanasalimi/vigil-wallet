@@ -298,6 +298,7 @@ internal object Copy {
   fun intentWrong(does: String) = "That isn’t what this request does. ${does} Pick again, or reject it."
   fun intentUnsureNote(does: String) = "If you didn’t start this, reject it. ${does}"
   const val STATUS_INTENT_CHECKED = "Checked. Hold to sign."
+  const val STATUS_INTENT_DESCRIBED = "Not compared with what it does. Hold to sign."
   const val STATUS_INTENT_AGAIN = "Answer again to continue"
   const val STATUS_INTENT_UNSURE = "Only sign if you started this"
   const val CHECK_DOES = "What it does"

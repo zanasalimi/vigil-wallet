@@ -290,6 +290,7 @@ impl Encoder {
             IntentResult::Unsure => 2,
             IntentResult::NotCompared => 3,
             IntentResult::Acknowledged => 4,
+            IntentResult::Described => 5,
         });
     }
 

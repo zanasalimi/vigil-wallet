@@ -1361,3 +1361,32 @@ fn the_fallback_list_signs_with_its_one_wallet_and_nothing_else() {
         })
     );
 }
+
+#[test]
+fn a_something_else_pick_is_reported_as_described_and_never_as_compared() {
+    trust_server();
+    let w = wallet();
+    let from = address_of(&w.session).to_checksum(None);
+    let request = SignRequest::PersonalMessage {
+        wallet: MAIN,
+        chain_id: SEPOLIA,
+        message: b"Sign in to Example".to_vec(),
+    };
+    let chips = intent_options(request.clone(), from.clone())
+        .unwrap()
+        .unwrap()
+        .chips;
+    let derived = chips.iter().find(|c| c.kind == ChipKind::Derived).unwrap();
+    let result = w
+        .session
+        .compare_choice(
+            request,
+            vec![],
+            context(),
+            wallets(&w.session),
+            derived.id.clone(),
+        )
+        .unwrap();
+    assert_eq!(result.status, Some(IntentResult::Described));
+    assert!(!result.blocked);
+}

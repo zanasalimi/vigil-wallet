@@ -1011,6 +1011,11 @@
     "kotlin": "STATUS_INTENT_CHECKED",
     "swift": "statusIntentChecked"
   },
+  "sheet.status_intent_described": {
+    "text": "Not compared with what it does. Hold to sign.",
+    "kotlin": "STATUS_INTENT_DESCRIBED",
+    "swift": "statusIntentDescribed"
+  },
   "sheet.status_intent_again": {
     "text": "Answer again to continue",
     "kotlin": "STATUS_INTENT_AGAIN",

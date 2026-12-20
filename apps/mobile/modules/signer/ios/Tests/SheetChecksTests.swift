@@ -114,6 +114,11 @@ final class SheetChecksTests: XCTestCase {
     XCTAssertEqual(rows[1].value, Copy.checkDoesUnsure)
   }
 
+  func testADescribedPickIsANoteAndNeverAPassingRow() {
+    let sheet = model(intent: "Something else: sign a message", intentResult: .described)
+    XCTAssertEqual(SheetFacts.intentCheck(sheet)?.status, .acknowledged)
+  }
+
   func testAnAcknowledgedPickIsANoteAndNeverAPassingRow() {
     let sheet = model(intent: "Let Uniswap use 100 USDC", intentResult: .acknowledged)
     XCTAssertEqual(SheetFacts.intentCheck(sheet)?.status, .acknowledged)
