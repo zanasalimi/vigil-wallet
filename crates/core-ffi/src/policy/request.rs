@@ -309,6 +309,7 @@ pub enum Pretext {
     Claim,
     SignIn,
     Send,
+    Validate,
 }
 
 fn asset_to_core(asset: &Asset) -> Result<core::Asset, SignError> {
@@ -364,6 +365,7 @@ impl TryFrom<&Intent> for core::Intent {
                 Pretext::Claim => core::Pretext::Claim,
                 Pretext::SignIn => core::Pretext::SignIn,
                 Pretext::Send => core::Pretext::Send,
+                Pretext::Validate => core::Pretext::Validate,
             }),
         })
     }
@@ -404,6 +406,7 @@ impl From<core::Intent> for Intent {
                     core::Pretext::Claim => Pretext::Claim,
                     core::Pretext::SignIn => Pretext::SignIn,
                     core::Pretext::Send => Pretext::Send,
+                    core::Pretext::Validate => Pretext::Validate,
                 },
             },
         }

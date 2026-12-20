@@ -328,10 +328,21 @@ fn send(chain_id: u64, amount: String, recipient: Address, basis: Basis) -> Deri
     }
 }
 
-/// The two pretexts a scam leans on: the airdrop that needs "just one signature", and the
-/// sign-in that asks the same.
+/// The pretexts a scam leans on: the airdrop that needs "just one signature", and the sign-in
+/// that asks the same.
 const DECOYS: [(Pretext, &str, &str); 2] = [
     (Pretext::Claim, "decoy_claim", "Claim an airdrop"),
+    (Pretext::SignIn, "decoy_sign_in", "Sign in or verify wallet"),
+];
+
+/// The same for a transaction. A genuine airdrop claim is a transaction, so offering "Claim an
+/// airdrop" as the wrong answer would block the honest one; this pretext is never a transaction.
+const TRANSACTION_DECOYS: [(Pretext, &str, &str); 2] = [
+    (
+        Pretext::Validate,
+        "decoy_validate",
+        "Validate or sync your wallet",
+    ),
     (Pretext::SignIn, "decoy_sign_in", "Sign in or verify wallet"),
 ];
 
@@ -342,9 +353,13 @@ const SIGNATURE_DECOYS: [(Pretext, &str, &str); 2] = [
     (Pretext::Send, "decoy_send", "Send money to someone"),
 ];
 
-fn decoys_for(basis: &Basis) -> &'static [(Pretext, &'static str, &'static str); 2] {
-    match basis {
-        Basis::Other { signs_in: true } => &SIGNATURE_DECOYS,
+fn decoys_for(
+    request: &SignRequest,
+    basis: &Basis,
+) -> &'static [(Pretext, &'static str, &'static str); 2] {
+    match (request, basis) {
+        (SignRequest::Transaction { .. }, _) => &TRANSACTION_DECOYS,
+        (_, Basis::Other { signs_in: true }) => &SIGNATURE_DECOYS,
         _ => &DECOYS,
     }
 }
@@ -371,7 +386,7 @@ pub fn intent_options_with(
         kind: ChipKind::Derived,
     }];
     chips.extend(
-        decoys_for(&derived.basis)
+        decoys_for(request, &derived.basis)
             .iter()
             .map(|(_, id, label)| IntentChip {
                 id: (*id).to_owned(),
@@ -434,7 +449,7 @@ pub fn intent_for_choice(
     match chip_id {
         ID_DERIVED => Ok(Intent::Derived),
         ID_NOT_SURE => Ok(Intent::NotSure),
-        other => decoys_for(&derived.basis)
+        other => decoys_for(request, &derived.basis)
             .iter()
             .find(|(_, id, _)| *id == other)
             .map(|(pretext, ..)| Intent::Decoy(*pretext))

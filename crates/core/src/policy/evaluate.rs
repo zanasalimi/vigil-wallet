@@ -1625,6 +1625,9 @@ fn decoy_difference(pretext: Pretext) -> &'static str {
         }
         Pretext::SignIn => "You said you were signing in, but this grants or moves something",
         Pretext::Send => "You said you were sending money, but this does something else",
+        Pretext::Validate => {
+            "You said you were validating or syncing your wallet, but this does something else"
+        }
     }
 }
 

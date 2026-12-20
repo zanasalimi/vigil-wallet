@@ -210,6 +210,9 @@ pub enum Pretext {
     SignIn,
     /// Moving money to someone, which a signature that moves nothing can never be.
     Send,
+    /// Keeping the wallet in order, which no transaction is: the pretext a scam offers where an
+    /// airdrop claim would be an honest answer.
+    Validate,
 }
 
 /// Longest token metadata list the policy accepts.

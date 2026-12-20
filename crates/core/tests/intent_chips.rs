@@ -33,6 +33,16 @@ fn ids(chips: &[IntentChip]) -> Vec<&str> {
     ids
 }
 
+/// The first wrong answer a request is offered. A transaction gets a pretext that can never be
+/// a transaction, because a genuine airdrop claim is one.
+fn pretext_id(request: &SignRequest) -> &'static str {
+    if matches!(request, SignRequest::Transaction { .. }) {
+        "decoy_validate"
+    } else {
+        "decoy_claim"
+    }
+}
+
 fn derived_label(request: &SignRequest) -> String {
     options(request)
         .into_iter()
@@ -173,19 +183,24 @@ fn labels_come_from_the_calldata_in_whole_listed_units() {
 // ---- Sets --------------------------------------------------------------------------------
 
 #[test]
-fn a_grant_always_gets_the_airdrop_and_sign_in_decoys() {
+fn a_grant_always_gets_a_pretext_and_the_sign_in_decoy() {
     for request in [
         approve_to(BOB, U256::from(5u8)),
         operator_grant(),
         permit("Permit2"),
     ] {
         let chips = options(&request);
-        assert_eq!(
-            ids(&chips),
-            ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
-        );
+        let pretext = pretext_id(&request);
+        let mut expected_ids = [pretext, "decoy_sign_in", "derived", "not_sure"];
+        expected_ids.sort_unstable();
+        assert_eq!(ids(&chips), expected_ids);
+        let expected = if pretext == "decoy_validate" {
+            "Validate or sync your wallet"
+        } else {
+            "Claim an airdrop"
+        };
         let label = |id: &str| chips.iter().find(|c| c.id == id).unwrap().label.clone();
-        assert_eq!(label("decoy_claim"), "Claim an airdrop");
+        assert_eq!(label(pretext), expected);
         assert_eq!(label("decoy_sign_in"), "Sign in or verify wallet");
         assert_eq!(label("not_sure"), "Not sure");
     }
@@ -197,7 +212,7 @@ fn every_kind_gets_exactly_the_two_decoys_and_not_sure_last() {
         let chips = options(&request);
         assert_eq!(
             ids(&chips),
-            ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
+            ["decoy_sign_in", "decoy_validate", "derived", "not_sure"]
         );
         assert_eq!(chips.last().map(|c| c.kind), Some(ChipKind::NotSure));
         assert_eq!(
@@ -276,11 +291,9 @@ fn requests_with_no_derivable_option_get_a_something_else_option() {
         } else {
             "decoy_sign_in"
         };
-        assert_eq!(
-            ids(&chips),
-            ["decoy_claim", second, "derived", "not_sure"],
-            "{label}"
-        );
+        let mut expected_ids = [pretext_id(&request), second, "derived", "not_sure"];
+        expected_ids.sort_unstable();
+        assert_eq!(ids(&chips), expected_ids, "{label}");
         assert_eq!(chips.last().map(|c| c.kind), Some(ChipKind::NotSure));
         assert_eq!(derived_label(&request), label);
     }
@@ -304,7 +317,7 @@ fn a_sign_in_message_never_offers_the_sign_in_decoy() {
 }
 
 #[test]
-fn requests_that_grant_or_move_value_keep_both_original_decoys() {
+fn requests_that_grant_or_move_value_get_a_pretext_and_the_sign_in_decoy() {
     for request in [
         native_send(5),
         approve_to(BOB, U256::from(5u8)),
@@ -313,13 +326,13 @@ fn requests_that_grant_or_move_value_keep_both_original_decoys() {
         unknown_call(),
     ] {
         let chips = options(&request);
-        assert!(chips.iter().any(|c| c.id == "decoy_claim"));
+        assert!(chips.iter().any(|c| c.id == pretext_id(&request)));
         assert!(chips.iter().any(|c| c.id == "decoy_sign_in"));
     }
 }
 
 #[test]
-fn the_something_else_option_is_acknowledged_and_never_matched() {
+fn the_something_else_option_is_described_and_never_matched() {
     for request in [message(), typed("seaport_listing.json"), unknown_call()] {
         let p = status(&request, &[], "derived");
         assert_eq!(p.summary.intent_status, Some(IntentResult::Acknowledged));
@@ -384,7 +397,7 @@ fn the_order_comes_from_the_injected_random_source() {
     });
     assert_eq!(
         zeros,
-        ["decoy_claim", "decoy_sign_in", "derived", "not_sure"]
+        ["decoy_validate", "decoy_sign_in", "derived", "not_sure"]
     );
     // Each draw picks its own position: nothing moves.
     let mut bound = 3_u64;
@@ -395,7 +408,7 @@ fn the_order_comes_from_the_injected_random_source() {
     });
     assert_eq!(
         stay,
-        ["derived", "decoy_claim", "decoy_sign_in", "not_sure"]
+        ["derived", "decoy_validate", "decoy_sign_in", "not_sure"]
     );
 }
 
@@ -488,7 +501,7 @@ fn without_a_simulation_the_derived_option_was_not_compared() {
 #[test]
 fn every_decoy_is_a_mismatch_and_blocks() {
     let (request, v) = matching_native(1000);
-    for id in ["decoy_claim", "decoy_sign_in"] {
+    for id in ["decoy_validate", "decoy_sign_in"] {
         let p = status(&request, std::slice::from_ref(&v), id);
         assert_eq!(
             p.summary.intent_status,
@@ -514,7 +527,7 @@ fn the_pick_is_part_of_what_the_user_confirms() {
     let (request, v) = matching_native(1000);
     let a = status(&request, std::slice::from_ref(&v), "derived");
     let b = status(&request, std::slice::from_ref(&v), "not_sure");
-    let c = status(&request, std::slice::from_ref(&v), "decoy_claim");
+    let c = status(&request, std::slice::from_ref(&v), "decoy_validate");
     assert_ne!(a.confirm_digest, b.confirm_digest);
     assert_ne!(a.confirm_digest, c.confirm_digest);
     assert_ne!(b.confirm_digest, c.confirm_digest);
@@ -561,7 +574,7 @@ fn the_derived_option_does_not_suppress_checks_that_exist_without_an_intent() {
             reasons(&without).contains(&expected),
             "{expected:?} without a pick"
         );
-        for id in ["derived", "not_sure", "decoy_claim"] {
+        for id in ["derived", "not_sure", pretext_id(&request)] {
             let p = status(&request, &verdicts, id);
             assert!(
                 reasons(&p).contains(&expected),
@@ -757,4 +770,46 @@ fn a_plain_send_to_a_registry_address_carries_no_contract_name() {
     };
     let p = status(&send, &[], "derived");
     assert_eq!(p.summary.transaction.unwrap().to_name, None);
+}
+
+#[test]
+fn a_transaction_is_never_offered_the_airdrop_pretext() {
+    for request in [
+        native_send(5),
+        token_send(USDC, 5),
+        swap(ALICE, 1),
+        approve_to(BOB, U256::from(5u8)),
+        operator_grant(),
+        unknown_call(),
+        deployment(),
+    ] {
+        assert!(
+            options(&request)
+                .iter()
+                .all(|chip| chip.id != "decoy_claim" && chip.label != "Claim an airdrop")
+        );
+        assert!(intent_for_choice(&request, ALICE, NOW, "decoy_claim").is_err());
+    }
+}
+
+#[test]
+fn a_signature_that_is_not_a_message_keeps_the_airdrop_pretext() {
+    for request in [permit("Permit2"), typed("seaport_listing.json")] {
+        assert!(options(&request).iter().any(|c| c.id == "decoy_claim"));
+    }
+}
+
+#[test]
+fn the_validate_pretext_blocks_whatever_the_transaction_is() {
+    for request in [unknown_call(), approve_to(BOB, U256::from(5u8))] {
+        let p = status(&request, &[], "decoy_validate");
+        assert_eq!(p.summary.intent_status, Some(IntentResult::Mismatch));
+        assert!(matches!(p.outcome, PolicyOutcome::Blocked { .. }));
+    }
+}
+
+#[test]
+fn the_true_answer_for_an_unknown_call_is_not_blocked() {
+    let p = status(&unknown_call(), &[], "derived");
+    assert!(!matches!(p.outcome, PolicyOutcome::Blocked { .. }));
 }
