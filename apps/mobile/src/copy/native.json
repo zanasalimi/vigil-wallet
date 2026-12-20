@@ -741,6 +741,11 @@
     "kotlin": "verifiedName",
     "swift": "verifiedName"
   },
+  "sheet.not_verified": {
+    "text": "Not verified",
+    "kotlin": "NOT_VERIFIED",
+    "swift": "notVerified"
+  },
   "sheet.amount": {
     "text": "Amount",
     "kotlin": "AMOUNT",
