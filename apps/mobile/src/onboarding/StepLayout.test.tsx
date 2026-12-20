@@ -30,6 +30,25 @@ describe('StepLayout', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
+  it('spaces each action in a fragment apart, not the fragment as one block', async () => {
+    setFontScale(1);
+    await render(
+      <StepLayout
+        testID="step"
+        title="T"
+        actions={
+          <>
+            <Text testID="first">Create</Text>
+            <Text testID="second">Import</Text>
+          </>
+        }
+      />,
+    );
+    const first = screen.getByTestId('first').parent;
+    const second = screen.getByTestId('second').parent;
+    expect(first).not.toBe(second);
+  });
+
   it('pins actions below the content at normal text size', async () => {
     setFontScale(1);
     await render(

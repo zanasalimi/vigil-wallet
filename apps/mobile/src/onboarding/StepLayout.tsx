@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from 'react';
+import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useLargeText } from '../components/a11y';
@@ -72,7 +72,12 @@ export function StepLayout({
     onClose !== undefined;
   let index = 0;
   const next = () => index++;
-  const actionPieces = Children.toArray(actions);
+  // A fragment would otherwise arrive as one piece, so its buttons would sit flush with no gap.
+  const actionPieces = Children.toArray(actions).flatMap((piece) =>
+    isValidElement<{ children?: ReactNode }>(piece) && piece.type === Fragment
+      ? Children.toArray(piece.props.children)
+      : [piece],
+  );
 
   const pieces = (
     <>
