@@ -58,10 +58,7 @@ export const supportedChains: readonly SupportedChain[] = [
     blockTimeSecs: 2,
     // Both serve log ranges of 10,000 blocks, which the vault history reads need; the
     // network's own endpoint stops at 200.
-    rpcUrls: [
-      'https://base-sepolia-rpc.publicnode.com',
-      'https://base-sepolia.gateway.tenderly.co',
-    ],
+    rpcUrls: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
   },
   {
     id: 421614,
@@ -74,7 +71,6 @@ export const supportedChains: readonly SupportedChain[] = [
     rpcUrls: [
       'https://sepolia-rollup.arbitrum.io/rpc',
       'https://arbitrum-sepolia-rpc.publicnode.com',
-      'https://arbitrum-sepolia.gateway.tenderly.co',
     ],
   },
   {
@@ -97,10 +93,7 @@ export const supportedChains: readonly SupportedChain[] = [
     blockTimeSecs: 2,
     // Both serve the 10,000-block log ranges the vault history reads; other free Amoy
     // gateways stop at 100.
-    rpcUrls: [
-      'https://polygon-amoy-bor-rpc.publicnode.com',
-      'https://polygon-amoy.gateway.tenderly.co',
-    ],
+    rpcUrls: ['https://polygon-amoy-bor-rpc.publicnode.com', 'https://polygon-amoy.drpc.org'],
   },
   {
     id: 1,
@@ -150,7 +143,7 @@ export const supportedChains: readonly SupportedChain[] = [
     feeModel: 'standard',
     blocksPerDay: 43200,
     blockTimeSecs: 2,
-    rpcUrls: ['https://polygon-rpc.com', 'https://polygon-bor-rpc.publicnode.com'],
+    rpcUrls: ['https://polygon.drpc.org', 'https://1rpc.io/matic'],
   },
 ];
 
