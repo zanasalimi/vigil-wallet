@@ -98,6 +98,16 @@ object SheetFacts {
     model.operatorGrant?.let { add(CardAddress(AddressRole.Operator, it.operator)) }
   }
 
+  /**
+   * The line under "Contract" for a plain call: the core's registry name with "verified", or "Not verified".
+   * Null when the request does not call a contract. The name is never worded here.
+   */
+  fun contractNote(model: SheetModel): String? {
+    val tx = model.transaction ?: return null
+    if (tx.transfer != null || tx.to == null || tx.dataHex.isEmpty()) return null
+    return tx.toName?.let(Copy::verifiedName) ?: Copy.NOT_VERIFIED
+  }
+
   /** The recipient in the short form for a row title; the whole address is drawn beside it. */
   fun recipientShort(model: SheetModel): String? = recipient(model)?.let(IntentText::short)
 

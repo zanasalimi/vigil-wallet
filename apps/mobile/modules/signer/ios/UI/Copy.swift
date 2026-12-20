@@ -283,6 +283,7 @@ enum Copy {
   static func verifiedName(_ who: String) -> String {
     "\(who) · verified"
   }
+  static let notVerified = "Not verified"
   static let amount = "Amount"
   static let nonce = "Nonce"
   static let networkFee = "Network fee"

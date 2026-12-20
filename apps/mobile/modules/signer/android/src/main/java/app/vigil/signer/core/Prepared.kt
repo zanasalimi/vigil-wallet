@@ -55,6 +55,8 @@ data class TransactionView(
   val feeCap: SheetAmount,
   val l1FeeEstimate: SheetAmount?,
   val dataHex: String,
+  /** The core's verified registry name for [to]; null for an unnamed contract. */
+  val toName: String? = null,
 )
 
 /** One decoded leaf of typed data or one argument of a call, already sanitised by the core. */

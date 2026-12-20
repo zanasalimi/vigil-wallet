@@ -1059,6 +1059,7 @@ private fun toPrepared(prepared: FfiPrepared, context: ContextData): Prepared {
     transaction = summary.transaction?.let { tx ->
       TransactionView(
         to = tx.to,
+        toName = tx.toName,
         value = amount(tx.value),
         transfer = tx.transfer?.let { SheetTransfer(it.recipient, amount(it.amount)) },
         nonce = tx.nonce,

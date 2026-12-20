@@ -1281,7 +1281,7 @@ private func mapPrepared(_ prepared: CoreFfi.Prepared, context: ContextData) -> 
       transfer: tx.transfer.map { SheetTransfer(recipient: $0.recipient, amount: mapAmount($0.amount)) },
       nonce: tx.nonce, gasLimit: tx.gasLimit, feeCap: mapAmount(tx.feeCap),
       l1FeeEstimate: tx.l1FeeEstimate.map(mapAmount),
-      dataHex: tx.data.map { String(format: "%02x", $0) }.joined())
+      dataHex: tx.data.map { String(format: "%02x", $0) }.joined(), toName: tx.toName)
   }
 
   var model = SheetModel(

@@ -719,3 +719,42 @@ fn the_card_is_part_of_what_the_user_confirms() {
     let b = run(&operator_grant_to(ALICE, COLLECTION, 0, 1), &[], &context()).unwrap();
     assert_ne!(a.confirm_digest, b.confirm_digest);
 }
+
+fn call_to(contract: Address, value: u64) -> SignRequest {
+    let data = common::call(
+        common::selector("frobnicate(uint256)"),
+        &[common::word_u(7u64)],
+    );
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(
+            CHAIN,
+            Some(contract),
+            value,
+            &data,
+            90_000,
+            3_000_000_000u64,
+        ),
+    }
+}
+
+#[test]
+fn a_called_contract_is_named_only_from_the_registry() {
+    let named = status(&call_to(PERMIT2, 0), &[], "derived");
+    let tx = named.summary.transaction.unwrap();
+    assert_eq!(tx.to_name.as_deref(), Some("Permit2"));
+    let unknown = status(&unknown_call(), &[], "derived");
+    assert_eq!(unknown.summary.transaction.unwrap().to_name, None);
+}
+
+#[test]
+fn a_plain_send_to_a_registry_address_carries_no_contract_name() {
+    let send = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(PERMIT2), 1u64, &[], 21_000, 3_000_000_000u64),
+    };
+    let p = status(&send, &[], "derived");
+    assert_eq!(p.summary.transaction.unwrap().to_name, None);
+}

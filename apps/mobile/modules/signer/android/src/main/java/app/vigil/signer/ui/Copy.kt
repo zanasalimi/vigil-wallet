@@ -244,6 +244,7 @@ internal object Copy {
   const val TO = "To"
   const val CONTRACT = "Contract"
   fun verifiedName(who: String) = "${who} · verified"
+  const val NOT_VERIFIED = "Not verified"
   const val AMOUNT = "Amount"
   const val NONCE = "Nonce"
   const val NETWORK_FEE = "Network fee"

@@ -937,6 +937,11 @@ impl<'a> Builder<'a> {
         let fee_cap = f.max_fee_per_gas.saturating_mul(U256::from(f.gas_limit));
         TransactionSummary {
             to: f.to,
+            to_name: f
+                .to
+                .filter(|_| !f.data.is_empty())
+                .and_then(|to| decode::contract_name(f.chain_id, to))
+                .map(str::to_owned),
             value: self.amount(Asset::Native, false, f.value),
             transfer: match send {
                 Send::Token {

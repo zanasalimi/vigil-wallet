@@ -658,7 +658,7 @@ struct ConfirmationSheetView: View {
           value: SheetFacts.shown(SheetFacts.headline(model.sheet) ?? transaction.value), lead: .send)
       }
       ListRow(
-        title: callsContract ? Copy.contract : Copy.to, value: SheetFacts.recipientShort(model.sheet) ?? Copy.contractCreation,
+        title: callsContract ? Copy.contract : Copy.to, sub: SheetFacts.contractNote(model.sheet), value: SheetFacts.recipientShort(model.sheet) ?? Copy.contractCreation,
         valueSub: model.sheet.chainName, lead: .link
       )
       .accessibilityIdentifier("sign-recipient")

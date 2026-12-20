@@ -494,6 +494,7 @@ internal class ConfirmationSheet(
     val callsContract = transaction.transfer == null && recipient != null && transaction.dataHex.isNotEmpty()
     rows += context.listRow(
       if (callsContract) Copy.CONTRACT else Copy.TO,
+      sub = SheetFacts.contractNote(model),
       value = recipient ?: Copy.CONTRACT_CREATION,
       valueSub = model.chainName,
       lead = context.rowMark(Glyph.Link),

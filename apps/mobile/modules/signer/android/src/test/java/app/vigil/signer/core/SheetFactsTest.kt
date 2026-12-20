@@ -24,6 +24,21 @@ class SheetFactsTest {
     dataHex = "a9059cbb",
   )
 
+  @Test
+  fun `a plain contract call shows the core's registry name as verified, or not verified`() {
+    val named = model(transaction(recipient, null).copy(toName = "Uniswap"))
+    assertEquals("Uniswap · verified", SheetFacts.contractNote(named))
+    assertEquals("Not verified", SheetFacts.contractNote(model(transaction(recipient, null))))
+  }
+
+  @Test
+  fun `a transfer, a plain send and a creation have no contract note`() {
+    val transfer = SheetTransfer(recipient, SheetAmount("1 USDC", readable = true))
+    assertNull(SheetFacts.contractNote(model(transaction(token, transfer).copy(toName = "Uniswap"))))
+    assertNull(SheetFacts.contractNote(model(transaction(recipient, null).copy(dataHex = ""))))
+    assertNull(SheetFacts.contractNote(model(transaction(null, null))))
+  }
+
   private fun model(
     transaction: TransactionView?,
     lines: List<SheetLine> = emptyList(),

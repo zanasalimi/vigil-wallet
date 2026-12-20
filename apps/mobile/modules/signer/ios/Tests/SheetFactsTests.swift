@@ -15,6 +15,21 @@ final class SheetFactsTests: XCTestCase {
       l1FeeEstimate: amount("0.00001 ETH"), dataHex: "a9059cbb")
   }
 
+  func testAPlainContractCallShowsTheCoresRegistryNameAsVerifiedOrNotVerified() {
+    var named = transaction(to: spender)
+    named.toName = "Uniswap"
+    XCTAssertEqual(SheetFacts.contractNote(model(named)), "Uniswap · verified")
+    XCTAssertEqual(SheetFacts.contractNote(model(transaction(to: spender))), "Not verified")
+  }
+
+  func testACreationOrAPlainSendHasNoContractNote() {
+    XCTAssertNil(SheetFacts.contractNote(model(transaction(to: nil))))
+    let send = TransactionView(
+      to: spender, value: amount("1 ETH"), transfer: nil, nonce: 7, gasLimit: 21_000, feeCap: amount("0.0002 ETH"),
+      l1FeeEstimate: nil, dataHex: "", toName: "Uniswap")
+    XCTAssertNil(SheetFacts.contractNote(model(send)))
+  }
+
   private func grant(
     _ text: String = "1,000 USDC", readable: Bool = true, unlimited: Bool = false, expires: UInt64? = 1_796_738_580,
     singleUse: Bool = false

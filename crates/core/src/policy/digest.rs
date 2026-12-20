@@ -187,6 +187,7 @@ impl Encoder {
 
     fn transaction(&mut self, tx: &TransactionSummary) {
         self.option(tx.to.as_ref(), |e, to| e.address(*to));
+        self.option(tx.to_name.as_ref(), |e, name| e.text(name));
         self.amount(&tx.value);
         self.option(tx.transfer.as_ref(), |e, t| {
             e.address(t.recipient);

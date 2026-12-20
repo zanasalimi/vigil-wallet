@@ -246,6 +246,9 @@ pub struct TokenTransfer {
 pub struct TransactionSummary {
     /// `None` for contract creation.
     pub to: Option<Address>,
+    /// The verified registry's name for `to`, set only for a call with data. Never a name a
+    /// dapp supplied.
+    pub to_name: Option<String>,
     pub value: Amount,
     /// Exact ERC-20 `transfer(address,uint256)` calldata.
     pub transfer: Option<TokenTransfer>,

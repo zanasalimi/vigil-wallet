@@ -109,6 +109,13 @@ enum SheetFacts {
     return out
   }
 
+  /// The line under "Contract" for a plain call: the core's registry name with "verified", or "Not verified".
+  /// Nil when the request does not call a contract. The name is never worded here.
+  static func contractNote(_ model: SheetModel) -> String? {
+    guard let tx = model.transaction, tx.transfer == nil, tx.to != nil, !tx.dataHex.isEmpty else { return nil }
+    return tx.toName.map(Copy.verifiedName) ?? Copy.notVerified
+  }
+
   /// The recipient in the short form for a row title; the whole address is drawn beside it.
   static func recipientShort(_ model: SheetModel) -> String? {
     recipient(model).map(IntentText.short)

@@ -63,6 +63,8 @@ struct TransactionView: Equatable {
   let feeCap: SheetAmount
   let l1FeeEstimate: SheetAmount?
   let dataHex: String
+  /// The core's verified registry name for `to`; nil for an unnamed contract.
+  var toName: String? = nil
 }
 
 enum VaultKind { case create, replaceGuardian, transfer, queue, other }
