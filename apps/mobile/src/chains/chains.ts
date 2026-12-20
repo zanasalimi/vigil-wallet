@@ -69,6 +69,7 @@ export const supportedChains: readonly SupportedChain[] = [
     rpcUrls: [
       'https://sepolia-rollup.arbitrum.io/rpc',
       'https://arbitrum-sepolia-rpc.publicnode.com',
+      'https://arbitrum-sepolia.gateway.tenderly.co',
     ],
   },
   {
@@ -87,9 +88,11 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: polygonAmoy,
     feeModel: 'standard',
     blocksPerDay: 43200,
+    // Both serve the 10,000-block log ranges the vault history reads; other free Amoy
+    // gateways stop at 100.
     rpcUrls: [
-      'https://polygon-amoy.gateway.tatum.io',
       'https://polygon-amoy-bor-rpc.publicnode.com',
+      'https://polygon-amoy.gateway.tenderly.co',
     ],
   },
   {
