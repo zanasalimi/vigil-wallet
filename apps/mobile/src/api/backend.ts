@@ -53,6 +53,8 @@ export interface BackendServices {
   health: () => Promise<HealthResult>;
   /** One round of the 60 second foreground poll. */
   probe: () => Promise<void>;
+  /** Whether a verified signed response arrived in the last thirty seconds. */
+  answeredRecently: () => boolean;
 }
 
 export interface BackendDeps {
@@ -118,6 +120,7 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
       bundled: deps.bundledPhishing,
     }),
     health,
+    answeredRecently: () => monitor.answeredRecently(),
     probe: () =>
       probeBackend({
         health,

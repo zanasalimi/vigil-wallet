@@ -27,6 +27,10 @@ export function useBackendStatus(): BackendReading {
   }, [backend]);
 
   if (offline) return 'offline';
-  if (result !== null) return result.kind === 'ok' ? 'reachable' : 'unreachable';
-  return phase === 'stuck' || phase === 'timeout' ? 'unreachable' : 'checking';
+  // A slow check is not a down server when a signed answer just came back; a server that says
+  // it is failing is believed either way.
+  const answered = result?.kind !== 'fail' && backend.answeredRecently();
+  if (result !== null) return result.kind === 'ok' || answered ? 'reachable' : 'unreachable';
+  if (phase === 'stuck' || phase === 'timeout') return answered ? 'reachable' : 'unreachable';
+  return 'checking';
 }

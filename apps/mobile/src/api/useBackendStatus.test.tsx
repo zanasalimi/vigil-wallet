@@ -55,6 +55,30 @@ describe('useBackendStatus', () => {
     },
   );
 
+  it('reads reachable when the check is slow but a signed answer just arrived', async () => {
+    const setupResult = setup();
+    jest.spyOn(setupResult.services.backend, 'answeredRecently').mockReturnValue(true);
+    const { result } = await renderHook(() => useBackendStatus(), {
+      wrapper: setupResult.wrapper,
+    });
+    await act(() => {
+      setupResult.answer({ kind: 'error' });
+    });
+    expect(result.current).toBe('reachable');
+  });
+
+  it('still reads unreachable when the server says it is failing', async () => {
+    const setupResult = setup();
+    jest.spyOn(setupResult.services.backend, 'answeredRecently').mockReturnValue(true);
+    const { result } = await renderHook(() => useBackendStatus(), {
+      wrapper: setupResult.wrapper,
+    });
+    await act(() => {
+      setupResult.answer({ kind: 'fail' });
+    });
+    expect(result.current).toBe('unreachable');
+  });
+
   it('gives up waiting at ten seconds', async () => {
     jest.useFakeTimers();
     const { wrapper } = setup();

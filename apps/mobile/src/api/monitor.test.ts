@@ -91,6 +91,15 @@ describe('backend monitor', () => {
     expect(status.get().available).toBe(true);
   });
 
+  it('remembers a verified answer for thirty seconds', async () => {
+    const { clock, monitored, monitor } = setup([verified]);
+    expect(monitor.answeredRecently()).toBe(false);
+    await monitored(get);
+    expect(monitor.answeredRecently()).toBe(true);
+    clock.now += 30_001;
+    expect(monitor.answeredRecently()).toBe(false);
+  });
+
   it('passes every result through unchanged', async () => {
     const { monitored } = setup([failed('unverified')]);
     expect(await monitored(get)).toEqual({ ok: false, reason: 'unverified' });

@@ -7,6 +7,7 @@ export interface BackendStatus {
 }
 
 const simulationTimeoutWindowMs = 5 * 60_000;
+const recentAnswerMs = 30_000;
 
 /**
  * Reads the server answers for one network at a time. A 503 from them means that network's
@@ -23,6 +24,11 @@ export interface BackendMonitor {
    * verified signed response restores trust, because /health is not signed.
    */
   healthChecked(result: 'ok' | 'fail'): void;
+  /**
+   * True for thirty seconds after a verified signed response. That is stronger evidence the
+   * server answers than /health, which can wait behind a long queue of requests.
+   */
+  answeredRecently(): boolean;
 }
 
 /**
@@ -36,6 +42,7 @@ export function createBackendMonitor(deps: {
   nowMs: () => number;
 }): BackendMonitor {
   let simulationTimeouts: number[] = [];
+  let lastVerifiedMs: number | null = null;
 
   const set = (available: boolean) => {
     deps.status.set((current) => (current.available === available ? current : { available }));
@@ -46,6 +53,7 @@ export function createBackendMonitor(deps: {
       const result = await send(request);
       if (result.ok) {
         simulationTimeouts = [];
+        lastVerifiedMs = deps.nowMs();
         set(true);
       } else if (
         result.reason === 'unverified' ||
@@ -64,5 +72,7 @@ export function createBackendMonitor(deps: {
     healthChecked(result) {
       if (result === 'fail') set(false);
     },
+    answeredRecently: () =>
+      lastVerifiedMs !== null && deps.nowMs() - lastVerifiedMs <= recentAnswerMs,
   };
 }
