@@ -192,6 +192,8 @@ describe('AlertDetailScreen, hack alert', () => {
     await show(services, alert.key, mine);
     expect(screen.getByText(alertsCopy.detail.yourWallet)).toBeOnTheScreen();
     expect(screen.getByTestId('alert-wallet-chip')).toHaveAccessibleName('Savings');
+    // A chip aligns itself to the start, so the row centres it or it sits above the label.
+    expect(screen.getByTestId('alert-wallet-chip-slot')).toHaveStyle({ alignSelf: 'center' });
     expect(screen.getByTestId('alert-revoke')).toBeOnTheScreen();
   });
 

@@ -109,7 +109,11 @@ export function Screen({
                 )}
               </View>
               {large && barCentre !== undefined ? (
-                <View style={[styles.title, styles.centre]}>{barCentre}</View>
+                <View style={[styles.title, styles.centre]}>
+                  <View testID="bar-centre" style={styles.centreSlot}>
+                    {barCentre}
+                  </View>
+                </View>
               ) : large ? (
                 <Animated.View
                   testID="bar-title"
@@ -196,6 +200,8 @@ const styles = StyleSheet.create({
   title: { flex: 1 },
   centred: { textAlign: 'center' },
   centre: { alignItems: 'center' },
+  // A pill aligns itself to the start, which would override the centring of its parent.
+  centreSlot: { alignSelf: 'center', maxWidth: '100%' },
   fill: { flex: 1 },
   padded: { flex: 1, paddingHorizontal: theme.space['screen-gutter'] },
   column: { alignSelf: 'center', flex: 1, width: '100%' },

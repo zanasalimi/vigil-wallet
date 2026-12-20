@@ -1,6 +1,4 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import type { Wallet } from '../../modules/signer';
-import { walletIdOf } from '../../test/fakes/wallets';
 
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
@@ -82,14 +80,10 @@ function build(withPending: boolean) {
   return { wallet: wallet as WalletServices & { clock: { now: number } }, signer };
 }
 
-async function show(wallet: WalletServices, walletShown: Wallet | null = null) {
+async function show(wallet: WalletServices) {
   await render(
     <WalletProvider services={wallet}>
-      <HistoryScreen
-        account={{ ...testAccount, name: 'Account 1' }}
-        walletShown={walletShown}
-        onBack={() => undefined}
-      />
+      <HistoryScreen account={{ ...testAccount, name: 'Account 1' }} onBack={() => undefined} />
     </WalletProvider>,
   );
   await act(async () => {
@@ -184,22 +178,10 @@ describe('HistoryScreen', () => {
     expect(screen.getByTestId('pull-refresh')).toBeOnTheScreen();
   });
 
-  it('names the wallet the list is about', async () => {
-    await show(build(false).wallet, {
-      id: walletIdOf(1),
-      kind: 'imported',
-      name: 'Old key',
-      address: testAccount.address,
-      canSign: true,
-      ownsVault: false,
-      accountIndex: null,
-    });
-    expect(screen.getByTestId('activity-wallet-chip')).toHaveAccessibleName('Old key, imported');
-  });
-
-  it('shows no chip before a wallet is known', async () => {
+  it('shows no wallet chip: switching wallets belongs to Home', async () => {
     await show(build(false).wallet);
     expect(screen.queryByTestId('activity-wallet-chip')).toBeNull();
+    expect(screen.queryByTestId('wallet-chip')).toBeNull();
   });
 
   describe('empty', () => {

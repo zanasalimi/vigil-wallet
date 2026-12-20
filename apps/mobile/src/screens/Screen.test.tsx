@@ -40,6 +40,15 @@ describe('Screen bar centre', () => {
     expect(screen.queryByTestId('bar-title', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByRole('header', { name: 'Approvals' })).toBeOnTheScreen();
   });
+
+  it('centres the pill even though a pill aligns itself to the start', async () => {
+    await render(
+      <Screen title="Approvals" heading="large" barCentre={<Text>pill</Text>}>
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.getByTestId('bar-centre')).toHaveStyle({ alignSelf: 'center' });
+  });
 });
 
 describe('Screen', () => {

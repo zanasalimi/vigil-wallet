@@ -433,7 +433,9 @@ export function AlertDetailScreen({
                 <AppText variant="callout" weight="600" style={styles.grow}>
                   {alertsCopy.detail.yourWallet}
                 </AppText>
-                <WalletChip {...chip} testID="alert-wallet-chip" />
+                <View style={styles.chipSlot} testID="alert-wallet-chip-slot">
+                  <WalletChip {...chip} testID="alert-wallet-chip" />
+                </View>
               </View>
             )}
           </View>
@@ -710,6 +712,7 @@ const styles = StyleSheet.create({
   error: { color: theme.color.status.danger },
   actions: { gap: theme.space['2'] },
   scroll: { flex: 1 },
+  chipSlot: { alignSelf: 'center', flexShrink: 1 },
   walletRow: {
     alignItems: 'center',
     flexDirection: 'row',

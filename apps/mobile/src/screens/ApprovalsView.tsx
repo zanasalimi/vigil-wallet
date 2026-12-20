@@ -22,7 +22,6 @@ import { AddressText } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Badge } from '../components/Badge';
 import { Banner } from '../components/Banner';
-import { WalletChip, type WalletChipProps } from '../components/WalletChip';
 import { walletCopy } from '../copy/wallets';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -55,8 +54,6 @@ export interface ApprovalsViewProps {
   state: ApprovalsState;
   nowMs: number;
   watchOnly: boolean;
-  /** The wallet this list is about, shown at the top. */
-  walletChip?: WalletChipProps | null;
   /** Opens the native signing sheet for this row's revoke. */
   onRevoke: (row: ApprovalRow) => void;
   onRetry: (chainId: number) => void;
@@ -214,7 +211,6 @@ export function ApprovalsView({
   state,
   nowMs,
   watchOnly,
-  walletChip = null,
   onRevoke,
   onRetry,
   onDismissNotice,
@@ -321,7 +317,6 @@ export function ApprovalsView({
 
   const header = (
     <View style={styles.header}>
-      {walletChip === null ? null : <WalletChip {...walletChip} testID="approvals-wallet-chip" />}
       {watchOnly ? (
         <Banner
           variant="info"

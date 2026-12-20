@@ -6,10 +6,9 @@ export default function HistoryRoute() {
   const nav = useNav();
   return (
     <AccountGate>
-      {(account, wallet) => (
+      {(account) => (
         <HistoryScreen
           account={account}
-          walletShown={wallet}
           onBack={() => {
             nav.back();
           }}

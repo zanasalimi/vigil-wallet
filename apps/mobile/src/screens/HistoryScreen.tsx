@@ -20,9 +20,6 @@ import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
-import type { Wallet } from '../../modules/signer';
-import { chipOf } from '../wallet/chipOf';
-import { WalletChip } from '../components/WalletChip';
 import type { WalletAccount } from '../wallet/services';
 import {
   ActivityEmpty,
@@ -39,12 +36,10 @@ import { ScreenList } from './ScreenList';
 
 export interface HistoryScreenProps {
   account: WalletAccount;
-  /** The wallet the account came from, named at the top of the list. */
-  walletShown?: Wallet | null;
   onBack: () => void;
 }
 
-export function HistoryScreen({ account, walletShown = null, onBack }: HistoryScreenProps) {
+export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   return (
@@ -66,7 +61,6 @@ export function HistoryScreen({ account, walletShown = null, onBack }: HistorySc
     >
       <ActivityFeed
         account={account}
-        walletShown={walletShown}
         query={searching ? query : ''}
         searching={searching}
         onQuery={setQuery}
@@ -77,13 +71,12 @@ export function HistoryScreen({ account, walletShown = null, onBack }: HistorySc
 
 interface ActivityFeedProps {
   account: WalletAccount;
-  walletShown: Wallet | null;
   searching: boolean;
   query: string;
   onQuery: (text: string) => void;
 }
 
-function ActivityFeed({ account, walletShown, searching, query, onQuery }: ActivityFeedProps) {
+function ActivityFeed({ account, searching, query, onQuery }: ActivityFeedProps) {
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
@@ -158,10 +151,8 @@ function ActivityFeed({ account, walletShown, searching, query, onQuery }: Activ
         ? 'error'
         : 'list';
 
-  const chip = chipOf(walletShown);
   const header = (
     <View style={styles.header}>
-      {chip === null ? null : <WalletChip {...chip} testID="activity-wallet-chip" />}
       {searching ? (
         <TextField
           label={activityCopy.search.label}

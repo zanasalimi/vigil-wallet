@@ -114,7 +114,6 @@ afterEach(() => {
 });
 
 const hiddenToo = { includeHiddenElements: true } as const;
-const watchedAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 
 describe('ApprovalsView list', () => {
   it('lists each approval with its amount, age and badge word', async () => {
@@ -450,20 +449,10 @@ describe('ApprovalsView revoke', () => {
     expect(screen.queryByTestId('approval-revoke')).toBeNull();
   });
 
-  it('says a watched wallet is read only, names it, and keeps the list', async () => {
-    await render(
-      <ApprovalsView
-        {...props([chain({ rows: [row()] })], {
-          watchOnly: true,
-          walletChip: { name: 'vitalik.eth', address: watchedAddress, kind: 'watch' },
-        })}
-      />,
-    );
+  it('says a watched wallet is read only and keeps the list', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] })], { watchOnly: true })} />);
     expect(screen.getByTestId('approvals-watch-banner')).toBeOnTheScreen();
     expect(screen.getByText(walletCopy.approvalsWatch.message)).toBeOnTheScreen();
-    expect(screen.getByTestId('approvals-wallet-chip')).toHaveAccessibleName(
-      'vitalik.eth, watch only',
-    );
     expect(screen.getByTestId('approval-' + row().key)).toBeOnTheScreen();
   });
 

@@ -309,12 +309,7 @@ export const appsCopy = {
       `They won't see ${wallet === null ? 'your' : `${wallet}'s`} address or send requests until you connect again.`,
   },
   wallet: {
-    chipLabel: (wallet: string) => `Apps for ${wallet}. Change wallet`,
-    sheetTitle: 'Show apps for',
     unknown: 'Wallet unknown',
-    count: (apps: number) =>
-      apps === 0 ? 'No apps' : apps === 1 ? '1 app' : `${String(apps)} apps`,
-    note: "Each app connects to one wallet and only sees that wallet's address.",
   },
 } as const;
 

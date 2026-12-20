@@ -434,45 +434,39 @@ const owned: SessionSummary[] = [
   forWallet(imported.id, 'i1', 'opensea.io'),
 ];
 
-describe('ConnectedApps wallet filter', () => {
-  it('shows the first wallet under the title and lists only its apps', async () => {
-    const { view } = setup({ sessions: owned, wallets });
+describe('ConnectedApps active wallet', () => {
+  it('lists only the apps of the active wallet and has no wallet switcher', async () => {
+    const { view } = setup({ sessions: owned, wallets, activeWalletId: imported.id });
     await render(view);
-    expect(screen.getByRole('button', { name: 'Apps for Main. Change wallet' })).toBeOnTheScreen();
+    expect(screen.getByText('opensea.io')).toBeOnTheScreen();
+    expect(screen.queryByText('app.uniswap.org')).toBeNull();
+    expect(screen.queryByTestId('apps-wallet-chip')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Change wallet/ })).toBeNull();
+  });
+
+  it('falls back to the first wallet when the active one is not listed', async () => {
+    const { view } = setup({ sessions: owned, wallets, activeWalletId: 99 as WalletId });
+    await render(view);
     expect(screen.getByText('app.uniswap.org')).toBeOnTheScreen();
     expect(screen.queryByText('opensea.io')).toBeNull();
   });
 
-  it('lists every wallet with its app count and the one-wallet rule', async () => {
-    const { view } = setup({ sessions: owned, wallets });
+  it('shows the empty state for a wallet with no apps', async () => {
+    const { view } = setup({ sessions: owned.slice(3), wallets, activeWalletId: main.id });
     await render(view);
-    await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-    expect(screen.getByText('Show apps for')).toBeOnTheScreen();
-    expect(screen.getByRole('radio', { name: 'Main, 3 apps' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Imported 1, 1 app' })).not.toBeChecked();
-    expect(
-      screen.getByText("Each app connects to one wallet and only sees that wallet's address."),
-    ).toBeOnTheScreen();
+    expect(screen.getByText('No apps connected')).toBeOnTheScreen();
+    expect(screen.queryByTestId('disconnect-all')).toBeNull();
   });
 
-  it('filters the list to the wallet that is picked and names its kind on the chip', async () => {
-    const { view } = setup({ sessions: owned, wallets });
+  it('lists every app while no wallet list is known', async () => {
+    const { view } = setup({ sessions: owned });
     await render(view);
-    await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-    await fireEvent.press(screen.getByTestId('apps-wallet-2'));
     expect(screen.getByText('opensea.io')).toBeOnTheScreen();
-    expect(screen.queryByText('app.uniswap.org')).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'Apps for Imported 1. Change wallet' }),
-    ).toBeOnTheScreen();
-    expect(screen.getByText('\u00b7 Imported', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
-  it('names the wallet in the Disconnect all dialog and disconnects only its apps', async () => {
-    const { view, handlers } = setup({ sessions: owned, wallets });
+  it('names the active wallet in the Disconnect all dialog and disconnects only its apps', async () => {
+    const { view, handlers } = setup({ sessions: owned, wallets, activeWalletId: imported.id });
     await render(view);
-    await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-    await fireEvent.press(screen.getByTestId('apps-wallet-2'));
     await fireEvent.press(screen.getByTestId('disconnect-all'));
     expect(screen.getByText('Disconnect all apps from Imported 1?')).toBeOnTheScreen();
     expect(
@@ -484,38 +478,31 @@ describe('ConnectedApps wallet filter', () => {
     expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['i1']);
   });
 
-  it('never disconnects another wallet when the first one is confirmed', async () => {
-    const { view, handlers } = setup({ sessions: owned, wallets });
-    await render(view);
-    await fireEvent.press(screen.getByTestId('disconnect-all'));
-    expect(screen.getByText('Disconnect all apps from Main?')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('dialog-confirm'));
-    expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['m1', 'm2', 'm3']);
-  });
-
   describe('an app whose wallet is unknown', () => {
     const unknown = { ...forWallet(main.id, 'u1', 'old.example'), walletId: null };
 
-    it.each([
-      ['Main', null],
-      ['Imported 1', 'apps-wallet-2'],
-    ])('is listed under %s with a muted note, so it can be disconnected', async (_name, pick) => {
-      const { view } = setup({ sessions: [...owned, unknown], wallets });
-      await render(view);
-      if (pick !== null) {
-        await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-        await fireEvent.press(screen.getByTestId(pick));
-      }
-      expect(screen.getByText('old.example')).toBeOnTheScreen();
-      expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
-      expect(screen.getByTestId('disconnect-u1')).toBeOnTheScreen();
-    });
+    it.each([main.id, imported.id])(
+      'is listed under wallet %s with a muted note, so it can be disconnected',
+      async (active) => {
+        const { view } = setup({
+          sessions: [...owned, unknown],
+          wallets,
+          activeWalletId: active,
+        });
+        await render(view);
+        expect(screen.getByText('old.example')).toBeOnTheScreen();
+        expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
+        expect(screen.getByTestId('disconnect-u1')).toBeOnTheScreen();
+      },
+    );
 
     it('is ended by Disconnect all for any wallet', async () => {
-      const { view, handlers } = setup({ sessions: [...owned, unknown], wallets });
+      const { view, handlers } = setup({
+        sessions: [...owned, unknown],
+        wallets,
+        activeWalletId: imported.id,
+      });
       await render(view);
-      await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-      await fireEvent.press(screen.getByTestId('apps-wallet-2'));
       await fireEvent.press(screen.getByTestId('disconnect-all'));
       await fireEvent.press(screen.getByTestId('dialog-confirm'));
       expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['i1', 'u1']);
@@ -525,22 +512,26 @@ describe('ConnectedApps wallet filter', () => {
       // A watch-only wallet, or one removed since, is not in the list the screen is given.
       const stray = forWallet(99 as WalletId, 's1', 'stray.example');
 
-      it.each([
-        ['Main', null],
-        ['Imported 1', 'apps-wallet-2'],
-      ])('is listed under %s as a wallet unknown', async (_name, pick) => {
-        const { view } = setup({ sessions: [...owned, stray], wallets });
-        await render(view);
-        if (pick !== null) {
-          await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-          await fireEvent.press(screen.getByTestId(pick));
-        }
-        expect(screen.getByText('stray.example')).toBeOnTheScreen();
-        expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
-      });
+      it.each([main.id, imported.id])(
+        'is listed under wallet %s as a wallet unknown',
+        async (active) => {
+          const { view } = setup({
+            sessions: [...owned, stray],
+            wallets,
+            activeWalletId: active,
+          });
+          await render(view);
+          expect(screen.getByText('stray.example')).toBeOnTheScreen();
+          expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
+        },
+      );
 
       it('is ended by Disconnect all', async () => {
-        const { view, handlers } = setup({ sessions: [...owned, stray], wallets });
+        const { view, handlers } = setup({
+          sessions: [...owned, stray],
+          wallets,
+          activeWalletId: main.id,
+        });
         await render(view);
         await fireEvent.press(screen.getByTestId('disconnect-all'));
         await fireEvent.press(screen.getByTestId('dialog-confirm'));
@@ -548,39 +539,10 @@ describe('ConnectedApps wallet filter', () => {
       });
     });
 
-    it('counts in every wallet on the sheet', async () => {
-      const { view } = setup({ sessions: [...owned, unknown], wallets });
-      await render(view);
-      await fireEvent.press(screen.getByTestId('apps-wallet-chip'));
-      expect(screen.getByRole('radio', { name: 'Main, 4 apps' })).toBeOnTheScreen();
-      expect(screen.getByRole('radio', { name: 'Imported 1, 2 apps' })).toBeOnTheScreen();
-    });
-
     it('is not marked unknown when no wallet list is known', async () => {
       const { view } = setup({ sessions: [unknown] });
       await render(view);
       expect(screen.queryByText('Wallet unknown')).toBeNull();
     });
-  });
-
-  it('shows the empty state for a wallet with no apps', async () => {
-    const { view } = setup({ sessions: owned.slice(3), wallets });
-    await render(view);
-    expect(screen.getByText('No apps connected')).toBeOnTheScreen();
-    expect(screen.queryByTestId('disconnect-all')).toBeNull();
-  });
-
-  it('is a plain label, not a button, when there is only one wallet', async () => {
-    const { view } = setup({ sessions: owned, wallets: [main] });
-    await render(view);
-    expect(screen.getByTestId('apps-wallet-chip')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /Change wallet/ })).toBeNull();
-  });
-
-  it('shows no chip and lists every app while no wallet list is known', async () => {
-    const { view } = setup({ sessions: owned });
-    await render(view);
-    expect(screen.queryByTestId('apps-wallet-chip')).toBeNull();
-    expect(screen.getByText('opensea.io')).toBeOnTheScreen();
   });
 });

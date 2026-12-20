@@ -13,7 +13,6 @@ import { PermissionState } from '../../components/PermissionState';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Spinner } from '../../components/Spinner';
 import { Toast } from '../../components/Toast';
-import { WalletChip } from '../../components/WalletChip';
 import { explainAfterMs } from '../../components/slowOp';
 import { useSlowOp } from '../../components/useSlowOp';
 import { riseOut } from '../../motion/rise';
@@ -27,17 +26,18 @@ import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
 import { RequestWaitingSheet } from './RequestWaitingSheet';
 import type { ConnectedAppsStatus } from '../useConnectedApps';
-import { AppsWalletSheet } from './AppsWalletSheet';
 import { DappLogo } from './DappLogo';
 
 export interface ConnectedAppsProps {
   status: ConnectedAppsStatus;
   sessions: readonly SessionSummary[];
   /**
-   * The wallets that can hold a connection. With any, the list shows one wallet's apps at a time and the
-   * chip under the title changes it; without, every app is listed.
+   * The wallets that can hold a connection. With any, the list shows the apps of the active wallet only;
+   * without, every app is listed. Switching wallets happens on Home, never here.
    */
   wallets?: readonly Wallet[];
+  /** The wallet Home has selected; the first listed wallet stands in when it is not among them. */
+  activeWalletId?: WalletId;
   /** Unix seconds, for "Last used 2 h ago". */
   now: number;
   /** `reconnecting` while the relay connection is down. */
@@ -99,6 +99,7 @@ export function ConnectedApps({
   status,
   sessions,
   wallets = [],
+  activeWalletId,
   now,
   state,
   waiting,
@@ -116,8 +117,6 @@ export function ConnectedApps({
   onRetryRead,
 }: ConnectedAppsProps) {
   const [confirmingAll, setConfirmingAll] = useState(false);
-  const [pickedWallet, setPickedWallet] = useState<WalletId | null>(null);
-  const [choosingWallet, setChoosingWallet] = useState(false);
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [sheet, setSheet] = useState<Shown | null>(null);
   // The request the user cancelled, so a list that still holds it for a moment does not bring the sheet back.
@@ -156,18 +155,11 @@ export function ConnectedApps({
   // The latest disconnect and removal, for the cleanup that must not miss a pending one.
   const latest = useRef({ removed, onDisconnect });
   latest.current = { removed, onDisconnect };
-  // Like the kit, the first wallet is the one on screen until another is picked.
-  const walletShown = wallets.find((wallet) => wallet.id === pickedWallet) ?? wallets[0];
+  const walletShown = wallets.find((wallet) => wallet.id === activeWalletId) ?? wallets[0];
   const scoped =
     walletShown === undefined
       ? sessions
       : sessions.filter((session) => belongsTo(session, walletShown.id, wallets));
-  const counts = new Map<WalletId, number>(
-    wallets.map((wallet) => [
-      wallet.id,
-      sessions.filter((session) => belongsTo(session, wallet.id, wallets)).length,
-    ]),
-  );
   const shown = scoped.filter((session) => !(removed?.pending && removed.topic === session.topic));
   const listed = status === 'ready' && shown.length > 0;
   // An iPhone toast only says Disconnected once the app has really left the list.
@@ -204,24 +196,6 @@ export function ConnectedApps({
       trailing={<IconButton icon="scan" label={appsCopy.scan} onPress={onScan} testID="scan" />}
     >
       <ScreenScroll>
-        {walletShown === undefined || status === 'loading' ? null : (
-          <View style={styles.wallet}>
-            <WalletChip
-              name={walletShown.name}
-              address={walletShown.address}
-              kind={walletShown.kind}
-              {...(wallets.length > 1
-                ? {
-                    onPress: () => {
-                      setChoosingWallet(true);
-                    },
-                    pressLabel: appsCopy.wallet.chipLabel(walletShown.name),
-                  }
-                : {})}
-              testID="apps-wallet-chip"
-            />
-          </View>
-        )}
         {state === 'reconnecting' ? (
           <View style={styles.reconnecting} testID="reconnecting">
             <Spinner size={theme.size['icon-sm']} />
@@ -317,22 +291,6 @@ export function ConnectedApps({
           },
         }}
       />
-
-      {walletShown === undefined ? null : (
-        <AppsWalletSheet
-          visible={choosingWallet}
-          wallets={wallets}
-          selected={walletShown.id}
-          counts={counts}
-          onPick={(wallet) => {
-            setPickedWallet(wallet.id);
-            setChoosingWallet(false);
-          }}
-          onDismiss={() => {
-            setChoosingWallet(false);
-          }}
-        />
-      )}
 
       <Toast
         visible={removed !== null && (removed.pending || !listedTopics.has(removed.topic))}
@@ -519,8 +477,6 @@ const styles = StyleSheet.create({
   domainText: { flexShrink: 1 },
   detail: { lineHeight: 19 },
   note: { marginTop: theme.space['3'] },
-  // The kit tucks the chip 6 under the title and leaves 14 before the list.
-  wallet: { marginBottom: theme.space['3.5'], marginTop: -theme.space['1.5'] },
   reconnecting: {
     alignItems: 'center',
     flexDirection: 'row',
