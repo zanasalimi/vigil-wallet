@@ -8,6 +8,13 @@ export interface BackendStatus {
 
 const simulationTimeoutWindowMs = 5 * 60_000;
 
+/**
+ * Reads the server answers for one network at a time. A 503 from them means that network's
+ * upstream is down, which their own screens already report per network; it says nothing about
+ * the checks that run before signing.
+ */
+const perNetworkPaths: ReadonlySet<string> = new Set(['/v1/approvals', '/v1/vaults/queue']);
+
 export interface BackendMonitor {
   /** Watches every result of `send` and updates the status from it. */
   wrap(send: Send): Send;
@@ -40,7 +47,10 @@ export function createBackendMonitor(deps: {
       if (result.ok) {
         simulationTimeouts = [];
         set(true);
-      } else if (result.reason === 'unverified' || result.reason === 'unavailable') {
+      } else if (
+        result.reason === 'unverified' ||
+        (result.reason === 'unavailable' && !perNetworkPaths.has(request.path))
+      ) {
         set(false);
       } else if (result.reason === 'timeout' && request.path === '/v1/simulate') {
         const now = deps.nowMs();

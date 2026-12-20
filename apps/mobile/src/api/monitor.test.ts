@@ -35,6 +35,21 @@ describe('backend monitor', () => {
     },
   );
 
+  it.each(['/v1/approvals', '/v1/vaults/queue'] as const)(
+    'keeps the backend available when %s cannot reach one network',
+    async (path) => {
+      const { status, monitored } = setup([failed('unavailable')]);
+      await monitored({ method: 'POST', path, body: '{}' });
+      expect(status.get().available).toBe(true);
+    },
+  );
+
+  it('still marks the backend unavailable when a per-network read fails to verify', async () => {
+    const { status, monitored } = setup([failed('unverified')]);
+    await monitored({ method: 'POST', path: '/v1/approvals', body: '{}' });
+    expect(status.get().available).toBe(false);
+  });
+
   it.each(['offline', 'rate-limited', 'rejected', 'gone', 'timeout'] as const)(
     'does not blame the backend for %s on a read',
     async (reason) => {
