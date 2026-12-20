@@ -110,7 +110,7 @@ export function AddVaultView(props: AddVaultViewProps) {
             <AppText variant="headline" style={styles.center}>
               {text.checking}
             </AppText>
-            <ProgressLine phase={props.phase} words={text.checking} />
+            <ProgressLine phase={props.phase} words={text.checking} align="center" />
           </View>
         ) : null}
         {message === null ? null : (

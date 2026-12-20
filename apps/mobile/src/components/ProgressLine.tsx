@@ -5,6 +5,8 @@ import { theme } from '../theme';
 import { announce, liveRegion } from './a11y';
 import { AppText } from './AppText';
 import { Button } from './Button';
+import { DotMatrix } from './DotMatrix';
+import { Spinner } from './Spinner';
 import type { SlowOpPhase } from './slowOp';
 import { useEffect, useRef } from 'react';
 
@@ -23,6 +25,11 @@ export interface ProgressLineProps {
   stuckTitle?: string;
   /** Only the choices that are true for this operation; one that left the phone has no Cancel. */
   actions?: readonly ProgressAction[];
+  /**
+   * `start` is the in-list line: a dots spinner, then the words, with the actions under them.
+   * `center` is for a centred page: the words and actions sit on the middle axis, no spinner.
+   */
+  align?: 'start' | 'center';
   testID?: string;
 }
 
@@ -36,6 +43,7 @@ export function ProgressLine({
   stuckWords = componentCopy.slowOp.stuck,
   stuckTitle,
   actions = [],
+  align = 'start',
   testID = 'progress-line',
 }: ProgressLineProps) {
   const spoken = useRef<string | null>(null);
@@ -53,18 +61,28 @@ export function ProgressLine({
   }, [phase]);
 
   if (line === null) return null;
-  return (
-    <View testID={testID} style={styles.block} {...liveRegion('polite')}>
-      {phase === 'stuck' && stuckTitle !== undefined ? (
-        <AppText variant="callout" weight="600">
+  const centered = align === 'center';
+  const stuck = phase === 'stuck';
+  const text = (
+    <View style={centered ? styles.centerText : styles.startText}>
+      {stuck && stuckTitle !== undefined ? (
+        <AppText variant="callout" weight="600" style={centered ? styles.centerWords : undefined}>
           {stuckTitle}
         </AppText>
       ) : null}
-      <AppText variant="callout" color="secondary">
+      <AppText
+        variant="callout"
+        color="secondary"
+        testID={`${testID}-words`}
+        style={centered ? styles.centerWords : undefined}
+      >
         {line}
       </AppText>
-      {phase === 'stuck' && actions.length > 0 ? (
-        <View style={styles.actions}>
+      {stuck && actions.length > 0 ? (
+        <View
+          testID={`${testID}-actions`}
+          style={[styles.actions, centered ? styles.actionsCenter : null]}
+        >
           {actions.map((action) => (
             <Button
               key={action.label}
@@ -79,9 +97,45 @@ export function ProgressLine({
       ) : null}
     </View>
   );
+  return (
+    <View
+      testID={testID}
+      style={centered ? styles.centerBlock : styles.startBlock}
+      {...liveRegion('polite')}
+    >
+      {centered ? null : (
+        <View testID={`${testID}-mark`} style={styles.mark}>
+          {stuck ? (
+            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <DotMatrix
+                pattern="bang"
+                size={theme.size['icon-md']}
+                color={theme.color.status.warning}
+                floor={0.12}
+              />
+            </View>
+          ) : (
+            <Spinner />
+          )}
+        </View>
+      )}
+      {text}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  block: { gap: theme.space['2'], paddingTop: theme.space['2'] },
+  startBlock: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: theme.space['2.5'],
+    paddingTop: theme.space['3.5'],
+  },
+  centerBlock: { alignItems: 'center', gap: theme.space['2'], paddingTop: theme.space['2'] },
+  mark: { width: theme.size['icon-md'], height: theme.size['icon-md'] },
+  startText: { flex: 1, minWidth: 0, alignItems: 'flex-start', gap: theme.space['2.5'] },
+  centerText: { alignSelf: 'stretch', alignItems: 'center', gap: theme.space['2'] },
+  centerWords: { textAlign: 'center' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
+  actionsCenter: { justifyContent: 'center' },
 });

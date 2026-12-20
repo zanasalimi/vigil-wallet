@@ -131,6 +131,7 @@ export function SuccessStep({
           phase={phase}
           words={late ? sendCopy.sent.explain : sendCopy.sent.sending}
           stuckWords={sendCopy.sent.stuck}
+          align="center"
           actions={actions}
         />
       </View>

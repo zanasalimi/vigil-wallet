@@ -107,6 +107,7 @@ export function ReceiveScreen({
             <ProgressLine
               phase={failed ? 'stuck' : waiting}
               words={copy.receive.gettingAddress}
+              align="center"
               actions={[{ label: componentCopy.slowOp.tryAgain, onPress: retry }]}
             />
           </View>

@@ -299,9 +299,11 @@ export function VaultTabView(props: VaultTabViewProps) {
           {banners}
           {body}
           {test && (stage.kind === 'error' || (snapshot !== null && segment === 'owned')) ? (
-            <TestModeNote />
+            <TestModeNote centered={stage.kind === 'error'} />
           ) : null}
-          {props.ios && (snapshot !== null || stage.kind === 'error') ? <IosDelayNote /> : null}
+          {props.ios && (snapshot !== null || stage.kind === 'error') ? (
+            <IosDelayNote centered={stage.kind === 'error'} />
+          ) : null}
         </View>
       </ScreenScroll>
     </Screen>

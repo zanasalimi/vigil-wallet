@@ -289,6 +289,7 @@ export function LockScreen({
                 phase={slow}
                 words={lockCopy.checking}
                 stuckWords={lockCopy.checkingStuck}
+                align="center"
                 actions={[
                   {
                     label: lockCopy.tryAgain,

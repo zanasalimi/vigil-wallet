@@ -182,6 +182,16 @@ describe('VaultTabView', () => {
       expect(props.onRetry).toHaveBeenCalledTimes(1);
     });
 
+    it('centres the notes under the error so every line shares one axis', async () => {
+      await setup({}, { stage: { kind: 'error' }, ios: true });
+      expect(screen.getByTestId('vault-test-note')).toHaveStyle({
+        alignItems: 'center',
+      });
+      expect(screen.getByTestId('ios-delay-note')).toHaveStyle({
+        textAlign: 'center',
+      });
+    });
+
     it('keeps the Test mode chip, the plus button and the footer note', async () => {
       await setup({}, { stage: { kind: 'error' } });
       expect(screen.getAllByText('Test mode')).toHaveLength(2);

@@ -78,6 +78,7 @@ export function MakingStep({ restoring, done, securing = false, onTimeout }: Mak
           phase={phase}
           words={title}
           stuckWords={text.makingLonger}
+          align="center"
           actions={[
             {
               label: text.keepWaiting,

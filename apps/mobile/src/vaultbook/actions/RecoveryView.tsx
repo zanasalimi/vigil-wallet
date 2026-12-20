@@ -75,6 +75,7 @@ export function RecoveryView(props: RecoveryViewProps) {
             <ProgressLine
               phase={props.phase}
               words={text.looking}
+              align="center"
               actions={[
                 { label: text.keepWaiting, onPress: props.onKeepWaiting },
                 { label: text.later, onPress: props.onLater },

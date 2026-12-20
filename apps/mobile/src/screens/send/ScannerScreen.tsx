@@ -403,7 +403,7 @@ export function ScannerScreen({
       {cameraReady ? null : (
         <View style={styles.starting} testID="scan-starting">
           {starting === 'idle' || starting === 'quick' ? null : <Spinner />}
-          <ProgressLine phase={starting} words={scanCopy.starting} />
+          <ProgressLine phase={starting} words={scanCopy.starting} align="center" />
         </View>
       )}
       {bar}

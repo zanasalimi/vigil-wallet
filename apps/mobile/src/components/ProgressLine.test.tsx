@@ -64,4 +64,44 @@ describe('ProgressLine', () => {
     );
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  describe('align', () => {
+    const actions = [{ label: 'Try again', onPress: jest.fn() }];
+
+    it('starts with a spinner left of the words by default', async () => {
+      await render(<ProgressLine phase="explain" words="Getting your activity..." />);
+      expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
+      expect(screen.getByTestId('spinner', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(screen.getByTestId('progress-line')).toHaveStyle({
+        flexDirection: 'row',
+      });
+    });
+
+    it('swaps the spinner for the amber warning mark once stuck', async () => {
+      await render(<ProgressLine phase="stuck" actions={actions} />);
+      expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
+      expect(screen.queryByTestId('spinner', { includeHiddenElements: true })).toBeNull();
+    });
+
+    it('keeps the actions under the words, in the text column', async () => {
+      await render(<ProgressLine phase="stuck" actions={actions} />);
+      const column = screen.getByTestId('progress-line-actions').parent;
+      expect(column).toHaveStyle({ alignItems: 'flex-start' });
+    });
+
+    it('centres the words and actions without a spinner when asked', async () => {
+      await render(<ProgressLine phase="stuck" align="center" actions={actions} />);
+      expect(screen.queryByTestId('progress-line-mark')).toBeNull();
+      expect(screen.queryByTestId('spinner', { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByTestId('progress-line-words')).toHaveStyle({ textAlign: 'center' });
+      expect(screen.getByTestId('progress-line-actions')).toHaveStyle({ justifyContent: 'center' });
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+    });
+
+    it('centres the words in the explain step too', async () => {
+      await render(<ProgressLine phase="explain" align="center" words="Securing..." />);
+      expect(screen.getByText('Securing...')).toBeOnTheScreen();
+      expect(screen.queryByTestId('spinner', { includeHiddenElements: true })).toBeNull();
+    });
+  });
 });
