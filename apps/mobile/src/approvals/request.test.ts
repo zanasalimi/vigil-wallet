@@ -40,6 +40,8 @@ describe('requestApprovals', () => {
       from_block: '0',
     });
     expect(request?.binding).toEqual({ kind: 'chain', chainId: 11155111n, minBlock: 936n });
+    // Longer than the server's own page budget plus proof of work on a slow phone.
+    expect(request?.timeoutMs).toBe(20_000);
   });
 
   it('reports a transport failure as offline, a refusal to answer as rate-limited and anything else as unavailable', async () => {

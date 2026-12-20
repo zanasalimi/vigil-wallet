@@ -6,7 +6,9 @@ import type { ApprovalsPage } from './types';
 
 /** The core accepts a reply computed at most this many blocks behind the newest head. */
 const minBlockMargin = 64n;
-const timeoutMs = 12_000;
+// The server may spend up to eight seconds on one page; proof of work and a slow mobile link come
+// on top, and a shorter wait gave up on pages the server was about to answer.
+const timeoutMs = 20_000;
 
 export interface ApprovalsQuery {
   chainId: number;
