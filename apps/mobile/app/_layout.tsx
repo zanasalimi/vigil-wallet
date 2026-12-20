@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useState } from 'react';
 
 import { useAlertsRefresh } from '../src/alerts/useAlerts';
+import { useProtectionMonitor } from '../src/protection/useProtectionMonitor';
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createApp } from '../src/app/createApp';
 import { StackKeeper } from '../src/nav/StackKeeper';
@@ -29,6 +30,7 @@ function PriceRefresh({ onLinkFailure }: { onLinkFailure: (message: string) => v
   usePrices();
   useBackendRefresh();
   useAlertsRefresh();
+  useProtectionMonitor();
   usePairingLinks(linkInbox, onLinkFailure);
   const router = useRouter();
   // The route comes from the install mode, never from the notification, so it is not a deep link.

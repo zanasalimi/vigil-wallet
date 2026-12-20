@@ -140,6 +140,7 @@ function scenarioBackend(real: BackendServices, nowMs: () => number): BackendSer
         pages: [],
         next: '0',
         watcherHead: [],
+        simulation: [],
         restarted: false,
       }),
     approvals: (query) =>

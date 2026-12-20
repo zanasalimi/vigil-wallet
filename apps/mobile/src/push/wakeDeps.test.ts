@@ -54,6 +54,7 @@ const page = (flags: Flag[]): FlagsResult => ({
   pages: [envelope],
   next: '9',
   watcherHead: [],
+  simulation: [],
   restarted: false,
 });
 

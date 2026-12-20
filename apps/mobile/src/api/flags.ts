@@ -35,11 +35,18 @@ export interface WatcherHead {
   blockNumber: bigint;
 }
 
+/** Whether the server's simulator and its node answered on one chain; liveness only. */
+export interface SimulationProbe {
+  chainId: number;
+  ok: boolean;
+}
+
 export interface FlagPage {
   flags: readonly Flag[];
   next: string;
   hasMore: boolean;
   watcherHead: readonly WatcherHead[];
+  simulation: readonly SimulationProbe[];
 }
 
 /** A page exactly as the server sent it and the hash of its request, which the core checks again. */
@@ -57,6 +64,7 @@ export type FlagsResult =
       next: string;
       /** From the last page, which is the newest answer. */
       watcherHead: readonly WatcherHead[];
+      simulation: readonly SimulationProbe[];
       /** The cursor was older than the feed's retention, so the feed started over. */
       restarted: boolean;
     }
@@ -108,6 +116,19 @@ function parseHeads(value: unknown): WatcherHead[] | null {
     heads.push({ chainId: Number(chain), blockNumber: block });
   }
   return heads;
+}
+
+function parseSimulation(value: unknown): SimulationProbe[] | null {
+  if (!Array.isArray(value)) return null;
+  const probes: SimulationProbe[] = [];
+  for (const item of value as unknown[]) {
+    const row = record(item);
+    const chain = digits(row?.['chain_id']);
+    const ok = row?.['ok'];
+    if (chain === null || typeof ok !== 'boolean') return null;
+    probes.push({ chainId: Number(chain), ok });
+  }
+  return probes;
 }
 
 function parseFlag(value: unknown): Flag | null {
@@ -172,7 +193,10 @@ export function parseFlags(text: string): FlagPage | null {
   }
   const watcherHead = parseHeads(root?.['watcher_head']);
   if (watcherHead === null) return null;
-  return { flags, next, hasMore, watcherHead };
+  // Unlike the watcher heads, this field is required: a feed without it is not one this app trusts.
+  const simulation = parseSimulation(root?.['simulation']);
+  if (simulation === null) return null;
+  return { flags, next, hasMore, watcherHead, simulation };
 }
 
 async function collect(send: Send, since: string | undefined): Promise<FlagsResult> {
@@ -197,6 +221,7 @@ async function collect(send: Send, since: string | undefined): Promise<FlagsResu
         pages,
         next: parsed.next,
         watcherHead: parsed.watcherHead,
+        simulation: parsed.simulation,
         restarted: false,
       };
     }

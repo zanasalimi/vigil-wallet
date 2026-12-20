@@ -8,6 +8,28 @@ import {
 } from './chains';
 
 describe('supported chains', () => {
+  it('gives every chain a whole-second block time that matches its blocks per day', () => {
+    const times = Object.fromEntries(
+      supportedChains.map((chain) => [chain.id, chain.blockTimeSecs]),
+    );
+    expect(times).toEqual({
+      1: 12,
+      11155111: 12,
+      8453: 2,
+      84532: 2,
+      10: 2,
+      11155420: 2,
+      137: 2,
+      80002: 2,
+      42161: 1,
+      421614: 1,
+    });
+    for (const chain of supportedChains) {
+      expect(Number.isInteger(chain.blockTimeSecs)).toBe(true);
+      expect(Math.ceil(86_400 / chain.blocksPerDay)).toBe(chain.blockTimeSecs);
+    }
+  });
+
   it('lists exactly the ten chains of the contract', () => {
     expect(supportedChains.map((chain) => chain.id).sort((a, b) => a - b)).toEqual(
       [1, 10, 137, 8453, 42161, 80002, 84532, 421614, 11155111, 11155420].sort((a, b) => a - b),

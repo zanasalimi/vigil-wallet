@@ -66,6 +66,12 @@ export function createBaseServices(
     builtInUrls: readLocalNodes(Constants.expoConfig?.extra, __DEV__),
   });
   const vaultCore = coreVault();
+  const alerts = createAlertServices({
+    matcher: coreMatcher(),
+    ...createDeviceNotifications(),
+    storage: nativeInstallStorage(install),
+    filter: nativeFilterPort(install),
+  });
   return {
     vault,
     access,
@@ -77,14 +83,9 @@ export function createBaseServices(
     randomSalt: randomSalt32,
     prices: createStore<PriceSnapshot | null>(null),
     priceClient,
-    backend,
+    backend: { ...backend, flags: alerts.feed.observe(backend.flags) },
     walletConnect,
-    alerts: createAlertServices({
-      matcher: coreMatcher(),
-      ...createDeviceNotifications(),
-      storage: nativeInstallStorage(install),
-      filter: nativeFilterPort(install),
-    }),
+    alerts,
     native: nativeCallsFrom(
       install,
       (candidate, account) =>

@@ -7,6 +7,7 @@ import type { InstallFlags, InstallStorage } from './cache';
 import { createFeedHealth, type FeedHealth } from './freshness';
 import { emptyInstallFlags } from './cache';
 import type { NotificationsPort, WakeEvents } from '../push/port';
+import { createFeedRecord, type FeedRecord } from '../protection/feedRecord';
 import type { FilterPort } from './installNative';
 import type { PushSchedule } from '../push/schedule';
 import type { FlagMatcher, WatchedVault } from './types';
@@ -20,6 +21,8 @@ export interface AlertServices {
   /** Where the install keeps its cache between launches; null until the native store has it. */
   storage: InstallStorage | null;
   health: FeedHealth;
+  /** Every feed attempt as the protection status needs it; the feed fetch is wrapped by it. */
+  feed: FeedRecord;
   /** Decides which flags concern a persona. The core makes this call, never JavaScript. */
   matcher: FlagMatcher;
   /** Moves a persona's share of the union filter; null in a build without the native signer. */
@@ -76,6 +79,7 @@ export function createAlertServices(options: {
     storage: options.storage ?? null,
     filter: options.filter ?? null,
     health: createFeedHealth(),
+    feed: createFeedRecord(() => performance.now()),
     matcher: options.matcher,
     notifications: options.notifications ?? null,
     wakes: options.wakes ?? null,
