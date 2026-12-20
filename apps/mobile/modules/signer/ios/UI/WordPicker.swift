@@ -14,8 +14,6 @@ final class WordPickerModel: ObservableObject {
   @Published var wordCount: Int { didSet { resize() } }
 
   let lookup: WordLookup
-  /// On the import page there is no 12/24 switch: typing on past a full twelve starts twenty-four.
-  var extendsPastTwelve = false
   private let importPhrase: ([Int]) async -> PickerImportResult
   private let finish: (Bool) -> Void
 
@@ -52,10 +50,6 @@ final class WordPickerModel: ObservableObject {
 
   func type(_ letter: UInt8) {
     guard prefix.count < 8 else { return }
-    if extendsPastTwelve, prefix.isEmpty, complete, wordCount == 12, current == 11 {
-      wordCount = 24
-      current = 12
-    }
     prefix.append(letter)
     let matches = lookup.suggestions(prefix: prefix, limit: 2)
     // BIP-39 words are unique by their first four letters, so one match can be taken early.

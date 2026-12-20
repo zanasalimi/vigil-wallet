@@ -2,51 +2,60 @@ import XCTest
 
 @testable import VigilSigner
 
+@MainActor
 final class PhraseFieldModelTests: XCTestCase {
-  private func model(extending: Bool = true) -> WordPickerModel {
-    let words = (0..<SeedWords.listSize).map { "w" + String(format: "%04d", $0) }
-    let model = WordPickerModel(
-      lookup: WordLookup(words: words), importPhrase: { _ in .badChecksum }, finish: { _ in })
-    model.extendsPastTwelve = extending
-    return model
+  // Letters only, as the entry keeps nothing else; every stand-in is unique.
+  private func word(_ index: Int) -> String {
+    let letters = Array("abcdefghijklmnopqrstuvwxyz")
+    return "w" + String([index / 17576 % 26, index / 676 % 26, index / 26 % 26, index % 26].map { letters[$0] })
   }
 
-  private func fillTwelve(_ model: WordPickerModel) {
-    (0..<12).forEach { model.choose($0) }
+  private func model() -> PhraseFieldModel {
+    PhraseFieldModel(lookup: WordLookup(words: (0..<SeedWords.listSize).map(word)))
   }
 
-  func testWordsAreOnlyHandedOverOnceEverySlotIsFilled() {
+  private func fillTwelve(_ model: PhraseFieldModel) {
+    model.typed((0..<12).map(word).joined(separator: " ") + " ")
+  }
+
+  func testWordsAreOnlyHandedOverOnceThePhraseIsComplete() {
     let model = model()
     XCTAssertNil(model.takeWords())
     fillTwelve(model)
     XCTAssertEqual(model.takeWords(), Array(0..<12))
-    XCTAssertEqual(model.filledCount, 12)
   }
 
   func testTypingOnPastAFullTwelveStartsTwentyFour() {
     let model = model()
     fillTwelve(model)
-    model.type(UInt8(ascii: "w"))
-    XCTAssertEqual(model.wordCount, 24)
-    XCTAssertEqual(model.current, 12)
+    model.typed(word(12) + " ")
+    XCTAssertEqual(model.entry.size, 24)
     XCTAssertNil(model.takeWords())
   }
 
-  func testTheWindowPickerKeepsItsTwelveWithoutTheExtension() {
-    let model = model(extending: false)
-    fillTwelve(model)
-    model.type(UInt8(ascii: "w"))
-    XCTAssertEqual(model.wordCount, 12)
+  func testTheFieldIsEmptiedWhenASpaceCommitsAWord() {
+    let model = model()
+    model.typed(word(0) + " " + "ab")
+    XCTAssertEqual(model.fieldText, "ab")
+    model.typed("")
+    model.typed(word(1) + " ")
+    XCTAssertEqual(model.fieldText, "")
+  }
+
+  func testAWordOutsideTheListShowsTheSpellingMessage() {
+    let model = model()
+    model.typed("nope ")
+    XCTAssertEqual(model.message, Copy.phraseBadWord)
   }
 
   func testWipingClearsTheWordsAndGoesBackToTwelve() {
     let model = model()
     fillTwelve(model)
-    model.type(UInt8(ascii: "w"))
+    model.typed(word(12) + " ab")
     model.wipeWords()
-    XCTAssertEqual(model.filledCount, 0)
-    XCTAssertEqual(model.wordCount, 12)
-    XCTAssertTrue(model.prefix.isEmpty)
+    XCTAssertEqual(model.entry.chipCount, 0)
+    XCTAssertEqual(model.entry.size, 12)
+    XCTAssertEqual(model.fieldText, "")
   }
 
   func testAChecksumErrorSaysSoWithoutNamingAWord() {

@@ -8,6 +8,7 @@ import { ProgressLine } from '../components/ProgressLine';
 import { OptionRow } from '../components/OptionRow';
 import { useSlowOp } from '../components/useSlowOp';
 import { onboardingCopy } from '../copy/onboarding';
+import { theme } from '../theme';
 import { StepLayout } from './StepLayout';
 
 export interface SourceStepProps {
@@ -101,7 +102,7 @@ export function PhraseStep({ busy, onEnter, onBack }: PhraseStepProps) {
       }
     >
       <VigilPhraseField
-        style={{ height }}
+        style={{ height, marginTop: theme.space['2'] }}
         onState={(state) => {
           setComplete(state.complete);
           setHeight(state.height);

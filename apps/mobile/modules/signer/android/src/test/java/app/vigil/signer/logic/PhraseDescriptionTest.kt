@@ -6,8 +6,12 @@ import org.junit.Test
 
 class PhraseDescriptionTest {
   @Test
-  fun `a word is described by its place and state, not its text`() {
-    assertEquals("Word 3, filled", Copy.wordFilled(3))
-    assertEquals("Word 12, typing", Copy.wordTyping(12))
+  fun `a chip is read by its place and its word`() {
+    assertEquals("Word 3, apple", Copy.wordNamed(3, "apple"))
+  }
+
+  @Test
+  fun `a word outside the list is read as such, not by colour alone`() {
+    assertEquals("Word 12, nope, not in the list", Copy.wordUnknown(12, "nope"))
   }
 }

@@ -6,16 +6,28 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.view.Gravity
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.ActionMode
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.provider.Settings
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.dynamicanimation.animation.DynamicAnimation
-import app.vigil.signer.logic.PhraseParse
-import app.vigil.signer.logic.PhraseParser
-import app.vigil.signer.logic.PhrasePicker
+import app.vigil.signer.logic.InputMethod
+import app.vigil.signer.logic.KeyboardCheck
+import app.vigil.signer.logic.PhraseEntry
 import app.vigil.signer.logic.WordLookup
 import app.vigil.signer.ui.ButtonKind
 import app.vigil.signer.ui.ButtonSize
@@ -23,6 +35,7 @@ import app.vigil.signer.ui.Copy
 import app.vigil.signer.ui.Glyph
 import app.vigil.signer.ui.GlyphView
 import app.vigil.signer.ui.Palette
+import app.vigil.signer.ui.Typography
 import app.vigil.signer.ui.Radius
 import app.vigil.signer.ui.Sizes
 import app.vigil.signer.ui.Space
@@ -66,29 +79,34 @@ interface PhraseSource {
 
 /**
  * `VigilPhraseField`: the recovery phrase typed on the import page, as the design draws it: a box
- * of numbered chips, a Paste pill and "n / 12 words". Words are picked with on-screen letters and
- * suggestions, so the system keyboard, its dictionary and its clipboard history never see them,
- * and Paste clears the clipboard. JavaScript learns only how many words there are, never which.
+ * of numbered chips with one entry among them, a Paste pill and "n / 12 words". A space, return or
+ * a tapped suggestion turns the entry into a chip. The entry asks the keyboard for no suggestions
+ * and no learning, and Paste clears the clipboard. JavaScript learns only how many words there
+ * are, never which.
  */
 class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(context, appContext), PhraseSource {
   private val onState by EventDispatcher()
 
   internal var host: PhraseHost? = null
 
-  private var picker: PhrasePicker? = null
+  private var entry: PhraseEntry? = null
   private var lookup: WordLookup? = null
   private val box = ChipFlow(context)
-  private val empty = context.text(Copy.PHRASE_EMPTY, 16f, Palette.textTertiary)
+  private val field = EntryEditText(context)
   private val count = context.text("", 14f, Palette.textSecondary)
   private val message = context.text("", 14f, Palette.danger)
   private val suggestionRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-  private val keyboard = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
   private val boxFrame = FrameLayout(context)
+  private val keyboardWarning = keyboardWarning()
   private var secured: Activity? = null
   private var reported = Triple(-1, -1, -1)
   private var latest = 0 to 12
   private val column = LinearLayout(context)
-  private var tapped = false
+
+  // A short note from the last paste or a rejected phrase; cleared by the next edit.
+  private var notice = ""
+  private var syncing = false
+  private var shownChips = 0
 
   override val shouldUseAndroidLayout = true
 
@@ -101,18 +119,23 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   /** Builds the field once the signer is known. */
   internal fun build() {
     val source = host ?: return
-    if (picker != null) return
+    if (entry != null) return
     lookup = source.lookup
-    picker = PhrasePicker(source.lookup)
+    entry = PhraseEntry(source.lookup)
     removeAllViews()
-    val paste = context.pillButton(Copy.PASTE, ButtonKind.Secondary, ButtonSize.Small, Glyph.Link) { paste() }
+    val paste = context.pillButton(Copy.PASTE, ButtonKind.Secondary, ButtonSize.Small, Glyph.Clipboard) { paste() }
     paste.contentDescription = Copy.PASTE
+    count.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    message.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    configureField()
+    box.addView(field, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     boxFrame.apply {
       background = context.roundedBackground(Palette.surface1, BOX_RADIUS)
       setPadding(context.dp(Space.S3_5), context.dp(Space.S3_5), context.dp(Space.S3_5), context.dp(Space.S3_5))
       minimumHeight = context.dp(BOX_MIN_HEIGHT)
-      addView(empty)
       addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      // Any tap in the box that is not on a chip lands in the entry.
+      setOnClickListener { focusField() }
     }
     boxFrame.clipChildren = false
     val row = LinearLayout(context).apply {
@@ -125,103 +148,131 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     column.apply {
       orientation = LinearLayout.VERTICAL
       addView(boxFrame)
+      addView(suggestionRow.spaced(top = Space.S2))
       addView(row.spaced(top = Space.S3))
       addView(message.spaced(top = Space.S2))
-      addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(suggestionRow) }.spaced(top = Space.S2))
-      addView(keyboard.spaced(top = Space.S2))
+      addView(keyboardWarning.spaced(top = Space.S3))
     }
     addView(column, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    buildKeyboard()
     source.attachPhrase(this)
     refresh()
   }
 
-  private fun buildKeyboard() {
-    keyboard.removeAllViews()
-    listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { rowIndex, letters ->
-      val line = LinearLayout(context).apply { gravity = Gravity.CENTER }
-      letters.forEach { letter -> line.addView(letterKey(letter), keyParams()) }
-      if (rowIndex == 2) line.addView(deleteKey(), keyParams(wide = true))
-      keyboard.addView(line)
+  private fun configureField() {
+    field.apply {
+      // No suggestions, no learning, no autofill: the keyboard has no reason to remember a word.
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+      imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+      importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+      isSingleLine = true
+      background = null
+      setPadding(context.dp(Space.S1), 0, 0, 0)
+      gravity = Gravity.CENTER_VERTICAL
+      setTextColor(Palette.textPrimary)
+      setHintTextColor(Palette.textTertiary)
+      setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+      minWidth = context.dp(ENTRY_MIN_WIDTH)
+      minHeight = context.dp(CHIP_HEIGHT)
+      guardAgainstOverlays()
+      testId("phrase-entry")
+      addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+        override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
+
+        override fun afterTextChanged(edited: Editable?) {
+          if (syncing || edited == null) return
+          typedInto(edited)
+        }
+      })
+      setOnEditorActionListener { _, _, _ ->
+        commitEntry()
+        true
+      }
+      onBackspaceWhenEmpty = { pullBack() }
+      onPaste = { paste() }
     }
   }
 
-  private fun keyParams(wide: Boolean = false) =
-    LinearLayout.LayoutParams(context.dp(if (wide) WIDE_KEY else KEY), context.dp(Sizes.TOUCH_MIN)).apply {
-      setMargins(context.dp(1), context.dp(2), context.dp(1), context.dp(2))
-    }
+  private fun focusField() {
+    field.requestFocus()
+    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
+  }
 
-  private fun letterKey(letter: Char): View =
-    context.text(letter.toString(), 18f, gravity = Gravity.CENTER).apply {
-      background = context.roundedBackground(Palette.surface1, Radius.XS)
-      contentDescription = letter.toString()
-      isClickable = true
-      isFocusable = true
-      asButton()
-      guardAgainstOverlays()
-      testId("word-key-$letter")
-      setOnClickListener { typed(letter) }
-    }
+  /** The field's text changed: words end at whitespace, and what follows stays in the entry. */
+  private fun typedInto(edited: Editable) {
+    val current = entry ?: return
+    val before = current.chipCount
+    val remainder = current.onText(edited)
+    if (remainder != edited.toString()) setFieldText(remainder)
+    notice = ""
+    refresh(grew = current.chipCount - before)
+  }
 
-  private fun deleteKey(): View =
-    FrameLayout(context).apply {
-      background = context.roundedBackground(Palette.surface1, Radius.XS)
-      addView(GlyphView(context, Glyph.Backspace, Palette.textPrimary, Sizes.ICON_MD), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-      contentDescription = Copy.DELETE
-      isClickable = true
-      isFocusable = true
-      asButton()
-      guardAgainstOverlays()
-      testId("word-key-${Copy.DELETE}")
-      setOnClickListener {
-        val current = picker ?: return@setOnClickListener
-        current.backspace()
-        message.text = ""
-        refresh()
-      }
+  private fun commitEntry() {
+    val current = entry ?: return
+    val before = current.chipCount
+    if (current.commit()) {
+      setFieldText("")
+      notice = ""
+      refresh(grew = current.chipCount - before)
     }
+  }
 
-  private fun typed(letter: Char) {
-    val current = picker ?: return
-    // Typing on past a full twelve starts a twenty-four word phrase; after choosing a word to
-    // change, typing replaces that word instead.
-    if (!tapped && current.prefix.isEmpty() && current.selected == current.wordCount - 1) current.extendIfComplete()
-    current.type(letter)
-    message.text = ""
+  private fun pullBack() {
+    val current = entry ?: return
+    if (!current.pullBack()) return
+    setFieldText(current.draft)
+    notice = ""
     refresh()
   }
 
+  private fun setFieldText(text: String) {
+    syncing = true
+    field.setText(text)
+    field.setSelection(text.length)
+    syncing = false
+  }
+
   private fun choose(word: Int) {
-    val current = picker ?: return
-    val before = current.selected
-    current.choose(word)
-    tapped = false
-    refresh(pop = before..before)
+    val current = entry ?: return
+    val before = current.chipCount
+    current.accept(word)
+    setFieldText("")
+    notice = ""
+    refresh(grew = current.chipCount - before)
+  }
+
+  private fun editChip(position: Int) {
+    val current = entry ?: return
+    current.edit(position)
+    setFieldText(current.draft)
+    notice = ""
+    refresh()
+    focusField()
   }
 
   private fun paste() {
-    val current = picker ?: return
-    val words = lookup ?: return
+    val current = entry ?: return
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
     val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-    // Whatever it was, it leaves the clipboard; only recognised words reach the screen.
-    when (val parsed = PhraseParser.parse(text, words)) {
-      is PhraseParse.Parsed -> {
-        current.fill(parsed.indices)
-        tapped = false
-        message.text = ""
-        clearClipboard(clipboard)
+    // Whatever it was, it leaves the clipboard.
+    val outcome = current.paste(text)
+    clearClipboard(clipboard)
+    when (outcome) {
+      PhraseEntry.Paste.Filled -> {
+        notice = ""
         performHapticFeedback(HapticFeedbackConstants.CONFIRM.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R } ?: HapticFeedbackConstants.VIRTUAL_KEY)
-        refresh(pop = 0 until current.wordCount)
       }
-      PhraseParse.UnsupportedLength -> fail(Copy.UNSUPPORTED_LENGTH, clipboard)
-      PhraseParse.NotAPhrase -> fail(Copy.PASTE_NOT_PHRASE, clipboard)
+      PhraseEntry.Paste.UnsupportedLength -> fail(Copy.UNSUPPORTED_LENGTH)
+      PhraseEntry.Paste.NotAPhrase -> fail(Copy.PASTE_NOT_PHRASE)
     }
+    setFieldText("")
+    refresh(grew = if (outcome == PhraseEntry.Paste.NotAPhrase) 0 else current.chipCount)
   }
 
-  private fun fail(text: String, clipboard: ClipboardManager) {
-    clearClipboard(clipboard)
-    message.text = text
+  private fun fail(text: String) {
+    notice = text
     message.announceForAccessibility(text)
     boxFrame.shake(Springs.shakeField)
   }
@@ -230,25 +281,24 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
   }
 
-  /** Draws the chips and suggestions; the chips at [pop] are new and pop in on the bouncy spring. */
-  private fun refresh(pop: IntRange? = null) {
-    val current = picker ?: return
+  /** Draws the chips and suggestions; the last [grew] chips are new and pop in on the bouncy spring. */
+  private fun refresh(grew: Int = 0) {
+    val current = entry ?: return
     val words = lookup ?: return
-    box.removeAllViews()
-    var shown = 0
-    for (position in 0 until current.wordCount) {
-      val word = current.slot(position)
-      val typing = position == current.selected && current.prefix.isNotEmpty()
-      if (word == PhrasePicker.EMPTY && !typing) continue
-      val label = if (word != PhrasePicker.EMPTY) words.word(word) else current.prefix
-      val chip = chip(position, label, selected = position == current.selected && (typing || tapped), typing = word == PhrasePicker.EMPTY)
-      box.addView(chip)
-      shown += 1
-      if (pop != null && position in pop) popIn(chip, (position - pop.first) * POP_STAGGER_MILLIS)
+    // The entry stays attached, so the keyboard stays up; the chips are laid around it.
+    for (index in box.childCount - 1 downTo 0) {
+      if (box.getChildAt(index) !== field) box.removeViewAt(index)
     }
-    empty.visibility = if (shown == 0) View.VISIBLE else View.GONE
+    for (position in 0 until current.chipCount) {
+      val chip = chip(position, current.chipText(position), current.isValid(position))
+      box.addView(chip, if (position < current.insertAt) position else position + 1)
+      if (position >= current.chipCount - grew) popIn(chip, (position - (current.chipCount - grew)) * POP_STAGGER_MILLIS)
+    }
+    shownChips = current.chipCount
+    field.hint = if (current.chipCount == 0) Copy.PHRASE_EMPTY else ""
+    field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
     suggestionRow.removeAllViews()
-    current.suggestions.forEach { word ->
+    current.suggestions().forEach { word ->
       suggestionRow.addView(
         context.text(words.word(word), 16f, gravity = Gravity.CENTER).apply {
           background = context.roundedBackground(Palette.surface2, Radius.FULL)
@@ -264,30 +314,32 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(Space.S2) },
       )
     }
-    count.text = Copy.phraseCount(current.filled, current.wordCount)
-    report(current.filled, current.wordCount)
+    suggestionRow.visibility = if (suggestionRow.childCount == 0) View.GONE else View.VISIBLE
+    val text = if (current.hasUnknownWord) Copy.PHRASE_BAD_WORD else notice
+    if (message.text.toString() != text) {
+      message.text = text
+      if (text.isNotEmpty() && notice.isEmpty()) message.announceForAccessibility(text)
+    }
+    message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    count.text = Copy.phraseCount(current.filled, current.size)
+    report(current.filled, current.size)
   }
 
-  private fun chip(position: Int, label: String, selected: Boolean, typing: Boolean): View =
+  private fun chip(position: Int, label: String, valid: Boolean): View =
     LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = context.dp(CHIP_HEIGHT)
       setPadding(context.dp(CHIP_PAD), 0, context.dp(CHIP_PAD), 0)
-      background = context.roundedBackground(Palette.surface3, CHIP_RADIUS, if (selected) Palette.textSecondary else null)
+      background = context.roundedBackground(Palette.surface3, CHIP_RADIUS, if (valid) null else Palette.danger)
       addView(context.text("${position + 1}", 11.5f, Palette.textTertiary))
-      addView(context.text(label, 14.5f).spaced(start = Space.S1_5).apply { guardAgainstOverlays() })
+      addView(context.text(label, 14.5f, if (valid) Palette.textPrimary else Palette.danger).spaced(start = Space.S1_5).apply { guardAgainstOverlays() })
       isClickable = true
       isFocusable = true
       asButton()
       guardAgainstOverlays()
-      // The word is on screen for the person; a screen reader gets its place and state, not the word.
-      contentDescription = if (typing) Copy.wordTyping(position + 1) else Copy.wordFilled(position + 1)
-      setOnClickListener {
-        picker?.select(position)
-        tapped = true
-        refresh()
-      }
+      contentDescription = if (valid) Copy.wordNamed(position + 1, label) else Copy.wordUnknown(position + 1, label)
+      setOnClickListener { editChip(position) }
     }
 
   private fun popIn(view: View, delayMillis: Long) {
@@ -325,14 +377,15 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
 
   override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
     super.onSizeChanged(width, height, oldWidth, oldHeight)
-    if (picker != null) emit()
+    if (entry != null) emit()
   }
 
-  override fun takePacked(): ByteArray? = picker?.packed()
+  override fun takePacked(): ByteArray? = entry?.packed()
 
   override fun showChecksumError() {
     post {
-      message.text = Copy.BAD_CHECKSUM
+      notice = Copy.BAD_CHECKSUM
+      refresh()
       message.announceForAccessibility(Copy.BAD_CHECKSUM)
       boxFrame.shake(Springs.shakeField)
       performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
@@ -341,10 +394,49 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
 
   override fun wipe() {
     post {
-      picker?.wipe()
-      box.removeAllViews()
+      entry?.wipe()
+      setFieldText("")
+      notice = ""
       reported = Triple(-1, -1, -1)
       refresh()
+    }
+  }
+
+  // Re-read when the window regains focus, which is how a return from the keyboard picker arrives.
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(hasWindowFocus)
+    if (hasWindowFocus) checkKeyboard()
+  }
+
+  private fun checkKeyboard() {
+    val manager = context.getSystemService(InputMethodManager::class.java)
+    val enabled = manager?.enabledInputMethodList.orEmpty().map {
+      InputMethod(it.id, it.serviceInfo?.applicationInfo?.flags ?: 0)
+    }
+    val defaultId = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+    val warn = !KeyboardCheck.isSystem(defaultId, enabled)
+    val wasShown = keyboardWarning.visibility == View.VISIBLE
+    keyboardWarning.visibility = if (warn) View.VISIBLE else View.GONE
+    if (warn && !wasShown) keyboardWarning.announceForAccessibility(Copy.PHRASE_KEYBOARD_THIRD_PARTY)
+    if (warn != wasShown) emit()
+  }
+
+  private fun keyboardWarning(): View {
+    val change = context.text(Copy.WORDS_KEYBOARD_CHANGE, Typography.callout.size, Palette.warning, bold = true).apply {
+      minHeight = context.dp(Sizes.TOUCH_MIN)
+      gravity = Gravity.CENTER_VERTICAL
+      isClickable = true
+      isFocusable = true
+      asButton()
+      setOnClickListener { context.getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() }
+    }
+    return LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      visibility = View.GONE
+      background = context.roundedBackground(Palette.warningBackground, Radius.SM)
+      setPadding(context.dp(Space.S4), context.dp(Space.S3), context.dp(Space.S4), context.dp(Space.S1))
+      addView(context.text("!  ${Copy.PHRASE_KEYBOARD_THIRD_PARTY}", Typography.callout.size, Palette.textPrimary))
+      addView(change)
     }
   }
 
@@ -367,20 +459,85 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
 
   internal fun destroy() {
     host?.detachPhrase(this)
-    picker?.wipe()
-    box.removeAllViews()
+    entry?.wipe()
+    field.text?.clear()
   }
 
   private companion object {
-    const val KEY = 34
-    const val WIDE_KEY = 48
     const val BOX_RADIUS = 24
     const val BOX_MIN_HEIGHT = 150
     const val CHIP_HEIGHT = 32
     const val CHIP_PAD = 11
     const val CHIP_RADIUS = 16
+    const val ENTRY_MIN_WIDTH = 96
     const val POP_FROM = 0.6f
     const val POP_STAGGER_MILLIS = 28L
+  }
+}
+
+/**
+ * The entry among the chips. It offers no selection or insertion menu, so nothing but this page
+ * receives the words, and it reports a backspace that has nothing left to delete, which some
+ * keyboards send as a delete-around-cursor request instead of a key.
+ */
+internal class EntryEditText(context: Context) : EditText(context) {
+  var onBackspaceWhenEmpty: () -> Unit = { }
+  var onPaste: () -> Unit = { }
+
+  init {
+    setTextIsSelectable(false)
+    customSelectionActionModeCallback = NoMenu
+    customInsertionActionModeCallback = NoMenu
+  }
+
+  override fun isSuggestionsEnabled(): Boolean = false
+
+  override fun onTextContextMenuItem(id: Int): Boolean {
+    if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+      onPaste()
+      return true
+    }
+    if (id == android.R.id.copy || id == android.R.id.cut || id == android.R.id.shareText || id == android.R.id.replaceText) return false
+    return super.onTextContextMenuItem(id)
+  }
+
+  override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    if (keyCode == KeyEvent.KEYCODE_DEL && text.isNullOrEmpty()) {
+      onBackspaceWhenEmpty()
+      return true
+    }
+    return super.onKeyDown(keyCode, event)
+  }
+
+  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+    val base = super.onCreateInputConnection(outAttrs) ?: return null
+    return object : InputConnectionWrapper(base, true) {
+      override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        if (beforeLength > 0 && text.isNullOrEmpty()) {
+          onBackspaceWhenEmpty()
+          return true
+        }
+        return super.deleteSurroundingText(beforeLength, afterLength)
+      }
+
+      override fun sendKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_DEL && text.isNullOrEmpty()) {
+          if (event.action == KeyEvent.ACTION_DOWN) onBackspaceWhenEmpty()
+          return true
+        }
+        return super.sendKeyEvent(event)
+      }
+    }
+  }
+
+  private object NoMenu : ActionMode.Callback {
+    override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean = false
+
+    override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean = false
+
+    override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean = false
+
+    override fun onDestroyActionMode(mode: ActionMode?) = Unit
   }
 }
 

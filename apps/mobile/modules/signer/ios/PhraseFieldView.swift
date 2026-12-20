@@ -20,16 +20,114 @@ protocol PhraseSource: AnyObject {
   func wipeWords()
 }
 
-/// `VigilPhraseField`: the recovery-phrase field embedded in a React Native screen. The letters
-/// are on-screen keys, so the system keyboard never sees the words. JavaScript hears only how many
-/// words are in and whether the phrase can be sent; the signer takes the words itself.
+/// What the page's phrase box shows and does, over the entry's rules. Nothing here is sent to
+/// script; the signer takes the words itself.
+@MainActor
+final class PhraseFieldModel: ObservableObject {
+  let entry: PhraseEntry
+  let lookup: WordLookup
+  /// Raised on every change so the views redraw; the entry itself is not observable.
+  @Published private(set) var revision = 0
+  @Published private(set) var fieldText = ""
+  @Published private(set) var notice: String?
+  @Published private(set) var focusRequests = 0
+  /// How many chips at the end are new, so they pop in.
+  private(set) var grew = 0
+
+  init(lookup: WordLookup) {
+    self.lookup = lookup
+    entry = PhraseEntry(lookup: lookup)
+  }
+
+  var message: String? { entry.hasUnknownWord ? Copy.phraseBadWord : notice }
+  var complete: Bool { entry.complete }
+
+  private func changed(grew: Int = 0) {
+    self.grew = grew
+    revision += 1
+  }
+
+  func typed(_ text: String) {
+    let before = entry.chipCount
+    let remainder = entry.onText(text)
+    fieldText = remainder
+    notice = nil
+    changed(grew: entry.chipCount - before)
+  }
+
+  func commit() {
+    let before = entry.chipCount
+    guard entry.commit() else { return }
+    fieldText = ""
+    notice = nil
+    changed(grew: entry.chipCount - before)
+  }
+
+  func pullBack() {
+    guard entry.pullBack() else { return }
+    fieldText = entry.draft
+    notice = nil
+    changed()
+  }
+
+  func choose(_ word: Int) {
+    let before = entry.chipCount
+    entry.accept(word)
+    fieldText = ""
+    notice = nil
+    changed(grew: entry.chipCount - before)
+  }
+
+  func edit(_ position: Int) {
+    entry.edit(position)
+    fieldText = entry.draft
+    notice = nil
+    focusRequests += 1
+    changed()
+  }
+
+  func pasteFromClipboard() {
+    let board = UIPasteboard.general
+    let outcome = entry.paste(board.string ?? "")
+    // Whatever it was, it leaves the clipboard.
+    board.string = ""
+    fieldText = ""
+    switch outcome {
+    case .filled: notice = nil
+    case .unsupportedLength: notice = Copy.unsupportedLength
+    case .notAPhrase: notice = Copy.pasteNotPhrase
+    }
+    if let notice { Announce.say(notice) }
+    changed(grew: outcome == .notAPhrase ? 0 : entry.chipCount)
+  }
+
+  func takeWords() -> [Int]? { entry.indices() }
+
+  func showChecksumError() {
+    notice = Copy.badChecksum
+    Announce.say(Copy.badChecksum)
+    changed()
+  }
+
+  func wipeWords() {
+    entry.wipeAll()
+    fieldText = ""
+    notice = nil
+    changed()
+  }
+}
+
+/// `VigilPhraseField`: the recovery-phrase field embedded in a React Native screen. A box of
+/// numbered chips with one entry among them; the entry asks the keyboard for no suggestions,
+/// no autocorrection and no learning, and Paste clears the clipboard. JavaScript hears only how
+/// many words are in and whether the phrase can be sent; the signer takes the words itself.
 final class PhraseFieldView: ExpoView, PhraseSource {
   let onState = EventDispatcher()
   weak var host: PhraseHost?
 
   private let container = SecureContainerView()
   private var hosting: UIHostingController<PhraseFieldContent>?
-  private var model: WordPickerModel?
+  private var model: PhraseFieldModel?
   private var changes: AnyCancellable?
   private var observer: NSObjectProtocol?
   private var reported = (-1, -1, -1)
@@ -50,8 +148,7 @@ final class PhraseFieldView: ExpoView, PhraseSource {
     guard let host, model == nil else { return }
     let lookup: WordLookup
     do { lookup = try host.phraseLookup() } catch { return }
-    let model = WordPickerModel(lookup: lookup, importPhrase: { _ in .badChecksum }, finish: { _ in })
-    model.extendsPastTwelve = true
+    let model = PhraseFieldModel(lookup: lookup)
     let controller = UIHostingController(rootView: PhraseFieldContent(model: model))
     controller.view.backgroundColor = .clear
     controller.view.frame = container.contentView.bounds
@@ -59,8 +156,8 @@ final class PhraseFieldView: ExpoView, PhraseSource {
     container.contentView.addSubview(controller.view)
     hosting = controller
     self.model = model
-    changes = model.$slots.sink { [weak self] _ in
-      // The slots publish before they change, so read the count a turn later.
+    changes = model.$revision.sink { [weak self] _ in
+      // The revision publishes before the views change, so read the state a turn later.
       DispatchQueue.main.async { self?.report() }
     }
     observer = NotificationCenter.default.addObserver(
@@ -72,7 +169,8 @@ final class PhraseFieldView: ExpoView, PhraseSource {
 
   private func report() {
     guard let model else { return }
-    let state = (model.filledCount, model.wordCount, contentHeight())
+    let entry = model.entry
+    let state = (entry.filled, entry.size, contentHeight())
     if state == reported { return }
     reported = state
     onState(["count": state.0, "size": state.1, "complete": model.complete, "height": state.2])
@@ -107,32 +205,157 @@ final class PhraseFieldView: ExpoView, PhraseSource {
   }
 }
 
-/// The page's phrase field: the numbered slots, a paste button with the count, the suggestions
-/// and the letter keys, drawn from the same parts as the import window.
+/// The page's phrase field: the box of chips with the entry among them, the suggestions, and a
+/// paste button with the count.
 struct PhraseFieldContent: View {
-  @ObservedObject var model: WordPickerModel
+  @ObservedObject var model: PhraseFieldModel
   @StateObject private var capture = CaptureMonitor()
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private static let chipHeight: CGFloat = 32
 
   var body: some View {
-    let parts = WordPickerView(model: model)
-    VStack(spacing: Space.s3) {
-      if !model.anyFilled && model.prefix.isEmpty {
-        Text(Copy.phraseEmpty).font(.footnote).foregroundColor(Palette.textSecondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
+    let entry = model.entry
+    VStack(alignment: .leading, spacing: 0) {
+      FlowLayout(spacing: Space.s1_5, lineSpacing: Space.s1_5) {
+        ForEach(0..<entry.chipCount + 1, id: \.self) { slot in
+          if slot == entry.insertAt {
+            PhraseEntryField(model: model, placeholder: entry.chipCount == 0 ? Copy.phraseEmpty : "")
+              .frame(width: entry.chipCount == 0 ? nil : 96, height: Self.chipHeight)
+          } else {
+            chip(slot < entry.insertAt ? slot : slot - 1)
+          }
+        }
       }
-      parts.slotGrid
+      .frame(maxWidth: .infinity, minHeight: 150 - 2 * Space.s3_5, alignment: .topLeading)
+      .padding(Space.s3_5)
+      .background(Palette.surface1)
+      .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+      if !entry.suggestions().isEmpty { suggestionRow.padding(.top, Space.s2) }
       HStack {
-        Button(Copy.paste) { model.pasteFromClipboard() }.buttonStyle(GhostButtonStyle())
+        Button { model.pasteFromClipboard() } label: { Label(Copy.paste, systemImage: "doc.on.clipboard") }
+          .buttonStyle(GhostButtonStyle())
         Spacer()
-        Text(Copy.phraseCount(model.filledCount, model.wordCount)).font(.footnote.monospacedDigit())
+        Text(Copy.phraseCount(entry.filled, entry.size)).font(.footnote.weight(.medium).monospacedDigit())
           .foregroundColor(Palette.textSecondary)
+          .accessibilityAddTraits(.updatesFrequently)
       }
-      Text(model.message ?? " ").font(.footnote).foregroundColor(Palette.warning)
-        .multilineTextAlignment(.center)
-        .onChange(of: model.message) { if let text = $0 { Announce.say(text) } }
-      parts.suggestionRow
-      parts.keyboard
+      .padding(.top, Space.s3)
+      if let text = model.message {
+        Text(text).font(.footnote).foregroundColor(Palette.danger).padding(.top, Space.s2)
+      }
     }
     .opacity(capture.isCaptured ? 0 : 1)
+  }
+
+  private func chip(_ position: Int) -> some View {
+    let entry = model.entry
+    let valid = entry.isValid(position)
+    let word = entry.chipText(position)
+    let isNew = position >= entry.chipCount - model.grew
+    return Button { model.edit(position) } label: {
+      HStack(spacing: Space.s1_5) {
+        Text("\(position + 1)").font(.system(size: 11.5)).foregroundColor(Palette.textTertiary)
+        Text(word).font(.system(size: 14.5, weight: .medium)).foregroundColor(valid ? Palette.textPrimary : Palette.danger)
+      }
+      .padding(.horizontal, 11)
+      .frame(height: Self.chipHeight)
+      .background(Palette.surface3)
+      .clipShape(Capsule())
+      .overlay(Capsule().stroke(valid ? Color.clear : Palette.danger, lineWidth: 1))
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(valid ? Copy.wordNamed(position + 1, word) : Copy.wordUnknown(position + 1, word))
+    .transition(reduceMotion || !isNew ? .identity : .scale(scale: 0.6).combined(with: .opacity))
+    .animation(reduceMotion ? nil : Motion.bouncy, value: model.revision)
+  }
+
+  private var suggestionRow: some View {
+    HStack(spacing: Space.s2) {
+      ForEach(model.entry.suggestions(), id: \.self) { index in
+        Button(model.lookup.word(index)) { model.choose(index) }
+          .font(.callout.weight(.medium)).foregroundColor(Palette.textPrimary)
+          .padding(.horizontal, Space.s4)
+          .frame(minHeight: Size.touchMin)
+          .background(Palette.surface2)
+          .clipShape(Capsule())
+          .accessibilityIdentifier("word-suggestion-\(model.lookup.word(index))")
+      }
+      Spacer(minLength: 0)
+    }
+  }
+}
+
+/// The entry among the chips. UIKit is used because SwiftUI's field cannot tell a backspace in an
+/// empty field, and cannot be told to keep the keyboard from suggesting, correcting or learning.
+struct PhraseEntryField: UIViewRepresentable {
+  @ObservedObject var model: PhraseFieldModel
+  let placeholder: String
+
+  func makeUIView(context: Context) -> EntryTextField {
+    let field = EntryTextField()
+    field.autocorrectionType = .no
+    field.spellCheckingType = .no
+    field.smartDashesType = .no
+    field.smartQuotesType = .no
+    field.smartInsertDeleteType = .no
+    field.autocapitalizationType = .none
+    field.textContentType = nil
+    field.keyboardType = .asciiCapable
+    field.returnKeyType = .done
+    field.inputAssistantItem.leadingBarButtonGroups = []
+    field.inputAssistantItem.trailingBarButtonGroups = []
+    field.textColor = UIColor(Palette.textPrimary)
+    field.font = .systemFont(ofSize: 16)
+    field.delegate = context.coordinator
+    field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+    field.onBackspaceWhenEmpty = { [weak model] in model?.pullBack() }
+    field.accessibilityIdentifier = "phrase-entry"
+    return field
+  }
+
+  func updateUIView(_ field: EntryTextField, context: Context) {
+    context.coordinator.model = model
+    field.attributedPlaceholder = NSAttributedString(
+      string: placeholder, attributes: [.foregroundColor: UIColor(Palette.textTertiary)])
+    if field.text != model.fieldText { field.text = model.fieldText }
+    if context.coordinator.focusRequests != model.focusRequests {
+      context.coordinator.focusRequests = model.focusRequests
+      DispatchQueue.main.async { field.becomeFirstResponder() }
+    }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var model: PhraseFieldModel
+    var focusRequests = 0
+
+    init(model: PhraseFieldModel) { self.model = model }
+
+    @objc func changed(_ field: UITextField) {
+      MainActor.assumeIsolated { model.typed(field.text ?? "") }
+    }
+
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+      MainActor.assumeIsolated { model.commit() }
+      return false
+    }
+  }
+}
+
+/// A text field that reports a backspace with nothing left to delete, and that offers no menu to
+/// copy, cut or share what is typed.
+final class EntryTextField: UITextField {
+  var onBackspaceWhenEmpty: () -> Void = {}
+
+  override func deleteBackward() {
+    let wasEmpty = text?.isEmpty ?? true
+    super.deleteBackward()
+    if wasEmpty { onBackspaceWhenEmpty() }
+  }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    false
   }
 }

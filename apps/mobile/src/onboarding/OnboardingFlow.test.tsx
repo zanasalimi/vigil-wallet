@@ -157,6 +157,14 @@ describe('S11 to S13 import', () => {
     expect(screen.getByTestId('phrase-field')).toHaveStyle({ height: 520 });
   });
 
+  it('sets the phrase box 18 points below the page sentence', async () => {
+    await renderFlow(fakeVault({ exists: false }));
+    await press('have-wallet');
+    await press('source-phrase');
+    // The step's own 10 point gap plus this margin make the kit's 18.
+    expect(screen.getByTestId('phrase-field')).toHaveStyle({ marginTop: 8 });
+  });
+
   it('stays on the phrase step when the phrase is refused', async () => {
     const vault = fakeVault({ exists: false });
     vault.results.importedPhrase = { status: 'invalid' };

@@ -106,17 +106,6 @@ class PhrasePicker(private val lookup: WordLookup) {
     prefix = ""
   }
 
-  /**
-   * After a full twelve words, typing on starts a twenty-four word phrase. The design's page says
-   * "12 or 24 words" and has no switch, so the length follows what the person does.
-   */
-  fun extendIfComplete(): Boolean {
-    if (!complete || wordCount != SeedWords.validCounts.first()) return false
-    setWordCount(SeedWords.validCounts.last())
-    select(SeedWords.validCounts.first())
-    return true
-  }
-
   /** Packed indices for the core, or null while any slot is empty. */
   fun packed(): ByteArray? = if (complete) SeedWords.pack(slots) else null
 
