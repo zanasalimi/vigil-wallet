@@ -143,7 +143,8 @@ export const stepsOfSetup = 3;
 export interface BiometricsStepProps {
   kind: 'face' | 'touch' | 'fingerprint' | 'generic';
   status: 'idle' | 'on' | 'denied' | 'failed';
-  onTurnOn: () => void;
+  /** Settles when the system prompt has closed, whatever it answered. */
+  onTurnOn: () => Promise<void>;
   onSkip: () => void;
 }
 
@@ -197,7 +198,10 @@ export function BiometricsStep({ kind, status, onTurnOn, onSkip }: BiometricsSte
             onPress={() => {
               if (pending || on) return;
               setPending(true);
-              onTurnOn();
+              // A closed prompt leaves the status unchanged, so the button frees itself here.
+              void onTurnOn().finally(() => {
+                setPending(false);
+              });
             }}
           />
           <Button label={text.notNow} variant="ghost" testID="biometrics-skip" onPress={onSkip} />

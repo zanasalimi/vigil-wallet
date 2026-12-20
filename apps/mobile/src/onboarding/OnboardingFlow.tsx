@@ -229,9 +229,7 @@ export function OnboardingFlow({
           <BiometricsStep
             kind={Platform.OS === 'ios' ? 'face' : 'fingerprint'}
             status={state.biometrics}
-            onTurnOn={() => {
-              void onboarding.turnOnBiometrics();
-            }}
+            onTurnOn={() => onboarding.turnOnBiometrics()}
             onSkip={() => {
               onboarding.skipBiometrics();
             }}

@@ -257,6 +257,18 @@ describe('S14 to S16 create', () => {
     expect(vault.calls).toContain('enrolBiometrics');
   });
 
+  it('offers biometrics again after the prompt was closed', async () => {
+    const vault = fakeVault({ exists: false });
+    vault.results.enrol = 'cancelled';
+    await renderFlow(vault);
+    await throughPassword();
+    await press('biometrics-on');
+    vault.results.enrol = 'enrolled';
+    await press('biometrics-on');
+    expect(await screen.findByTestId('step-backup')).toBeOnTheScreen();
+    expect(vault.calls.filter((call) => call === 'enrolBiometrics')).toHaveLength(2);
+  });
+
   it('says a refused biometric offer in words and keeps the skip', async () => {
     const vault = fakeVault({ exists: false });
     vault.results.enrol = 'unavailable';
