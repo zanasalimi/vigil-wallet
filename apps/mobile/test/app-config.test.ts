@@ -66,4 +66,15 @@ describe('permissions', () => {
       expect.objectContaining({ photosPermission: false }),
     ]);
   });
+
+  it('blocks the overlay and storage permissions that dev tooling adds to test builds', () => {
+    const android = appJson.expo['android'] as { blockedPermissions?: string[] };
+    expect(android.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ]),
+    );
+  });
 });
