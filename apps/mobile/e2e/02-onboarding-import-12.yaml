@@ -1,4 +1,4 @@
-# Import a 12-word recovery phrase through the native picker. The phrase is the public
+# Import a 12-word recovery phrase by typing it into the native phrase field. The phrase is the public
 # BIP-39 test vector, so the first address is known.
 appId: app.vigil.wallet
 tags:
@@ -12,27 +12,19 @@ env:
 - runFlow: subflows/launch.yaml
 - tapOn: I already have a wallet
 - tapOn: Recovery phrase
-- assertVisible: Enter your recovery phrase
-- assertVisible: Pick each word from the list. Your keyboard never sees it.
+- assertVisible: Import a wallet
+- assertVisible: Paste or type your recovery phrase.
+- assertVisible: 0 / 12 words
 
-# Twelve times "zoo" is not a valid phrase: refused, and no slot is singled out.
+# Twelve times "zoo" is not a valid phrase: the checksum refuses it in words.
 - runFlow:
-    file: subflows/enter-phrase.yaml
+    file: subflows/type-phrase.yaml
     env:
       MNEMONIC: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo
       WORD_COUNT: '12'
-- tapOn: Import
+- tapOn:
+    id: phrase-enter
 - assertVisible: These words aren't a valid recovery phrase. Check each word and its order.
-
-# Going back with words in the slots asks before clearing them (Android).
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - back
-      - assertVisible: Clear these words?
-      - tapOn: Keep editing
-      - assertVisible: Enter your recovery phrase
 
 - runFlow:
     file: subflows/import-wallet.yaml
@@ -42,6 +34,7 @@ env:
       PASSWORD: ${PASSWORD}
 
 # Imported means the words are already safe: no backup banner, and the account is the known one.
+- runFlow: subflows/show-all-banners.yaml
 - assertNotVisible:
     id: banner-backup
 - tapOn: Receive

@@ -1,4 +1,5 @@
-# The same import with 24 words. The phrase is the public 24-word BIP-39 test vector.
+# The same import with 24 words typed into the phrase field, which grows from 12 to 24 slots on
+# the thirteenth word. The phrase is the public 24-word BIP-39 test vector.
 appId: app.vigil.wallet
 tags:
   - onboarding
@@ -11,21 +12,16 @@ env:
 - runFlow: subflows/launch.yaml
 - tapOn: I already have a wallet
 - tapOn: Recovery phrase
-- assertVisible: 12 words
-- assertVisible: 24 words
-- tapOn: 24 words
-- assertVisible:
-    id: word-slot-24
-- assertNotVisible:
-    id: word-slot-25
+- assertVisible: 0 / 12 words
 
 # Twenty-four times "zoo" is refused by the checksum, the same as any other bad phrase.
 - runFlow:
-    file: subflows/enter-phrase.yaml
+    file: subflows/type-phrase.yaml
     env:
       MNEMONIC: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo
       WORD_COUNT: '24'
-- tapOn: Import
+- tapOn:
+    id: phrase-enter
 - assertVisible: These words aren't a valid recovery phrase. Check each word and its order.
 
 - runFlow:
@@ -34,6 +30,7 @@ env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '24'
       PASSWORD: ${PASSWORD}
+- runFlow: subflows/show-all-banners.yaml
 - assertNotVisible:
     id: banner-backup
 - tapOn: Receive

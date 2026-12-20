@@ -14,6 +14,7 @@ env:
       PASSWORD: ${PASSWORD}
 
 # Without a backup the banner shows and the first Receive warns once.
+- runFlow: subflows/show-all-banners.yaml
 - assertVisible:
     id: banner-backup
 - tapOn:
@@ -82,6 +83,7 @@ env:
     visible: Checked.*
 - tapOn:
     id: nav-back
+- runFlow: subflows/show-all-banners.yaml
 - assertNotVisible:
     id: banner-backup
 

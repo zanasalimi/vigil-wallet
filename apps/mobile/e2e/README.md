@@ -7,7 +7,7 @@ the Rust core agree with each other and with the expected behaviour.
 | Flow                                                 | What it checks                                                                                                     |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `01-onboarding-create`                               | Create a wallet, password rules, backup choice, Home on Sepolia                                                    |
-| `02-onboarding-import-12`, `03-onboarding-import-24` | Import a recovery phrase through the native picker                                                                 |
+| `02-onboarding-import-12`, `03-onboarding-import-24` | Import a recovery phrase typed into the native phrase field                                                        |
 | `04-backup-and-restore`                              | Phrase check, backup warnings, restore from the phrase                                                             |
 | `05-lock-unlock-lockout`                             | Auto-lock, nothing visible while locked, delays that survive a kill                                                |
 | `06-duress-parity`                                   | The lock screen and settings reveal nothing about a second wallet                                                  |

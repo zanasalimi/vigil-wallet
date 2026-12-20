@@ -21,6 +21,7 @@ const nativePrefixes = [
   'sign-',
   'pin-key-',
   'word-',
+  'phrase-entry',
   'seed-word-',
   'seed-reveal-',
   'check-prompt',

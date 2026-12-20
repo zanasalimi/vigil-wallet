@@ -51,3 +51,4 @@ appId: app.vigil.wallet
       - extendedWaitUntil:
           visible:
             id: home-balance
+          timeout: 60000

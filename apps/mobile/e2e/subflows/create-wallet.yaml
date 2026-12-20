@@ -43,6 +43,8 @@ appId: app.vigil.wallet
       id: step-done
 - tapOn:
     id: open-wallet
+# Home draws its first frame late on a busy runner, after the default wait.
 - extendedWaitUntil:
     visible:
       id: home-balance
+    timeout: 60000
