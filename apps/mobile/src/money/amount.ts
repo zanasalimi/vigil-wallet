@@ -100,6 +100,44 @@ export function formatTokenList(value: bigint, decimals: number): string {
   return withSign(negative, tail === '' ? head : `${head}.${tail}`);
 }
 
+const stablecoins = new Set([
+  'USDC',
+  'USDT',
+  'DAI',
+  'USDS',
+  'PYUSD',
+  'FDUSD',
+  'USDE',
+  'USD1',
+  'GUSD',
+  'TUSD',
+  'LUSD',
+  'USDBC',
+]);
+
+/** A coin shows four places and a stablecoin two, the same wherever its balance appears. */
+export function balancePlaces(symbol: string): number {
+  return stablecoins.has(symbol.toUpperCase()) ? 2 : listDecimalPlaces;
+}
+
+/**
+ * The one way a balance is written: fixed places per asset, rounded down so it never reads above what
+ * is owned, commas between thousands. Callers add the unit.
+ */
+export function formatBalance(value: bigint, decimals: number, symbol: string): string {
+  const { negative, magnitude } = magnitudeOf(value);
+  const places = balancePlaces(symbol);
+  const kept = Math.min(decimals, places);
+  const shown = magnitude / 10n ** BigInt(decimals - kept);
+  if (shown === 0n && magnitude !== 0n) {
+    return withSign(negative, `< 0.${'0'.repeat(places - 1)}1`);
+  }
+  const scale = 10n ** BigInt(kept);
+  const head = groupDigits((shown / scale).toString());
+  const tail = (shown % scale).toString().padStart(kept, '0').padEnd(places, '0');
+  return withSign(negative, `${head}.${tail}`);
+}
+
 /** USD value (scaled by 1e18) of a token balance at a price scaled by 1e18, rounded down. */
 export function fiatValueE18(balance: bigint, decimals: number, usdE18: bigint): bigint {
   return (balance * usdE18) / 10n ** BigInt(decimals);

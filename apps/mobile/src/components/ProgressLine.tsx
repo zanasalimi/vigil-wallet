@@ -26,8 +26,9 @@ export interface ProgressLineProps {
   /** Only the choices that are true for this operation; one that left the phone has no Cancel. */
   actions?: readonly ProgressAction[];
   /**
-   * `start` is the in-list line: a dots spinner, then the words, with the actions under them.
-   * `center` is for a centred page: the words and actions sit on the middle axis, no spinner.
+   * `center` (the default) puts the words and actions on the middle axis, no spinner. Loading, slow and
+   * error words are centred wherever they appear.
+   * `start` is for a line directly under a field: a dots spinner, then the words, with the actions under them.
    * `stacked` is the in-list line on a centred axis: the spinner on top, the words and actions under it.
    */
   align?: 'start' | 'center' | 'stacked';
@@ -44,7 +45,7 @@ export function ProgressLine({
   stuckWords = componentCopy.slowOp.stuck,
   stuckTitle,
   actions = [],
-  align = 'start',
+  align = 'center',
   testID = 'progress-line',
 }: ProgressLineProps) {
   const spoken = useRef<string | null>(null);

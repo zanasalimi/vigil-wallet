@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler } from 'react-native';
 
 import { useSlowOp } from '../../components/useSlowOp';
-import { formatTokenFixed } from '../../money/amount';
+import { formatBalance } from '../../money/amount';
 import type { CameraPermission } from '../../pairing/camera';
 import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
@@ -136,7 +136,7 @@ export function EarlyReleaseFlow(props: EarlyReleaseFlowProps) {
       stage={stage}
       guardianName={props.guardianName}
       walletName={props.walletName}
-      amount={`${formatTokenFixed(value, props.decimals)} ${props.symbol}`}
+      amount={`${formatBalance(value, props.decimals, props.symbol)} ${props.symbol}`}
       hours={props.hours}
       phase={slow}
       permission={props.permission}

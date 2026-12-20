@@ -51,15 +51,15 @@ describe('buildHome on testnets', () => {
         },
       }),
     );
-    expect(home.hero).toEqual({ kind: 'native', text: '2.5 ETH', chainName: 'Sepolia' });
+    expect(home.hero).toEqual({ kind: 'native', text: '2.5000 ETH', chainName: 'Sepolia' });
     expect(home.rows.every((row) => row.fiat === null)).toBe(true);
   });
 
   it('always lists every enabled network native token, even at zero, in network order', () => {
     const home = buildHome(input({ snapshots: { '11155111': snapshot(11155111, 0n) } }));
     expect(home.rows.map((row) => [row.chainName, row.symbol, row.amount])).toEqual([
-      ['Sepolia', 'ETH', '0'],
-      ['Base Sepolia', 'ETH', '0'],
+      ['Sepolia', 'ETH', '0.0000'],
+      ['Base Sepolia', 'ETH', '0.0000'],
     ]);
   });
 
@@ -86,7 +86,7 @@ describe('buildHome on testnets', () => {
       }),
     );
     expect(home.rows.map((row) => row.symbol)).toEqual(['ETH', 'USDC', 'ETH']);
-    expect(home.rows[1]).toMatchObject({ amount: '2.5', listed: true });
+    expect(home.rows[1]).toMatchObject({ amount: '2.50', listed: true });
     expect(home.hidden.map((row) => row.symbol)).toEqual(['FOO']);
   });
 

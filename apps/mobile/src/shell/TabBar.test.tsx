@@ -97,18 +97,17 @@ describe('TabBar', () => {
     expect(shut).toHaveStyle({ color: theme.color.text.secondary, fontSize: 12 });
   });
 
-  it('shows the name of the open tab only', async () => {
+  it('shows every tab name, as the kit does, not only the open one', async () => {
     await render(<TabBar items={items('home')} onSelect={jest.fn()} />);
-    expect(screen.getByTestId('tab-home-label')).toHaveStyle({ opacity: 1 });
-    expect(screen.getByTestId('tab-settings-label')).toHaveStyle({ opacity: 0 });
+    expect(screen.getByText('Home')).toBeOnTheScreen();
+    expect(screen.getByText('Settings')).toBeOnTheScreen();
   });
 
-  it('moves the name up 4 as it appears', async () => {
+  it('keeps each name on one line and stops it growing past the tab at large text sizes', async () => {
     await render(<TabBar items={items('home')} onSelect={jest.fn()} />);
-    expect(screen.getByTestId('tab-home-label')).toHaveStyle({ transform: [{ translateY: 0 }] });
-    expect(screen.getByTestId('tab-settings-label')).toHaveStyle({
-      transform: [{ translateY: -4 }],
-    });
+    const name = screen.getByText('Settings');
+    expect(name).toHaveProp('numberOfLines', 1);
+    expect(name).toHaveProp('maxFontSizeMultiplier', 1.2);
   });
 });
 

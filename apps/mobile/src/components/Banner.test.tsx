@@ -77,6 +77,19 @@ describe('Banner variants', () => {
   );
 });
 
+describe('Banner at large text', () => {
+  it('keeps the icon at the top beside the first line when the text wraps', async () => {
+    await render(<Banner variant="info" title="Heads up" message="A longer line of detail" />);
+    const group = screen.getByLabelText('Information. Heads up. A longer line of detail');
+    expect(group).toHaveStyle({ alignItems: 'flex-start' });
+  });
+
+  it('keeps a space-token gap between the title and the line under it', async () => {
+    await render(<Banner variant="info" title="Heads up" message="A longer line of detail" />);
+    expect(screen.getByText('Heads up').parent).toHaveStyle({ gap: theme.space['1'] });
+  });
+});
+
 describe('Banner announcements', () => {
   let spoken: jest.SpyInstance;
   beforeEach(() => {

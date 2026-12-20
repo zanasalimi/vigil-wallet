@@ -94,4 +94,7 @@ export default function RootLayout() {
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1 } });
+// The window behind every screen is the canvas, so a screen that is still mounting shows it and not black.
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: theme.color.background.canvas },
+});

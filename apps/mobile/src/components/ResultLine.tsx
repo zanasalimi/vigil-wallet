@@ -65,7 +65,9 @@ export function ResultLine({
       {...liveRegion(tone === 'danger' ? 'assertive' : 'polite')}
       style={[styles.container, { backgroundColor: look.background }]}
     >
-      <Icon name={icon} size={theme.size['icon-field']} color={theme.color.text.primary} />
+      <View style={styles.icon}>
+        <Icon name={icon} size={theme.size['icon-field']} color={theme.color.text.primary} />
+      </View>
       <View style={styles.text}>
         <AppText variant="subhead" style={{ color: look.body }}>
           <AppText variant="subhead" weight="600" style={{ color: look.title }}>
@@ -81,14 +83,15 @@ export function ResultLine({
 
 const styles = StyleSheet.create({
   container: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     borderRadius: theme.radius.lg,
     flexDirection: 'row',
     gap: theme.space['3'],
-    marginHorizontal: theme.space['1.5'],
     minHeight: theme.size['touch-min-ios'],
     paddingHorizontal: theme.space['3.5'],
     paddingVertical: theme.space['2.5'],
   },
+  // The icon centres on the first line of text, so it stays beside it when the text wraps at large sizes.
+  icon: { marginTop: (theme.typography.subhead.lineHeight - theme.size['icon-field']) / 2 },
   text: { flex: 1 },
 });

@@ -119,7 +119,7 @@ describe('Home with a vault selected', () => {
     await show();
     expect(await screen.findByTestId('vault-chip')).toBeOnTheScreen();
     expect(
-      await screen.findByLabelText(copy.heroLabel('My vault', '5 ETH'), { exact: false }),
+      await screen.findByLabelText(copy.heroLabel('My vault', '5.0000 ETH'), { exact: false }),
     ).toBeOnTheScreen();
   });
 

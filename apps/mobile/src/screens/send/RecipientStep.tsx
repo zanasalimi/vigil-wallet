@@ -327,6 +327,7 @@ export function RecipientStep({
             phase={phase}
             words={sendCopy.lookup.explain}
             stuckWords={sendCopy.lookup.stuck}
+            align="start"
             testID="send-lookup-progress"
           />
         ) : null}

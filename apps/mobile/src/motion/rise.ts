@@ -1,7 +1,5 @@
 import { Platform } from 'react-native';
 import {
-  Easing,
-  withDelay,
   withSpring,
   withTiming,
   type EntryAnimationsValues,
@@ -259,38 +257,5 @@ export function slideIn(): LayoutAnimation {
       opacity: withTiming(1, { duration: riseFadeMs }),
       transform: [{ translateX: withSpring(0, spring('smooth')) }],
     },
-  };
-}
-
-/** Menu rows fade and rise from 6 points on the kit's ease-out curve, one after another. */
-export const menuRowRise = 6;
-export const menuRowMs = 320;
-export const menuRowFirstDelayMs = 30;
-export const menuRowStepMs = 25;
-
-export function menuRowDelay(index: number): number {
-  'worklet';
-  return menuRowFirstDelayMs + index * menuRowStepMs;
-}
-
-export function menuRowIn(index: number) {
-  return (): LayoutAnimation => {
-    'worklet';
-    // Reduced motion keeps the fade and drops the rise and the stagger.
-    if (reduceMotion.value) {
-      return {
-        initialValues: { opacity: 0 },
-        animations: { opacity: withTiming(1, { duration: reducedMotionDuration }) },
-      };
-    }
-    const ease = Easing.bezier(0.22, 1, 0.36, 1);
-    const timing = { duration: menuRowMs, easing: ease };
-    return {
-      initialValues: { opacity: 0, transform: [{ translateY: -menuRowRise }] },
-      animations: {
-        opacity: withDelay(menuRowDelay(index), withTiming(1, timing)),
-        transform: [{ translateY: withDelay(menuRowDelay(index), withTiming(0, timing)) }],
-      },
-    };
   };
 }

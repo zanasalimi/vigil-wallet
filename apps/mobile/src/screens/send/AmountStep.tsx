@@ -16,7 +16,7 @@ import { useSlowOp } from '../../components/useSlowOp';
 import { componentCopy } from '../../copy/components';
 import { sendCopy } from '../../copy/send';
 import type { HomeRow } from '../../home/model';
-import { fiatValueE18, formatFiat, formatTokenDetail, formatTokenList } from '../../money/amount';
+import { fiatValueE18, formatBalance, formatFiat, formatTokenDetail } from '../../money/amount';
 import { maxSendable, validateAmount, type AmountState } from '../../send/amount';
 import { networkFee } from '../../send/feeText';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
@@ -66,8 +66,8 @@ export function amountMessage(
       return sendCopy.amount.tooManyDecimals(asset.symbol, state.places);
     case 'over-balance':
       return sendCopy.amount.overBalance(
-        `${formatTokenList(asset.balance, asset.decimals)} ${asset.symbol}`,
-        `${formatTokenList(max, asset.decimals)} ${asset.symbol}`,
+        `${formatBalance(asset.balance, asset.decimals, asset.symbol)} ${asset.symbol}`,
+        `${formatBalance(max, asset.decimals, asset.symbol)} ${asset.symbol}`,
       );
     case 'fee-shortfall':
       return sendCopy.amount.cannotCoverFee(
@@ -169,7 +169,7 @@ export function AmountStep({
           {sendCopy.amount.asset(asset.symbol, chainName)}
         </AppText>
         <AppText variant="footnote" color="tertiary">
-          {`· ${formatTokenList(asset.balance, asset.decimals)}`}
+          {`· ${formatBalance(asset.balance, asset.decimals, asset.symbol)}`}
         </AppText>
       </View>
       {assets.length > 1 ? (
@@ -198,7 +198,7 @@ export function AmountStep({
         symbol={asset.symbol}
         over={over}
         alt={alt}
-        available={`${formatTokenList(asset.balance, asset.decimals)} ${asset.symbol}`}
+        available={`${formatBalance(asset.balance, asset.decimals, asset.symbol)} ${asset.symbol}`}
         onPreset={preset}
         disabled={reviewing}
       />

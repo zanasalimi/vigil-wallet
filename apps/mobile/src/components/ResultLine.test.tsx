@@ -42,4 +42,14 @@ describe('ResultLine', () => {
     expect(screen.getByTestId('result-line').props['accessibilityLabel']).toBe('Danger. No. Stop');
     expect(screen.getByTestId('result-line')).toHaveProp('accessibilityRole', 'alert');
   });
+
+  it('keeps the icon beside the first line of text and not centred on a wrapped block', async () => {
+    await render(<ResultLine tone="info" title="Heads up" message="Detail" />);
+    expect(screen.getByTestId('result-line')).toHaveStyle({ alignItems: 'flex-start' });
+  });
+
+  it('sits flush with the field above it', async () => {
+    await render(<ResultLine tone="info" title="Heads up" message="Detail" />);
+    expect(screen.getByTestId('result-line')).not.toHaveStyle({ marginHorizontal: 6 });
+  });
 });

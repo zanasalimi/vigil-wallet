@@ -2,7 +2,7 @@ import type { Address } from 'viem';
 
 import type { BalanceSnapshot } from '../balances/types';
 import { chainsForMode, nativeInfo, type NetworkMode, type SupportedChain } from '../chains/chains';
-import { fiatValueE18, formatFiat, formatPercent, formatTokenList, minus } from '../money/amount';
+import { fiatValueE18, formatFiat, formatBalance, formatPercent, minus } from '../money/amount';
 import { freshnessOf, priceFor, type PriceFreshness, type PriceSnapshot } from '../prices/prices';
 import { tokenKey, type DiscoveredToken } from '../store/persona';
 import { classifyToken, type HiddenReason, type TokenChoice } from '../tokens/classify';
@@ -141,7 +141,7 @@ export function buildHome(input: HomeInput): HomeModel {
         name,
         decimals,
         balance,
-        amount: formatTokenList(balance, decimals),
+        amount: formatBalance(balance, decimals, symbol),
         fiat: fiatE18 === null ? null : formatFiat(fiatE18),
         fiatE18,
         change,
@@ -212,7 +212,7 @@ export function buildHome(input: HomeInput): HomeModel {
     const chain = active ?? chainsForMode('testnet')[0];
     hero = {
       kind: 'native',
-      text: `${formatTokenList(activeSnap?.native ?? 0n, 18)} ${chain === undefined ? 'ETH' : nativeInfo(chain).symbol}`,
+      text: `${formatBalance(activeSnap?.native ?? 0n, 18, chain === undefined ? 'ETH' : nativeInfo(chain).symbol)} ${chain === undefined ? 'ETH' : nativeInfo(chain).symbol}`,
       chainName: chain?.name ?? '',
     };
   } else if (!useFiat) {

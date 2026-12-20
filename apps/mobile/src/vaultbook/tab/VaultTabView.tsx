@@ -17,7 +17,7 @@ import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { formatCountdown } from '../../vaults/format';
-import { formatTokenFixed } from '../../money/amount';
+import { formatBalance } from '../../money/amount';
 import type { VaultNetwork, VaultsSnapshot, VaultSummary } from '../types';
 import { AddVaultSheet } from './AddVaultSheet';
 import { guardedRow, ownedRow } from './rows';
@@ -338,7 +338,7 @@ function ListRow({
       {...(owned && vault.balance !== null
         ? {
             subtitle: text.networkLine(network.name),
-            balance: `${formatTokenFixed(vault.balance, network.decimals)} ${network.symbol}`,
+            balance: `${formatBalance(vault.balance, network.decimals, network.symbol)} ${network.symbol}`,
             ...(vault.status !== 'no-guardian'
               ? {
                   guardian: text.dashboard.list.guardedBy(vault.peerName),

@@ -180,7 +180,7 @@ describe('HomeScreen hero', () => {
     await show(
       testServices({ access: accessWith([funded(25n * 10n ** 16n), funded(25n * 10n ** 16n)]) }),
     );
-    expect((await screen.findAllByLabelText('0.25 ETH')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByLabelText('0.2500 ETH')).length).toBeGreaterThan(0);
     expect(screen.getByTestId('test-mode-chip')).toBeOnTheScreen();
     expect(screen.getByText(homeCopy.testFunds)).toBeOnTheScreen();
   });
@@ -330,7 +330,7 @@ describe('HomeScreen', () => {
     expect(
       await screen.findByText("Balances are from 2 min ago. Sending waits until you're back."),
     ).toBeOnTheScreen();
-    expect(screen.getAllByLabelText('2 ETH').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('2.0000 ETH').length).toBeGreaterThan(0);
     expect(screen.getByText(protectionCopy.pill.offline)).toBeOnTheScreen();
     expect(screen.queryByText(/Can't reach/)).toBeNull();
     // The kit dims Send only for a watch-only wallet; the send screen handles being offline itself.
@@ -768,10 +768,10 @@ describe('HomeScreen wallet pill', () => {
       </WalletProvider>
     );
     const { rerender } = await render(screenFor({ ...testAccount, name: 'Main' }));
-    expect(screen.getAllByLabelText('2 ETH').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('2.0000 ETH').length).toBeGreaterThan(0);
     await rerender(screenFor({ ...testAccount, address: other, name: 'Savings' }));
     expect(screen.getByLabelText(homeCopy.loading.hero)).toBeOnTheScreen();
-    expect(screen.queryByLabelText('2 ETH')).toBeNull();
+    expect(screen.queryByLabelText('2.0000 ETH')).toBeNull();
   });
 
   describe('with reduced motion', () => {

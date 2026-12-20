@@ -1,11 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
@@ -14,8 +9,7 @@ import { navBarInset, navIndicator } from '../components/metrics';
 import { useStretchStyle } from '../components/useStretchThumb';
 import { componentCopy } from '../copy/components';
 import { clearanceAboveTabBar } from '../layout/metrics';
-import { reduceMotion } from '../motion/reduceMotion';
-import { reducedMotionDuration, theme } from '../theme';
+import { theme } from '../theme';
 
 export interface TabBarItem {
   key: string;
@@ -37,12 +31,8 @@ const pillTop = 12;
 /** The icon starts this far down, so it is centred in the pill. */
 const itemTop = 16;
 const labelGap = 6;
-/** The name slides up from this far below its place as it appears. */
-const labelRise = 4;
-/** The kit's ease-out for the name: fast start, soft landing. */
-const labelEase = Easing.bezier(0.22, 1, 0.36, 1);
-const labelFadeMs = 200;
-const labelMoveMs = 300;
+/** Past this the names would outgrow a quarter of the bar; the icons carry the rest. */
+const labelMaxScale = 1.2;
 
 /** Room a scrolling screen must leave at its end so the last row clears the navigation bar. */
 export function useTabBarClearance(): number {
@@ -62,40 +52,26 @@ export function spokenLabel(item: TabBarItem, position: number, total: number): 
   return `${componentCopy.tabs.position(item.label, position, total, item.focused)}${badge}`;
 }
 
-/** Only the open tab shows its name: it fades in and settles up 4 as the pill arrives. */
+/** Every tab shows its name, as the kit does; the open one is in the stronger weight and colour. */
 function TabLabel({ item }: { item: TabBarItem }) {
-  const fade = useSharedValue(item.focused ? 1 : 0);
-  const rise = useSharedValue(item.focused ? 1 : 0);
-  useEffect(() => {
-    const target = item.focused ? 1 : 0;
-    if (reduceMotion.value) {
-      fade.value = withTiming(target, { duration: reducedMotionDuration });
-      rise.value = target;
-      return;
-    }
-    fade.value = withTiming(target, { duration: labelFadeMs });
-    rise.value = withTiming(target, { duration: labelMoveMs, easing: labelEase });
-  }, [item.focused, fade, rise]);
-  const style = useAnimatedStyle(() => ({
-    opacity: fade.value,
-    transform: [{ translateY: labelRise * (rise.value - 1) }],
-  }));
   return (
-    <Animated.View testID={`${item.testID ?? item.key}-label`} style={style}>
+    <View testID={`${item.testID ?? item.key}-label`} style={styles.label}>
       <AppText
         variant="caption"
         weight={item.focused ? '600' : '500'}
         color={item.focused ? 'primary' : 'secondary'}
+        numberOfLines={1}
+        maxFontSizeMultiplier={labelMaxScale}
         importantForAccessibility="no"
       >
         {item.label}
       </AppText>
-    </Animated.View>
+    </View>
   );
 }
 
 /**
- * Material's navigation bar: flat, full width, icons only until a tab is open. The pill behind the
+ * Material's navigation bar: flat, full width, a name under every icon. The pill behind the
  * open tab stretches: the edge it travels towards is stiff and arrives first, the far edge
  * catches up on a softer spring.
  */
@@ -194,6 +170,7 @@ const styles = StyleSheet.create({
     height: navIndicator.height,
     width: navIndicator.width,
   },
+  label: { alignSelf: 'stretch', alignItems: 'center', paddingHorizontal: theme.space['0.5'] },
   item: {
     alignItems: 'center',
     flex: 1,

@@ -93,6 +93,13 @@ describe('SettingsScreen groups', () => {
     expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
   });
 
+  it('reports its scroll to the large title so the title hands over to the bar', async () => {
+    await mount();
+    const scroll = screen.getByTestId('settings-scroll');
+    expect(scroll).toHaveProp('onScroll');
+    expect(scroll).toHaveProp('showsVerticalScrollIndicator', false);
+  });
+
   it('holds the wallet card in place with a skeleton while the wallet is read', async () => {
     const services = testServices();
     jest.spyOn(services.signer, 'accounts').mockReturnValue(new Promise(() => undefined));

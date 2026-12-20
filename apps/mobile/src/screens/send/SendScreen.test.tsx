@@ -356,7 +356,7 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await typeAmount('5');
-    expect(screen.getByText(/You have 1 ETH\. Enter .* or less\./)).toBeOnTheScreen();
+    expect(screen.getByText(/You have 1.0000 ETH\. Enter .* or less\./)).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 

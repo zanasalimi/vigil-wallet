@@ -11,7 +11,7 @@ import { BalanceText } from '../../components/BalanceText';
 import { SectionHeader } from '../../components/SectionHeader';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { vaultTabCopy } from '../../copy/vaults';
-import { formatTokenFixed, formatTokenList } from '../../money/amount';
+import { formatBalance } from '../../money/amount';
 import { theme } from '../../theme';
 import { avatarLogos, coinLogo, networkLogoOf } from '../../tokens/logos';
 import { vaultChainId } from '../network';
@@ -56,7 +56,8 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
-  const balance = vault.balance === null ? '' : formatTokenFixed(vault.balance, network.decimals);
+  const balance =
+    vault.balance === null ? '' : formatBalance(vault.balance, network.decimals, network.symbol);
   const logo = coinLogo(network.symbol);
   const networkLogo = networkLogoOf(vaultChainId);
   const noGuardian = vault.status === 'no-guardian';
@@ -195,7 +196,7 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
                     </AppText>
                   </View>
                   <AppText variant="headline" style={styles.tabular}>
-                    {`${formatTokenList(token.balance, token.decimals)} ${token.symbol}`}
+                    {`${formatBalance(token.balance, token.decimals, token.symbol)} ${token.symbol}`}
                   </AppText>
                 </View>
               );

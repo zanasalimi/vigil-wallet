@@ -7,6 +7,7 @@ import {
   formatFeeCeiling,
   formatPrice,
   formatTokenDetail,
+  formatBalance,
   formatTokenFixed,
   formatTokenList,
   fiatValueE18,
@@ -259,5 +260,31 @@ describe('formatFeeFiat', () => {
   it('marks a fee too small to show and says zero for zero', () => {
     expect(formatFeeFiat(e18 / 10_000n)).toBe('< $0.001');
     expect(formatFeeFiat(0n)).toBe('$0.00');
+  });
+});
+
+describe('formatBalance', () => {
+  it('shows four places for a coin and pads them, so one balance reads the same everywhere', () => {
+    expect(formatBalance(12000000000000000n, 18, 'ETH')).toBe('0.0120');
+    expect(formatBalance(10000000000000000n, 18, 'ETH')).toBe('0.0100');
+    expect(formatBalance(0n, 18, 'ETH')).toBe('0.0000');
+    expect(formatBalance(1234567n * 10n ** 18n, 18, 'ETH')).toBe('1,234,567.0000');
+  });
+
+  it('shows two places for a stablecoin', () => {
+    expect(formatBalance(1999999n, 6, 'USDC')).toBe('1.99');
+    expect(formatBalance(2500000n, 6, 'usdt')).toBe('2.50');
+    expect(formatBalance(0n, 18, 'DAI')).toBe('0.00');
+  });
+
+  it('rounds down and marks a non-zero amount below the shown precision', () => {
+    expect(formatBalance(1999999999999999999n, 18, 'ETH')).toBe('1.9999');
+    expect(formatBalance(1n, 18, 'ETH')).toBe('< 0.0001');
+    expect(formatBalance(1n, 6, 'USDC')).toBe('< 0.01');
+  });
+
+  it('keeps a true minus and works for tokens with few places', () => {
+    expect(formatBalance(-50000000000000000n, 18, 'ETH')).toBe('\u22120.0500');
+    expect(formatBalance(7n, 0, 'WBTC')).toBe('7.0000');
   });
 });

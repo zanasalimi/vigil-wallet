@@ -95,6 +95,9 @@ describe('WalletMenu', () => {
     await act(() => {
       jest.advanceTimersByTime(200);
     });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
     expect(screen.queryByTestId('wallet-menu')).toBeNull();
     jest.useRealTimers();
   });

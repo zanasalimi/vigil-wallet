@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import Constants from 'expo-constants';
-import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
 import { useBackendStatus } from '../api/useBackendStatus';
@@ -26,6 +26,7 @@ import { useAccounts, useSettings, useWallet } from '../wallet/context';
 import { useHomeSelection } from '../wallet/useHomeSelection';
 import { AutoLockSheet } from './AutoLockSheet';
 import { Screen } from './Screen';
+import { ScreenScroll } from './ScreenScroll';
 
 export interface SettingsScreenProps {
   /** Opens the detail screen of the wallet the card shows. */
@@ -88,11 +89,7 @@ export function SettingsScreen({
 
   return (
     <Screen title={settingsCopy.title} heading="large" emptyBar>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: clearance }]}
-      >
+      <ScreenScroll testID="settings-scroll" contentContainerStyle={{ paddingBottom: clearance }}>
         {card === null ? (
           accounts.status === 'loading' ? (
             // The card keeps its place while the wallet is read, so nothing jumps when it arrives.
@@ -376,7 +373,7 @@ export function SettingsScreen({
             />
           </SettingsGroup>
         </View>
-      </ScrollView>
+      </ScreenScroll>
 
       <AutoLockSheet
         visible={picking}
@@ -413,7 +410,6 @@ function useBackupValue(): string {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: theme.space['screen-gutter'] },
   // The kit's card pads the 68 point wallet row by 6 above and below: 80 in all.
   account: { justifyContent: 'center', paddingVertical: theme.space['1.5'] },
   // Centred on the row and inset 16, as the kit sets the copy button inside its card.

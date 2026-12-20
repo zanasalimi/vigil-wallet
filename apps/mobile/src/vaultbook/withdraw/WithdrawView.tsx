@@ -9,7 +9,7 @@ import { Button } from '../../components/Button';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
-import { formatTokenDetail, formatTokenFixed, parseUnits } from '../../money/amount';
+import { formatBalance, formatTokenDetail, parseUnits } from '../../money/amount';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
 import { coinLogo, networkLogoOf } from '../../tokens/logos';
@@ -184,7 +184,7 @@ export function WithdrawView(props: WithdrawViewProps) {
           </AppText>
           {props.held === null ? null : (
             <AppText variant="footnote" color="tertiary">
-              {`· ${formatTokenFixed(props.held, decimals)}`}
+              {`· ${formatBalance(props.held, decimals, symbol)}`}
             </AppText>
           )}
         </View>
@@ -195,7 +195,7 @@ export function WithdrawView(props: WithdrawViewProps) {
           symbol={symbol}
           over={over}
           available={
-            props.held === null ? null : `${formatTokenFixed(props.held, decimals)} ${symbol}`
+            props.held === null ? null : `${formatBalance(props.held, decimals, symbol)} ${symbol}`
           }
           onPreset={(kind) => {
             const base = props.held ?? 0n;

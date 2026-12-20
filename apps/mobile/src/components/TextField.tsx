@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type TextInputContentSizeChangeEvent,
+  type TextInputProps,
+} from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { riseIn, riseOut } from '../motion/rise';
@@ -135,6 +142,8 @@ export function TextField({
   const showError = state === 'error' && error !== undefined;
   useAnnounceChange(showError ? `Error: ${error}` : null);
   const multiline = inputProps.multiline === true;
+  // A multiline input that scrolls draws the system scrollbar at its edge, so it grows to its text instead.
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
   const cutShort = ellipsizeIdle && !focused && !multiline && value !== '';
 
   return (
@@ -171,6 +180,14 @@ export function TextField({
           <View style={styles.inputSlot}>
             <TextInput
               {...inputProps}
+              {...(multiline
+                ? {
+                    scrollEnabled: false,
+                    onContentSizeChange: (event: TextInputContentSizeChangeEvent) => {
+                      setContentHeight(event.nativeEvent.contentSize.height);
+                    },
+                  }
+                : {})}
               ref={input}
               testID={testID}
               value={value}
@@ -192,7 +209,14 @@ export function TextField({
                 message === undefined ? undefined : showError ? `Error: ${message}` : message
               }
               accessibilityState={{ disabled: isDisabled }}
-              style={[styles.input, inputText, cutShort ? styles.hiddenText : null]}
+              style={[
+                styles.input,
+                inputText,
+                multiline && contentHeight !== null
+                  ? { height: contentHeight + theme.space['3'] * 2 }
+                  : null,
+                cutShort ? styles.hiddenText : null,
+              ]}
             />
             {cutShort ? (
               <View pointerEvents="none" style={styles.idleSlot}>

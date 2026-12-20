@@ -46,7 +46,7 @@ describe('useHomeData', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(10);
     });
-    expect(result.current.model.hero).toMatchObject({ kind: 'native', text: '0.5 ETH' });
+    expect(result.current.model.hero).toMatchObject({ kind: 'native', text: '0.5000 ETH' });
     expect(result.current.model.loaded).toBe(true);
     expect(services.persona.get().balances[balanceKey(11155111, testAccount.address)]?.native).toBe(
       5n * 10n ** 17n,

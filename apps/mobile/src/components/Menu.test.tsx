@@ -209,8 +209,34 @@ describe('menu geometry', () => {
     expect(menuWidth(300)).toBe(268);
   });
 
-  it('leaves room for the system bars and a margin', () => {
-    expect(menuMaxHeight(800, 50, 30)).toBe(704);
+  it('ends above the home indicator: the room is what is left below the menu top', () => {
+    expect(menuMaxHeight(800, 100, 30)).toBe(662);
+  });
+
+  it('never goes negative in a window too short for it', () => {
+    expect(menuMaxHeight(100, 300, 30)).toBe(0);
+  });
+});
+
+describe('Menu leaving', () => {
+  it('stays drawn through its exit, stops taking taps, then goes', async () => {
+    const props = setup();
+    await render(<Menu {...props} />);
+    await screen.rerender(<Menu {...props} visible={false} anchor={null} />);
+    expect(screen.getByTestId('menu')).toBeOnTheScreen();
+    const root = screen.getByTestId('menu').parent;
+    expect(root).toHaveProp('pointerEvents', 'none');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
+    expect(screen.queryByTestId('menu')).toBeNull();
+  });
+
+  it('draws every row in the same frame as the panel, with no entrance of its own', async () => {
+    await render(<Menu {...setup()} />);
+    for (const id of ['w1', 'w2', 'v1']) {
+      expect(screen.getByTestId(`menu-row-${id}`).parent).not.toHaveProp('entering');
+    }
   });
 });
 
@@ -245,6 +271,9 @@ describe('Menu opening', () => {
       await fireEvent.press(screen.getByTestId('pill', { includeHiddenElements: true }));
       expect(screen.getByTestId('menu')).toBeOnTheScreen();
       await fireEvent.press(screen.getByTestId('menu-scrim'));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2000);
+      });
       expect(screen.queryByTestId('menu')).toBeNull();
     }
     await fireEvent.press(screen.getByTestId('pill'));
@@ -257,6 +286,9 @@ describe('Menu opening', () => {
     await fireEvent.press(screen.getByTestId('pill'));
     await act(() => {
       expect(pressBack()).toBe(true);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
     });
     expect(screen.queryByTestId('menu')).toBeNull();
   });

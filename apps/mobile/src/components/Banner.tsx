@@ -217,8 +217,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: theme.space['3'],
   },
-  text: { flex: 1, minWidth: 0, gap: theme.space['0.5'] },
+  text: { flex: 1, minWidth: 0, gap: theme.space['1'] },
 });

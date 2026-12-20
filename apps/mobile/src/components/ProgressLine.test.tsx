@@ -68,8 +68,18 @@ describe('ProgressLine', () => {
   describe('align', () => {
     const actions = [{ label: 'Try again', onPress: jest.fn() }];
 
-    it('starts with a spinner left of the words by default', async () => {
-      await render(<ProgressLine phase="explain" words="Getting your activity..." />);
+    it('centres the words on the middle axis by default', async () => {
+      await render(
+        <ProgressLine phase="stuck" actions={actions} words="Getting your activity..." />,
+      );
+      expect(screen.queryByTestId('progress-line-mark')).toBeNull();
+      expect(screen.getByTestId('progress-line')).toHaveStyle({ alignItems: 'center' });
+      expect(screen.getByTestId('progress-line-words')).toHaveStyle({ textAlign: 'center' });
+      expect(screen.getByTestId('progress-line-actions')).toHaveStyle({ justifyContent: 'center' });
+    });
+
+    it('starts with a spinner left of the words when asked, for a line under a field', async () => {
+      await render(<ProgressLine phase="explain" align="start" words="Getting your activity..." />);
       expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
       expect(screen.getByTestId('spinner', { includeHiddenElements: true })).toBeOnTheScreen();
       expect(screen.getByTestId('progress-line')).toHaveStyle({
@@ -78,13 +88,13 @@ describe('ProgressLine', () => {
     });
 
     it('swaps the spinner for the amber warning mark once stuck', async () => {
-      await render(<ProgressLine phase="stuck" actions={actions} />);
+      await render(<ProgressLine phase="stuck" align="start" actions={actions} />);
       expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
       expect(screen.queryByTestId('spinner', { includeHiddenElements: true })).toBeNull();
     });
 
     it('keeps the actions under the words, in the text column', async () => {
-      await render(<ProgressLine phase="stuck" actions={actions} />);
+      await render(<ProgressLine phase="stuck" align="start" actions={actions} />);
       const column = screen.getByTestId('progress-line-actions').parent;
       expect(column).toHaveStyle({ alignItems: 'flex-start' });
     });

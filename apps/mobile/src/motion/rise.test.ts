@@ -1,14 +1,8 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
-
 import { act } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import { setReduceMotion } from './reduceMotion';
 import {
-  menuRowDelay,
-  menuRowIn,
-  menuRowRise,
   morphDistance,
   morphIn,
   morphOut,
@@ -183,39 +177,5 @@ describe('slideIn', () => {
       setReduceMotion(true);
     });
     expect(Object.keys(slideIn().animations)).toEqual(['opacity']);
-  });
-});
-
-describe('menuRowIn', () => {
-  it('staggers rows 25 ms apart after 30 ms', () => {
-    expect([0, 1, 4].map(menuRowDelay)).toEqual([30, 55, 130]);
-  });
-
-  it('starts faded and above its place, then settles', () => {
-    const animation = menuRowIn(2)();
-    expect(animation.initialValues).toEqual({
-      opacity: 0,
-      transform: [{ translateY: -menuRowRise }],
-    });
-    expect(Object.keys(animation.animations)).toEqual(['opacity', 'transform']);
-  });
-
-  it('only fades, with no stagger, under reduced motion', async () => {
-    await act(() => {
-      setReduceMotion(true);
-    });
-    const animation = menuRowIn(5)();
-    expect(animation.initialValues).toEqual({ opacity: 0 });
-    expect(Object.keys(animation.animations)).toEqual(['opacity']);
-  });
-});
-
-describe('worklet helpers', () => {
-  // A plain function called from a worklet throws "Tried to synchronously call a Remote Function"
-  // on the UI runtime, so every helper a layout animation calls must carry the directive.
-  it('marks menuRowDelay as a worklet', () => {
-    const source = readFileSync(join(__dirname, 'rise.ts'), 'utf8');
-    const body = source.slice(source.indexOf('export function menuRowDelay'));
-    expect(body.slice(0, body.indexOf('}'))).toContain("'worklet'");
   });
 });

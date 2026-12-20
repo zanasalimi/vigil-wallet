@@ -69,7 +69,7 @@ describe('AmountStep', () => {
   it('names the asset and the balance and keeps Review off with the reason beside it', async () => {
     await render(setup().view);
     expect(screen.getByText('ETH on Sepolia')).toBeOnTheScreen();
-    expect(screen.getByText('Available 1.25 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Available 1.2500 ETH')).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
     expect(screen.getByText('Enter an amount to continue.')).toBeOnTheScreen();
   });
@@ -112,7 +112,7 @@ describe('AmountStep', () => {
 
   it('says what is held and what can be sent when the amount is too big', async () => {
     await render(setup({ text: '2' }).view);
-    expect(screen.getByText('You have 1.25 ETH. Enter 1.2499 ETH or less.')).toBeOnTheScreen();
+    expect(screen.getByText('You have 1.2500 ETH. Enter 1.2499 ETH or less.')).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 
@@ -218,7 +218,7 @@ describe('amountMessage over balance', () => {
     const balance = 12_027_540_978_246_458n;
     const held = { ...eth, balance };
     const message = amountMessage({ kind: 'over-balance' }, held, 'ETH', 'Main', balance);
-    expect(message).toBe('You have 0.012 ETH. Enter 0.012 ETH or less.');
+    expect(message).toBe('You have 0.0120 ETH. Enter 0.0120 ETH or less.');
   });
 
   it('never rounds the maximum up past what is owned', () => {

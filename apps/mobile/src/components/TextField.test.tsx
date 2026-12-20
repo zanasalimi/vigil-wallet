@@ -123,6 +123,29 @@ describe('TextField anatomy', () => {
   });
 });
 
+describe('TextField multiline', () => {
+  it('never scrolls inside itself, so no scrollbar draws at its edge', async () => {
+    await render(<TextField label="Phrase" value="" multiline onChangeText={noop} testID="m" />);
+    expect(screen.getByTestId('m')).toHaveProp('scrollEnabled', false);
+  });
+
+  it('grows to hold what is typed instead', async () => {
+    await render(
+      <TextField label="Phrase" value="a b c" multiline onChangeText={noop} testID="m" />,
+    );
+    await fireEvent(screen.getByTestId('m'), 'contentSizeChange', {
+      nativeEvent: { contentSize: { width: 200, height: 120 } },
+    });
+    const height = theme.space['3'] * 2 + 120;
+    expect(screen.getByTestId('m')).toHaveStyle({ height });
+  });
+
+  it('leaves a single line field as the system draws it', async () => {
+    await render(<TextField label="Name" value="" onChangeText={noop} testID="s" />);
+    expect(screen.getByTestId('s').props['scrollEnabled']).toBeUndefined();
+  });
+});
+
 describe('TextField idle truncation', () => {
   const long = '0x4bA27cE09d13F5a6B8c2D7e01F9a3b5C6d8E2f17';
 

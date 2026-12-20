@@ -4,7 +4,7 @@ import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
 import { GuardianMark } from '../../components/GuardianMark';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
-import { formatTokenFixed } from '../../money/amount';
+import { formatBalance } from '../../money/amount';
 import { Screen } from '../../screens/Screen';
 import { theme } from '../../theme';
 import { formatClock, formatDayDate, formatWeekdayClock } from '../../time/time';
@@ -43,7 +43,7 @@ export function WithdrawDone(props: WithdrawDoneProps) {
         </AppText>
         <AppText color="secondary" style={styles.centerText}>
           {text.doneBody(
-            `${formatTokenFixed(props.value, props.decimals)} ${props.symbol}`,
+            `${formatBalance(props.value, props.decimals, props.symbol)} ${props.symbol}`,
             props.ownName,
             formatDayDate(arrivalMs),
             formatClock(arrivalMs),
