@@ -3,7 +3,13 @@ import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
 import * as systemUi from './systemUi';
-import { createShell, unlockFloorMs, type Shell, type ShellPhase } from './controller';
+import {
+  createShell,
+  EraseRefusedError,
+  unlockFloorMs,
+  type Shell,
+  type ShellPhase,
+} from './controller';
 
 const minute = 60_000;
 const document = encodeDocument({
@@ -293,6 +299,17 @@ describe('app shell', () => {
         entry: 'restore',
         erased: true,
       });
+    });
+
+    it('throws and stays put when the phone refuses the path', async () => {
+      const parts = harness();
+      parts.vault.results.erase = 'refused';
+      parts.shell.start();
+      await expect(parts.shell.erase('device', 'restore')).rejects.toBeInstanceOf(
+        EraseRefusedError,
+      );
+      expect(kind(parts.shell)).toBe('locked');
+      expect(parts.walletConnect.stop).not.toHaveBeenCalled();
     });
 
     it('stays put when the user cancels the credential prompt', async () => {

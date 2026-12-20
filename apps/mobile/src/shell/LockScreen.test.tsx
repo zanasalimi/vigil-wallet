@@ -426,6 +426,18 @@ describe('S03 forgot password', () => {
     expect(vault.calls).not.toContain('erase:password');
   });
 
+  it('says why when the phone refuses to erase from here', async () => {
+    const { vault } = await openSheet();
+    vault.results.erase = 'refused';
+    await fireEvent.press(screen.getByTestId('forgot-erase'));
+    await fireEvent.press(await screen.findByTestId('dialog-confirm'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(100);
+    });
+    expect(await screen.findByText(lockCopy.forgotSheet.refused)).toBeOnTheScreen();
+    expect(screen.queryByText(lockCopy.forgotSheet.failed)).toBeNull();
+  });
+
   it('Cancel in the dialog erases nothing', async () => {
     const { vault } = await openSheet();
     await fireEvent.press(screen.getByTestId('forgot-erase'));

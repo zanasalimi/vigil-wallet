@@ -8,7 +8,7 @@ import { haptic } from '../components/haptics';
 import { Sheet } from '../components/Sheet';
 import { lockCopy } from '../copy/lock';
 import { theme } from '../theme';
-import type { Shell } from './controller';
+import { EraseRefusedError, type Shell } from './controller';
 
 export interface ForgotSheetProps {
   visible: boolean;
@@ -24,22 +24,22 @@ export interface ForgotSheetProps {
 export function ForgotSheet({ visible, shell, onDismiss }: ForgotSheetProps) {
   const [asking, setAsking] = useState(false);
   const [erasing, setErasing] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'failed' | 'refused' | null>(null);
 
   useEffect(() => {
     if (!visible) {
       setAsking(false);
-      setFailed(false);
+      setFailure(null);
     }
   }, [visible]);
 
   async function erase() {
-    setFailed(false);
+    setFailure(null);
     setErasing(true);
     try {
       await shell.erase('device', 'restore');
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(error instanceof EraseRefusedError ? 'refused' : 'failed');
     } finally {
       setErasing(false);
       setAsking(false);
@@ -77,9 +77,9 @@ export function ForgotSheet({ visible, shell, onDismiss }: ForgotSheetProps) {
           <AppText variant="sub" color="secondary">
             {copy.keepTryingNote}
           </AppText>
-          {failed ? (
+          {failure !== null ? (
             <AppText variant="sub" color="secondary" testID="forgot-error">
-              {copy.failed}
+              {failure === 'refused' ? copy.refused : copy.failed}
             </AppText>
           ) : null}
         </View>

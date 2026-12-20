@@ -80,6 +80,8 @@ export const lockCopy = {
     dialogConfirm: 'Erase',
     dialogCancel: 'Cancel',
     failed: "Couldn't erase Vigil. Close the app, open it again and try once more.",
+    refused:
+      "Vigil can only erase from here when this phone has a screen lock. Set one, or clear Vigil's data in the phone's settings.",
   },
   noScreenLock: {
     title: 'Set a screen lock first',

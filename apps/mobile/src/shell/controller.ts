@@ -52,6 +52,14 @@ export interface ShellDeps {
   stack?: () => readonly string[];
 }
 
+/** The phone would not erase by the path asked for, so nothing was erased. */
+export class EraseRefusedError extends Error {
+  constructor() {
+    super('erase refused');
+    this.name = 'EraseRefusedError';
+  }
+}
+
 export interface Shell {
   phase: Store<ShellPhase>;
   start(): void;
@@ -248,7 +256,9 @@ export function createShell(deps: ShellDeps): Shell {
     },
     lock,
     async erase(auth, then) {
-      if ((await vault.erase(auth)) === 'cancelled') return;
+      const result = await vault.erase(auth);
+      if (result === 'refused') throw new EraseRefusedError();
+      if (result !== 'erased') return;
       await teardown(false);
       pendingSetup = null;
       phase.set({ kind: 'onboarding', entry: then, erased: true });

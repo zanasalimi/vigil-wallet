@@ -91,6 +91,8 @@ import app.vigil.signer.logic.SignFailureText
 import app.vigil.signer.logic.AttemptGate
 import app.vigil.signer.logic.AttemptSchedule
 import app.vigil.signer.logic.BiometricSensor
+import app.vigil.signer.logic.EraseGate
+import app.vigil.signer.logic.EraseRoute
 import app.vigil.signer.logic.DeviceIntegrity
 import app.vigil.signer.logic.IntegrityCache
 import app.vigil.signer.logic.IntentGate
@@ -2335,18 +2337,21 @@ class SignerController(
 
   // Erase ----------------------------------------------------------------------------------
 
-  suspend fun erase(authWithPassword: Boolean): Boolean = flow.withLock { eraseLocked(authWithPassword) }
+  /** "erased", "cancelled" when the user declined the check, or "refused" when this path may not erase. */
+  suspend fun erase(auth: String): String = flow.withLock { eraseLocked(auth) }
 
-  private suspend fun eraseLocked(authWithPassword: Boolean): Boolean {
-    if (authWithPassword) {
-      val slot = session?.slot() ?: return false
-      if (!askCurrentPassword(slot, Copy.PASSWORD_ERASE_TITLE)) return false
-    } else if (keys.hasScreenLock) {
-      val prompts = prompts() ?: return false
-      if (onMain { prompts.deviceCredential(Copy.ERASE_TITLE) } !is PromptResult.Success) return false
+  private suspend fun eraseLocked(auth: String): String {
+    val slot = session?.slot()
+    when (EraseGate.route(auth, sessionOpen = slot != null, hasScreenLock = keys.hasScreenLock)) {
+      EraseRoute.Refused -> return "refused"
+      EraseRoute.AskPassword -> if (slot == null || !askCurrentPassword(slot, Copy.PASSWORD_ERASE_TITLE)) return "cancelled"
+      EraseRoute.AskDeviceCredential -> {
+        val prompts = prompts() ?: return "cancelled"
+        if (onMain { prompts.deviceCredential(Copy.ERASE_TITLE) } !is PromptResult.Success) return "cancelled"
+      }
     }
     eraseEverything()
-    return true
+    return "erased"
   }
 
   private fun eraseEverything() {

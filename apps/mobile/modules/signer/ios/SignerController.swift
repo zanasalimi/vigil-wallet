@@ -2049,19 +2049,19 @@ final class SignerController: SecretHost, PhraseHost {
 
   // MARK: Erase
 
+  /// "erased", "cancelled" when the user declined the check, or "refused" when this path may not erase.
   func erase(auth: String) async throws -> String {
-    switch auth {
-    case "password":
-      guard session != nil else { throw SignerError.locked }
-      if !(await askCurrentPassword(Copy.passwordEraseTitle)) { return "cancelled" }
-    case "device":
-      if DeviceCapabilities.hasScreenLock() {
-        let ok = (try? await LAContext().evaluatePolicy(
-          .deviceOwnerAuthentication, localizedReason: Copy.erasePrompt)) ?? false
-        if !ok { return "cancelled" }
-      }
-    default:
+    switch EraseGate.route(auth, sessionOpen: session != nil, hasScreenLock: DeviceCapabilities.hasScreenLock()) {
+    case .invalid:
       throw SignerError.invalid
+    case .refused:
+      return "refused"
+    case .askPassword:
+      if !(await askCurrentPassword(Copy.passwordEraseTitle)) { return "cancelled" }
+    case .askDeviceCredential:
+      let ok = (try? await LAContext().evaluatePolicy(
+        .deviceOwnerAuthentication, localizedReason: Copy.erasePrompt)) ?? false
+      if !ok { return "cancelled" }
     }
     lock()
     storage.eraseEverything()

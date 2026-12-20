@@ -517,7 +517,7 @@ class SignerModule : Module() {
     }
 
     AsyncFunction("erase") Coroutine { auth: String ->
-      if (controller.erase(authWithPassword = auth == "password")) "erased" else "cancelled"
+      controller.erase(auth)
     }
 
     View(SecretFieldView::class) {

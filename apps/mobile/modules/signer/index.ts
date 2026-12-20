@@ -69,7 +69,8 @@ export type SecondPasswordResult = 'set' | 'removed' | 'cancelled' | 'failed';
 /** 'checked' means the 3-word check passed during this reveal; viewing alone is only 'done'. */
 export type RecoveryPhraseResult = 'checked' | 'done' | 'cancelled' | 'failed';
 export type EraseAuth = 'password' | 'device';
-export type EraseResult = 'erased' | 'cancelled';
+/** 'refused' means this path may not erase, such as the device path while the wallet is open. */
+export type EraseResult = 'erased' | 'cancelled' | 'refused';
 
 /** Which side of a vault a pairing or a vault is on. */
 export type VaultRole = 'owner' | 'guardian';
