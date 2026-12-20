@@ -26,6 +26,9 @@ data class GrantCard(
   val lasts: String,
   val leavesNothing: Boolean,
   val verifiedOperator: String?,
+  /** The row names the operator and shows its short address; the whole address sits under it. */
+  val operatorShort: String,
+  val chainName: String,
 )
 
 enum class AddressRole { Recipient, Spender, Operator }
@@ -171,6 +174,7 @@ object SheetFacts {
     return GrantCard(
       Copy.operatorCanMove(grant.operatorLabel), grant.collectionLabel, Copy.ALL_ITEMS, grant.lasts, grant.leavesNothingNow,
       grant.operatorLabel.takeIf { grant.operatorVerified },
+      IntentText.short(grant.operator), model.chainName,
     )
   }
 

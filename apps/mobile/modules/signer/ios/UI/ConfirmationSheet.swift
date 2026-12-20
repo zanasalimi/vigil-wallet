@@ -675,8 +675,10 @@ struct ConfirmationSheetView: View {
   private func grantCard(_ grant: GrantCard) -> some View {
     Card {
       ListRow(title: grant.title, sub: grant.collection, value: grant.scope, valueSub: grant.lasts, lead: .image)
-      if let name = grant.verifiedOperator { ListRow(title: Copy.contract, value: Copy.verifiedName(name), lead: .image) }
       if grant.leavesNothing { ListRow(title: Copy.leavesNow, value: Copy.nothing, lead: .send) }
+      if let name = grant.verifiedOperator {
+        ListRow(title: Copy.contract, sub: Copy.verifiedName(name), value: grant.operatorShort, valueSub: grant.chainName, lead: .link)
+      }
       ForEach(SheetFacts.cardAddresses(model.sheet).filter { $0.role == .operatorGrant }, id: \.address) { shown in
         AddressBlock(address: shown.address).padding(.bottom, Space.s2_5)
       }

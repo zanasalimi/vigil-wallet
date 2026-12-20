@@ -35,6 +35,28 @@ final class IntentAnswerTests: XCTestCase {
       .said(label: "Let Uniswap use 100 USDC", clear: false))
   }
 
+  private let messageOptions = IntentOptions(
+    chips: [
+      IntentChip(id: "derived", label: "Something else: sign a message", kind: .derived),
+      IntentChip(id: "decoy_send", label: "Send money to someone", kind: .decoy),
+      IntentFixtures.notSure,
+    ],
+    does: "It signs a message.", row: "Sign a message")
+
+  func testTheSendMoneyDecoyOnAMessageIsRefusedWithTheCoresSentence() {
+    let wrong = IntentAnswer.of(messageOptions, chip: messageOptions.chips[1], result: IntentFixtures.result())
+    XCTAssertEqual(
+      wrong.note,
+      AnswerNote(tone: .danger, text: "That isn’t what this request does. It signs a message. Pick again, or reject it."))
+    XCTAssertEqual(wrong.row, .open)
+  }
+
+  func testASomethingElsePickIsSaidInTheUsersOwnWordsAndTheRowIsTheCores() {
+    let said = IntentAnswer.of(
+      messageOptions, chip: messageOptions.chips[0], result: IntentFixtures.result(status: .acknowledged))
+    XCTAssertEqual(said.note, AnswerNote(tone: .neutral, text: "You said: Something else: sign a message"))
+  }
+
   func testADecoyIsRefusedWithTheRedLineWhateverTheCoreReturned() {
     for result in [IntentFixtures.result(status: .mismatch, outcome: .blocked, blocked: true), IntentFixtures.result()] {
       let wrong = answer(IntentFixtures.airdrop, result)

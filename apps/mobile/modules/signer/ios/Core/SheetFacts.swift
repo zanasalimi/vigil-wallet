@@ -28,6 +28,9 @@ struct GrantCard: Equatable {
   let leavesNothing: Bool
   /// Set only when the core named the operator from its verified registry.
   let verifiedOperator: String?
+  /// The row names the operator and shows its short address; the whole address sits under it.
+  let operatorShort: String
+  let chainName: String
 }
 
 enum AddressRole { case recipient, spender, operatorGrant }
@@ -182,7 +185,8 @@ enum SheetFacts {
     return GrantCard(
       title: Copy.operatorCanMove(grant.operatorLabel), collection: grant.collectionLabel, scope: Copy.allItems,
       lasts: grant.lasts, leavesNothing: grant.leavesNothingNow,
-      verifiedOperator: grant.operatorVerified ? grant.operatorLabel : nil)
+      verifiedOperator: grant.operatorVerified ? grant.operatorLabel : nil,
+      operatorShort: IntentText.short(grant.operatorAddress), chainName: model.chainName)
   }
 
   /// The labels on the card can be shortened or a brand, so the full addresses are one tap away.

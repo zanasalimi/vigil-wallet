@@ -383,6 +383,8 @@ class SheetFactsTest {
     assertEquals("Pudgy Penguins", card?.collection)
     assertEquals(Copy.ALL_ITEMS, card?.scope)
     assertEquals("OpenSea", card?.verifiedOperator)
+    assertEquals(IntentText.short(operator), card?.operatorShort)
+    assertEquals("Ethereum", card?.chainName)
     assertEquals("Until you revoke it", card?.lasts)
     assertEquals(true, card?.leavesNothing)
   }

@@ -314,6 +314,8 @@ final class OperatorGrantTests: XCTestCase {
     XCTAssertEqual(card?.scope, Copy.allItems)
     XCTAssertEqual(card?.lasts, "Until you revoke it")
     XCTAssertEqual(card?.leavesNothing, true)
+    XCTAssertEqual(card?.operatorShort, IntentText.short(operatorAddress))
+    XCTAssertEqual(card?.chainName, "Ethereum")
   }
 
   func testARequestWithoutAGrantHasNoGrantCard() {

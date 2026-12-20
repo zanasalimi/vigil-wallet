@@ -49,6 +49,35 @@ class IntentAnswerTest {
     }
   }
 
+  private val messageOptions = IntentOptions(
+    chips = listOf(
+      IntentChip("derived", "Something else: sign a message", ChipKind.Derived),
+      IntentChip("decoy_send", "Send money to someone", ChipKind.Decoy),
+      notSureChip,
+    ),
+    does = "It signs a message.",
+    row = "Sign a message",
+  )
+
+  @Test
+  fun `the send-money decoy on a message is refused with the core's sentence and nothing is cleared`() {
+    val sendMoney = messageOptions.chips[1]
+    val wrong = IntentAnswer.of(messageOptions, sendMoney, choiceResult(blocked = false))
+    assertEquals(
+      AnswerNote(NoteTone.Danger, "That isn’t what this request does. It signs a message. Pick again, or reject it."),
+      wrong.note,
+    )
+    assertEquals(AnswerCheck.Open, wrong.row)
+  }
+
+  @Test
+  fun `a something-else pick is said in the users own words and the row is the core's`() {
+    val chip = messageOptions.chips[0]
+    val said = IntentAnswer.of(messageOptions, chip, choiceResult(status = IntentComparison.Acknowledged))
+    assertEquals(AnswerNote(NoteTone.Neutral, "You said: Something else: sign a message"), said.note)
+    assertEquals(SheetCheck(Copy.CHECK_DOES, CheckMark.Pass, "Sign a message"), IntentAnswer.doesCheck(messageOptions, AnswerCheck.Passed))
+  }
+
   @Test
   fun `not sure is an amber line, an amber row and the only-if-you-started-it status`() {
     val unsure = answer(notSureChip, choiceResult(status = IntentComparison.Unsure))

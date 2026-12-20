@@ -518,8 +518,10 @@ internal class ConfirmationSheet(
     val rows = mutableListOf<View>(
       context.listRow(card.title, sub = card.collection, value = card.scope, valueSub = card.lasts, lead = context.rowMark(Glyph.Image)),
     )
-    card.verifiedOperator?.let { rows += context.listRow(Copy.CONTRACT, value = Copy.verifiedName(it), lead = context.rowMark(Glyph.Image)) }
     if (card.leavesNothing) rows += context.listRow(Copy.LEAVES_NOW, value = Copy.NOTHING, lead = context.rowMark(Glyph.Send))
+    card.verifiedOperator?.let {
+      rows += context.listRow(Copy.CONTRACT, sub = Copy.verifiedName(it), value = card.operatorShort, valueSub = card.chainName, lead = context.rowMark(Glyph.Link))
+    }
     SheetFacts.cardAddresses(model).firstOrNull { it.role == AddressRole.Operator }?.let { rows += fullAddress(it.address) }
     return context.card(*rows.toTypedArray()).also { it.testId("sign-grant") }
   }
