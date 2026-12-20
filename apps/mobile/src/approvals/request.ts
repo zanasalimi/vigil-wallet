@@ -18,7 +18,8 @@ export interface ApprovalsQuery {
 }
 
 export type ApprovalsResult =
-  { ok: true; page: ApprovalsPage } | { ok: false; reason: 'offline' | 'unavailable' };
+  | { ok: true; page: ApprovalsPage }
+  | { ok: false; reason: 'offline' | 'rate-limited' | 'unavailable' };
 
 /**
  * One page of `POST /v1/approvals`. The owner travels in the body so it never reaches a URL or
@@ -42,8 +43,11 @@ export async function requestApprovals(
     binding: { kind: 'chain', chainId: BigInt(query.chainId), minBlock },
     timeoutMs,
   });
-  if (!result.ok)
-    return { ok: false, reason: result.reason === 'offline' ? 'offline' : 'unavailable' };
+  if (!result.ok) {
+    if (result.reason === 'offline' || result.reason === 'rate-limited')
+      return { ok: false, reason: result.reason };
+    return { ok: false, reason: 'unavailable' };
+  }
   const page = parseApprovalsPage(result.body);
   return page === null ? { ok: false, reason: 'unavailable' } : { ok: true, page };
 }

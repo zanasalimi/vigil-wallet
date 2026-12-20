@@ -10,6 +10,7 @@ import { createStore, type Store } from '../store/store';
 import { findListedToken } from '../tokens/lists';
 import { confirmApprovals, type Confirmation } from './confirm';
 import type { ApprovalsQuery, ApprovalsResult } from './request';
+import { gateFor } from './gate';
 import { executeLimit, type LimitBuilder } from './limit';
 import { executeRevoke, type RevokeDeps } from './revoke';
 import { riskOf, rowFromRecord, type ApprovalRow } from './rows';
@@ -136,6 +137,10 @@ const maxConcurrentChains = 2;
 // Two refusals with no answer in between say the backend itself is down, not one network.
 const backendDownAfter = 2;
 const maxPages = 200;
+// A rate-limited page is asked for again after 2, 4, 8 and 16 seconds before the chain is given up on.
+const retryBaseMs = 2000;
+const retryCapMs = 16_000;
+const pageTries = 5;
 const receiptPollMs = 4000;
 const receiptPolls = 60;
 const nftSymbol = 'NFT';
@@ -339,6 +344,19 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     );
   }
 
+  // Padding scans take this same path, so their request count and timing match a real wallet's.
+  async function fetchPage(query: ApprovalsQuery): Promise<ApprovalsResult> {
+    const gate = gateFor(deps.fetchPage);
+    let result = await gate.run(() => deps.fetchPage(query));
+    for (let tries = 1; tries < pageTries; tries += 1) {
+      if (result.ok || result.reason !== 'rate-limited') break;
+      // The wait happens outside the gate so a backed-off chain does not hold up the others.
+      await deps.sleep(Math.min(retryBaseMs * 2 ** (tries - 1), retryCapMs));
+      result = await gate.run(() => deps.fetchPage(query));
+    }
+    return result;
+  }
+
   async function scan(chain: SupportedChain): Promise<void> {
     const entry = dataFor(chain.id);
     entry.status = entry.records.length === 0 && entry.toBlock === null ? 'loading' : entry.status;
@@ -367,7 +385,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
         entry.status = 'ready';
         break;
       }
-      const result = await deps.fetchPage({
+      const result = await fetchPage({
         chainId: chain.id,
         owner: deps.account,
         fromBlock: from,

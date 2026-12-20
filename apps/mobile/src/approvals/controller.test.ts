@@ -99,6 +99,7 @@ function build(
 ) {
   const queue = [...(options.pages ?? [Promise.resolve({ ok: true as const, page: page() })])];
   const queries: { fromBlock: bigint }[] = [];
+  const sleeps: number[] = [];
   const persona = createStore(options.persona ?? emptyPersona);
   const reader =
     options.reader ?? chainReader(options.allowances ?? { [router.toLowerCase()]: 5_000_000n });
@@ -115,7 +116,10 @@ function build(
     },
     persona,
     nowMs: () => now,
-    sleep: () => Promise.resolve(),
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
     revoke: {
       builder: {
         build: () => ({ to: usdc, data: '0x095ea7b3' }),
@@ -126,7 +130,7 @@ function build(
     ...(options.limit === undefined ? {} : { limit: options.limit }),
     ...(options.onScanned === undefined ? {} : { onScanned: options.onScanned }),
   };
-  return { controller: createApprovalsController(deps), queries, persona, signer, reader };
+  return { controller: createApprovalsController(deps), queries, sleeps, persona, signer, reader };
 }
 
 const view = (controller: ReturnType<typeof build>['controller']) =>
@@ -289,6 +293,59 @@ describe('approvals controller', () => {
     const states = controller.state.get().chains;
     expect(states).toHaveLength(5);
     expect(states.every((entry) => entry.status === 'unavailable')).toBe(true);
+  });
+
+  it('asks for the same page again after a rate limit and ends ready', async () => {
+    const limited = { ok: false as const, reason: 'rate-limited' as const };
+    const { controller, queries, sleeps } = build({
+      pages: [
+        Promise.resolve(limited),
+        Promise.resolve(limited),
+        Promise.resolve({ ok: true as const, page: page() }),
+      ],
+    });
+    await controller.load();
+    expect(view(controller)?.status).toBe('ready');
+    expect(queries.map((query) => query.fromBlock)).toEqual([0n, 0n, 0n]);
+    expect(sleeps).toEqual([2000, 4000]);
+  });
+
+  it('gives up as unavailable after five rate-limited tries, backing off to the cap', async () => {
+    const limited = { ok: false as const, reason: 'rate-limited' as const };
+    const { controller, queries, sleeps } = build({
+      pages: Array.from({ length: 10 }, () => Promise.resolve(limited)),
+    });
+    await controller.load();
+    expect(view(controller)?.status).toBe('unavailable');
+    expect(queries).toHaveLength(5);
+    expect(sleeps).toEqual([2000, 4000, 8000, 16_000]);
+  });
+
+  it('retries a padding scan exactly like a stored one', async () => {
+    const limited = { ok: false as const, reason: 'rate-limited' as const };
+    const run = async (store: boolean) => {
+      const built = build({
+        store,
+        pages: [Promise.resolve(limited), Promise.resolve({ ok: true as const, page: page() })],
+      });
+      await built.controller.load();
+      return {
+        queries: built.queries.length,
+        sleeps: built.sleeps,
+        status: view(built.controller)?.status,
+      };
+    };
+    expect(await run(false)).toEqual(await run(true));
+    expect(await run(false)).toEqual({ queries: 2, sleeps: [2000], status: 'ready' });
+  });
+
+  it('does not retry other failures', async () => {
+    const { controller, queries, sleeps } = build({
+      pages: [Promise.resolve({ ok: false as const, reason: 'unavailable' as const })],
+    });
+    await controller.load();
+    expect(queries).toHaveLength(1);
+    expect(sleeps).toEqual([]);
   });
 
   it('keeps scanning the other networks when only one of them fails', async () => {

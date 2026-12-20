@@ -42,19 +42,19 @@ describe('requestApprovals', () => {
     expect(request?.binding).toEqual({ kind: 'chain', chainId: 11155111n, minBlock: 936n });
   });
 
-  it('reports a transport failure as offline and anything else as unavailable', async () => {
+  it('reports a transport failure as offline, a refusal to answer as rate-limited and anything else as unavailable', async () => {
     const query = { chainId: 1, owner, fromBlock: 0n, headBlock: 1000n };
     expect(await requestApprovals(capture({ ok: false, reason: 'offline' }).send, query)).toEqual({
       ok: false,
       reason: 'offline',
     });
-    for (const reason of [
-      'timeout',
-      'unavailable',
-      'unverified',
-      'rejected',
-      'rate-limited',
-    ] as const) {
+    expect(
+      await requestApprovals(capture({ ok: false, reason: 'rate-limited' }).send, query),
+    ).toEqual({
+      ok: false,
+      reason: 'rate-limited',
+    });
+    for (const reason of ['timeout', 'unavailable', 'unverified', 'rejected'] as const) {
       expect(await requestApprovals(capture({ ok: false, reason }).send, query)).toEqual({
         ok: false,
         reason: 'unavailable',
