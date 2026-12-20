@@ -1096,6 +1096,7 @@ private func ffiIntent(_ intent: IntentData) -> CoreFfi.Intent {
     case .claim: return .decoy(pretext: .claim)
     case .signIn: return .decoy(pretext: .signIn)
     case .send: return .decoy(pretext: .send)
+    case .validate: return .decoy(pretext: .validate)
     }
   }
 }
@@ -1115,6 +1116,7 @@ private func intentData(_ intent: CoreFfi.Intent) -> IntentData {
     case .claim: return .decoy(.claim)
     case .signIn: return .decoy(.signIn)
     case .send: return .decoy(.send)
+    case .validate: return .decoy(.validate)
     }
   }
 }

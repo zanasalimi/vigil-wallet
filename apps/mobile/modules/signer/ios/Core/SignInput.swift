@@ -157,4 +157,4 @@ enum IntentData: Equatable {
   case notSure
 }
 
-enum Pretext: Equatable { case claim, signIn, send }
+enum Pretext: Equatable { case claim, signIn, send, validate }

@@ -952,6 +952,7 @@ private fun ffiIntent(intent: IntentData): FfiIntent =
         Pretext.Claim -> uniffi.vigil_core_ffi.Pretext.CLAIM
         Pretext.SignIn -> uniffi.vigil_core_ffi.Pretext.SIGN_IN
         Pretext.Send -> uniffi.vigil_core_ffi.Pretext.SEND
+        Pretext.Validate -> uniffi.vigil_core_ffi.Pretext.VALIDATE
       },
     )
   }
@@ -970,6 +971,7 @@ private fun intentData(intent: FfiIntent): IntentData =
         uniffi.vigil_core_ffi.Pretext.CLAIM -> Pretext.Claim
         uniffi.vigil_core_ffi.Pretext.SIGN_IN -> Pretext.SignIn
         uniffi.vigil_core_ffi.Pretext.SEND -> Pretext.Send
+        uniffi.vigil_core_ffi.Pretext.VALIDATE -> Pretext.Validate
       },
     )
   }
