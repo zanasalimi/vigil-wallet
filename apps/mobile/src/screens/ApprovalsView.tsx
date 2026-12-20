@@ -34,6 +34,8 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { Sheet } from '../components/Sheet';
 import { Skeleton } from '../components/Skeleton';
 import { Spinner } from '../components/Spinner';
+import { WalletTitleChip } from '../components/WalletTitleChip';
+import type { WalletChipProps } from '../components/WalletChip';
 import { Toast } from '../components/Toast';
 import { avatarLogos } from '../tokens/logos';
 import { TokenAvatar } from '../components/TokenAvatar';
@@ -64,6 +66,8 @@ export interface ApprovalsViewProps {
   alerts?: readonly Alert[];
   onOpenAlert?: (key: string) => void;
   bottomClearance?: number;
+  /** The wallet the list belongs to, named under the title. */
+  wallet?: WalletChipProps;
 }
 
 const staleAfterMs = 24 * 3_600_000;
@@ -219,6 +223,7 @@ export function ApprovalsView({
   alerts = [],
   onOpenAlert,
   bottomClearance = 0,
+  wallet,
 }: ApprovalsViewProps) {
   const [filter, setFilter] = useState<ApprovalFilter>('all');
   const [network, setNetwork] = useState<number | null>(null);
@@ -272,7 +277,9 @@ export function ApprovalsView({
       ? { tone: 'asleep', label: protectionCopy.pill.offline }
       : { tone: 'warning', label: protectionCopy.pill.limited }
     : loading.length > 0 && counted.length === 0
-      ? { tone: 'neutral', label: protectionCopy.pill.checking }
+      ? loadPhase === 'timeout'
+        ? { tone: 'warning', label: approvalsCopy.pill.cantCheck }
+        : { tone: 'neutral', label: protectionCopy.pill.checking }
       : {
           tone: failed.length > 0 ? 'warning' : 'safe',
           label:
@@ -378,7 +385,7 @@ export function ApprovalsView({
             {loadingText}
           </AppText>
           {[0, 1, 2].map((key) => (
-            <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="lg" />
+            <ApprovalSkeleton key={key} />
           ))}
         </View>
       )}
@@ -465,7 +472,7 @@ export function ApprovalsView({
 
   const footer = (
     <View style={styles.footer}>
-      {backfilling ? (
+      {backfilling && allRows.length > 0 ? (
         <AppText
           variant="footnote"
           color="secondary"
@@ -511,7 +518,12 @@ export function ApprovalsView({
             onTap={tapRow}
           />
         )}
-        ListHeaderComponent={header}
+        ListHeaderComponent={
+          <>
+            {wallet === undefined ? null : <WalletTitleChip {...wallet} />}
+            {header}
+          </>
+        }
         ListFooterComponent={footer}
         contentContainerStyle={{ paddingBottom: bottomClearance }}
         refreshing={refreshing}
@@ -612,6 +624,26 @@ export function ApprovalsView({
         onDismiss={onDismissNotice}
       />
     </Screen>
+  );
+}
+
+// A card as it will look: a logo, two lines and a badge, so the list does not jump when rows arrive.
+function ApprovalSkeleton() {
+  return (
+    <View testID="approval-skeleton" style={styles.skeletonCard}>
+      <Skeleton
+        width={theme.size['avatar-token']}
+        height={theme.size['avatar-token']}
+        radius="full"
+      />
+      <View style={styles.skeletonLines}>
+        <Skeleton text="callout" ratio={0.55} radius="skeleton" />
+        <Skeleton text="footnote" ratio={0.8} radius="skeleton" />
+      </View>
+      <View testID="approval-skeleton-badge">
+        <Skeleton width={theme.size['icon-xl']} height={theme.size['icon-md']} radius="full" />
+      </View>
+    </View>
   );
 }
 
@@ -737,6 +769,16 @@ const styles = StyleSheet.create({
   header: { gap: theme.space['4'], paddingBottom: theme.space['4'] },
   chips: { flexWrap: 'wrap', flexDirection: 'row', gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },
+  skeletonCard: {
+    alignItems: 'center',
+    backgroundColor: theme.color.background['surface-1'],
+    borderRadius: theme.radius.lg,
+    flexDirection: 'row',
+    gap: theme.space['3'],
+    minHeight: theme.size['row-min'],
+    padding: theme.space['3'],
+  },
+  skeletonLines: { flex: 1, gap: theme.space['2'] },
   item: { paddingBottom: theme.space['2'] },
   loadingNote: { paddingVertical: theme.space['1'], textAlign: 'center' },
   centred: { textAlign: 'center' },

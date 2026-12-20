@@ -150,7 +150,9 @@ describe('BackupScreen hero and rows', () => {
 
   it('names no date for words that were typed in', async () => {
     await mount({ backup: { phrase: { state: 'imported' }, file: null } });
-    expect(screen.getAllByText(backupCopy.words.imported)).toHaveLength(2);
+    expect(screen.getAllByText(backupCopy.hero.imported)).toHaveLength(1);
+    expect(screen.getAllByText(backupCopy.words.imported)).toHaveLength(1);
+    expect(backupCopy.words.imported).not.toBe(backupCopy.hero.imported);
   });
 
   it('shows the offline banner that says nothing here needs a connection', async () => {

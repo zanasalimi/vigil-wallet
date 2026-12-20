@@ -28,7 +28,7 @@ export const backupCopy = {
   words: {
     row: 'Wallet words on paper',
     done: (when: string) => `Written down ${when}`,
-    imported: 'Restored from your words',
+    imported: 'Typed in when you restored',
     missing: 'Not written down yet',
     badgeDone: 'Backed up',
     badgeMissing: 'Not backed up',

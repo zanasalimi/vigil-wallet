@@ -1,5 +1,5 @@
 import type { VaultSummary, VaultsSnapshot } from '../vaultbook/types';
-import { queuedWithdrawalBody } from './vaultQueued';
+import { queuedWithdrawalBody, vaultPlace } from './vaultQueued';
 
 const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
 const now = 1_000_000;
@@ -44,5 +44,20 @@ describe('queuedWithdrawalBody', () => {
     expect(queuedWithdrawalBody({ ...alert, nonce: '8' }, snapshot(now + hour), now)).toBeNull();
     expect(queuedWithdrawalBody({ ...alert, chainId: 1 }, snapshot(now + hour), now)).toBeNull();
     expect(queuedWithdrawalBody(alert, null, now)).toBeNull();
+  });
+});
+
+describe('vaultPlace', () => {
+  it('names the vault and its network so repeated alerts can be told apart', () => {
+    const named = snapshot(now);
+    const owned = named.owned[0];
+    if (owned === undefined) throw new Error('fixture has a vault');
+    owned.name = 'Savings';
+    expect(vaultPlace(alert, named)).toBe('Savings on Base Sepolia');
+  });
+
+  it('is null when the vault is not in the snapshot', () => {
+    expect(vaultPlace(alert, null)).toBeNull();
+    expect(vaultPlace({ ...alert, address: '0x1' }, snapshot(now))).toBeNull();
   });
 });

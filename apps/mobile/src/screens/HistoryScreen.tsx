@@ -20,6 +20,10 @@ import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { useWallet } from '../wallet/context';
+import { chipFor } from '../wallet/chipOf';
+import type { Wallet } from '../../modules/signer';
+import { WalletTitleChip } from '../components/WalletTitleChip';
+import type { WalletChipProps } from '../components/WalletChip';
 import type { WalletAccount } from '../wallet/services';
 import {
   ActivityEmpty,
@@ -36,10 +40,12 @@ import { ScreenList } from './ScreenList';
 
 export interface HistoryScreenProps {
   account: WalletAccount;
+  /** The wallet shown, for the chip under the title. */
+  walletShown?: Wallet | null;
   onBack: () => void;
 }
 
-export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
+export function HistoryScreen({ account, walletShown = null, onBack }: HistoryScreenProps) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   return (
@@ -64,6 +70,7 @@ export function HistoryScreen({ account, onBack }: HistoryScreenProps) {
         query={searching ? query : ''}
         searching={searching}
         onQuery={setQuery}
+        chip={chipFor(account, walletShown)}
       />
     </Screen>
   );
@@ -74,9 +81,10 @@ interface ActivityFeedProps {
   searching: boolean;
   query: string;
   onQuery: (text: string) => void;
+  chip: WalletChipProps;
 }
 
-function ActivityFeed({ account, searching, query, onQuery }: ActivityFeedProps) {
+function ActivityFeed({ account, searching, query, onQuery, chip }: ActivityFeedProps) {
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
@@ -225,7 +233,12 @@ function ActivityFeed({ account, searching, query, onQuery }: ActivityFeedProps)
         data={state === 'list' ? items : []}
         keyExtractor={(item: ActivityItem) => item.key}
         renderItem={renderItem}
-        ListHeaderComponent={header}
+        ListHeaderComponent={
+          <>
+            <WalletTitleChip {...chip} />
+            {header}
+          </>
+        }
         ListEmptyComponent={empty}
         {...(state === 'list' ? { ListFooterComponent: footer } : {})}
         stickyHeaderIndices={[]}

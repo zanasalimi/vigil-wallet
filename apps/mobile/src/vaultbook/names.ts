@@ -1,4 +1,6 @@
 import type { PairingBook } from '../../modules/signer';
+import { displayVaultName } from '../components/vaultName';
+import { looksLikeModel } from '../pairing/label';
 
 /** "Ana", "Ana and Leo", "Ana, Leo and Sam": how a short list of people reads in a sentence. */
 export function joinNames(names: readonly string[]): string {
@@ -13,4 +15,13 @@ export function guardianOwnerNames(book: PairingBook): string[] {
     .map((pairing) => pairing.peerLabel.trim())
     .filter((name) => name.length > 0);
   return [...new Set(names)];
+}
+
+/**
+ * How the other phone's label reads on screen. A hardware model (older pairings still hold one) is
+ * replaced by a role word, so a device identifier is never drawn as a person's name.
+ */
+export function displayPeerName(label: string, peerIsGuardian: boolean): string {
+  if (looksLikeModel(label)) return peerIsGuardian ? 'Your guardian' : 'The owner';
+  return displayVaultName(label);
 }

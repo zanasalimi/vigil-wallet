@@ -80,9 +80,8 @@ export const HomeHero = memo(function HomeHero({
   if (hero.kind === 'native') {
     return (
       <View style={styles.hero} testID="home-balance">
-        {/* The kit sets the unit tight against the figures; the spoken label keeps the space. */}
         <BalanceText
-          text={hero.text.replace(' ', '')}
+          text={hero.text}
           label={spoken === undefined ? hero.text : spoken(hero.text)}
           animated
           flash={flash}

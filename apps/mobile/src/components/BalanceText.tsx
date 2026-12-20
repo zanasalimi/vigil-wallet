@@ -33,8 +33,8 @@ const symbol: TextStyle = {
 function cellStyleFor(char: string, index: number, text: string): CellStyle {
   const { symbol: lead } = splitBalance(text);
   if (index < lead.length) return { color: 'tertiary', style: symbol };
-  // A unit after the figures (ETH) is as quiet as the decimals.
-  if (/\p{L}/u.test(char)) return { color: 'tertiary', style: figures };
+  // A unit after the figures (ETH) is small and quiet like the currency sign, set off by one space.
+  if (/\p{L}/u.test(char)) return { color: 'tertiary', style: symbol };
   const point = text.indexOf('.');
   // The decimal point itself stays as bright as the whole part; only what follows it is dimmed.
   if (point !== -1 && index > point) return { color: 'tertiary', style: figures };

@@ -55,6 +55,11 @@ describe('BannerStack', () => {
     expect(screen.getByTestId('banner-w')).toHaveProp('exiting', riseOut);
   });
 
+  it('sets the more row at the start edge, not alone in the middle', async () => {
+    await render(<BannerStack banners={[make('i', 'info'), make('d', 'danger')]} />);
+    expect(screen.getByTestId('banner-more')).toHaveStyle({ alignItems: 'flex-start' });
+  });
+
   it('has no more row for a single banner', async () => {
     await render(<BannerStack banners={[make('i', 'info')]} />);
     expect(screen.queryByTestId('banner-more')).toBeNull();

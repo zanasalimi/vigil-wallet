@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '../components/AppText';
@@ -188,9 +188,18 @@ export function ActivityHeader({ label }: { label: string }) {
   return <SectionHeader title={label} />;
 }
 
-/** The skeleton rows with the shared wait: words after 2 s, Try again after 10 s. */
+// Past this the wait is an error, so a feed that never answers does not sit on skeletons for a minute.
+const loadingGiveUpMs = 20_000;
+
+/** The skeleton rows with the shared wait: words after 2 s, Try again after 10 s, an error after 20 s. */
 export function ActivityLoading({ onRetry }: { onRetry: () => void }) {
-  const phase = useSlowOp({ running: true });
+  const [attempt, setAttempt] = useState(0);
+  const phase = useSlowOp({ running: true, timeoutMs: loadingGiveUpMs, attempt });
+  const retry = () => {
+    setAttempt((value) => value + 1);
+    onRetry();
+  };
+  if (phase === 'timeout') return <ActivityError onRetry={retry} />;
   return (
     <View>
       <View
@@ -208,7 +217,7 @@ export function ActivityLoading({ onRetry }: { onRetry: () => void }) {
         phase={phase}
         align="stacked"
         words={activityCopy.loading}
-        actions={[{ label: componentCopy.slowOp.tryAgain, onPress: onRetry }]}
+        actions={[{ label: componentCopy.slowOp.tryAgain, onPress: retry }]}
       />
     </View>
   );

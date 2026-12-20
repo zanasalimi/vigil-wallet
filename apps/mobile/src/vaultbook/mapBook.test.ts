@@ -58,6 +58,20 @@ describe('summarizeBook', () => {
     expect(guarded[0]?.role).toBe('guardian');
   });
 
+  it('never draws a hardware model as a guardian or owner name', () => {
+    const view = book(
+      [
+        pairing(1, 'owner', 'Savings', 'sdk_gphone64_x86_64'),
+        pairing(2, 'guardian', 'Savings', 'SM-S918B'),
+      ],
+      [vault(1, 'owner'), vault(2, 'guardian')],
+    );
+    const { owned, guarded } = summarizeBook(view, new Map());
+    expect(owned[0]?.peerName).toBe('Your guardian');
+    expect(guarded[0]?.peerName).toBe('The owner');
+    expect(guarded[0]?.name).toBe("The owner's vault");
+  });
+
   it('numbers unnamed owned vaults the way the list shows them', () => {
     const view = book(
       [pairing(1, 'owner', ''), pairing(2, 'owner', '')],

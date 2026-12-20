@@ -32,3 +32,17 @@ export function queuedWithdrawalBody(
   }
   return null;
 }
+
+/** "Savings on Base Sepolia": which vault a repeated alert is about, so cards of one kind differ. */
+export function vaultPlace(
+  alert: Pick<Alert, 'chainId' | 'address'>,
+  snapshot: VaultsSnapshot | null,
+): string | null {
+  if (snapshot === null) return null;
+  const found = [...snapshot.owned, ...snapshot.guarded].find(
+    (vault) =>
+      vault.key.chainId === BigInt(alert.chainId) &&
+      vault.key.safe.toLowerCase() === alert.address.toLowerCase(),
+  );
+  return found === undefined ? null : alertsCopy.vault.place(found.name, snapshot.network.name);
+}

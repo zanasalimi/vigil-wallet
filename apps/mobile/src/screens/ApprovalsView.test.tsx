@@ -214,6 +214,42 @@ describe('ApprovalsView list', () => {
   });
 });
 
+describe('ApprovalsView wallet and waiting', () => {
+  it('names the wallet under the title with a chip that takes no press', async () => {
+    await render(
+      <ApprovalsView
+        {...props([chain({ rows: [row()] })], {
+          wallet: { name: 'Main', address: spender, kind: 'derived' },
+        })}
+      />,
+    );
+    expect(screen.getByTestId('wallet-title-chip')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Main')).toBeOnTheScreen();
+  });
+
+  it('holds the scanning footer back until a first result is on the screen', async () => {
+    await render(<ApprovalsView {...props([chain({ status: 'backfilling', rows: [] })])} />);
+    expect(screen.queryByTestId('approvals-scanning')).toBeNull();
+  });
+
+  it('changes Checking to Cannot check once the wait has run out', async () => {
+    jest.useFakeTimers();
+    await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
+    expect(screen.getByText('Checking...')).toBeOnTheScreen();
+    await act(() => {
+      jest.advanceTimersByTime(15_100);
+    });
+    expect(screen.getByText(approvalsCopy.pill.cantCheck)).toBeOnTheScreen();
+    expect(screen.queryByText('Checking...')).toBeNull();
+  });
+
+  it('draws each loading card with a logo, two lines and a badge', async () => {
+    await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
+    expect(screen.getAllByTestId('approval-skeleton')).toHaveLength(3);
+    expect(screen.getAllByTestId('approval-skeleton-badge')).toHaveLength(3);
+  });
+});
+
 describe('ApprovalsView first open', () => {
   it('has no explainer line, as the kit has none', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] })])} />);

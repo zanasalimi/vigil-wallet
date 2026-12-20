@@ -5,3 +5,11 @@ import type { WalletChipProps } from '../components/WalletChip';
 export function chipOf(wallet: Wallet | null): WalletChipProps | null {
   return wallet === null ? null : { name: wallet.name, address: wallet.address, kind: wallet.kind };
 }
+
+/** The chip for a screen's account: the wallet when it is known, else the account's own name and address. */
+export function chipFor(
+  account: { name: string; address: string },
+  wallet: Wallet | null,
+): WalletChipProps {
+  return chipOf(wallet) ?? { name: account.name, address: account.address, kind: 'derived' };
+}

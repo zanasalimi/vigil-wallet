@@ -8,6 +8,7 @@ import { useRefreshOnFocus } from '../approvals/useRefreshOnFocus';
 import { useTabBarClearance } from '../shell/TabBar';
 import { useWallet } from '../wallet/context';
 import type { Wallet } from '../../modules/signer';
+import { chipFor } from '../wallet/chipOf';
 import type { WalletAccount } from '../wallet/services';
 
 export interface ApprovalsScreenProps {
@@ -41,6 +42,7 @@ export function ApprovalsScreen({
       nowMs={wallet.nowMs()}
       watchOnly={walletShown !== null && !walletShown.canSign}
       bottomClearance={clearance}
+      wallet={chipFor(account, walletShown)}
       alerts={alerts}
       {...(onOpenAlert === undefined ? {} : { onOpenAlert })}
       refreshing={refreshing}

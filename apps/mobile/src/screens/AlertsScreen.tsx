@@ -8,7 +8,7 @@ import { segmentEnter } from '../alerts/enter';
 import { suggestLimit } from '../alerts/limitSuggestion';
 import { nameOf, presentAlert, type AtRisk } from '../alerts/present';
 import { useAtRisk } from '../alerts/useAtRisk';
-import { queuedWithdrawalBody } from '../alerts/vaultQueued';
+import { queuedWithdrawalBody, vaultPlace } from '../alerts/vaultQueued';
 import { useVaultsSnapshot } from '../vaultbook/context';
 import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { handledAlerts, openAlerts } from '../alerts/state';
@@ -85,6 +85,8 @@ interface AlertItemProps {
   atRisk: AtRisk | null;
   /** The queued withdrawal's amount and time left, when the vault queue has been read. */
   queuedBody: string | null;
+  /** Which vault a vault alert is about, so repeated cards of one kind can be told apart. */
+  place: string | null;
   action: AlertCardProps['action'] | undefined;
   now: number;
   onOpen: (key: string) => void;
@@ -95,6 +97,7 @@ const AlertItem = memo(function AlertItem({
   alert,
   atRisk,
   queuedBody,
+  place,
   action,
   now,
   onOpen,
@@ -120,7 +123,9 @@ const AlertItem = memo(function AlertItem({
         repeats={alert.count}
         {...(variant === 'expected' && until !== null
           ? { note: alertsCopy.expectedUntil(formatAbsolute(until)) }
-          : {})}
+          : place === null
+            ? {}
+            : { note: `${place} · ${formatAbsolute(alert.lastSeenMs)}` })}
         {...(action === undefined ? {} : { action })}
         testID={`alert-card-${alert.key}`}
         onOpen={() => {
@@ -499,6 +504,11 @@ export function AlertsScreen({
               queuedBody={
                 item.alert.kind === 'vault_withdrawal_queued'
                   ? queuedWithdrawalBody(item.alert, vaults, Math.floor(now / 1000))
+                  : null
+              }
+              place={
+                item.alert.role === 'vault' && item.alert.kind !== 'vault_withdrawal_queued'
+                  ? vaultPlace(item.alert, vaults)
                   : null
               }
               action={actionFor(item.alert)}

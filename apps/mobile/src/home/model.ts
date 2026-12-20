@@ -268,3 +268,13 @@ export function buildHome(input: HomeInput): HomeModel {
     loaded: times.length > 0,
   };
 }
+
+/**
+ * The rows Home draws: what is held, tokens added on purpose, and the active network's own coin.
+ * Another network's coin at zero stays out of the list, so a wallet is not a column of empty rows.
+ */
+export function heldRows(rows: readonly HomeRow[], activeChainId: number): HomeRow[] {
+  return rows.filter(
+    (row) => row.balance > 0n || row.token !== null || row.chainId === activeChainId,
+  );
+}

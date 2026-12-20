@@ -108,9 +108,11 @@ export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackPro
 
 const styles = StyleSheet.create({
   stack: { alignSelf: 'stretch', gap: theme.space['2'] },
+  // At the start edge with the banner's text, so it reads as part of the stack and not as a stray line.
   more: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'center',
     minHeight: minTouchTarget(),
+    paddingHorizontal: theme.space['1'],
   },
 });

@@ -1,4 +1,5 @@
 import { displayVaultName } from '../components/vaultName';
+import { displayPeerName } from './names';
 import type {
   BookPairing,
   BookVault,
@@ -45,7 +46,7 @@ export function summarizeBook(
     const pairing = byPairing.get(id);
     if (pairing === undefined) continue;
     const reading = readings.get(id);
-    const peerName = displayVaultName(pairing.peerLabel);
+    const peerName = displayPeerName(pairing.peerLabel, vault.role === 'owner');
     const list = vault.role === 'owner' ? owned : guarded;
     // On both phones the book's owner name is what the owner calls the vault. Only the owner's own
     // list shows it; a guardian sees the owner's phone label instead, which is the person's name.

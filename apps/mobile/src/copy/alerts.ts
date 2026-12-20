@@ -47,6 +47,7 @@ export const alertsCopy = {
       `${amount} unlocks in ${hours < 1 ? 'under an hour' : `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`}. Not you? Stop it from your guardian phone.`,
     queuedReady: (amount: string) =>
       `${amount} can be released now. Not you? Stop it from your guardian phone.`,
+    place: (vault: string, network: string) => `${vault} on ${network}`,
     configTitle: 'Vault settings changed',
     configBody: "If this wasn't you, don't deposit, and move funds out.",
     cancelledTitle: 'A queued withdrawal was cancelled',

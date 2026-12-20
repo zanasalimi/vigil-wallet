@@ -16,11 +16,20 @@ export function sanitizeLabel(raw: string): string {
   return label.trim() === '' ? fallback : label;
 }
 
-/** The phone's model where the system tells us, so each side recognises the other. */
+/**
+ * What the other phone is told: only the platform, never the hardware model. A model string such as
+ * "sdk_gphone64_x86_64" identifies the device and means nothing to the person reading it.
+ */
 export function deviceLabel(): string {
-  if (Platform.OS === 'android') {
-    const model: unknown = Platform.constants.Model;
-    return sanitizeLabel(typeof model === 'string' ? model : fallback);
-  }
-  return sanitizeLabel(Platform.OS === 'ios' ? 'iPhone' : fallback);
+  if (Platform.OS === 'android') return 'Android phone';
+  return Platform.OS === 'ios' ? 'iPhone' : fallback;
+}
+
+/**
+ * Whether a label from a peer looks like a hardware model (build codes, emulator names). Pairings made
+ * before the label stopped carrying the model still hold such strings, and they must not be drawn.
+ */
+export function looksLikeModel(label: string): boolean {
+  const text = label.trim();
+  return text.includes('_') || /^[A-Za-z]{1,4}-?[A-Za-z]?\d{2,}[A-Za-z0-9]*$/.test(text);
 }

@@ -1,7 +1,7 @@
 import { chainById } from '../chains/chains';
 import type { PriceSnapshot } from '../prices/prices';
 import type { BalanceSnapshot } from '../balances/types';
-import { buildHome, type HomeInput } from './model';
+import { buildHome, heldRows, type HomeInput } from './model';
 
 const me = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const e18 = 10n ** 18n;
@@ -228,5 +228,29 @@ describe('buildHome on mainnet', () => {
   it('shows no dollars when prices never loaded', () => {
     const home = buildHome({ ...base, prices: null });
     expect(home.hero).toMatchObject({ kind: 'usd', priceState: 'unavailable', total: null });
+  });
+});
+
+describe('heldRows', () => {
+  it('drops a network coin at zero unless it is the active network, and keeps the rest', () => {
+    const home = buildHome(
+      input({
+        snapshots: {
+          '11155111': snapshot(11155111, 0n),
+          '84532': snapshot(84532, e18),
+        },
+      }),
+    );
+    expect(heldRows(home.rows, 11155111).map((row) => row.chainName)).toEqual([
+      'Sepolia',
+      'Base Sepolia',
+    ]);
+    const other = buildHome(
+      input({
+        activeChainId: 84532,
+        snapshots: { '11155111': snapshot(11155111, 0n), '84532': snapshot(84532, e18) },
+      }),
+    );
+    expect(heldRows(other.rows, 84532).map((row) => row.chainName)).toEqual(['Base Sepolia']);
   });
 });

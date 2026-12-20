@@ -9,6 +9,7 @@ export const approvalsCopy = {
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
     watchingNone: 'Watching your approvals',
+    cantCheck: "Can't check",
   },
   couldntCheck: {
     title: "Can't check your approvals",

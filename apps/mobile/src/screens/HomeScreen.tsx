@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, StyleSheet, View } from 'react-native';
 
 import { useAlerts } from '../alerts/useAlerts';
@@ -29,7 +29,7 @@ import { HomeChip } from '../home/HomeChip';
 import { VaultActivity } from '../home/VaultActivity';
 import { HomeHero } from '../home/HomeHero';
 import { HomeTokenRow } from '../home/HomeTokenRow';
-import type { HomeRow } from '../home/model';
+import { heldRows, type HomeRow } from '../home/model';
 import { useAfterFirstFrame } from '../home/useAfterFirstFrame';
 import { useHomeData } from '../home/useHomeData';
 import { useVaultHome } from '../home/useVaultHome';
@@ -52,7 +52,7 @@ import { theme } from '../theme';
 import { formatUpdated } from '../time/time';
 import { TokenVisibilitySheet } from '../tokens/TokenVisibilitySheet';
 import { useStore } from '../store/store';
-import { useSettings, useWallet } from '../wallet/context';
+import { useActiveChain, useSettings, useWallet } from '../wallet/context';
 import { AddWalletSheet } from '../wallet/add/AddWalletSheet';
 import { renderWatchScanner } from '../wallet/add/WatchScanner';
 import { ChooseWalletSheet } from '../wallet/ChooseWalletSheet';
@@ -253,7 +253,8 @@ export function HomeScreen({
       ? { name: account.name, address: account.address }
       : { name: chosenVault.name, address: null };
 
-  const rows = model.rows;
+  const activeChain = useActiveChain();
+  const rows = useMemo(() => heldRows(model.rows, activeChain.id), [model.rows, activeChain.id]);
   const age = model.oldestAtMs === null ? null : formatUpdated(model.oldestAtMs, now);
   const openCount = alertState.openCount;
   const watching =

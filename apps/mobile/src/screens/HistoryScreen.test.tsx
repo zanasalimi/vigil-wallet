@@ -178,10 +178,10 @@ describe('HistoryScreen', () => {
     expect(screen.getByTestId('pull-refresh')).toBeOnTheScreen();
   });
 
-  it('shows no wallet chip: switching wallets belongs to Home', async () => {
+  it('names the wallet under the title with a label that cannot switch it: that belongs to Home', async () => {
     await show(build(false).wallet);
-    expect(screen.queryByTestId('activity-wallet-chip')).toBeNull();
-    expect(screen.queryByTestId('wallet-chip')).toBeNull();
+    expect(screen.getByTestId('wallet-title-chip')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /change wallet/i })).toBeNull();
   });
 
   describe('empty', () => {
@@ -319,6 +319,11 @@ describe('HistoryScreen', () => {
           await jest.advanceTimersByTimeAsync(8000);
         });
         expect(screen.getByText('Try again')).toBeOnTheScreen();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(10_000);
+        });
+        expect(screen.getByTestId('activity-error')).toBeOnTheScreen();
+        expect(screen.queryByTestId('activity-loading')).toBeNull();
       } finally {
         jest.useRealTimers();
       }

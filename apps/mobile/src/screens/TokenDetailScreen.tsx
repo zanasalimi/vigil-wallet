@@ -518,7 +518,12 @@ function TokenDetail({
       >
         <View style={styles.price}>
           {!mainnet ? (
-            <AppText variant="message" color="secondary" testID="token-no-price">
+            <AppText
+              variant="message"
+              color="secondary"
+              style={styles.centred}
+              testID="token-no-price"
+            >
               {words.noPrice}
             </AppText>
           ) : shown === undefined ? (

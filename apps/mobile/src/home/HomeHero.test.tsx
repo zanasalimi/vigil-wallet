@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
+import { theme } from '../theme';
 import { homeCopy } from '../copy/home';
 import { HomeHero } from './HomeHero';
 import type { Hero } from './model';
@@ -46,17 +47,21 @@ describe('HomeHero', () => {
     expect(screen.getByText(homeCopy.testModeChip)).toBeOnTheScreen();
   });
 
-  it('sets the unit tight against the figures but speaks it with a space', async () => {
+  it('keeps the space between the figures and the unit and sets the unit small', async () => {
     await render(
       <HomeHero
         {...handlers}
-        hero={{ kind: 'native', text: '0.51 ETH', chainName: 'Sepolia' }}
+        hero={{ kind: 'native', text: '0.012 ETH', chainName: 'Sepolia' }}
         compact={false}
         pill={pill}
       />,
     );
-    expect(screen.getByLabelText('0.51 ETH')).toBeOnTheScreen();
-    expect(screen.queryByText('0.51 ETH')).toBeNull();
+    expect(screen.getAllByLabelText('0.012 ETH').length).toBeGreaterThan(0);
+    const unit = screen.getAllByText('E', { includeHiddenElements: true });
+    expect(unit.length).toBeGreaterThan(0);
+    expect(unit[unit.length - 1]).toHaveStyle({
+      fontSize: Math.round(theme.typography['display-lg'].fontSize * 0.62 * 100) / 100,
+    });
   });
 
   it('keeps the balance id the end-to-end flows wait on, in every state', async () => {

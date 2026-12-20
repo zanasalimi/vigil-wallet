@@ -1,7 +1,6 @@
 import { getAddress } from 'viem';
 
 import type { BookPairing, PairFramesResult } from '../../modules/signer';
-import { displayVaultName } from '../components/vaultName';
 import { createCollector } from '../pairing/collector';
 import { deviceLabel, sanitizeLabel } from '../pairing/label';
 import { saveVault } from '../store/persona';
@@ -13,6 +12,7 @@ import { usedOnChain, vaultChain, vaultPair } from './chain';
 import { heldVault, ownerSigner, pickOwnerAccount } from './held';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure, signingFailure } from './failures';
+import { displayPeerName } from './names';
 import { vaultChainId } from './network';
 import { createReplacement, resumeReplacement } from './replacement';
 import { normalId } from './signerBook';
@@ -103,7 +103,7 @@ export function createPairingFlow(
       if (resumed.kind === 'done') {
         set({
           step: 'done',
-          peerName: displayVaultName(resumed.guardianLabel),
+          peerName: displayPeerName(resumed.guardianLabel, true),
           vaultId: resumed.vaultId,
         });
         ended = true;
@@ -177,7 +177,7 @@ export function createPairingFlow(
     const pairing: BookPairing | undefined = book.pairings.find(
       (entry) => normalId(entry.id) === normalId(id),
     );
-    return displayVaultName(pairing?.peerLabel ?? '');
+    return displayPeerName(pairing?.peerLabel ?? '', pairing?.role === 'owner');
   }
 
   async function compare(): Promise<void> {
@@ -246,7 +246,7 @@ export function createPairingFlow(
     }
     set({
       step: 'done',
-      peerName: displayVaultName(finished.guardianLabel),
+      peerName: displayPeerName(finished.guardianLabel, true),
       vaultId: finished.vaultId,
     });
     ended = true;
@@ -372,7 +372,10 @@ export function createPairingFlow(
           });
           await deps.book.refresh();
           hooks.changed();
-          set({ step: 'done', peerName: displayVaultName(pairing.peerLabel) });
+          set({
+            step: 'done',
+            peerName: displayPeerName(pairing.peerLabel, pairing.role === 'owner'),
+          });
           ended = true;
           return;
         }

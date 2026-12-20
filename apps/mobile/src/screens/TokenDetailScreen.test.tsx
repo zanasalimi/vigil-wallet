@@ -240,6 +240,11 @@ describe('TokenDetailScreen full page', () => {
 });
 
 describe('TokenDetailScreen on a test network', () => {
+  it('centres the no-price note under the price area', async () => {
+    await show(testServices({ priceClient: { list: jest.fn(), history: jest.fn() } }), row);
+    expect(screen.getByTestId('token-no-price')).toHaveStyle({ textAlign: 'center' });
+  });
+
   it('keeps the whole page and swaps only the chart for the no-price note', async () => {
     const history = jest.fn();
     const onApprovals = jest.fn();
