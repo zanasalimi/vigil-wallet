@@ -141,7 +141,7 @@ struct SecretWindowView: View {
     .offset(y: drag)
   }
 
-  private var swipeDown: some Gesture {
+  private var swipeDown: some SwiftUI.Gesture {
     DragGesture()
       .onChanged { drag = max(0, $0.translation.height) }
       .onEnded { value in
