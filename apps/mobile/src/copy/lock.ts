@@ -50,6 +50,19 @@ export const lockCopy = {
       })[kind],
     body: (kind: BiometricKind) =>
       `It uses the ${{ 'face-id': 'faces', 'touch-id': 'fingerprints', fingerprint: 'fingerprints', face: 'faces', generic: 'biometrics' }[kind]} saved on this phone right now.`,
+    // Whoever knows the passcode can enrol their own face or finger, so turning the sensor on again
+    // must not look like the safe default.
+    warning: (kind: BiometricKind) => {
+      const words: Record<BiometricKind, { what: string; added: string }> = {
+        'face-id': { what: 'Face ID', added: 'a face' },
+        'touch-id': { what: 'Touch ID', added: 'a fingerprint' },
+        fingerprint: { what: 'your fingerprints', added: 'a fingerprint' },
+        face: { what: 'face unlock', added: 'a face' },
+        generic: { what: 'your biometrics', added: 'a face or fingerprint' },
+      };
+      const { what, added } = words[kind];
+      return `Only turn it on if you changed ${what} yourself. If you didn't, someone who knows your phone's passcode may have added ${added}. Leave it off and check your phone's settings.`;
+    },
     notNow: 'Not now',
     turnOn: 'Turn on',
     turnedOn: 'Turned on',

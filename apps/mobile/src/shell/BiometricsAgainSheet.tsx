@@ -99,12 +99,14 @@ export function BiometricsAgainSheet({
         <AppText variant="message" color="secondary" style={styles.center}>
           {copy.body(kind)}
         </AppText>
+        <AppText variant="message" style={styles.center} testID="again-warning">
+          {copy.warning(kind)}
+        </AppText>
       </View>
       <View style={styles.actions}>
         <ButtonRow>
           <Button
             label={copy.notNow}
-            variant="secondary"
             width="fill"
             testID="again-not-now"
             onPress={() => {
@@ -113,6 +115,7 @@ export function BiometricsAgainSheet({
           />
           <Button
             label={phase === 'on' ? copy.turnedOn : copy.turnOn}
+            variant="secondary"
             width="fill"
             testID="again-turn-on"
             onPress={turnOn}

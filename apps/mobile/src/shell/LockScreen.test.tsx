@@ -330,6 +330,27 @@ describe('S04 turn biometrics on again', () => {
     expect(vault.calls).not.toContain('openStore');
   });
 
+  it('warns that someone with the passcode may have added a face, and makes Not now the main button', async () => {
+    await unlockAfterChange();
+    expect(await screen.findByText(lockCopy.again.warning('face-id'))).toBeOnTheScreen();
+    expect(lockCopy.again.warning('face-id')).toMatch(/someone who knows your phone's passcode/);
+    expect(lockCopy.again.warning('face-id')).toMatch(
+      /Leave it off and check your phone's settings/,
+    );
+    const notNow = screen.getByTestId('again-not-now');
+    const turnOn = screen.getByTestId('again-turn-on');
+    expect(notNow).toHaveStyle({ backgroundColor: theme.color.action.primary });
+    expect(turnOn).toHaveStyle({ backgroundColor: theme.color.action.secondary });
+  });
+
+  it('uses the fingerprint wording for a fingerprint sensor', () => {
+    for (const kind of ['touch-id', 'fingerprint'] as const)
+      expect(lockCopy.again.warning(kind)).toMatch(/added a fingerprint/);
+    expect(lockCopy.again.warning('fingerprint')).toMatch(/your fingerprints yourself/);
+    expect(lockCopy.again.warning('touch-id')).toMatch(/Touch ID yourself/);
+    expect(lockCopy.again.warning('face')).toMatch(/added a face/);
+  });
+
   it('Not now opens the wallet without turning anything on', async () => {
     const { vault } = await unlockAfterChange();
     await fireEvent.press(await screen.findByTestId('again-not-now'));
