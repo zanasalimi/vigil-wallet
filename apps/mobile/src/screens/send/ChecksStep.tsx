@@ -381,7 +381,12 @@ export function ChecksStep({
 
 const styles = StyleSheet.create({
   step: { gap: theme.space['3'] },
-  guardian: { alignItems: 'center', paddingTop: theme.space['1.5'] },
+  // A little room below the mark so the warn mood's eyes are never cut by the next row.
+  guardian: {
+    alignItems: 'center',
+    paddingBottom: theme.space['1'],
+    paddingTop: theme.space['1.5'],
+  },
   scan: {
     alignItems: 'center',
     flexDirection: 'row',

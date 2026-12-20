@@ -455,7 +455,12 @@ export function RecipientStep({
                       <Identicon address={checksummed(person.address)} size={identiconSizes.card} />
                     }
                     title={person.name ?? shortAddress(person.address)}
-                    subtitle={`${shortAddress(person.address)} \u00b7 ${person.when}`}
+                    // A person with no name is already titled by the short address, which must not be said twice.
+                    subtitle={
+                      person.name === null
+                        ? person.when
+                        : `${shortAddress(person.address)} \u00b7 ${person.when}`
+                    }
                     onPress={() => {
                       setWantsOn(true);
                       onChangeText(person.address);

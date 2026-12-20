@@ -50,6 +50,9 @@ export default function SendRoute() {
                     nav.open('/scan');
                   }}
                   onClose={dismiss}
+                  onReceive={() => {
+                    nav.open('/receive');
+                  }}
                   onActivity={() => {
                     nav.resetTo(['/', '/history']);
                   }}

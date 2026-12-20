@@ -1,6 +1,6 @@
 import { chainsForMode } from '../chains/chains';
 import { listedTokensFor } from '../tokens/lists';
-import { assetLabel, receiveAssets, receiveNote } from './assets';
+import { receiveAssets, receiveNote, receiveRows } from './assets';
 
 describe('receiveAssets', () => {
   it('lists each test network coin, then the listed tokens on that network', () => {
@@ -41,18 +41,22 @@ describe('receiveAssets', () => {
     expect(new Set(assets.map((a) => a.id)).size).toBe(assets.length);
   });
 
-  it('names an entry for a screen reader', () => {
-    const [first] = receiveAssets(chainsForMode('testnet'));
-    if (first === undefined) throw new Error('empty');
-    expect(assetLabel(first)).toBe('Receive ETH on Sepolia');
-  });
-
-  it('tells the sender which network to use', () => {
+  it('tells the sender which asset and network to use, without claiming every network works', () => {
     const assets = receiveAssets(chainsForMode('testnet'));
     const usdc = assets.find((a) => a.symbol === 'USDC' && a.chainName === 'Base Sepolia');
     const eth = assets[0];
     if (usdc === undefined || eth === undefined) throw new Error('missing');
-    expect(receiveNote(usdc)).toMatch(/^Tell the sender to send USDC on Base Sepolia\./);
-    expect(receiveNote(eth)).toMatch(/^Tell the sender to pick Sepolia\./);
+    expect(receiveNote(usdc)).toBe(
+      'This address is the same on every network. Only send USDC on Base Sepolia to it.',
+    );
+    expect(receiveNote(eth)).toMatch(/Only send ETH on Sepolia to it\.$/);
+  });
+
+  it('puts coins under Popular and listed tokens under All assets, with no balances', () => {
+    const rows = receiveRows(receiveAssets(chainsForMode('testnet')));
+    expect(rows.filter((r) => r.section === 'popular').every((r) => r.address === null)).toBe(true);
+    expect(rows.filter((r) => r.section === 'all').every((r) => r.address !== null)).toBe(true);
+    expect(rows.some((r) => r.balance !== undefined)).toBe(false);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
   });
 });

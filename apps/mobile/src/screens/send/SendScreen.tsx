@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
+import { AssetSheet } from '../../components/AssetSheet';
 import { IconButton } from '../../components/IconButton';
 import { Toast } from '../../components/Toast';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { avatarLogos } from '../../tokens/logos';
 import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
+import { sendRows, sendSections, startNetwork } from '../../send/assetOptions';
 import { copy } from '../../copy/copy';
 import { groupDigits } from '../../money/amount';
 import { priceFor } from '../../prices/prices';
@@ -19,7 +21,7 @@ import { reasonSummary } from '../../signing/reasons';
 import { explorerTxUrl } from '../../chains/explorer';
 import { findListedToken } from '../../tokens/lists';
 import { useHomeData } from '../../home/useHomeData';
-import { nativeInfo } from '../../chains/chains';
+import { nativeInfo, type SupportedChain } from '../../chains/chains';
 import { balanceKey, type PersonaData } from '../../store/persona';
 import { fiatValueE18, formatFeeCeiling, formatFiat, formatTokenDetail } from '../../money/amount';
 import { broadcastSend, signSend } from '../../send/execute';
@@ -37,7 +39,7 @@ import { sameAddress } from '../../address/address';
 import { coreRiskSubjects } from '../../signing/riskSubjects';
 import { useStore } from '../../store/store';
 import { theme } from '../../theme';
-import { useActiveChain, useWallet } from '../../wallet/context';
+import { useActiveChain, useEnabledChains, useWallet } from '../../wallet/context';
 import type { WalletAccount } from '../../wallet/services';
 import { useWallets } from '../../wallet/useWallets';
 import { ownWalletsOf } from '../../send/ownWallets';
@@ -56,6 +58,8 @@ export interface SendScreenProps {
   prefill?: SendPrefill;
   onScan: () => void;
   onClose: () => void;
+  /** Opens Receive from the asset drawer when there is nothing to send. */
+  onReceive?: () => void;
   /** Leaves the flow and opens Activity, where the pending send already sits. */
   onActivity?: () => void;
   onSent: (result: {
@@ -101,15 +105,21 @@ export function SendScreen({
   prefill,
   onScan,
   onClose,
+  onReceive,
   onActivity,
   onSent,
 }: SendScreenProps) {
   const wallet = useWallet();
-  const chain = useActiveChain();
+  const activeChain = useActiveChain();
+  const enabled = useEnabledChains();
+  // The network of this payment. Picking an asset on another network moves the payment, not the
+  // wallet's active network, which belongs to Home.
+  const [sendChainId, setSendChainId] = useState<number | null>(null);
+  const chain = enabled.find((entry) => entry.id === sendChainId) ?? activeChain;
   const offline = useStore(wallet.connectivity, (value) => value.offline);
   const persona: PersonaData = useStore(wallet.persona, (value) => value);
   const prices = useStore(wallet.prices, (value) => value);
-  const { model } = useHomeData(account.address);
+  const { model, status: balancesStatus, refresh } = useHomeData(account.address);
   const [stage, setStage] = useState<Stage>({ step: 'recipient' });
   const [broadcastAttempt, setBroadcastAttempt] = useState(0);
   const sending = stage.step === 'done' && stage.view.kind === 'sending';
@@ -131,6 +141,11 @@ export function SendScreen({
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
   const [assetKey, setAssetKey] = useState<string | null>(null);
   const [tokenDismissed, setTokenDismissed] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  // Bumped whenever the asset or network changes, so a review that started for the old one is dropped.
+  const reviewTicket = useRef(0);
+  // Set once the asset was changed on the amount step: the recipient is then checked again for it.
+  const switched = useRef(false);
   const [reviewing, setReviewing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [feeAttempt, setFeeAttempt] = useState(0);
@@ -171,14 +186,35 @@ export function SendScreen({
     walletsState.status === 'ready'
       ? (walletsState.wallets.find((entry) => entry.id === account.walletId)?.kind ?? 'derived')
       : 'derived';
-  const { state, recheck } = useRecipient(text, ownWallets, asset?.token);
+  const {
+    state,
+    recheck,
+    current: recipientCurrent,
+  } = useRecipient(text, ownWallets, asset?.token, chain);
   const contacts = useContactEditor(ownWallets);
+  const sheetRows = useMemo(() => sendRows(model.rows, enabled), [model.rows, enabled]);
+  const sheetNetworks = useMemo(
+    () => enabled.map((entry) => ({ id: entry.id, name: entry.name })),
+    [enabled],
+  );
+  // Only an answer that was worked out for this asset on this network counts.
+  const recipientSettled = state.kind === 'ready' && recipientCurrent;
+  // A changed asset can turn a clear recipient into one that needs a look: that goes back to the
+  // recipient step, where it is shown and, if needed, acknowledged again.
+  useEffect(() => {
+    if (stage.step !== 'amount' || !switched.current) return;
+    if (state.kind !== 'ready' || !recipientCurrent) return;
+    switched.current = false;
+    if (!state.canContinue || state.acknowledgement) setStage({ step: 'recipient' });
+  }, [stage.step, state, recipientCurrent]);
   const fee = useFeeEstimate(chain, asset?.token === null, feeAttempt);
   const native = nativeInfo(chain);
   const nativeBalance = persona.balances[balanceKey(chain.id, account.address)]?.native ?? 0n;
   const testnet = chain.mode === 'testnet';
-  const priceOf = (token: string | null): bigint | null =>
-    testnet || prices === null ? null : (priceFor(prices, chain.id, token)?.usdE18 ?? null);
+  const priceOf = (token: string | null, on: SupportedChain = chain): bigint | null =>
+    on.mode === 'testnet' || prices === null
+      ? null
+      : (priceFor(prices, on.id, token)?.usdE18 ?? null);
   const recents = recentRecipients(persona.sent, persona.contacts, account.address);
   const counts = sendCounts(persona.sent, account.address);
   const book = persona.contacts.map((contact) => ({
@@ -221,6 +257,24 @@ export function SendScreen({
     setStage({ step: 'amount' });
   }
 
+  function chooseAsset(row: HomeRow) {
+    if (row.key === asset?.key) {
+      setChoosing(false);
+      return;
+    }
+    // Anything started for the old asset is worthless now: a review in flight, a scan, an amount.
+    reviewTicket.current += 1;
+    scanTicket.current += 1;
+    switched.current = true;
+    setReviewing(false);
+    setSendChainId(row.chainId);
+    setAssetKey(row.key);
+    setTokenDismissed(true);
+    setAmountText('');
+    setProblem(null);
+    setChoosing(false);
+  }
+
   const scan = (job: CheckJob) => {
     scanTicket.current += 1;
     const ticket = scanTicket.current;
@@ -238,7 +292,9 @@ export function SendScreen({
   };
 
   async function review(value: bigint) {
-    if (state.kind !== 'ready' || asset === undefined) return;
+    if (state.kind !== 'ready' || !recipientSettled || asset === undefined) return;
+    reviewTicket.current += 1;
+    const ticket = reviewTicket.current;
     setReviewing(true);
     setProblem(null);
     const sendAsset: SendAsset =
@@ -261,6 +317,8 @@ export function SendScreen({
       cautions: state.cautions,
     };
     const prepared = await prepareSend(wallet.access, draft);
+    // The asset or network changed, or the person left, while this was being prepared.
+    if (ticket !== reviewTicket.current) return;
     setReviewing(false);
     if (!prepared.ok) {
       setProblem(prepareMessage(prepared.reason));
@@ -397,7 +455,10 @@ export function SendScreen({
   }
 
   function summaryOf(job: CheckJob): ChecksSummary {
-    const price = priceOf(job.asset.token);
+    // Everything shown comes from the draft that was prepared, not from what is picked now.
+    const jobChain = job.draft.chain;
+    const jobNative = nativeInfo(jobChain);
+    const price = priceOf(job.asset.token, jobChain);
     const known = persona.contacts.some(
       (c) => c.address.toLowerCase() === job.draft.recipient.toLowerCase(),
     )
@@ -417,15 +478,15 @@ export function SendScreen({
         null,
       address: job.draft.recipient,
       from: { name: account.name, address: account.address },
-      networkName: chain.name,
+      networkName: jobChain.name,
       fee: networkFee({
         maxFee: prepared.maxTotalFee,
-        symbol: native.symbol,
-        priceUsdE18: priceOf(null),
-        testnet,
+        symbol: jobNative.symbol,
+        priceUsdE18: priceOf(null, jobChain),
+        testnet: jobChain.mode === 'testnet',
       }),
       technical: {
-        chainId: chain.id,
+        chainId: jobChain.id,
         nonce: prepared.nonce,
         gasLimit: groupDigits(prepared.gasLimit.toString()),
         maxPrice: `${formatGwei(prepared.maxFeePerGas)} gwei`,
@@ -446,6 +507,7 @@ export function SendScreen({
       : null;
 
   function back() {
+    reviewTicket.current += 1;
     if (stage.step === 'amount') setStage({ step: 'recipient' });
     else if (stage.step === 'checks') {
       scanTicket.current += 1;
@@ -479,7 +541,7 @@ export function SendScreen({
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        {step === 'amount' ? (
+        {step === 'amount' && walletsState.status === 'ready' && walletsState.wallets.length > 1 ? (
           <View style={styles.from} testID="send-from">
             <AppText variant="footnote" color="secondary">
               {sendCopy.from}
@@ -517,12 +579,12 @@ export function SendScreen({
         ) : stage.step === 'amount' ? (
           <AmountStep
             walletName={account.name}
-            assets={assets}
             asset={asset}
-            onAsset={(row: HomeRow) => {
-              setAssetKey(row.key);
-              setAmountText('');
+            onChooseAsset={() => {
+              setChoosing(true);
             }}
+            choosing={choosing}
+            recipientChecked={recipientSettled}
             nativeBalance={nativeBalance}
             text={amountText}
             onChangeText={(next) => {
@@ -589,8 +651,8 @@ export function SendScreen({
             to={stage.job.recipientName ?? shortAddress(stage.job.draft.recipient)}
             fiat={summaryOf(stage.job).fiat}
             from={account.name}
-            networkName={chain.name}
-            chainId={chain.id}
+            networkName={stage.job.draft.chain.name}
+            chainId={stage.job.draft.chain.id}
             fee={summaryOf(stage.job).fee}
             onDone={() => {
               finish(stage.job, () => undefined);
@@ -607,7 +669,7 @@ export function SendScreen({
                     kind: confirmation.kind,
                     blockNumber: confirmation.blockNumber,
                     tookSeconds: confirmation.tookSeconds,
-                    feeExact: `${formatFeeCeiling(confirmation.feePaid, 18)} ${native.symbol}`,
+                    feeExact: `${formatFeeCeiling(confirmation.feePaid, 18)} ${nativeInfo(stage.job.draft.chain).symbol}`,
                   }
             }
             phase={broadcastPhase}
@@ -620,6 +682,28 @@ export function SendScreen({
           />
         )}
       </ScrollView>
+      <AssetSheet
+        visible={choosing}
+        mode="send"
+        rows={sheetRows}
+        sections={sendSections}
+        networks={sheetNetworks}
+        selectedId={asset?.key ?? null}
+        initialNetworkId={startNetwork(sheetRows, chain.id)}
+        status={balancesStatus === 'loading' ? 'loading' : 'ready'}
+        offline={offline}
+        onSelect={(id) => {
+          const row = model.rows.find((entry) => entry.key === id);
+          if (row !== undefined && row.balance > 0n) chooseAsset(row);
+        }}
+        onDismiss={() => {
+          setChoosing(false);
+        }}
+        onRetry={() => {
+          void refresh();
+        }}
+        {...(onReceive === undefined ? {} : { onReceive })}
+      />
       {contacts.dialogs}
       {contacts.toast === null ? null : (
         <Toast
@@ -659,7 +743,12 @@ export function SendScreen({
 }
 
 const styles = StyleSheet.create({
-  from: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
+  from: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: theme.space['2'],
+  },
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
     paddingBottom: theme.space['6'],

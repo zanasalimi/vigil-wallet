@@ -2,6 +2,8 @@ import type { Address } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
 import { copy } from '../copy/copy';
+import type { SheetRow, SheetSection } from '../components/assetSearch';
+import { assetSheetCopy } from '../copy/assetSheet';
 import { listedTokensFor } from '../tokens/lists';
 
 export interface ReceiveAsset {
@@ -39,12 +41,24 @@ export function receiveAssets(chains: readonly SupportedChain[]): ReceiveAsset[]
   ]);
 }
 
-export function assetLabel(asset: ReceiveAsset): string {
-  return copy.receive.assetLabel(asset.symbol, asset.chainName);
+export function receiveNote(asset: ReceiveAsset): string {
+  return copy.receive.worksEverywhereBody(asset.symbol, asset.chainName);
 }
 
-export function receiveNote(asset: ReceiveAsset): string {
-  return asset.native
-    ? copy.receive.worksEverywhereBody(asset.chainName)
-    : copy.receive.worksEverywhereTokenBody(asset.symbol, asset.chainName);
+export const receiveSections: readonly SheetSection[] = [
+  { id: 'popular', title: assetSheetCopy.sections.popular },
+  { id: 'all', title: assetSheetCopy.sections.all },
+];
+
+/** The drawer's rows: each network's coin under Popular, the listed tokens under All assets. */
+export function receiveRows(assets: readonly ReceiveAsset[]): SheetRow[] {
+  return assets.map((asset) => ({
+    id: asset.id,
+    chainId: asset.chainId,
+    chainName: asset.chainName,
+    symbol: asset.symbol,
+    name: asset.name,
+    address: asset.address,
+    section: asset.native ? 'popular' : 'all',
+  }));
 }

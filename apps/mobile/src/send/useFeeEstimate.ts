@@ -19,10 +19,18 @@ export function useFeeEstimate(
   attempt = 0,
 ): FeeEstimate {
   const wallet = useWallet();
-  const [estimate, setEstimate] = useState<FeeEstimate>({ kind: 'loading' });
+  const key = `${String(chain.id)}:${isNative ? 'native' : 'token'}`;
+  // The answer is kept with what it was asked for, so one for another network is never returned.
+  const [answer, setAnswer] = useState<{ key: string; estimate: FeeEstimate }>({
+    key,
+    estimate: { kind: 'loading' },
+  });
 
   useEffect(() => {
     let live = true;
+    const setEstimate = (estimate: FeeEstimate) => {
+      setAnswer({ key, estimate });
+    };
     setEstimate({ kind: 'loading' });
     const pair = wallet.access.signingPair(chain);
     if (pair === null) {
@@ -44,7 +52,7 @@ export function useFeeEstimate(
     return () => {
       live = false;
     };
-  }, [chain, isNative, wallet, attempt]);
+  }, [chain, isNative, key, wallet, attempt]);
 
-  return estimate;
+  return answer.key === key ? answer.estimate : { kind: 'loading' };
 }

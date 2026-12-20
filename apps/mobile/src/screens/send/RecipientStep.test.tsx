@@ -84,7 +84,8 @@ describe('RecipientStep empty and recents', () => {
     expect(screen.getByText('Ana')).toBeOnTheScreen();
     expect(screen.getByText('0x71c9…8a3F · yesterday')).toBeOnTheScreen();
     // A person with no name shows the short address as the title.
-    expect(screen.getByText('0x3bD2…19AC · last week')).toBeOnTheScreen();
+    expect(screen.getAllByText('0x3bD2…19AC')).toHaveLength(1);
+    expect(screen.getByText('last week')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Ana'));
     expect(handlers.onChangeText).toHaveBeenCalledWith(ana);
   });

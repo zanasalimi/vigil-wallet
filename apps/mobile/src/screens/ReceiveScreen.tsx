@@ -7,6 +7,7 @@ import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { AssetPill } from '../components/AssetPill';
+import { AssetSheet } from '../components/AssetSheet';
 import { GuardianMark } from '../components/GuardianMark';
 import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
@@ -16,7 +17,8 @@ import { Toast } from '../components/Toast';
 import { useSlowOp } from '../components/useSlowOp';
 import { settle } from '../components/motion';
 import { stampIn } from '../motion/rise';
-import { assetLabel, receiveAssets, receiveNote } from '../receive/assets';
+import { assetSheetCopy } from '../copy/assetSheet';
+import { receiveAssets, receiveNote, receiveRows, receiveSections } from '../receive/assets';
 import { componentCopy } from '../copy/components';
 import { walletCopy } from '../copy/wallets';
 import { copy } from '../copy/copy';
@@ -25,7 +27,6 @@ import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useActiveChain, useEnabledChains, useWallet } from '../wallet/context';
 import type { WalletAccount } from '../wallet/services';
-import { setActiveChain } from '../wallet/settings';
 import { BackupWarningSheet } from './BackupWarningSheet';
 import { Screen } from './Screen';
 
@@ -62,8 +63,15 @@ export function ReceiveScreen({
   const [attempt, setAttempt] = useState(0);
   const waiting = useSlowOp({ running: account === null && !failed, attempt });
   const assets = useMemo(() => receiveAssets(chains), [chains]);
+  const rows = useMemo(() => receiveRows(assets), [assets]);
+  const networks = useMemo(
+    () => chains.map((entry) => ({ id: entry.id, name: entry.name })),
+    [chains],
+  );
   const [pickedId, setPickedId] = useState<string | null>(null);
-  // Nothing picked yet means the active network's own coin.
+  const [picking, setPicking] = useState(false);
+  // Nothing picked yet means the active network's own coin. The pick stays on this screen: the
+  // active network is the person's choice for Home and Send, and looking up an address must not move it.
   const asset =
     assets.find((entry) => entry.id === pickedId) ??
     assets.find((entry) => entry.chainId === chain.id && entry.native) ??
@@ -82,7 +90,7 @@ export function ReceiveScreen({
     const next = assets.find((entry) => entry.id === id);
     if (next === undefined) return;
     setPickedId(id);
-    wallet.settings.set((value) => setActiveChain(value, next.chainId));
+    setPicking(false);
     nod.value = 0.97;
     nod.value = settle(1, 'bouncy');
     setCheerful(true);
@@ -103,23 +111,18 @@ export function ReceiveScreen({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        {asset !== undefined && assets.length > 1 ? (
+        {asset !== undefined ? (
           <AssetPill
             testID="receive-network-picker"
-            label={copy.receive.asset}
-            menuLabel={copy.receive.assetMenuLabel}
-            heading={copy.receive.networkMenuHeading}
-            closeLabel={componentCopy.close}
-            selectedId={asset.id}
-            assets={assets.map((entry) => ({
-              id: entry.id,
-              chainId: entry.chainId,
-              symbol: entry.symbol,
-              address: entry.address,
-              network: entry.chainName,
-              label: assetLabel(entry),
-            }))}
-            onSelect={pickAsset}
+            symbol={asset.symbol}
+            chainId={asset.chainId}
+            address={asset.address}
+            network={asset.chainName}
+            label={assetSheetCopy.choose(asset.symbol, asset.chainName)}
+            expanded={picking}
+            onPress={() => {
+              setPicking(true);
+            }}
           />
         ) : null}
 
@@ -225,7 +228,7 @@ export function ReceiveScreen({
               title={copy.receive.worksEverywhereTitle}
               message={
                 asset === undefined
-                  ? copy.receive.worksEverywhereBody(chain.name)
+                  ? copy.receive.worksEverywhereBody(chain.viem.nativeCurrency.symbol, chain.name)
                   : receiveNote(asset)
               }
               testID="receive-works-everywhere"
@@ -233,6 +236,20 @@ export function ReceiveScreen({
           )}
         </View>
       </ScrollView>
+
+      <AssetSheet
+        visible={picking}
+        mode="receive"
+        rows={rows}
+        sections={receiveSections}
+        networks={networks}
+        selectedId={asset?.id ?? null}
+        initialNetworkId={null}
+        onSelect={pickAsset}
+        onDismiss={() => {
+          setPicking(false);
+        }}
+      />
 
       <BackupWarningSheet
         visible={account !== null && !backedUp && !seen}
@@ -266,7 +283,6 @@ const styles = StyleSheet.create({
     paddingBottom: theme.space['6'],
     gap: theme.space['4.5'],
   },
-  chips: { gap: theme.space['2'] },
   waiting: { alignItems: 'center', alignSelf: 'stretch', gap: theme.space['3'] },
   qr: { alignItems: 'center', justifyContent: 'center' },
   identity: { alignItems: 'center', gap: theme.space['1'] },

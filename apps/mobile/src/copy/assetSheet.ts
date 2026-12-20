@@ -1,0 +1,43 @@
+export const assetSheetCopy = {
+  receiveTitle: 'Receive which asset?',
+  sendTitle: 'Send which asset?',
+  searchLabel: 'Search assets',
+  searchPlaceholder: 'Search name, symbol or network',
+  clearSearch: 'Clear search',
+  clearField: 'Clear',
+  networksLabel: 'Network',
+  allNetworks: 'All',
+  filterLabel: (network: string) => `Filter, ${network}`,
+  sections: {
+    held: 'Your assets',
+    other: 'Other assets',
+    popular: 'Popular',
+    all: 'All assets',
+  },
+  none: 'You have none',
+  noneNotice: (symbol: string, network: string) => `You have no ${symbol} on ${network}.`,
+  notVerified: 'Not verified',
+  rowLabel: (name: string, symbol: string, network: string, balance: string | null) =>
+    balance === null
+      ? `${name}, ${symbol}, ${network}`
+      : `${name}, ${symbol}, ${network}, balance ${balance}`,
+  noMatchTitle: (query: string) => `No assets match \u201c${query}\u201d`,
+  noMatchBody: 'Check the spelling or pick another network.',
+  noMatchAction: 'Clear search',
+  foundElsewhere: (count: number) =>
+    `Found on ${String(count)} other network${count === 1 ? '' : 's'}.`,
+  showAllNetworks: 'Show all networks',
+  unsupportedTitle: "Vigil can't use this token",
+  unsupportedBody: "Only tokens on Vigil's verified lists can be sent or received here.",
+  nothingToSendTitle: 'You have no assets to send',
+  nothingToSendBody: 'Receive some first, then come back.',
+  receive: 'Receive',
+  loadingSlow: 'Balances are taking longer than usual.',
+  loadingWords: 'Loading your balances...',
+  tryAgain: 'Try again',
+  errorTitle: "Couldn't load your balances",
+  errorBody: 'Check your connection and try again.',
+  offlineTitle: "You're offline",
+  offlineBody: 'Balances may be out of date.',
+  choose: (symbol: string, network: string) => `Choose asset, ${symbol} on ${network}`,
+} as const;

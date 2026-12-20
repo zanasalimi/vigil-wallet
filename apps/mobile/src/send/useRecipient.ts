@@ -89,12 +89,20 @@ export function useRecipient(
   text: string,
   ownWallets: readonly OwnWallet[],
   selectedToken?: string | null,
+  /** The network the send is on, when it is not the wallet's active one. */
+  onChain?: SupportedChain,
 ) {
   const wallet = useWallet();
-  const chain = useActiveChain();
+  const activeChain = useActiveChain();
+  const chain = onChain ?? activeChain;
   const settings = useSettings();
   const persona = useStore(wallet.persona, (value) => value);
   const [state, setState] = useState<RecipientState>({ kind: 'empty' });
+  // What the settled answer was worked out for. A caller that has since switched asset or network
+  // sees the mismatch in the same render, before the check restarts.
+  const [settledFor, setSettledFor] = useState<{ chainId: number; token: string | null } | null>(
+    null,
+  );
   // Bumped to analyse the same text again once the clipboard guard learned something new.
   const [round, setRound] = useState(0);
   // A second tap while a check runs must not start a parallel one.
@@ -158,6 +166,7 @@ export function useRecipient(
         clipboardMismatch: wallet.clipboard.mismatchFor(address),
         now: wallet.nowMs(),
       });
+      setSettledFor({ chainId: chain.id, token: selectedToken?.toLowerCase() ?? null });
       setState({
         kind: 'ready',
         address,
@@ -184,8 +193,14 @@ export function useRecipient(
     round,
   ]);
 
+  const current =
+    settledFor !== null &&
+    settledFor.chainId === chain.id &&
+    settledFor.token === (selectedToken?.toLowerCase() ?? null);
   return {
     state,
+    /** The answer in `state` belongs to the asset and network passed in now. */
+    current,
     recheck: () => {
       if (checking.current) return;
       setRound((value) => value + 1);

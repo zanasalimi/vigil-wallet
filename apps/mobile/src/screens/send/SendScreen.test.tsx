@@ -334,21 +334,19 @@ describe('SendScreen', () => {
     expect(screen.queryByLabelText('Close')).toBeNull();
   });
 
-  it('pins the paying wallet above the amount and keeps it off the recipient step and the review', async () => {
+  it('shows the paying wallet on the review, and above the amount only when there are several', async () => {
     await show(services({ kind: 'unavailable' }));
     expect(screen.queryByTestId('send-from')).toBeNull();
     await toAmountStep();
-    expect(screen.getByTestId('send-from')).toBeOnTheScreen();
-    expect(screen.getByTestId('wallet-chip')).toBeOnTheScreen();
-    await toChecks();
     expect(screen.queryByTestId('send-from')).toBeNull();
+    await toChecks();
     expect(screen.getByText('From')).toBeOnTheScreen();
   });
 
-  it('names the asset and the network above the amount', async () => {
+  it('names the asset and the network in the pill above the amount', async () => {
     await show(services({ kind: 'unavailable' }));
     await toAmountStep();
-    expect(screen.getByTestId('send-asset')).toHaveTextContent(/ETH on Sepolia/);
+    expect(screen.getByLabelText('Choose asset, ETH on Sepolia')).toBeOnTheScreen();
   });
 
   it('keeps Review off for an amount over the balance', async () => {

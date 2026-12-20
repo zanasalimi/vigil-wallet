@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
+import { chainsForMode } from '../chains/chains';
 import { listedTokensFor } from '../tokens/lists';
 import { useActiveChain, WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -254,6 +255,44 @@ describe('useRecipient', () => {
         await jest.advanceTimersByTimeAsync(0);
       });
       expect(calls).toBe(before);
+    });
+  });
+
+  describe('for the asset and network it was asked about', () => {
+    it('says its answer is current only for the token and network it was worked out for', async () => {
+      let hold = false;
+      const gated = fakeReader('a', {
+        code: () => (hold ? new Promise<`0x${string}`>(() => undefined) : Promise.resolve('0x')),
+      });
+      const services = testServices({ access: accessWith([gated, gated]) });
+      const { result, rerender } = await renderHook(
+        ({ token }: { token: string | null }) => useRecipient(other, [], token),
+        { wrapper: wrapper(services), initialProps: { token: null as string | null } },
+      );
+      await settleAll();
+      expect(result.current.current).toBe(true);
+      // The very render that carries a new token already says the old answer no longer applies.
+      hold = true;
+      await rerender({ token: other });
+      expect(result.current.current).toBe(false);
+      expect(result.current.state.kind).toBe('looking-up');
+    });
+
+    it('works the recipient out on the network it is given, not the active one', async () => {
+      const seen: number[] = [];
+      const access = {
+        ...accessWith([node(), node()]),
+        signingPair: (chain: { id: number }) => {
+          seen.push(chain.id);
+          return [node(), node()] as const;
+        },
+      };
+      const services = testServices({ access });
+      const target = chainsForMode('testnet').find((chain) => chain.id === 84532);
+      if (target === undefined) throw new Error('missing');
+      await renderHook(() => useRecipient(other, [], null, target), { wrapper: wrapper(services) });
+      await settleAll();
+      expect(seen).toContain(84532);
     });
   });
 });

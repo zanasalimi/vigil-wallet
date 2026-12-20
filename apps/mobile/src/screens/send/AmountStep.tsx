@@ -5,15 +5,14 @@ import { liveRegion } from '../../components/a11y';
 import { AmountPad, type AmountPreset } from '../../components/AmountPad';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
+import { AssetPill } from '../../components/AssetPill';
 import { Button } from '../../components/Button';
-import { Chip } from '../../components/Chip';
 import { Disclosure } from '../../components/Disclosure';
 import { Icon } from '../../components/Icon';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Skeleton } from '../../components/Skeleton';
-import { TokenAvatar } from '../../components/TokenAvatar';
 import { useSlowOp } from '../../components/useSlowOp';
-import { componentCopy } from '../../copy/components';
+import { assetSheetCopy } from '../../copy/assetSheet';
 import { sendCopy } from '../../copy/send';
 import type { HomeRow } from '../../home/model';
 import { fiatValueE18, formatBalance, formatFiat, formatTokenDetail } from '../../money/amount';
@@ -21,14 +20,20 @@ import { maxSendable, validateAmount, type AmountState } from '../../send/amount
 import { networkFee } from '../../send/feeText';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
 import { theme } from '../../theme';
-import { avatarLogos } from '../../tokens/logos';
 
 export type ReviewProblem = string | null;
 
 export interface AmountStepProps {
-  assets: readonly HomeRow[];
   asset: HomeRow;
-  onAsset: (row: HomeRow) => void;
+  /** Opens the asset and network drawer. */
+  onChooseAsset: () => void;
+  /** The drawer is showing. */
+  choosing: boolean;
+  /**
+   * The recipient has been checked for this asset on this network. Until it has, nothing can be
+   * reviewed: an answer for the asset that was picked before says nothing about this one.
+   */
+  recipientChecked: boolean;
   nativeBalance: bigint;
   text: string;
   onChangeText: (text: string) => void;
@@ -88,9 +93,10 @@ const presetPercent: Readonly<Record<Exclude<AmountPreset, 'max'>, bigint>> = {
 };
 
 export function AmountStep({
-  assets,
   asset,
-  onAsset,
+  onChooseAsset,
+  choosing,
+  recipientChecked,
   nativeBalance,
   text,
   onChangeText,
@@ -126,7 +132,7 @@ export function AmountStep({
   const feeReady = fee.kind === 'ready';
   const estimating = fee.kind === 'loading';
   const phase = useSlowOp({ running: estimating });
-  const canReview = state.kind === 'ok' && feeReady && !offline && !reviewing;
+  const canReview = state.kind === 'ok' && feeReady && recipientChecked && !offline && !reviewing;
 
   // A dimmed button must say why, or a screen reader user cannot tell what is missing.
   const reason = canReview || reviewing ? undefined : reviewBlocker();
@@ -134,6 +140,7 @@ export function AmountStep({
   function reviewBlocker(): string | undefined {
     if (offline) return sendCopy.amount.offline;
     if (fee.kind === 'down' || estimating || message !== null) return undefined;
+    if (!recipientChecked) return sendCopy.amount.checkingRecipient;
     return sendCopy.amount.needsAmount;
   }
 
@@ -159,37 +166,16 @@ export function AmountStep({
 
   return (
     <View style={styles.step}>
-      <View style={styles.asset} testID="send-asset">
-        <TokenAvatar
-          size="sm"
-          symbol={asset.symbol}
-          {...avatarLogos(asset.chainId, asset.token, asset.symbol)}
-        />
-        <AppText variant="callout" weight="600">
-          {sendCopy.amount.asset(asset.symbol, chainName)}
-        </AppText>
-        <AppText variant="footnote" color="tertiary">
-          {`· ${formatBalance(asset.balance, asset.decimals, asset.symbol)}`}
-        </AppText>
-      </View>
-      {assets.length > 1 ? (
-        <View
-          style={styles.chips}
-          accessibilityRole="radiogroup"
-          accessibilityLabel={sendCopy.amount.assets}
-        >
-          {assets.map((row) => (
-            <Chip
-              key={row.key}
-              label={row.symbol}
-              selected={row.key === asset.key}
-              onPress={() => {
-                onAsset(row);
-              }}
-            />
-          ))}
-        </View>
-      ) : null}
+      <AssetPill
+        testID="send-asset"
+        symbol={asset.symbol}
+        chainId={asset.chainId}
+        address={asset.token}
+        network={chainName}
+        label={assetSheetCopy.choose(asset.symbol, chainName)}
+        expanded={choosing}
+        onPress={onChooseAsset}
+      />
 
       <AmountPad
         value={text}
@@ -204,7 +190,12 @@ export function AmountStep({
       />
 
       {message === null ? null : (
-        <View style={styles.error} {...liveRegion('polite')} testID="send-amount-error">
+        <View
+          style={styles.error}
+          {...liveRegion('assertive')}
+          accessibilityRole="alert"
+          testID="send-amount-error"
+        >
           <Announce message={message} />
           <Icon name="alert" size={theme.size['icon-sm']} color={theme.color.status.danger} />
           <AppText variant="callout" style={styles.errorText}>
@@ -214,7 +205,7 @@ export function AmountStep({
       )}
 
       {estimating ? (
-        <View testID="send-fee-skeleton">
+        <View testID="send-fee-skeleton" style={styles.feeBlock}>
           <Skeleton text="callout" ratio={0.6} />
           <ProgressLine
             phase={phase}
@@ -228,7 +219,7 @@ export function AmountStep({
       {feeText === null ? null : (
         <View testID="send-fee-row" style={styles.feeBlock}>
           <View style={styles.detailRow}>
-            <AppText variant="callout" color="tertiary">
+            <AppText variant="callout" color="secondary">
               {sendCopy.amount.feeLabel}
             </AppText>
             <AppText
@@ -241,7 +232,7 @@ export function AmountStep({
             </AppText>
           </View>
           <Disclosure label={sendCopy.amount.feeDetails}>
-            <AppText variant="footnote" color="secondary">
+            <AppText variant="footnote" color="secondary" style={styles.centred}>
               {sendCopy.amount.feeExact(feeText.exact)}
             </AppText>
           </Disclosure>
@@ -258,18 +249,9 @@ export function AmountStep({
         />
       ) : null}
       {feeNoteSeen ? null : (
-        <View style={styles.note} testID="send-fee-note">
-          <AppText variant="footnote" color="secondary" style={styles.errorText}>
-            {sendCopy.amount.feeFirst}
-          </AppText>
-          <Button
-            variant="ghost"
-            size="sm"
-            width="auto"
-            label={componentCopy.gotIt}
-            onPress={onFeeNoteSeen}
-          />
-        </View>
+        <AppText variant="footnote" color="secondary" style={styles.centred} testID="send-fee-note">
+          {sendCopy.amount.feeFirst}
+        </AppText>
       )}
       {offline ? (
         <Banner
@@ -282,18 +264,26 @@ export function AmountStep({
       {problem === null ? null : (
         <>
           <Announce message={problem} />
-          <AppText variant="callout" {...liveRegion('polite')} testID="send-problem">
+          <AppText
+            variant="callout"
+            {...liveRegion('polite')}
+            style={styles.centred}
+            testID="send-problem"
+          >
             {problem}
           </AppText>
         </>
       )}
 
       <Button
-        label={sendCopy.review}
+        label={reviewing ? sendCopy.amount.checking : sendCopy.review}
         state={reviewing ? 'loading' : canReview ? 'default' : 'disabled'}
         {...(reason === undefined ? {} : { reason })}
         onPress={() => {
-          if (state.kind === 'ok') onReview(state.value);
+          if (state.kind !== 'ok') return;
+          // The line about who gets the fee has done its job once the person goes on.
+          if (!feeNoteSeen) onFeeNoteSeen();
+          onReview(state.value);
         }}
         testID="send-review"
       />
@@ -303,35 +293,20 @@ export function AmountStep({
 
 const styles = StyleSheet.create({
   step: { gap: theme.space['3'] },
-  asset: {
+  error: {
     alignItems: 'center',
-    alignSelf: 'center',
-    backgroundColor: theme.color.background['surface-1'],
-    borderRadius: theme.radius.full,
     flexDirection: 'row',
-    gap: theme.space['2'],
-    height: theme.size['touch-min-ios'],
-    // The kit sits the pad's number 10 points under the pill; the step's own gap is 12.
-    marginBottom: -theme.space['1.5'],
-    paddingLeft: theme.space['1.5'],
-    paddingRight: theme.space['3'],
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: theme.space['2'],
     justifyContent: 'center',
   },
-  error: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
-  errorText: { flex: 1 },
-  feeBlock: { gap: theme.space['2'] },
+  errorText: { flexShrink: 1, textAlign: 'center' },
+  centred: { textAlign: 'center' },
+  feeBlock: { alignItems: 'center', gap: theme.space['1'] },
   detailRow: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: theme.space['4'],
-    justifyContent: 'space-between',
-    minHeight: theme.size['touch-min-ios'],
+    gap: theme.space['2'],
+    justifyContent: 'center',
   },
-  detailValue: { flexShrink: 1, fontVariant: ['tabular-nums'], textAlign: 'right' },
-  note: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
+  detailValue: { flexShrink: 1, fontVariant: ['tabular-nums'] },
 });

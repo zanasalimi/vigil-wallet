@@ -46,7 +46,7 @@ export const sendCopy = {
     nameNotFound: "We couldn't find that name. Check the spelling.",
     unusualName: "This name uses unusual characters and can't be used safely.",
     nameUnconfirmed: "Couldn't confirm this name right now. Try again, or use the address.",
-    unverified: "Couldn't check this address on two sources right now. Try again in a moment.",
+    unverified: "We couldn't check this address. Nothing was sent. Try again.",
     unverifiedRetry: 'Try again',
     differsAt: (from: number, to: number) =>
       `differs at characters ${String(from)} to ${String(to)}`,
@@ -76,8 +76,6 @@ export const sendCopy = {
   needsRecipient: 'Enter or pick a recipient first.',
   needsTick: 'Tick the box above first.',
   amount: {
-    asset: (symbol: string, network: string) => `${symbol} on ${network}`,
-    assets: 'Asset',
     feeLabel: 'Network fee',
     feeFirst: 'The network fee goes to the network, not to Vigil.',
     feeDetails: 'Details',
@@ -87,6 +85,8 @@ export const sendCopy = {
     unavailable: "Couldn't estimate the fee. Try again.",
     tryAgain: 'Try again',
     needsAmount: 'Enter an amount to continue.',
+    checking: 'Checking...',
+    checkingRecipient: 'Checking the recipient on this network...',
     offline: 'Connect to the internet to send.',
     overBalance: (have: string, unit: string) => `You have ${have}. Enter ${unit} or less.`,
     cannotCoverFee: (wallet: string, missing: string, symbol: string) =>
@@ -110,7 +110,7 @@ export const sendCopy = {
     cancel: 'Cancel',
     caution: 'Check this',
     unavailableTitle: "Couldn't check this transaction",
-    unavailableBody: "Vigil couldn't simulate it. You can still send it if you're sure.",
+    unavailableBody: "We couldn't simulate this. Sign only if you trust the recipient.",
     youSend: 'You send',
     from: 'From',
     to: (who: string | null, short: string) =>

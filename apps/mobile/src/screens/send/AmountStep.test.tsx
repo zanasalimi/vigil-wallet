@@ -35,7 +35,7 @@ const ready: FeeEstimate = { kind: 'ready', maxFee: 25_200_000_000_000n };
 
 function setup(props: Partial<AmountStepProps> = {}) {
   const handlers = {
-    onAsset: jest.fn(),
+    onChooseAsset: jest.fn(),
     onChangeText: jest.fn(),
     onRetryFee: jest.fn(),
     onFeeNoteSeen: jest.fn(),
@@ -43,8 +43,9 @@ function setup(props: Partial<AmountStepProps> = {}) {
   };
   const view = (
     <AmountStep
-      assets={[eth]}
       asset={eth}
+      choosing={false}
+      recipientChecked
       walletName="Main"
       nativeBalance={eth.balance}
       text=""
@@ -68,7 +69,7 @@ function setup(props: Partial<AmountStepProps> = {}) {
 describe('AmountStep', () => {
   it('names the asset and the balance and keeps Review off with the reason beside it', async () => {
     await render(setup().view);
-    expect(screen.getByText('ETH on Sepolia')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Choose asset, ETH on Sepolia')).toBeOnTheScreen();
     expect(screen.getByText('Available 1.2500 ETH')).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
     expect(screen.getByText('Enter an amount to continue.')).toBeOnTheScreen();
@@ -80,7 +81,7 @@ describe('AmountStep', () => {
     );
     expect(screen.getByText('Network fee')).toBeOnTheScreen();
     expect(screen.getByTestId('send-fee-value')).toHaveTextContent('about $0.03');
-    expect(screen.getByTestId('send-fee-value')).toHaveStyle({ textAlign: 'right' });
+    expect(screen.getByTestId('send-fee-row')).toHaveStyle({ alignItems: 'center' });
     expect(screen.queryByText(/up to 0.0000252 ETH/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('Network fee up to 0.0000252 ETH')).toBeOnTheScreen();
@@ -141,14 +142,11 @@ describe('AmountStep', () => {
     );
   });
 
-  it('explains who gets the fee the first time and remembers it was read', async () => {
-    const { view, handlers } = setup({ feeNoteSeen: false });
-    await render(view);
+  it('explains who gets the fee the first time', async () => {
+    await render(setup({ feeNoteSeen: false }).view);
     expect(
       screen.getByText('The network fee goes to the network, not to Vigil.'),
     ).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Got it' }));
-    expect(handlers.onFeeNoteSeen).toHaveBeenCalled();
   });
 
   it('puts the token logo in the asset pill', async () => {
@@ -158,23 +156,57 @@ describe('AmountStep', () => {
 
   it('rounds the available balance down to four places as the kit does', async () => {
     const dust: HomeRow = { ...eth, balance: 1_699_973_199_044_000n };
-    await render(setup({ assets: [dust], asset: dust }).view);
+    await render(setup({ asset: dust }).view);
     expect(screen.getByText('Available 0.0016 ETH')).toBeOnTheScreen();
   });
 
-  it('offers each asset the wallet holds', async () => {
-    const usdc: HomeRow = {
-      ...eth,
-      key: 'usdc',
-      symbol: 'USDC',
-      token: '0x1111111111111111111111111111111111111111',
-      decimals: 6,
-      balance: 5_000_000n,
-    };
-    const { view, handlers } = setup({ assets: [eth, usdc] });
+  it('opens the asset drawer from the pill, which names the asset and its network', async () => {
+    const { view, handlers } = setup();
     await render(view);
-    await fireEvent.press(screen.getByLabelText('USDC'));
-    expect(handlers.onAsset).toHaveBeenCalledWith(usdc);
+    const pill = screen.getByRole('button', { name: 'Choose asset, ETH on Sepolia' });
+    expect(pill).toBeOnTheScreen();
+    await fireEvent.press(pill);
+    expect(handlers.onChooseAsset).toHaveBeenCalled();
+  });
+
+  it('keeps the balance out of the pill, once, in the available line', async () => {
+    await render(setup().view);
+    expect(screen.getAllByText(/1\.2500/)).toHaveLength(1);
+  });
+
+  it('keeps Review off until the recipient has been checked for this asset', async () => {
+    const { view, handlers } = setup({ text: '0.5', recipientChecked: false });
+    await render(view);
+    expect(screen.getByTestId('send-review')).toBeDisabled();
+    expect(screen.getByText('Checking the recipient on this network...')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('send-review'));
+    expect(handlers.onReview).not.toHaveBeenCalled();
+  });
+
+  it('turns Review on once the recipient is checked and the fee is known', async () => {
+    const { view, handlers } = setup({ text: '0.5' });
+    await render(view);
+    expect(screen.getByTestId('send-review')).toBeEnabled();
+    await fireEvent.press(screen.getByTestId('send-review'));
+    expect(handlers.onReview).toHaveBeenCalledWith(ether / 2n);
+  });
+
+  it('says it is checking while the review is prepared', async () => {
+    await render(setup({ text: '0.5', reviewing: true }).view);
+    expect(screen.getByRole('button', { name: 'Checking...' })).toBeBusy();
+  });
+
+  it('shows the fee as one centred line with the first-time note as a caption', async () => {
+    await render(setup({ text: '0.5', feeNoteSeen: false }).view);
+    expect(screen.getByTestId('send-fee-note')).toHaveStyle({ textAlign: 'center' });
+    expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
+  });
+
+  it('marks the note as seen when the person goes on to review', async () => {
+    const { view, handlers } = setup({ text: '0.5', feeNoteSeen: false });
+    await render(view);
+    await fireEvent.press(screen.getByTestId('send-review'));
+    expect(handlers.onFeeNoteSeen).toHaveBeenCalled();
   });
 });
 

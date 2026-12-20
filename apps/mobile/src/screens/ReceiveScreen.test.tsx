@@ -3,8 +3,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { getAddress } from 'viem';
 
-import { pickCloseDelayMs } from '../components/Menu';
-import { stubMeasureInWindow } from '../../test/fakes/measure';
 import { testAccount, testServices } from '../../test/fakes/services';
 import { markPhraseChecked } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
@@ -51,9 +49,6 @@ function codeValue(): string | undefined {
 }
 
 describe('ReceiveScreen', () => {
-  beforeEach(() => {
-    stubMeasureInWindow();
-  });
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -71,7 +66,7 @@ describe('ReceiveScreen', () => {
     expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for your address')).toBeOnTheScreen();
     expect(screen.getByText('Works on every network')).toBeOnTheScreen();
-    expect(screen.getByText(/Tell the sender to pick Sepolia\./)).toBeOnTheScreen();
+    expect(screen.getByText(/Only send ETH on Sepolia to it\./)).toBeOnTheScreen();
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
@@ -89,26 +84,24 @@ describe('ReceiveScreen', () => {
   it('shows the asset pill with the active network coin first', async () => {
     await show(testServices());
     expect(screen.getByTestId('receive-network-picker')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Asset, ETH on Sepolia')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Choose asset, ETH on Sepolia')).toBeOnTheScreen();
   });
 
-  async function openMenu() {
+  async function openSheet() {
     await fireEvent.press(screen.getByTestId('receive-network-picker'));
     await act(async () => {
       await Promise.resolve();
     });
   }
 
-  it('lists the coins and tokens of the test networks, not mainnet ones', async () => {
+  it('opens a drawer with the coins and tokens of the test networks, not mainnet ones', async () => {
     await show(testServices());
-    await openMenu();
-    expect(screen.getByText('Same address on every network')).toBeOnTheScreen();
-    expect(screen.getByRole('menuitem', { name: 'Receive USDC on Sepolia' })).toBeOnTheScreen();
-    expect(
-      screen.getByRole('menuitem', { name: 'Receive USDC on Base Sepolia' }),
-    ).toBeOnTheScreen();
-    expect(screen.getByRole('menuitem', { name: 'Receive POL on Polygon Amoy' })).toBeOnTheScreen();
-    expect(screen.queryByRole('menuitem', { name: /on Base$/ })).toBeNull();
+    await openSheet();
+    expect(screen.getByText('Receive which asset?')).toBeOnTheScreen();
+    expect(screen.getByLabelText('USD Coin, USDC, Sepolia')).toBeOnTheScreen();
+    expect(screen.getByLabelText('USD Coin, USDC, Base Sepolia')).toBeOnTheScreen();
+    expect(screen.getByLabelText('POL, POL, Polygon Amoy')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/, Base$/)).toBeNull();
   });
 
   it('lists mainnet assets in mainnet mode', async () => {
@@ -120,34 +113,43 @@ describe('ReceiveScreen', () => {
       activeChainIds: { ...value.activeChainIds, mainnet: 1 },
     }));
     await show(services);
-    await openMenu();
-    expect(screen.getByRole('menuitem', { name: 'Receive USDC on Base' })).toBeOnTheScreen();
-    expect(screen.getByRole('menuitem', { name: 'Receive ETH on Ethereum' })).toBeOnTheScreen();
-    expect(screen.queryByRole('menuitem', { name: /Sepolia/ })).toBeNull();
+    await openSheet();
+    expect(screen.getByLabelText('USD Coin, USDC, Base')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Ether, ETH, Ethereum')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/Sepolia/)).toBeNull();
+  });
+
+  it('shows no balances in the drawer', async () => {
+    await show(testServices());
+    await openSheet();
+    expect(screen.queryByText(/^\d+\.\d+ ETH$/)).toBeNull();
   });
 
   it('picks a token, names it and its network, and keeps the code on the plain address', async () => {
-    const services = testServices();
-    await show(services);
-    await openMenu();
-    await fireEvent.press(screen.getByRole('menuitem', { name: 'Receive USDC on Base Sepolia' }));
-    expect(services.settings.get().activeChainIds.testnet).toBe(84532);
-    expect(screen.getByLabelText('Asset, USDC on Base Sepolia')).toBeOnTheScreen();
-    expect(screen.getByText(/Tell the sender to send USDC on Base Sepolia\./)).toBeOnTheScreen();
+    await show(testServices());
+    await openSheet();
+    await fireEvent.press(screen.getByLabelText('USD Coin, USDC, Base Sepolia'));
+    expect(screen.getByLabelText('Choose asset, USDC on Base Sepolia')).toBeOnTheScreen();
+    expect(screen.getByText(/Only send USDC on Base Sepolia to it\./)).toBeOnTheScreen();
     expect(codeValue()).toBe(getAddress(testAccount.address));
   });
 
-  it('keeps the same code value for every pick', async () => {
+  it('does not change the active network of the wallet when an asset on another one is picked', async () => {
     const services = testServices();
+    const before = services.settings.get();
     await show(services);
+    await openSheet();
+    await fireEvent.press(screen.getByLabelText('USD Coin, USDC, Base Sepolia'));
+    expect(services.settings.get()).toBe(before);
+    expect(services.settings.get().activeChainIds.testnet).not.toBe(84532);
+  });
+
+  it('keeps the same code value for every pick', async () => {
+    await show(testServices());
     expect(codeValue()).toBe(getAddress(testAccount.address));
-    for (const name of ['Receive WETH on Sepolia', 'Receive POL on Polygon Amoy']) {
-      await openMenu();
-      await fireEvent.press(screen.getByRole('menuitem', { name }));
-      // The menu closes a beat after the pick so the check is seen.
-      await act(async () => {
-        await new Promise((done) => setTimeout(done, pickCloseDelayMs + 20));
-      });
+    for (const name of ['Wrapped Ether, WETH, Sepolia', 'POL, POL, Polygon Amoy']) {
+      await openSheet();
+      await fireEvent.press(screen.getByLabelText(name));
       expect(codeValue()).toBe(getAddress(testAccount.address));
     }
   });

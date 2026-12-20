@@ -120,7 +120,7 @@ describe('ChecksStep results', () => {
     await render(setup({ view: { kind: 'result', outcome: 'unavailable' } }).view);
     expect(screen.getByText("Couldn't check this transaction")).toBeOnTheScreen();
     expect(
-      screen.getByText("Vigil couldn't simulate it. You can still send it if you're sure."),
+      screen.getByText("We couldn't simulate this. Sign only if you trust the recipient."),
     ).toBeOnTheScreen();
     expect(screen.getByText('Hold to sign anyway')).toBeOnTheScreen();
   });
