@@ -95,6 +95,7 @@ services:
       ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
       VIGIL_RPC_URLS: ${VIGIL_RPC_URLS:-}
+      VIGIL_SIM_RPC_URLS: ${VIGIL_SIM_RPC_URLS:-}
     secrets:
       - vigil_signing_key
     ports:

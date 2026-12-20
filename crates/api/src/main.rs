@@ -138,7 +138,8 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
         Some(key) => Arc::new(
             RpcChain::alchemy(key, RpcSettings::default())
                 .map_err(|_| StartupError::Source)?
-                .with_overrides(config.rpc_urls.clone()),
+                .with_overrides(config.rpc_urls.clone())
+                .with_simulation_overrides(config.sim_rpc_urls.clone()),
         ),
         None => {
             tracing::warn!(

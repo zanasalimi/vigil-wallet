@@ -55,6 +55,9 @@ impl Default for RpcSettings {
 
 pub struct RpcChain {
     clients: HashMap<u64, RpcClient>,
+    /// Nodes the simulator reads state from, for chains whose main node serves logs but is
+    /// unreliable for state. A chain without one simulates through `clients`.
+    simulation: HashMap<u64, RpcClient>,
     settings: RpcSettings,
 }
 
@@ -93,7 +96,11 @@ impl RpcChain {
             .into_iter()
             .map(|(chain_id, url)| (chain_id, ClientBuilder::default().http(url)))
             .collect();
-        Self { clients, settings }
+        Self {
+            clients,
+            simulation: HashMap::new(),
+            settings,
+        }
     }
 
     /// Puts the given endpoints in place of the ones for their chains.
@@ -104,6 +111,27 @@ impl RpcChain {
                 .insert(chain_id, ClientBuilder::default().http(url));
         }
         self
+    }
+
+    /// Makes the simulator, and its probe, read state from the given endpoints. Logs and every
+    /// other read keep the main endpoint of the chain.
+    #[must_use]
+    pub fn with_simulation_overrides(
+        mut self,
+        endpoints: impl IntoIterator<Item = (u64, Url)>,
+    ) -> Self {
+        for (chain_id, url) in endpoints {
+            self.simulation
+                .insert(chain_id, ClientBuilder::default().http(url));
+        }
+        self
+    }
+
+    fn simulation_client(&self, chain_id: u64) -> Result<&RpcClient, ChainError> {
+        match self.simulation.get(&chain_id) {
+            Some(client) => Ok(client),
+            None => self.client(chain_id),
+        }
     }
 
     fn client(&self, chain_id: u64) -> Result<&RpcClient, ChainError> {
@@ -329,7 +357,7 @@ impl Chain for RpcChain {
 
 impl RpcChain {
     async fn pin_state(&self, chain_id: u64) -> Result<RpcState, ChainError> {
-        let client = self.client(chain_id)?;
+        let client = self.simulation_client(chain_id)?;
         let header: Option<Header> = with_retry(self.settings.bulk, || async {
             client
                 .request("eth_getBlockByNumber", ("latest", false))
@@ -961,6 +989,30 @@ mod tests {
 
     fn total(counts: &Counts, method: &str) -> usize {
         counts.lock().unwrap().get(method).copied().unwrap_or(0)
+    }
+
+    #[tokio::test]
+    async fn simulation_reads_the_simulation_node_and_logs_stay_on_the_main_one() {
+        let main = Counts::default();
+        let sim = Counts::default();
+        let chain = chain_on(node(Arc::clone(&main), false, Duration::ZERO).await)
+            .with_simulation_overrides([(1, node(Arc::clone(&sim), false, Duration::ZERO).await)]);
+        let state = chain.pin_for(1, &transaction()).await.unwrap();
+        drop(state);
+        assert!(total(&sim, "eth_getBlockByNumber") >= 1);
+        assert!(total(&sim, "eth_getCode") >= 1);
+        assert_eq!(total(&main, REQUESTS), 0);
+        chain.block_time(1, 5).await.unwrap();
+        assert_eq!(total(&main, "eth_getBlockByNumber"), 1);
+        assert_eq!(total(&sim, "eth_getBlockByNumber"), 1);
+    }
+
+    #[tokio::test]
+    async fn without_a_simulation_node_the_main_one_serves_simulation() {
+        let main = Counts::default();
+        let chain = chain_on(node(Arc::clone(&main), false, Duration::ZERO).await);
+        chain.pin(1).await.unwrap();
+        assert_eq!(total(&main, "eth_getBlockByNumber"), 1);
     }
 
     #[tokio::test]
