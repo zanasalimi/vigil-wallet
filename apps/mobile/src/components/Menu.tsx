@@ -1,5 +1,5 @@
 import { BlurView } from 'expo-blur';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   Platform,
@@ -37,6 +37,8 @@ export interface MenuRowData {
   address?: string;
   /** The second line is not known yet: a skeleton stands in for it, at the line's own height. */
   loading?: boolean;
+  /** Replaces the identicon or vault icon, for a row that is neither (an asset with its logo). */
+  face?: ReactNode;
   selected: boolean;
   /** The whole row as a screen reader reads it. */
   label: string;
@@ -135,6 +137,7 @@ function Check({ selected }: { selected: boolean }) {
 }
 
 function Face({ row }: { row: MenuRowData }) {
+  if (row.face !== undefined) return <View style={styles.faceBox}>{row.face}</View>;
   if (row.kind === 'vault' || row.address === undefined) {
     return (
       <View testID="menu-vault-face" style={styles.circle}>
@@ -369,6 +372,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: theme.color.background['surface-2'],
     borderRadius: theme.radius.full,
+    height: identiconSizes.menu,
+    justifyContent: 'center',
+    width: identiconSizes.menu,
+  },
+  faceBox: {
+    alignItems: 'center',
     height: identiconSizes.menu,
     justifyContent: 'center',
     width: identiconSizes.menu,

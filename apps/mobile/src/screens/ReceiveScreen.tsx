@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { AddressLine } from '../components/AddressText';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
-import { NetworkPill } from '../components/NetworkPill';
+import { AssetPill } from '../components/AssetPill';
 import { GuardianMark } from '../components/GuardianMark';
 import { Icon } from '../components/Icon';
 import { ProgressLine } from '../components/ProgressLine';
@@ -14,7 +14,9 @@ import { QrCode } from '../components/QrCode';
 import { Skeleton } from '../components/Skeleton';
 import { Toast } from '../components/Toast';
 import { useSlowOp } from '../components/useSlowOp';
+import { settle } from '../components/motion';
 import { stampIn } from '../motion/rise';
+import { assetLabel, receiveAssets, receiveNote } from '../receive/assets';
 import { componentCopy } from '../copy/components';
 import { walletCopy } from '../copy/wallets';
 import { copy } from '../copy/copy';
@@ -59,10 +61,35 @@ export function ReceiveScreen({
   const [copied, setCopied] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const waiting = useSlowOp({ running: account === null && !failed, attempt });
+  const assets = useMemo(() => receiveAssets(chains), [chains]);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  // Nothing picked yet means the active network's own coin.
+  const asset =
+    assets.find((entry) => entry.id === pickedId) ??
+    assets.find((entry) => entry.chainId === chain.id && entry.native) ??
+    assets[0];
+  const [cheerful, setCheerful] = useState(false);
+  const cheer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nod = useSharedValue(1);
+  const nodStyle = useAnimatedStyle(() => ({ transform: [{ scale: nod.value }] }));
   const qrSide = Math.min(theme.size['qr-code'], width - theme.space['screen-gutter'] * 2);
 
   const markSeen = () => {
     wallet.persona.set((data) => ({ ...data, receiveBackupSheetSeen: true }));
+  };
+  // The address is the same on every network, so the code does not change: it nods and the mark smiles.
+  const pickAsset = (id: string) => {
+    const next = assets.find((entry) => entry.id === id);
+    if (next === undefined) return;
+    setPickedId(id);
+    wallet.settings.set((value) => setActiveChain(value, next.chainId));
+    nod.value = 0.97;
+    nod.value = settle(1, 'bouncy');
+    setCheerful(true);
+    if (cheer.current !== null) clearTimeout(cheer.current);
+    cheer.current = setTimeout(() => {
+      setCheerful(false);
+    }, cheerfulMs);
   };
   const retry = () => {
     setAttempt((value) => value + 1);
@@ -72,21 +99,23 @@ export function ReceiveScreen({
   return (
     <Screen title={copy.receive.title} onBack={onBack} leading="close">
       <ScrollView contentContainerStyle={styles.content}>
-        {chains.length > 1 ? (
-          <NetworkPill
+        {asset !== undefined && assets.length > 1 ? (
+          <AssetPill
             testID="receive-network-picker"
-            label={copy.receive.network}
+            label={copy.receive.asset}
+            menuLabel={copy.receive.assetMenuLabel}
             heading={copy.receive.networkMenuHeading}
             closeLabel={componentCopy.close}
-            selectedId={chain.id}
-            networks={chains.map((entry) => ({
+            selectedId={asset.id}
+            assets={assets.map((entry) => ({
               id: entry.id,
-              name: entry.name,
-              symbol: entry.viem.nativeCurrency.symbol,
+              chainId: entry.chainId,
+              symbol: entry.symbol,
+              address: entry.address,
+              network: entry.chainName,
+              label: assetLabel(entry),
             }))}
-            onSelect={(id) => {
-              wallet.settings.set((value) => setActiveChain(value, id));
-            }}
+            onSelect={pickAsset}
           />
         ) : null}
 
@@ -113,14 +142,20 @@ export function ReceiveScreen({
           </View>
         ) : (
           <>
-            <View style={styles.qr}>
+            <Animated.View style={[styles.qr, nodStyle]}>
               <QrCode
                 value={account.address}
                 label={copy.receive.qrLabel}
                 testID="receive-qr"
-                centre={<GuardianMark size="badge" mood={copied ? 'happy' : 'idle'} decorative />}
+                centre={
+                  <GuardianMark
+                    size="badge"
+                    mood={copied || cheerful ? 'happy' : 'idle'}
+                    decorative
+                  />
+                }
               />
-            </View>
+            </Animated.View>
             <View style={styles.identity}>
               <AppText variant="headline">{account.name}</AppText>
               <AddressLine address={account.address} testID="receive-address" />
@@ -184,7 +219,11 @@ export function ReceiveScreen({
             <Banner
               variant="info"
               title={copy.receive.worksEverywhereTitle}
-              message={copy.receive.worksEverywhereBody(chain.name)}
+              message={
+                asset === undefined
+                  ? copy.receive.worksEverywhereBody(chain.name)
+                  : receiveNote(asset)
+              }
               testID="receive-works-everywhere"
             />
           )}
@@ -211,6 +250,9 @@ export function ReceiveScreen({
     </Screen>
   );
 }
+
+/** How long the mark keeps smiling after a pick, as in the kit. */
+const cheerfulMs = 1100;
 
 const styles = StyleSheet.create({
   content: {

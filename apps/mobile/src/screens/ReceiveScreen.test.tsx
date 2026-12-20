@@ -1,6 +1,10 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { getAddress } from 'viem';
+
+import { pickCloseDelayMs } from '../components/Menu';
+import { stubMeasureInWindow } from '../../test/fakes/measure';
 import { testAccount, testServices } from '../../test/fakes/services';
 import { markPhraseChecked } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
@@ -30,7 +34,30 @@ async function show(
   );
 }
 
+const mockCodeValues: string[] = [];
+jest.mock('../components/QrCode', () => {
+  const actual = jest.requireActual<typeof import('../components/QrCode')>('../components/QrCode');
+  return {
+    ...actual,
+    QrCode: (props: Parameters<typeof actual.QrCode>[0]) => {
+      mockCodeValues.push(props.value);
+      return actual.QrCode(props);
+    },
+  };
+});
+
+function codeValue(): string | undefined {
+  return mockCodeValues.at(-1);
+}
+
 describe('ReceiveScreen', () => {
+  beforeEach(() => {
+    stubMeasureInWindow();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('remembers the copied address for the paste check', async () => {
     const services = testServices();
     const remember = jest.spyOn(services.clipboard, 'remember');
@@ -59,30 +86,87 @@ describe('ReceiveScreen', () => {
     expect(screen.queryByText('Test funds have no real value.')).toBeNull();
   });
 
-  it('shows the network pill when there are two or more networks', async () => {
+  it('shows the asset pill with the active network coin first', async () => {
     await show(testServices());
     expect(screen.getByTestId('receive-network-picker')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Network, Sepolia')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Asset, ETH on Sepolia')).toBeOnTheScreen();
   });
 
-  it('picks another network from the menu and names it in the note', async () => {
-    const services = testServices();
-    await show(services);
+  async function openMenu() {
     await fireEvent.press(screen.getByTestId('receive-network-picker'));
     await act(async () => {
       await Promise.resolve();
     });
+  }
+
+  it('lists the coins and tokens of the test networks, not mainnet ones', async () => {
+    await show(testServices());
+    await openMenu();
     expect(screen.getByText('Same address on every network')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('menuitem', { name: 'Base Sepolia' }));
-    expect(services.settings.get().activeChainIds.testnet).toBe(84532);
-    expect(screen.getByText(/Tell the sender to pick Base Sepolia\./)).toBeOnTheScreen();
+    expect(screen.getByRole('menuitem', { name: 'Receive USDC on Sepolia' })).toBeOnTheScreen();
+    expect(
+      screen.getByRole('menuitem', { name: 'Receive USDC on Base Sepolia' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('menuitem', { name: 'Receive POL on Polygon Amoy' })).toBeOnTheScreen();
+    expect(screen.queryByRole('menuitem', { name: /on Base$/ })).toBeNull();
   });
 
-  it('hides the network pill with a single network', async () => {
+  it('lists mainnet assets in mainnet mode', async () => {
+    const services = testServices();
+    services.settings.set((value) => ({
+      ...value,
+      mode: 'mainnet',
+      enabledChainIds: [1, 8453],
+      activeChainIds: { ...value.activeChainIds, mainnet: 1 },
+    }));
+    await show(services);
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Receive USDC on Base' })).toBeOnTheScreen();
+    expect(screen.getByRole('menuitem', { name: 'Receive ETH on Ethereum' })).toBeOnTheScreen();
+    expect(screen.queryByRole('menuitem', { name: /Sepolia/ })).toBeNull();
+  });
+
+  it('picks a token, names it and its network, and keeps the code on the plain address', async () => {
+    const services = testServices();
+    await show(services);
+    await openMenu();
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'Receive USDC on Base Sepolia' }));
+    expect(services.settings.get().activeChainIds.testnet).toBe(84532);
+    expect(screen.getByLabelText('Asset, USDC on Base Sepolia')).toBeOnTheScreen();
+    expect(screen.getByText(/Tell the sender to send USDC on Base Sepolia\./)).toBeOnTheScreen();
+    expect(codeValue()).toBe(getAddress(testAccount.address));
+  });
+
+  it('keeps the same code value for every pick', async () => {
+    const services = testServices();
+    await show(services);
+    expect(codeValue()).toBe(getAddress(testAccount.address));
+    for (const name of ['Receive WETH on Sepolia', 'Receive POL on Polygon Amoy']) {
+      await openMenu();
+      await fireEvent.press(screen.getByRole('menuitem', { name }));
+      // The menu closes a beat after the pick so the check is seen.
+      await act(async () => {
+        await new Promise((done) => setTimeout(done, pickCloseDelayMs + 20));
+      });
+      expect(codeValue()).toBe(getAddress(testAccount.address));
+    }
+  });
+
+  it('shows a vault address under the same picker', async () => {
+    const vault = { ...account, address: '0x8F3a91C2d1e07Bb4c2a9F0e11D3c4e2B8F3a91C2' as const };
+    await show(testServices(), true, undefined, {
+      account: vault,
+      vaultNote: { title: 'Vault', message: 'Waits 24 h.' },
+    });
+    expect(screen.getByTestId('receive-network-picker')).toBeOnTheScreen();
+    expect(screen.getByText('Vault')).toBeOnTheScreen();
+  });
+
+  it('keeps the picker with one network, which still has tokens to choose', async () => {
     const services = testServices();
     services.settings.set((value) => ({ ...value, enabledChainIds: [11155111] }));
     await show(services);
-    expect(screen.queryByTestId('receive-network-picker')).toBeNull();
+    expect(screen.getByTestId('receive-network-picker')).toBeOnTheScreen();
   });
 
   it('centres the address under the centred title', async () => {

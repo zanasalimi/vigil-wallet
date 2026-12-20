@@ -52,6 +52,10 @@ export const copy = {
     worksEverywhereTitle: 'Works on every network',
     worksEverywhereBody: (network: string) =>
       `Tell the sender to pick ${network}. Tokens sent on another network still arrive, just there.`,
+    worksEverywhereTokenBody: (symbol: string, network: string) =>
+      `Tell the sender to send ${symbol} on ${network}. Tokens sent on another network still arrive, just there.`,
+    assetLabel: (symbol: string, network: string) => `Receive ${symbol} on ${network}`,
+    assetMenuLabel: 'Assets to receive',
     copied: 'Address copied',
     copy: 'Copy',
     copiedLabel: 'Copied',
@@ -62,7 +66,7 @@ export const copy = {
     backupBody: 'If you lose this phone before backing up, anything you receive is lost.',
     backupAction: 'Back up now',
     backupLater: 'Later',
-    network: 'Network',
+    asset: 'Asset',
   },
   approvals: {
     title: 'Approvals',
