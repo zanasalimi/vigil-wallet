@@ -186,7 +186,7 @@
     "swift": "holdToReveal"
   },
   "words.hidden_status": {
-    "text": "Hidden · screenshots blocked",
+    "text": "Hidden \u00b7 screenshots blocked",
     "kotlin": "HIDDEN_STATUS",
     "swift": "hiddenStatus"
   },
@@ -299,15 +299,20 @@
     "kotlin": "wordSlot",
     "swift": "wordSlot"
   },
-  "words.word_filled": {
-    "text": "Word {position:Int}, filled",
-    "platform": "android",
-    "kotlin": "wordFilled"
+  "words.word_named": {
+    "text": "Word {position:Int}, {word:String}",
+    "kotlin": "wordNamed",
+    "swift": "wordNamed"
   },
-  "words.word_typing": {
-    "text": "Word {position:Int}, typing",
-    "platform": "android",
-    "kotlin": "wordTyping"
+  "words.word_unknown": {
+    "text": "Word {position:Int}, {word:String}, not in the list",
+    "kotlin": "wordUnknown",
+    "swift": "wordUnknown"
+  },
+  "words.phrase_bad_word": {
+    "text": "That word isn't in the list. Check the spelling.",
+    "kotlin": "PHRASE_BAD_WORD",
+    "swift": "phraseBadWord"
   },
   "words.empty_slot": {
     "text": "empty",
@@ -335,6 +340,11 @@
     "swift": "recordingHidden"
   },
   "words.keyboard_third_party": "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your password.",
+  "words.phrase_keyboard_third_party": {
+    "text": "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your words.",
+    "platform": "android",
+    "kotlin": "PHRASE_KEYBOARD_THIRD_PARTY"
+  },
   "words.keyboard_change": "Change keyboard",
   "vault.compare_title": {
     "text": "Check the code",
@@ -467,7 +477,7 @@
     "swift": "keepHolding"
   },
   "sheet.status_checking": {
-    "text": "Checking…",
+    "text": "Checking\u2026",
     "kotlin": "STATUS_CHECKING",
     "swift": "statusChecking"
   },
@@ -557,7 +567,7 @@
     "swift": "gasLimit"
   },
   "sheet.nonce_read": {
-    "text": "{nonce:String} · read from the chain",
+    "text": "{nonce:String} \u00b7 read from the chain",
     "kotlin": "nonceRead",
     "swift": "nonceRead"
   },

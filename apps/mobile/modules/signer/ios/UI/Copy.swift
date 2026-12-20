@@ -172,14 +172,16 @@ enum Copy {
   static let clearWordsBody = "The words you picked won't be saved."
   static let clear = "Clear"
   static let keepEditing = "Keep editing"
-  static let phraseBadWord = "That word isn't in the list. Check the spelling."
-  static func wordNamed(_ position: Int, _ word: String) -> String { "Word \(position), \(word)" }
-  static func wordUnknown(_ position: Int, _ word: String) -> String {
-    "Word \(position), \(word), not in the list"
-  }
   static func wordSlot(_ position: Int) -> String {
     "Word \(position)"
   }
+  static func wordNamed(_ position: Int, _ word: String) -> String {
+    "Word \(position), \(word)"
+  }
+  static func wordUnknown(_ position: Int, _ word: String) -> String {
+    "Word \(position), \(word), not in the list"
+  }
+  static let phraseBadWord = "That word isn't in the list. Check the spelling."
   static let emptySlot = "empty"
   static let screenshotTitle = "Screenshot taken"
   static let screenshotBody = "Screenshots can end up in your photo cloud. If you took one of your words, delete it from Photos and Recently Deleted."
