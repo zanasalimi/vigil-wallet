@@ -15,9 +15,12 @@ import { isBackedUp } from '../store/persona';
 import { useStore } from '../store/store';
 import { useSecureScreen } from '../shell/useSecureScreen';
 import { theme } from '../theme';
+import { guardsAVault } from '../vaultbook/bookStore';
 import { guardianOwnerNames, joinNames } from '../vaultbook/names';
 import { fullDate } from '../wallet/backupSummary';
-import { useAccounts, useWallet } from '../wallet/context';
+import { useWallet } from '../wallet/context';
+import { useWallets } from '../wallet/useWallets';
+import { eraseCoverage, type EraseCoverage } from './eraseCoverage';
 import { Screen } from './Screen';
 
 export interface ResetScreenProps {
@@ -29,6 +32,7 @@ export interface ResetScreenProps {
 function consequences(
   owners: readonly string[],
   hasVault: boolean,
+  coverage: EraseCoverage,
 ): { icon: IconName; text: string }[] {
   const rows: { icon: IconName; text: string }[] = [
     { icon: 'delete', text: eraseCopy.rows.keys },
@@ -41,6 +45,12 @@ function consequences(
     });
   }
   if (hasVault) rows.push({ icon: 'vault', text: eraseCopy.rows.vault });
+  if (coverage.importedUncovered) {
+    rows.push({ icon: 'alert', text: eraseCopy.rows.imported(coverage.importedKeys) });
+  }
+  if (coverage.guardianUncovered) {
+    rows.push({ icon: 'alert', text: eraseCopy.rows.guardianWords });
+  }
   return rows;
 }
 
@@ -50,15 +60,23 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
   useSecureScreen(vault);
   const backup = useStore(persona, (data) => data.backup);
   const pairings = useStore(book.store, (state) => state.book);
-  const accounts = useAccounts();
+  const guardianWords = useStore(persona, (data) => data.guardianWords);
+  const { state: walletsState } = useWallets();
   const total = useCachedTotal();
-  const backedUp = isBackedUp(backup);
+  const guarding = guardsAVault(pairings);
+  const coverage = eraseCoverage({ wallets: walletsState, backup, guarding, guardianWords });
+  // Words and a file are not enough when imported keys came after them: those come back only from
+  // their own private keys, so the screen leads with the backup instead of the erase.
+  const level = !isBackedUp(backup)
+    ? 'none'
+    : coverage.importedUncovered || coverage.guardianUncovered
+      ? 'partial'
+      : 'ok';
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { running, run } = useAsyncAction();
   const phase = useSlowOp({ running, attempt });
-  const name = accounts.status === 'ready' ? accounts.active.name : 'Main';
   const owners = guardianOwnerNames(pairings);
   const file = backup.file === null ? null : fullDate(backup.file.atMs);
   const words = backup.phrase.state !== 'none';
@@ -77,15 +95,15 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
     });
   }
 
-  const dialog = backedUp ? eraseCopy.dialog.backed : eraseCopy.dialog.none;
+  const dialog = eraseCopy.dialog[level === 'ok' ? 'backed' : level];
   return (
     <Screen title={eraseCopy.title} onBack={onBack}>
       <ScrollView contentContainerStyle={styles.content}>
         <AppText variant="sub" color="secondary" style={styles.intro}>
-          {eraseCopy.intro(name)}
+          {eraseCopy.intro}
         </AppText>
         <View style={styles.rows}>
-          {consequences(owners, ownsVault).map((row) => (
+          {consequences(owners, ownsVault, coverage).map((row) => (
             <View key={row.text} style={styles.row}>
               <Icon
                 name={row.icon}
@@ -102,19 +120,23 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
         <View style={styles.status}>
           <HeroCard
             lead={
-              backedUp
+              level === 'ok'
                 ? { kind: 'chip', icon: 'check', tone: 'safe' }
                 : { kind: 'chip', icon: 'alert', tone: 'danger' }
             }
-            title={backedUp ? eraseCopy.status.ok : eraseCopy.status.none}
+            title={eraseCopy.status[level === 'ok' ? 'ok' : level]}
             subtitle={
-              backedUp ? eraseCopy.status.okLine(words, file) : eraseCopy.status.noneLine(total)
+              level === 'ok'
+                ? eraseCopy.status.okLine(words, file)
+                : level === 'partial'
+                  ? eraseCopy.status.partialLine
+                  : eraseCopy.status.noneLine(total)
             }
             testID="reset-status"
           />
         </View>
         <View style={styles.actions}>
-          {backedUp ? (
+          {level === 'ok' ? (
             <Button
               label={eraseCopy.erase}
               variant="destructive"
@@ -169,15 +191,21 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
       <Dialog
         visible={asking}
         variant="destructive"
-        title={backedUp ? eraseCopy.dialog.backed.title(name) : eraseCopy.dialog.none.title}
-        body={backedUp ? eraseCopy.dialog.backed.body : eraseCopy.dialog.none.body(total)}
+        title={dialog.title}
+        body={
+          level === 'ok'
+            ? eraseCopy.dialog.backed.body
+            : level === 'partial'
+              ? eraseCopy.dialog.partial.body
+              : eraseCopy.dialog.none.body(total)
+        }
         confirm={{ label: dialog.confirm, onPress: erase }}
         cancel={{
           label: dialog.cancel,
           onPress: () => {
             setAsking(false);
             // With no backup the safe choice is the way to make one.
-            if (!backedUp) onBackUp();
+            if (level !== 'ok') onBackUp();
           },
         }}
         confirmState={running ? 'loading' : 'default'}

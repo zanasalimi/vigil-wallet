@@ -59,13 +59,20 @@ export const backupCopy = {
 
 export const eraseCopy = {
   title: 'Erase wallet',
-  intro: (name: string) => `This removes ${name} from this phone. Here's what that means:`,
+  // It wipes every wallet and the guardian keys, so the line names none of them.
+  intro: "This removes Vigil from this phone, with everything in it. Here's what that means:",
   rows: {
     keys: 'Your keys are deleted from this phone',
     money: 'Your money stays on the blockchain. Your 12 words or your backup file bring it back.',
     guardian: (names: string) =>
       `You stop guarding ${names} vaults until you restore your guardian words. They'll be told.`,
     vault: 'Your vault keeps its money. Restore to reach it again.',
+    imported: (count: number | null) =>
+      count === null
+        ? "Imported keys: Vigil can't check them now. Only their private keys or a newer backup file bring them back."
+        : `${String(count)} imported ${count === 1 ? 'key' : 'keys'}: only their private keys or a newer backup file bring them back`,
+    guardianWords:
+      "Your guardian words aren't written down yet. Without them you can't guard those vaults again.",
   },
   status: {
     ok: 'Backed up',
@@ -73,6 +80,8 @@ export const eraseCopy = {
       [words ? 'Words on paper' : null, file === null ? null : `file saved ${file}`]
         .filter((part): part is string => part !== null)
         .join(' · '),
+    partial: 'Not fully backed up',
+    partialLine: 'Your words or file do not cover everything on this phone. See the lines above.',
     none: 'Not backed up',
     noneLine: (amount: string | null) =>
       amount === null
@@ -84,10 +93,16 @@ export const eraseCopy = {
   eraseAnyway: 'Erase anyway',
   dialog: {
     backed: {
-      title: (name: string) => `Erase ${name} from this phone?`,
+      title: 'Erase Vigil from this phone?',
       body: 'You can bring it back with your 12 words or your backup file and its password.',
       confirm: 'Erase',
       cancel: 'Cancel',
+    },
+    partial: {
+      title: 'Erase without a full backup?',
+      body: "Some keys on this phone can't be brought back. This can't be undone.",
+      confirm: 'Erase anyway',
+      cancel: 'Back up first',
     },
     none: {
       title: 'Erase without a backup?',
