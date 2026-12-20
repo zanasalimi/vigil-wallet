@@ -4,6 +4,7 @@ import app.vigil.signer.core.SlotLetter
 import java.math.BigInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -38,6 +39,32 @@ class Sec1Test {
     val plaintext = BioBlob.plaintext(a, b)
     assertArrayEquals(a, BioBlob.key(plaintext, SlotLetter.A))
     assertArrayEquals(b, BioBlob.key(plaintext, SlotLetter.B))
+  }
+
+  @Test
+  fun `an enrolment holds the new key in its own half and random bytes in the other`() {
+    val key = ByteArray(BioBlob.KEY_BYTES) { 7 }
+    var next = 0
+    val random = { bytes: ByteArray -> bytes.fill((++next).toByte()) }
+    val asA = BioBlob.enrolment(SlotLetter.A, key, random)
+    val asB = BioBlob.enrolment(SlotLetter.B, key, random)
+    assertEquals(BioBlob.PLAINTEXT_BYTES, asA.size)
+    assertEquals(BioBlob.PLAINTEXT_BYTES, asB.size)
+    assertArrayEquals(key, BioBlob.key(asA, SlotLetter.A))
+    assertArrayEquals(key, BioBlob.key(asB, SlotLetter.B))
+    assertArrayEquals(ByteArray(BioBlob.KEY_BYTES) { 1 }, BioBlob.key(asA, SlotLetter.B))
+    assertArrayEquals(ByteArray(BioBlob.KEY_BYTES) { 2 }, BioBlob.key(asB, SlotLetter.A))
+  }
+
+  @Test
+  fun `enrolling the second persona leaves nothing of the first persona key`() {
+    val first = ByteArray(BioBlob.KEY_BYTES) { 11 }
+    val second = ByteArray(BioBlob.KEY_BYTES) { 22 }
+    val random = java.security.SecureRandom()
+    BioBlob.enrolment(SlotLetter.A, first, random::nextBytes)
+    val afterSecond = BioBlob.enrolment(SlotLetter.B, second, random::nextBytes)
+    assertArrayEquals(second, BioBlob.key(afterSecond, SlotLetter.B))
+    assertFalse(first.contentEquals(BioBlob.key(afterSecond, SlotLetter.A)))
   }
 
   @Test

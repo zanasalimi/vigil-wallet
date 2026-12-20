@@ -40,6 +40,16 @@ object BioBlob {
     return plaintext.copyOfRange(start, start + KEY_BYTES)
   }
 
+  /**
+   * What one enrolment seals: [key] in the half of [slot], random bytes in the other. The other
+   * half is never carried over from an earlier enrolment, so one install holds one enrolled
+   * slot, and the slot tried first cannot win a biometric unlock for the wrong persona.
+   */
+  fun enrolment(slot: SlotLetter, key: ByteArray, random: (ByteArray) -> Unit): ByteArray {
+    val other = ByteArray(KEY_BYTES).also(random)
+    return if (slot == SlotLetter.A) plaintext(key, other) else plaintext(other, key)
+  }
+
   /** [sealed] is the cipher's IV followed by its output. */
   fun compose(sealed: ByteArray, padding: ByteArray): ByteArray {
     require(sealed.size == SEALED_BYTES && padding.size == SIZE - SEALED_BYTES) { "bio blob part has the wrong size" }

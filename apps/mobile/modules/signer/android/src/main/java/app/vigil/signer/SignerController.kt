@@ -788,33 +788,11 @@ class SignerController(
     val prompts = prompts() ?: return "unavailable"
     if (!prompts.biometricsEnrolled) return "unavailable"
     if (!askCurrentPassword(open.slot(), Copy.BIOMETRIC_ENROL_TITLE)) return "cancelled"
-    val blob = vault.bioBlob()
-    // The other slot's key lives in the same ciphertext, so it is read out first to be sealed again.
-    var other: ByteArray? = null
-    if (keys.hasBioKey() && vault.flags().biometricEnrolled) {
-      val existing = try {
-        keys.bioCipher(Cipher.DECRYPT_MODE, BioBlob.nonce(blob))
-      } catch (failure: HardwareFailure) {
-        null
-      }
-      if (existing != null) {
-        val opened = onMain { prompts.biometricCipher(Copy.BIOMETRIC_ENROL_TITLE, "", Copy.CANCEL, existing) }
-        if (opened !is PromptResult.Success) return "cancelled"
-        val plain = try {
-          opened.value.doFinal(BioBlob.ciphertext(blob))
-        } catch (failure: GeneralSecurityException) {
-          null
-        }
-        if (plain != null) {
-          other = BioBlob.key(plain, if (open.slot() == SlotLetter.A) SlotLetter.B else SlotLetter.A)
-          plain.wipe()
-        }
-      }
-    }
+    // One enrolment per install: the other slot's half is replaced with random bytes, as on iOS. Keeping
+    // it would let slot A, which the core tries first, open the real wallet by biometrics for both personas.
     keys.createBioKey()
     val kek = open.biometricKey()
-    val otherKey = other ?: ByteArray(BioBlob.KEY_BYTES).also(random::nextBytes)
-    val plaintext = if (open.slot() == SlotLetter.A) BioBlob.plaintext(kek, otherKey) else BioBlob.plaintext(otherKey, kek)
+    val plaintext = BioBlob.enrolment(open.slot(), kek, random::nextBytes)
     return try {
       val cipher = keys.bioCipher(Cipher.ENCRYPT_MODE, null) ?: throw HardwareFailure(app.vigil.signer.core.HardwareFailureCode.Unavailable)
       val sealedPrompt = onMain { prompts.biometricCipher(Copy.BIOMETRIC_ENROL_TITLE, "", Copy.CANCEL, cipher) }
@@ -825,7 +803,6 @@ class SignerController(
       "enrolled"
     } finally {
       kek.wipe()
-      otherKey.wipe()
       plaintext.wipe()
     }
   }
