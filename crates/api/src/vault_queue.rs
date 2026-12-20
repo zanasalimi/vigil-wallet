@@ -217,7 +217,9 @@ pub(crate) async fn queue(
     )
 }
 
-fn unavailable(_: ChainError) -> ApiError {
+fn unavailable(error: ChainError) -> ApiError {
+    // The answer to the app is a bare 503, so the cause is kept here for the operator.
+    tracing::warn!(event = "vault_queue_chain_error", %error, "vault queue read failed");
     ApiError::Unavailable
 }
 
