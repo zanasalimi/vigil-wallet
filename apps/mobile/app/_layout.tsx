@@ -11,6 +11,7 @@ import { useAlertsRefresh } from '../src/alerts/useAlerts';
 import { useProtectionMonitor } from '../src/protection/useProtectionMonitor';
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
 import { createApp } from '../src/app/createApp';
+import { OverlayProvider } from '../src/components/Overlay';
 import { StackKeeper } from '../src/nav/StackKeeper';
 import { usePrices } from '../src/prices/usePrices';
 import { tapInbox } from '../src/push/tapInbox';
@@ -52,38 +53,43 @@ export default function RootLayout() {
   const offline = useOffline();
   return (
     <GestureHandlerRootView style={styles.root}>
-      <AppRoot
-        shell={app.shell}
-        vault={app.vault}
-        base={app.base}
-        offline={offline}
-        openSystemSettings={() => {
-          void Linking.openSettings();
-        }}
-      >
-        <PriceRefresh
-          onLinkFailure={(message) => {
-            app.dappPrompts.notify(message);
+      <OverlayProvider>
+        <AppRoot
+          shell={app.shell}
+          vault={app.vault}
+          base={app.base}
+          offline={offline}
+          openSystemSettings={() => {
+            void Linking.openSettings();
           }}
-        />
-        <StackKeeper tracker={app.stack} />
-        <SigningPromptHost bus={app.prompts} />
-        <ConnectedDappPromptHost bus={app.dappPrompts} />
-        <StatusBar style="light" />
-        <VaultsHost>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: theme.color.background.canvas },
+        >
+          <PriceRefresh
+            onLinkFailure={(message) => {
+              app.dappPrompts.notify(message);
             }}
-          >
-            {/* Send and Receive are sheets: they draw their own motion over the screen that opened them. */}
-            <Stack.Screen name="send" options={sheetRoute} />
-            <Stack.Screen name="receive" options={sheetRoute} />
-          </Stack>
-        </VaultsHost>
-      </AppRoot>
-      <LinkWaitingCapsule inbox={linkInbox} />
+          />
+          <StackKeeper tracker={app.stack} />
+          <SigningPromptHost bus={app.prompts} />
+          <ConnectedDappPromptHost bus={app.dappPrompts} />
+          <StatusBar style="light" />
+          <VaultsHost>
+            {/* A second scope inside the wallet services: what opens from a screen keeps their context. */}
+            <OverlayProvider>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: theme.color.background.canvas },
+                }}
+              >
+                {/* Send and Receive are sheets: they draw their own motion over the screen that opened them. */}
+                <Stack.Screen name="send" options={sheetRoute} />
+                <Stack.Screen name="receive" options={sheetRoute} />
+              </Stack>
+            </OverlayProvider>
+          </VaultsHost>
+        </AppRoot>
+        <LinkWaitingCapsule inbox={linkInbox} />
+      </OverlayProvider>
     </GestureHandlerRootView>
   );
 }

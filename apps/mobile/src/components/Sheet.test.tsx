@@ -14,6 +14,7 @@ import type { KeyboardAvoidingViewProps } from 'react-native';
 import { theme } from '../theme';
 import { minTouchTarget } from './metrics';
 import { Sheet, sheetDetents } from './Sheet';
+import { mockBackButton } from '../../test/backButton';
 import * as reduced from './useReducedMotion';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -232,9 +233,10 @@ describe('Sheet dismissal', () => {
   });
 
   it('dismisses on Android back and the iOS escape gesture', async () => {
+    const pressBack = mockBackButton();
     const onDismiss = jest.fn();
     await render(<Basic onDismiss={onDismiss} />);
-    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    pressBack();
     expect(onDismiss).toHaveBeenCalledTimes(1);
     await fireEvent(screen.getByTestId('sheet'), 'accessibilityEscape');
     expect(onDismiss).toHaveBeenCalledTimes(2);
@@ -370,16 +372,19 @@ describe('Sheet kit and spec parity', () => {
   });
 
   it('still closes on Android back while a decision is pending', async () => {
+    const pressBack = mockBackButton();
     const onDismiss = jest.fn();
     await render(
       <Sheet visible title="Hold to sign" onDismiss={onDismiss} mustDecide>
         <Text>Body</Text>
       </Sheet>,
     );
-    expect(screen.getByTestId('sheet-modal')).toHaveProp('onRequestClose', onDismiss);
+    pressBack();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('hands the system Back to onBack when a step has one, and keeps dismissing otherwise', async () => {
+    const pressBack = mockBackButton();
     const onDismiss = jest.fn();
     const onBack = jest.fn();
     await render(
@@ -387,7 +392,7 @@ describe('Sheet kit and spec parity', () => {
         <Text>Body</Text>
       </Sheet>,
     );
-    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    pressBack();
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onDismiss).not.toHaveBeenCalled();
   });

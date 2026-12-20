@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
   AppText,
@@ -20,8 +20,6 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { SheetHero } from '../../components/SheetHero';
 import { TokenAvatar } from '../../components/TokenAvatar';
 import { useSlowOp } from '../../components/useSlowOp';
-import { Screen } from '../../screens/Screen';
-import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { networkLogoOf } from '../../tokens/logos';
 import { chainName, knownChainName } from '../chains';
@@ -172,125 +170,117 @@ export function ConnectSheet({
   const shownAs =
     idn && assessment.host !== null ? sanitizeDappText(unicodeHost(assessment.host), 253) : null;
   return (
-    <Modal
+    <Sheet
       visible={visible}
-      animationType="slide"
-      onRequestClose={onCancel}
-      statusBarTranslucent
-      navigationBarTranslucent
+      title={connectCopy.page}
+      detent="large"
+      onDismiss={onCancel}
+      actions={actions}
     >
-      <Screen title={connectCopy.page} leading="close" onBack={onCancel} footer={actions}>
-        <ScreenScroll testID="wc-connect-sheet">
-          <View style={styles.content}>
-            <View style={styles.identity}>
-              <DappLogo host={host} size="hero" />
-              <AppText variant="title-2" accessibilityRole="header" testID="wc-name">
-                {idn ? host : (assessment.registrable ?? host)}
+      <View style={styles.content} testID="wc-connect-sheet">
+        <View style={styles.identity}>
+          <DappLogo host={host} size="hero" />
+          <AppText variant="title-2" accessibilityRole="header" testID="wc-name">
+            {idn ? host : (assessment.registrable ?? host)}
+          </AppText>
+          {assessment.host === null ? null : (
+            <View style={styles.domain} testID="wc-domain-chip">
+              <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.secondary} />
+              <AppText variant="subhead" weight="500" color="secondary" testID="wc-domain">
+                {assessment.host}
               </AppText>
-              {assessment.host === null ? null : (
-                <View style={styles.domain} testID="wc-domain-chip">
+            </View>
+          )}
+          {shownAs === null ? null : (
+            <AppText variant="footnote" color="secondary" style={styles.centred}>
+              {`Shown as ${host}. Its letters look like: ${shownAs}`}
+            </AppText>
+          )}
+          <RiskBadge
+            level={copied === undefined ? riskOf[outcome] : 'high'}
+            {...(copied === undefined
+              ? verified
+                ? { label: connectCopy.verified }
+                : {}
+              : { label: connectCopy.copies(copied) })}
+          />
+        </View>
+        {outcome === 'blocked' ? null : (
+          <AppText variant="callout" color="secondary">
+            {connectCopy.intro}
+          </AppText>
+        )}
+        <View style={styles.findings}>
+          {shown.map((finding) => {
+            const copy = findingCopy(finding, host);
+            return (
+              <View
+                key={finding.kind}
+                style={styles.finding}
+                accessible
+                accessibilityLabel={[severityWord[finding.severity], copy.title, copy.detail]
+                  .filter((part) => part !== undefined)
+                  .join('. ')}
+              >
+                <AppText variant="caption" weight="600" color="secondary">
+                  {severityWord[finding.severity]}
+                </AppText>
+                <AppText variant="callout" weight="600">
+                  {copy.title}
+                </AppText>
+                {copy.detail === undefined ? null : (
+                  <AppText variant="footnote" color="secondary">
+                    {copy.detail}
+                  </AppText>
+                )}
+              </View>
+            );
+          })}
+        </View>
+        <UntrustedText origin={host} maxLength={80}>
+          {connectCopy.callsItself(name)}
+        </UntrustedText>
+        {outcome === 'blocked' ? null : (
+          <>
+            <View style={styles.card}>
+              <Line
+                label={connectCopy.account}
+                value={
+                  accountName === undefined
+                    ? shortAddress(account)
+                    : `${sanitizeDappText(accountName, 24)} · ${shortAddress(account)}`
+                }
+                {...(onChangeAccount === undefined ? {} : { onPress: onChangeAccount })}
+                lead={<Identicon address={account} size={identiconSizes.menu} />}
+              />
+              {assessment.approvedChains.map((chain, index) => (
+                <Line
+                  key={chain}
+                  label={index === 0 ? connectCopy.network : ''}
+                  value={chainName(chain)}
+                  lead={<NetworkMark chain={chain} />}
+                />
+              ))}
+            </View>
+            <View>
+              <SectionHeader title={connectCopy.ableTo} />
+              {permissions.map((permission) => (
+                <View key={permission.text} style={styles.permission}>
                   <Icon
-                    name="lock"
-                    size={theme.size['icon-sm']}
-                    color={theme.color.text.secondary}
+                    name={permissionIcons[permission.icon]}
+                    size={theme.size['icon-md']}
+                    color={theme.color.text.primary}
                   />
-                  <AppText variant="subhead" weight="500" color="secondary" testID="wc-domain">
-                    {assessment.host}
+                  <AppText variant="callout" color="secondary" style={styles.permissionText}>
+                    {permission.text}
                   </AppText>
                 </View>
-              )}
-              {shownAs === null ? null : (
-                <AppText variant="footnote" color="secondary" style={styles.centred}>
-                  {`Shown as ${host}. Its letters look like: ${shownAs}`}
-                </AppText>
-              )}
-              <RiskBadge
-                level={copied === undefined ? riskOf[outcome] : 'high'}
-                {...(copied === undefined
-                  ? verified
-                    ? { label: connectCopy.verified }
-                    : {}
-                  : { label: connectCopy.copies(copied) })}
-              />
+              ))}
             </View>
-            {outcome === 'blocked' ? null : (
-              <AppText variant="callout" color="secondary">
-                {connectCopy.intro}
-              </AppText>
-            )}
-            <View style={styles.findings}>
-              {shown.map((finding) => {
-                const copy = findingCopy(finding, host);
-                return (
-                  <View
-                    key={finding.kind}
-                    style={styles.finding}
-                    accessible
-                    accessibilityLabel={[severityWord[finding.severity], copy.title, copy.detail]
-                      .filter((part) => part !== undefined)
-                      .join('. ')}
-                  >
-                    <AppText variant="caption" weight="600" color="secondary">
-                      {severityWord[finding.severity]}
-                    </AppText>
-                    <AppText variant="callout" weight="600">
-                      {copy.title}
-                    </AppText>
-                    {copy.detail === undefined ? null : (
-                      <AppText variant="footnote" color="secondary">
-                        {copy.detail}
-                      </AppText>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-            <UntrustedText origin={host} maxLength={80}>
-              {connectCopy.callsItself(name)}
-            </UntrustedText>
-            {outcome === 'blocked' ? null : (
-              <>
-                <View style={styles.card}>
-                  <Line
-                    label={connectCopy.account}
-                    value={
-                      accountName === undefined
-                        ? shortAddress(account)
-                        : `${sanitizeDappText(accountName, 24)} · ${shortAddress(account)}`
-                    }
-                    {...(onChangeAccount === undefined ? {} : { onPress: onChangeAccount })}
-                    lead={<Identicon address={account} size={identiconSizes.menu} />}
-                  />
-                  {assessment.approvedChains.map((chain, index) => (
-                    <Line
-                      key={chain}
-                      label={index === 0 ? connectCopy.network : ''}
-                      value={chainName(chain)}
-                      lead={<NetworkMark chain={chain} />}
-                    />
-                  ))}
-                </View>
-                <View>
-                  <SectionHeader title={connectCopy.ableTo} />
-                  {permissions.map((permission) => (
-                    <View key={permission.text} style={styles.permission}>
-                      <Icon
-                        name={permissionIcons[permission.icon]}
-                        size={theme.size['icon-md']}
-                        color={theme.color.text.primary}
-                      />
-                      <AppText variant="callout" color="secondary" style={styles.permissionText}>
-                        {permission.text}
-                      </AppText>
-                    </View>
-                  ))}
-                </View>
-              </>
-            )}
-          </View>
-        </ScreenScroll>
-      </Screen>
-    </Modal>
+          </>
+        )}
+      </View>
+    </Sheet>
   );
 }
 

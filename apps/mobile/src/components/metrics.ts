@@ -84,7 +84,6 @@ export const iconButtonSmall = 36;
 export const chipHeight = 38;
 /** A chip that starts with a logo or avatar insets that picture by this much. */
 export const chipPictureInset = 6;
-export const dialogWidth = 290;
 /** A list row on its own, as opposed to one inside a card (`row-min`). */
 export const rowTallHeight = 68;
 /** A plated row: the 68 point row with the kit's 4 points of plate above and below it. */
@@ -130,11 +129,6 @@ export const snackbar = { minHeight: 56, actionHeight: 40, actionRadius: 12 } as
 /** The glyph inside a dialog's icon disc. */
 export const dialogIconSize = 24;
 /** The Android dialog's text buttons are 40 high, a little under the platform's 48 touch target. */
-export const dialogTextButtonHeight = 40;
-/** The iOS dialog's inner padding, and the room between its text and its buttons. */
-export const dialogPadding = { top: 22, side: 20, bottom: 16 } as const;
-export const dialogActionsGap = 18;
-
 /** A settings row inside a grouped card is a little shorter than a list row on its own. */
 export const rowSettingHeight = 58;
 /** The wallet row on the Settings card: the kit's 68 point row inside 6 points of card padding. */

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 
+import { mockBackButton } from '../../test/backButton';
 import { setReduceMotion } from '../motion/reduceMotion';
 import { theme } from '../theme';
 import { Dialog, dialogVariants, type DialogVariant } from './Dialog';
@@ -46,27 +47,28 @@ function Subject({
 }
 
 describe('Dialog layout', () => {
-  it('is the kit card on iOS: 290 wide, 30 round, on the iOS dialog grey', async () => {
-    await render(<Subject />);
-    expect(screen.getByTestId('dialog')).toHaveStyle({
-      width: 290,
-      borderRadius: theme.radius.dialog,
-      backgroundColor: theme.color.background.dialog,
-      paddingTop: 22,
-      paddingHorizontal: 20,
-      paddingBottom: 16,
-    });
-  });
+  it.each(['ios', 'android'] as const)(
+    'is a bottom sheet on %s: grabber, surface colour, top corners only',
+    async (os) => {
+      Platform.OS = os;
+      await render(<Subject />);
+      expect(screen.getByTestId('dialog')).toHaveStyle({
+        backgroundColor: theme.color.background.sheet,
+        borderTopLeftRadius: os === 'ios' ? theme.radius.plate : theme.radius.xl,
+        borderTopRightRadius: os === 'ios' ? theme.radius.plate : theme.radius.xl,
+      });
+      expect(
+        screen.getByTestId('sheet-handle-bar', { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
+    },
+  );
 
-  it('is the Material card on Android: 290 wide, 28 round, 24 padding', async () => {
-    Platform.OS = 'android';
-    await render(<Subject />);
-    expect(screen.getByTestId('dialog')).toHaveStyle({
-      width: 290,
-      borderRadius: theme.radius.xl,
-      backgroundColor: theme.color.background['dialog-material'],
-      padding: theme.space['6'],
-    });
+  it('has a scrim that picks the safe choice, and no close button beside the actions', async () => {
+    const cancel = jest.fn();
+    await render(<Subject cancel={cancel} />);
+    await fireEvent.press(screen.getByTestId('dialog-scrim', { includeHiddenElements: true }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('sheet-close')).toBeNull();
   });
 
   it('shows a 48 point icon disc above the title, red for a destructive ask', async () => {
@@ -110,15 +112,10 @@ describe('Dialog layout', () => {
     expect(theme.typography.message.fontSize).toBe(14.5);
   });
 
-  it('centres the text on iOS', async () => {
+  it.each(['ios', 'android'] as const)('centres the text on %s', async (os) => {
+    Platform.OS = os;
     await render(<Subject />);
     expect(screen.getByText('Erase Vigil on this phone?')).toHaveStyle({ textAlign: 'center' });
-  });
-
-  it('left-aligns the text on Android', async () => {
-    Platform.OS = 'android';
-    await render(<Subject />);
-    expect(screen.getByText('Erase Vigil on this phone?')).not.toHaveStyle({ textAlign: 'center' });
   });
 
   it('shows the title as a header, the body and two stacked actions with the primary first', async () => {
@@ -190,7 +187,14 @@ describe('Dialog choices', () => {
     await fireEvent.press(screen.getByTestId('dialog-cancel'));
     await fireEvent.press(screen.getByTestId('dialog-scrim', { includeHiddenElements: true }));
     expect(cancel).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('dialog-modal')).toHaveProp('onRequestClose', cancel);
+  });
+
+  it('cancels on Android back', async () => {
+    const pressBack = mockBackButton();
+    const cancel = jest.fn();
+    await render(<Subject cancel={cancel} />);
+    expect(pressBack()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it('traps screen reader focus inside the dialog', async () => {
@@ -280,23 +284,16 @@ describe('Dialog on Android', () => {
     Platform.OS = 'android';
   });
 
-  it('ends in bare text buttons with the confirm on the right', async () => {
-    await render(<Subject />);
-    const confirm = screen.getByTestId('dialog-confirm');
-    expect(confirm).toHaveStyle({ height: 40, backgroundColor: 'transparent' });
-    expect(confirm.parent).toHaveStyle({ flexDirection: 'row-reverse' });
-    expect(screen.getByTestId('dialog-cancel')).toHaveStyle({ height: 40 });
-  });
-
-  it('writes a destructive confirm in red and a plain one in white', async () => {
-    const { rerender } = await render(<Subject variant="destructive" />);
-    expect(screen.getByText('Erase Vigil on this phone')).toHaveStyle({
-      color: theme.color.status.danger,
+  it('stacks full width actions at the bottom with the confirm first, as on iOS', async () => {
+    await render(<Subject variant="destructive" />);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons[0]).toHaveProp('accessibilityLabel', 'Erase Vigil on this phone');
+    expect(buttons[0]).toHaveStyle({
+      minHeight: 48,
+      backgroundColor: theme.color.action.destructive,
     });
-    await rerender(<Subject />);
-    expect(screen.getByText('Erase Vigil on this phone')).toHaveStyle({
-      color: theme.color.text.primary,
-    });
+    expect(buttons[1]).toHaveProp('accessibilityLabel', 'Cancel');
+    expect(screen.getByTestId('sheet-actions')).toBeOnTheScreen();
   });
 
   it('confirms, extra-confirms and cancels by press', async () => {
@@ -330,9 +327,7 @@ describe('Dialog on Android', () => {
       />,
     );
     expect(screen.getByTestId('dialog-confirm')).toBeBusy();
-    expect(
-      screen.getByTestId('dialog-confirm-spinner', { includeHiddenElements: true }),
-    ).toBeOnTheScreen();
+    expect(screen.getByTestId('button-spinner', { includeHiddenElements: true })).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('dialog-confirm'));
     expect(confirm).not.toHaveBeenCalled();
   });
@@ -347,7 +342,7 @@ describe('Dialog on Android', () => {
         cancel={{ label: 'Cancel', onPress: jest.fn() }}
       />,
     );
-    expect(screen.getByTestId('dialog-confirm')).toHaveStyle({ opacity: theme.opacity.disabled });
+    expect(screen.getByTestId('dialog-confirm')).toBeDisabled();
     expect(screen.getByText('Go online.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('dialog-confirm'));
     expect(confirm).not.toHaveBeenCalled();

@@ -8,6 +8,7 @@ import type {
   ImportKeyCommitResult,
   Wallet,
 } from '../../../modules/signer';
+import { mockBackButton } from '../../../test/backButton';
 import { accessWith, testServices } from '../../../test/fakes/services';
 import { fakeReader } from '../../../test/fakes/reader';
 import { walletIdOf } from '../../../test/fakes/wallets';
@@ -375,12 +376,17 @@ describe('import a private key', () => {
 
 describe('closing', () => {
   it('Android back steps back before it closes', async () => {
+    const pressBack = mockBackButton();
     const { onClose } = await show();
     await fireEvent.press(screen.getByTestId('add-create'));
-    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    await act(() => {
+      pressBack();
+    });
     expect(screen.getByTestId('add-create')).toBeOnTheScreen();
     expect(onClose).not.toHaveBeenCalled();
-    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    await act(() => {
+      pressBack();
+    });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

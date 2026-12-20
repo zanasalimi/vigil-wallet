@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -9,11 +8,7 @@ import {
   useWindowDimensions,
   type HostInstance,
 } from 'react-native';
-import {
-  GestureDetector,
-  GestureHandlerRootView,
-  usePanGesture,
-} from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
   SlideInRight,
@@ -36,6 +31,7 @@ import { AppText } from './AppText';
 import { announce, useFocusOnChange } from './a11y';
 import { haptic } from './haptics';
 import { IconButton } from './IconButton';
+import { Overlay } from './Overlay';
 import { iconButtonSmall, sheetGrabHeight, sheetHandleMaterial } from './metrics';
 import { useReducedMotion } from './useReducedMotion';
 
@@ -57,13 +53,15 @@ export interface SheetProps {
   detent?: SheetDetent;
   /** Changing the step slides the new content in from the right. */
   step?: number;
-  /** A sheet that waits for a decision ignores a tap on the scrim. */
+  /** A sheet that waits for a decision ignores a tap on the scrim and shows no close button. */
   mustDecide?: boolean;
   /**
    * Draws no header row: the content leads with its own picture and title, as the kit's notice
    * sheets do. The title is still announced when the sheet opens; closing is the content's job.
    */
   bare?: boolean;
+  /** Leaves out the header's close button when the sheet's own actions already close it. */
+  hideClose?: boolean;
   testID?: string;
 }
 
@@ -85,6 +83,7 @@ export function Sheet({
   step = 0,
   mustDecide = false,
   bare = false,
+  hideClose = false,
   testID = 'sheet',
 }: SheetProps) {
   const insets = useSafeAreaInsets();
@@ -195,16 +194,8 @@ export function Sheet({
         .damping(spring('smooth').damping);
 
   return (
-    <Modal
-      testID="sheet-modal"
-      transparent
-      visible
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onBack ?? onDismiss}
-    >
-      <GestureHandlerRootView style={styles.fill}>
+    <Overlay onRequestClose={onBack ?? onDismiss}>
+      <View style={styles.fill}>
         {/* Padding on both platforms. With `height` the view shrinks, measures no overlap with
             the keyboard any more, grows back and shrinks again, so the sheet jumps up and down. */}
         <KeyboardAvoidingView
@@ -220,7 +211,7 @@ export function Sheet({
             ]}
           >
             <Pressable
-              testID="sheet-scrim"
+              testID={`${testID}-scrim`}
               accessible={false}
               onPress={mustDecide ? undefined : onDismiss}
               style={StyleSheet.absoluteFill}
@@ -282,7 +273,7 @@ export function Sheet({
                     </AppText>
                   </View>
                   <View style={styles.headerSide}>
-                    {mustDecide ? null : (
+                    {mustDecide || hideClose ? null : (
                       <IconButton
                         testID="sheet-close"
                         icon="close"
@@ -321,8 +312,8 @@ export function Sheet({
             </Animated.View>
           </GestureDetector>
         </KeyboardAvoidingView>
-      </GestureHandlerRootView>
-    </Modal>
+      </View>
+    </Overlay>
   );
 }
 

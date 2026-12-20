@@ -1,7 +1,10 @@
-import { AccessibilityInfo } from 'react-native';
+import { useState } from 'react';
+import { AccessibilityInfo, Pressable, Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { mockBackButton } from '../../test/backButton';
 import { theme } from '../theme';
+import { OverlayProvider } from './Overlay';
 import {
   Menu,
   menuGeometry,
@@ -208,5 +211,53 @@ describe('menu geometry', () => {
 
   it('leaves room for the system bars and a margin', () => {
     expect(menuMaxHeight(800, 50, 30)).toBe(704);
+  });
+});
+
+describe('Menu opening', () => {
+  function Harness() {
+    const [visible, setVisible] = useState(false);
+    return (
+      <OverlayProvider>
+        <Pressable
+          testID="pill"
+          onPress={() => {
+            setVisible(true);
+          }}
+        >
+          <Text>Main</Text>
+        </Pressable>
+        <Menu
+          {...setup({
+            visible,
+            onClose: () => {
+              setVisible(false);
+            },
+          })}
+        />
+      </OverlayProvider>
+    );
+  }
+
+  it('opens on the first tap every time, even straight after a close', async () => {
+    await render(<Harness />);
+    for (let round = 0; round < 3; round += 1) {
+      await fireEvent.press(screen.getByTestId('pill', { includeHiddenElements: true }));
+      expect(screen.getByTestId('menu')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('menu-scrim'));
+      expect(screen.queryByTestId('menu')).toBeNull();
+    }
+    await fireEvent.press(screen.getByTestId('pill'));
+    expect(screen.getByTestId('menu')).toBeOnTheScreen();
+  });
+
+  it('closes on Android back', async () => {
+    const pressBack = mockBackButton();
+    await render(<Harness />);
+    await fireEvent.press(screen.getByTestId('pill'));
+    await act(() => {
+      expect(pressBack()).toBe(true);
+    });
+    expect(screen.queryByTestId('menu')).toBeNull();
   });
 });

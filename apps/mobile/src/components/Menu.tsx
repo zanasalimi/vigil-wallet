@@ -2,7 +2,6 @@ import { BlurView } from 'expo-blur';
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import { AppText } from './AppText';
 import { haptic } from './haptics';
 import { Icon } from './Icon';
 import { Identicon } from './Identicon';
+import { Overlay } from './Overlay';
 import { identiconSizes } from './metrics';
 import { settle } from './motion';
 import { Skeleton } from './Skeleton';
@@ -227,7 +227,6 @@ export function Menu({
   const shape = geometry[platform];
   const reduceTransparency = useReduceTransparency();
   const blurred = platform === 'ios' && !reduceTransparency;
-  const open = visible && anchor !== null;
 
   const finishLater = () => {
     closing.current = setTimeout(onClose, pickCloseDelayMs);
@@ -249,15 +248,9 @@ export function Menu({
     onClose();
   };
 
+  if (!visible || anchor === null) return null;
   return (
-    <Modal
-      visible={open}
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onClose}
-    >
+    <Overlay onRequestClose={onClose}>
       <View style={StyleSheet.absoluteFill}>
         <Pressable
           testID={`${testID}-scrim`}
@@ -266,7 +259,7 @@ export function Menu({
           onPress={close}
           style={StyleSheet.absoluteFill}
         />
-        {anchor === null ? null : (
+        {
           <Animated.View
             testID={testID}
             entering={popIn}
@@ -354,9 +347,9 @@ export function Menu({
               )}
             </Pressable>
           </Animated.View>
-        )}
+        }
       </View>
-    </Modal>
+    </Overlay>
   );
 }
 

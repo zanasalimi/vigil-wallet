@@ -11,6 +11,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLayout } from '../layout/useLayout';
+import { OverlayProvider } from './Overlay';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
 import { sheetBehind } from '../motion/sheetBehind';
@@ -131,8 +132,9 @@ export function ModalSheet({ onClosed, children }: ModalSheetProps) {
     return { opacity: open * scrim };
   });
 
+  // The route is its own native window on iOS, so what opens from it needs a scope inside it.
   return (
-    <>
+    <OverlayProvider>
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}
@@ -146,7 +148,7 @@ export function ModalSheet({ onClosed, children }: ModalSheetProps) {
           {children(dismiss)}
         </Animated.View>
       </GestureDetector>
-    </>
+    </OverlayProvider>
   );
 }
 

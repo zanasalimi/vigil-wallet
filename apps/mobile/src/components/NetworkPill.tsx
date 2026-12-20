@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
+import { Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { popIn, popOut } from '../motion/rise';
@@ -7,6 +7,7 @@ import { theme } from '../theme';
 import { avatarLogos } from '../tokens/logos';
 import { AppText } from './AppText';
 import { haptic } from './haptics';
+import { Overlay } from './Overlay';
 import { Icon } from './Icon';
 import { hitSlopFor, iconButtonSize } from './metrics';
 import { settle, usePressPhysics } from './motion';
@@ -113,73 +114,68 @@ export function NetworkPill({
           </Animated.View>
         </AnimatedPressable>
       </Animated.View>
-      <Modal
-        visible={opened}
-        transparent
-        animationType="none"
-        statusBarTranslucent
-        navigationBarTranslucent
-        onRequestClose={close}
-      >
-        <Pressable
-          testID={`${testID}-scrim`}
-          accessibilityRole="button"
-          accessibilityLabel={closeLabel}
-          onPress={close}
-          style={StyleSheet.absoluteFill}
-        >
-          {!opened ? null : (
-            <Animated.View
-              testID={`${testID}-menu`}
-              entering={popIn}
-              exiting={popOut}
-              accessibilityRole="menu"
-              style={[
-                styles.menu,
-                {
-                  left: anchor.x + anchor.width / 2 - menuWidth / 2,
-                  top: anchor.y + anchor.height + gap,
-                  transformOrigin: 'top center',
-                },
-              ]}
-            >
-              <AppText variant="footnote" color="secondary" style={styles.heading}>
-                {heading}
-              </AppText>
-              {networks.map((entry) => {
-                const chosen = entry.id === selectedId;
-                return (
-                  <Pressable
-                    key={entry.id}
-                    testID={`${testID}-${String(entry.id)}`}
-                    accessibilityRole="menuitem"
-                    accessibilityState={{ checked: chosen }}
-                    accessibilityLabel={entry.name}
-                    onPress={() => {
-                      haptic('selection');
-                      onSelect(entry.id);
-                      close();
-                    }}
-                    style={styles.item}
-                  >
-                    <NetworkLogo network={entry} />
-                    <AppText variant="callout" weight="600" numberOfLines={1} style={styles.name}>
-                      {entry.name}
-                    </AppText>
-                    {chosen ? (
-                      <Icon
-                        name="check"
-                        size={theme.size['icon-md']}
-                        color={theme.color.status.safe}
-                      />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </Animated.View>
-          )}
-        </Pressable>
-      </Modal>
+      {opened ? (
+        <Overlay onRequestClose={close}>
+          <Pressable
+            testID={`${testID}-scrim`}
+            accessibilityRole="button"
+            accessibilityLabel={closeLabel}
+            onPress={close}
+            style={StyleSheet.absoluteFill}
+          >
+            {
+              <Animated.View
+                testID={`${testID}-menu`}
+                entering={popIn}
+                exiting={popOut}
+                accessibilityRole="menu"
+                style={[
+                  styles.menu,
+                  {
+                    left: anchor.x + anchor.width / 2 - menuWidth / 2,
+                    top: anchor.y + anchor.height + gap,
+                    transformOrigin: 'top center',
+                  },
+                ]}
+              >
+                <AppText variant="footnote" color="secondary" style={styles.heading}>
+                  {heading}
+                </AppText>
+                {networks.map((entry) => {
+                  const chosen = entry.id === selectedId;
+                  return (
+                    <Pressable
+                      key={entry.id}
+                      testID={`${testID}-${String(entry.id)}`}
+                      accessibilityRole="menuitem"
+                      accessibilityState={{ checked: chosen }}
+                      accessibilityLabel={entry.name}
+                      onPress={() => {
+                        haptic('selection');
+                        onSelect(entry.id);
+                        close();
+                      }}
+                      style={styles.item}
+                    >
+                      <NetworkLogo network={entry} />
+                      <AppText variant="callout" weight="600" numberOfLines={1} style={styles.name}>
+                        {entry.name}
+                      </AppText>
+                      {chosen ? (
+                        <Icon
+                          name="check"
+                          size={theme.size['icon-md']}
+                          color={theme.color.status.safe}
+                        />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </Animated.View>
+            }
+          </Pressable>
+        </Overlay>
+      ) : null}
     </>
   );
 }
