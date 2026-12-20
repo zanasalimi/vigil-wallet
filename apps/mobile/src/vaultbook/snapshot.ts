@@ -292,14 +292,20 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     if (fees.kind !== 'unavailable') {
       lastFee = feeCap(fees.value.baseFee, fees.value.priorityFee);
     }
-    const payers = held
-      .filter((entry) => entry.vault.state.kind !== 'inactive')
-      .map((entry) => ({
-        address: (entry.vault.role === 'owner'
-          ? entry.vault.vault.owner
-          : entry.vault.vault.guardian) as Address,
-        real: true,
-      }));
+    // Two vaults can share a payer. One read each, so the padding below fills the difference and a
+    // persona with shared payers asks for as many balances as one without.
+    const payers = [
+      ...new Map(
+        held
+          .filter((entry) => entry.vault.state.kind !== 'inactive')
+          .map((entry) => {
+            const address = (
+              entry.vault.role === 'owner' ? entry.vault.vault.owner : entry.vault.vault.guardian
+            ) as Address;
+            return [address.toLowerCase(), { address, real: true }] as const;
+          }),
+      ).values(),
+    ];
     const { spare, payerReads } = await planned;
     const taken = new Set(payers.map((payer) => payer.address.toLowerCase()));
     const decoys = spare

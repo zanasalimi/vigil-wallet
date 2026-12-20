@@ -3,8 +3,10 @@ import {
   adapterDeps,
   adapterReader,
   bookOf,
+  delayA,
   guardianBook,
   ownerBook,
+  ownerKey,
   pairingOf,
   safeA,
   vaultOf,
@@ -135,6 +137,51 @@ describe('snapshot', () => {
     const result = await createSnapshotter(deps).snapshot();
     expect(loaded).toHaveBeenCalledTimes(3);
     expect(result.ok && result.value.owned).toHaveLength(1);
+  });
+
+  it('reads the same number of payer balances when two vaults share one payer', async () => {
+    const safeB = '0x00000000000000000000000000000000000000a2';
+    const otherOwner = '0x00000000000000000000000000000000000000b2';
+    const reserves = [1, 2, 3, 4, 5].map(
+      (n) => `0x000000000000000000000000000000000000010${String(n)}`,
+    );
+    const slot = (safe: string, real: boolean) => ({
+      chainId: '84532',
+      safe,
+      delay: delayA,
+      real,
+    });
+    const plan = {
+      bookSlotPlan: () =>
+        Promise.resolve({
+          status: 'ok' as const,
+          reserves,
+          slots: [slot(safeA, true), slot(safeB, true), slot(reserves[0] ?? '', false)],
+        }),
+    };
+    const secondVault = (owner: string) =>
+      vaultOf({ pairingId: 'bb'.repeat(32), vault: { ...vaultOf().vault, safe: safeB, owner } });
+    async function payersAsked(owner: string): Promise<string[]> {
+      const asked: string[] = [];
+      const reader = adapterReader('a', {
+        balance: (address) => {
+          asked.push(address.toLowerCase());
+          return Promise.resolve(10n ** 18n);
+        },
+      });
+      const book = bookOf(
+        [pairingOf(), pairingOf({ id: 'bb'.repeat(32) })],
+        [vaultOf(), secondVault(owner)],
+      );
+      await createSnapshotter(
+        adapterDeps({ book, vault: plan, readers: [reader, adapterReader('b')] }),
+      ).snapshot();
+      return asked;
+    }
+    const shared = await payersAsked(ownerKey);
+    const distinct = await payersAsked(otherOwner);
+    expect(shared).toHaveLength(distinct.length);
+    expect(shared.filter((address) => address === ownerKey)).toHaveLength(1);
   });
 
   it('pins a provisional vault the chain shows as planned', async () => {
