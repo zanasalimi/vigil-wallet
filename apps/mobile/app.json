@@ -5,6 +5,7 @@
     "scheme": "vigil",
     "version": "0.1.0",
     "orientation": "portrait",
+    "backgroundColor": "#000000",
     "ios": {
       "bundleIdentifier": "app.vigil.wallet",
       "supportsTablet": false,

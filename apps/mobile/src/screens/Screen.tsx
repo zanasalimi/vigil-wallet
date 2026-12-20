@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -82,10 +82,9 @@ export function Screen({
   const bigTitle = useAnimatedStyle(() => ({ opacity: 1 - collapsed.value }));
   return (
     <View testID="screen" style={[styles.screen, { paddingTop: top }]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.fill}
-      >
+      {/* Edge-to-edge drawing stops Android resizing the window for the keyboard, so both
+          platforms lift the pinned footer themselves. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <View
           style={[
             styles.column,
