@@ -187,6 +187,18 @@ describe('loadQueue', () => {
     expect(result).toMatchObject({ kind: 'ok', source: 'chain' });
   });
 
+  it('reads the logs from the second node when the first refuses the range', async () => {
+    const narrow = chain({
+      queueLogs: () => Promise.reject(new Error('eth_getLogs is limited to a 200 range')),
+    });
+    const wide = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
+    const result = await loadQueue(
+      { ...deps(narrow, down), pair: [narrow, wide] as const },
+      record,
+    );
+    expect(result).toMatchObject({ kind: 'ok', source: 'chain' });
+  });
+
   it('keeps the state but shows no items when the chain cannot vouch for one', async () => {
     const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n)]) });
     const result = await loadQueue(deps(reader, down), record);

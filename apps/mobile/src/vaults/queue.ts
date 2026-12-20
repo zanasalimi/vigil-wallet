@@ -2,7 +2,7 @@ import type { Hex } from 'viem';
 
 import type { VaultQueueQuery, VaultQueueResult } from './serverQueue';
 import type { ReaderPair } from '../rpc/access';
-import type { QueueLog } from '../rpc/reader';
+import type { ChainReader, QueueLog } from '../rpc/reader';
 import { logChunks, maxLogChunks, readDelayState, readItemMeta, type ItemMeta } from './chainRead';
 import type { VaultCore } from './core';
 import { readClosures, type Closure } from './executions';
@@ -201,9 +201,10 @@ async function fromLogs(
     const chunks = logChunks(record.createdBlock, headBlock);
     // A range this long is not scanned in part: the newest items would be the ones left out.
     if (chunks.length > maxLogChunks) return null;
-    const read: QueueLog[][] = await Promise.all(
-      chunks.map(([from, to]) => pair[0].queueLogs(record.config.delay, from, to)),
-    );
+    const readAll = (reader: ChainReader): Promise<QueueLog[][]> =>
+      Promise.all(chunks.map(([from, to]) => reader.queueLogs(record.config.delay, from, to)));
+    // Some free nodes cap log ranges below the chunk size; the other node of the pair may not.
+    const read = await readAll(pair[0]).catch(() => readAll(pair[1]));
     for (const log of read.flat()) {
       if (log.operation !== 0 && log.operation !== 1) continue;
       found.set(log.nonce, {

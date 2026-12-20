@@ -56,9 +56,13 @@ export const supportedChains: readonly SupportedChain[] = [
     feeModel: 'op-stack',
     blocksPerDay: 43200,
     blockTimeSecs: 2,
-    // Both serve log ranges of 10,000 blocks, which the vault history reads need; the
-    // network's own endpoint stops at 200.
-    rpcUrls: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
+    // The first two serve log ranges of 10,000 blocks, which the vault history reads need; the
+    // network's own endpoint stops at 200 and is kept for the other reads.
+    rpcUrls: [
+      'https://base-sepolia-rpc.publicnode.com',
+      'https://base-sepolia.api.onfinality.io/public',
+      'https://sepolia.base.org',
+    ],
   },
   {
     id: 421614,
@@ -91,8 +95,8 @@ export const supportedChains: readonly SupportedChain[] = [
     feeModel: 'standard',
     blocksPerDay: 43200,
     blockTimeSecs: 2,
-    // Both serve the 10,000-block log ranges the vault history reads; other free Amoy
-    // gateways stop at 100.
+    // Only the first serves the 10,000-block log ranges the vault history reads; the second
+    // stops at 100 and covers the other reads.
     rpcUrls: ['https://polygon-amoy-bor-rpc.publicnode.com', 'https://polygon-amoy.drpc.org'],
   },
   {
