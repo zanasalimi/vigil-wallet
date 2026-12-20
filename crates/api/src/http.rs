@@ -63,9 +63,10 @@ const HISTORY_LIMIT: Limit = Limit {
     window: WINDOW,
 };
 /// One launch scans every signer position, padding included, on each enabled network, so one
-/// install asks for about sixty pages at once; a lower limit fails that scan on every launch.
+/// install asks for about eighty pages at once, older history included; a lower limit fails
+/// that scan on every launch.
 const APPROVALS_LIMIT: Limit = Limit {
-    per_ip: 60,
+    per_ip: 120,
     global: 1200,
     window: WINDOW,
 };
