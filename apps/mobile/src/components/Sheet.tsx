@@ -287,12 +287,13 @@ export function Sheet({
               )}
               <Animated.View key={step} {...(step === 0 ? {} : { entering })} style={styles.body}>
                 <Animated.ScrollView
+                  showsVerticalScrollIndicator={false}
+                  showsHorizontalScrollIndicator={false}
                   testID="sheet-scroll"
                   onScroll={onScroll}
                   scrollEventThrottle={16}
                   bounces={false}
                   contentContainerStyle={styles.scroll}
-                  showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
                 >
                   {children}

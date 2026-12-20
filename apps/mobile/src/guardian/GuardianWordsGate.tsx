@@ -61,7 +61,11 @@ export function GuardianWordsGate({ onBackUp, onCancel }: GuardianWordsGateProps
         </View>
       }
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.mark}>
           <GuardianMark size="md" mood="idle" decorative />
         </View>

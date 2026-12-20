@@ -160,6 +160,8 @@ export function StepLayout({
           </View>
         ) : null}
         <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           testID={testID === undefined ? undefined : `${testID}-scroll`}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"

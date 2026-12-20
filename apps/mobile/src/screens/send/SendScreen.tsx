@@ -473,7 +473,12 @@ export function SendScreen({
         ) : undefined
       }
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {step === 'amount' ? (
           <View style={styles.from} testID="send-from">
             <AppText variant="footnote" color="secondary">

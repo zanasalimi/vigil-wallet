@@ -34,6 +34,8 @@ export function ScreenScroll({
       : clearanceAboveTabBar(tabBarHeight, insets.bottom);
   return (
     <Animated.ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={[styles.content, { paddingBottom: end }, contentContainerStyle]}

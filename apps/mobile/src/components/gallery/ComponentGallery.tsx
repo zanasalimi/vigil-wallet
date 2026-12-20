@@ -378,7 +378,11 @@ function SheetSection() {
 export function ComponentGallery() {
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <AppText variant="title-1">Components</AppText>
         <ButtonSection />
         <HoldSection />

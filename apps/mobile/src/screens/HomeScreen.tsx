@@ -611,6 +611,8 @@ export function HomeScreen({
         }}
       >
         <FlatList
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           data={tab === 'tokens' && model.loaded ? rows : []}
           keyExtractor={(row) => `${String(switchKey)}:${row.key}`}
           renderItem={({ item, index }) => (

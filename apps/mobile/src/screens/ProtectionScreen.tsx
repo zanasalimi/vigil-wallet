@@ -25,7 +25,11 @@ export function ProtectionScreen({ onBack }: { onBack: () => void }) {
   });
   return (
     <Screen title={protectionCopy.screen.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         {status.level === 'protected' ? (
           <>
             <IconPlate icon="shieldCheck" tone="safe" testID="protection-plate" />

@@ -92,7 +92,12 @@ export function BackupFileScreen({ onLeave }: BackupFileScreenProps) {
         </View>
       }
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <AppText variant="title-1">{copy.title}</AppText>
         <AppText color="secondary">{copy.body}</AppText>
         <BackupPasswordPanel

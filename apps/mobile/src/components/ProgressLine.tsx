@@ -28,8 +28,9 @@ export interface ProgressLineProps {
   /**
    * `start` is the in-list line: a dots spinner, then the words, with the actions under them.
    * `center` is for a centred page: the words and actions sit on the middle axis, no spinner.
+   * `stacked` is the in-list line on a centred axis: the spinner on top, the words and actions under it.
    */
-  align?: 'start' | 'center';
+  align?: 'start' | 'center' | 'stacked';
   testID?: string;
 }
 
@@ -61,7 +62,8 @@ export function ProgressLine({
   }, [phase]);
 
   if (line === null) return null;
-  const centered = align === 'center';
+  const centered = align !== 'start';
+  const marked = align !== 'center';
   const stuck = phase === 'stuck';
   const text = (
     <View style={centered ? styles.centerText : styles.startText}>
@@ -103,7 +105,7 @@ export function ProgressLine({
       style={centered ? styles.centerBlock : styles.startBlock}
       {...liveRegion('polite')}
     >
-      {centered ? null : (
+      {marked ? (
         <View testID={`${testID}-mark`} style={styles.mark}>
           {stuck ? (
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -118,7 +120,7 @@ export function ProgressLine({
             <Spinner />
           )}
         </View>
-      )}
+      ) : null}
       {text}
     </View>
   );

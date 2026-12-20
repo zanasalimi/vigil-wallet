@@ -78,7 +78,9 @@ describe('AmountStep', () => {
     await render(
       setup({ text: '0.5', nativePriceUsdE18: 1200n * ether, priceUsdE18: 1200n * ether }).view,
     );
-    expect(screen.getByText('Network fee: about $0.03')).toBeOnTheScreen();
+    expect(screen.getByText('Network fee')).toBeOnTheScreen();
+    expect(screen.getByTestId('send-fee-value')).toHaveTextContent('about $0.03');
+    expect(screen.getByTestId('send-fee-value')).toHaveStyle({ textAlign: 'right' });
     expect(screen.queryByText(/up to 0.0000252 ETH/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('Network fee up to 0.0000252 ETH')).toBeOnTheScreen();
@@ -87,7 +89,7 @@ describe('AmountStep', () => {
 
   it('says a small amount of test coins on a test network, with no dollars', async () => {
     await render(setup({ testnet: true }).view);
-    expect(screen.getByText('Network fee: a small amount of test ETH')).toBeOnTheScreen();
+    expect(screen.getByTestId('send-fee-value')).toHaveTextContent('a small amount of test ETH');
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 

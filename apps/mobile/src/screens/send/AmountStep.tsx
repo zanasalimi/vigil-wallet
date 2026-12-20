@@ -226,10 +226,20 @@ export function AmountStep({
         </View>
       ) : null}
       {feeText === null ? null : (
-        <View testID="send-fee-row">
-          <AppText variant="callout" color="secondary">
-            {sendCopy.amount.fee(feeText.headline)}
-          </AppText>
+        <View testID="send-fee-row" style={styles.feeBlock}>
+          <View style={styles.detailRow}>
+            <AppText variant="callout" color="tertiary">
+              {sendCopy.amount.feeLabel}
+            </AppText>
+            <AppText
+              variant="callout"
+              weight="600"
+              style={styles.detailValue}
+              testID="send-fee-value"
+            >
+              {feeText.headline}
+            </AppText>
+          </View>
           <Disclosure label={sendCopy.amount.feeDetails}>
             <AppText variant="footnote" color="secondary">
               {sendCopy.amount.feeExact(feeText.exact)}
@@ -314,5 +324,14 @@ const styles = StyleSheet.create({
   },
   error: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   errorText: { flex: 1 },
+  feeBlock: { gap: theme.space['2'] },
+  detailRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.space['4'],
+    justifyContent: 'space-between',
+    minHeight: theme.size['touch-min-ios'],
+  },
+  detailValue: { flexShrink: 1, fontVariant: ['tabular-nums'], textAlign: 'right' },
   note: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
 });

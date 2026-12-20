@@ -32,7 +32,11 @@ export function AdvancedSecurityScreen({
 
   return (
     <Screen title={advancedSecurityCopy.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <SettingsGroup>
           <Row
             variant="setting"

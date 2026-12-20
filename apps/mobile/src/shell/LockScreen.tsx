@@ -193,6 +193,8 @@ export function LockScreen({
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         testID="lock-screen"

@@ -52,7 +52,11 @@ export function SecondPasswordReadyScreen({ onDone }: SecondPasswordReadyScreenP
 
   return (
     <Screen footer={<Button label={secondPasswordCopy.ready.done} onPress={onDone} />}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <GuardianMark size="lg" mood={mood} decorative testID="second-password-eyes" />
         <AppText variant="title-1" accessibilityRole="header" style={styles.title}>
           {secondPasswordCopy.ready.title}

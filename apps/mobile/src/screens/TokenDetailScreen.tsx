@@ -428,7 +428,11 @@ function TokenDetail({
       );
     return (
       <Screen title={row.symbol} onBack={onBack} trailing={star}>
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.content}
+        >
           <View style={styles.head}>
             {logo('hero')}
             <AppText variant="headline">
@@ -507,7 +511,11 @@ function TokenDetail({
       }
       trailing={star}
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.price}>
           {!mainnet ? (
             <AppText variant="message" color="secondary" testID="token-no-price">

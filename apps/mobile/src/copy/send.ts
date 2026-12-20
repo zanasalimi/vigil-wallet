@@ -78,7 +78,7 @@ export const sendCopy = {
   amount: {
     asset: (symbol: string, network: string) => `${symbol} on ${network}`,
     assets: 'Asset',
-    fee: (headline: string) => `Network fee: ${headline}`,
+    feeLabel: 'Network fee',
     feeFirst: 'The network fee goes to the network, not to Vigil.',
     feeDetails: 'Details',
     feeExact: (exact: string) => `Network fee ${exact}`,

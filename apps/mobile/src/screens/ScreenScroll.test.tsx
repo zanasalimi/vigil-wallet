@@ -33,4 +33,16 @@ describe('ScreenScroll', () => {
     );
     expect(screen.getByText('row')).toBeOnTheScreen();
   });
+
+  it('shows no scroll indicator', async () => {
+    await render(
+      <Screen title="Send">
+        <ScreenScroll testID="scroll">
+          <Text>row</Text>
+        </ScreenScroll>
+      </Screen>,
+    );
+    expect(screen.getByTestId('scroll')).toHaveProp('showsVerticalScrollIndicator', false);
+    expect(screen.getByTestId('scroll')).toHaveProp('showsHorizontalScrollIndicator', false);
+  });
 });

@@ -50,7 +50,12 @@ export function JoinView(props: JoinViewProps) {
   const disabled = busy || props.offline || full;
   return (
     <Screen padded title={vaultFlowCopy.pair.guardianTitle} onBack={props.onClose}>
-      <ScrollView contentContainerStyle={styles.content} testID="join-body">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        testID="join-body"
+      >
         <View style={styles.center}>
           <GuardianMark size="md" mood={status.kind === 'error' ? 'warn' : 'idle'} decorative />
         </View>

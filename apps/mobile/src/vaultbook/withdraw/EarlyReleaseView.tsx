@@ -60,7 +60,12 @@ function Intro(props: EarlyReleaseViewProps & { stage: { kind: 'intro' | 'signin
   const { guardianName: guardian, stage } = props;
   const problem = stage.kind === 'intro' ? stage.problem : null;
   return (
-    <ScrollView contentContainerStyle={styles.content} testID="early-intro">
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+      testID="early-intro"
+    >
       <AppText variant="title-2" accessibilityRole="header">
         {text.heading(guardian)}
       </AppText>
@@ -109,7 +114,12 @@ function CodePage(props: EarlyReleaseViewProps) {
       ? text.codeGone
       : text.expiredTitle;
   return (
-    <ScrollView contentContainerStyle={styles.content} testID="early-code">
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+      testID="early-code"
+    >
       <AppText variant="title-2" accessibilityRole="header">
         {text.showTitle(guardian)}
       </AppText>
@@ -221,7 +231,12 @@ function CodePage(props: EarlyReleaseViewProps) {
 function Done(props: EarlyReleaseViewProps) {
   const { guardianName: guardian } = props;
   return (
-    <ScrollView contentContainerStyle={[styles.content, styles.centerBlock]} testID="early-done">
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={[styles.content, styles.centerBlock]}
+      testID="early-done"
+    >
       <GuardianMark size="lg" mood="ok" decorative />
       <AppText variant="callout" color="secondary" testID="early-approved">
         {text.approved(guardian)}
@@ -251,7 +266,12 @@ export function EarlyReleaseView(props: EarlyReleaseViewProps) {
         return <CodePage {...props} />;
       case 'scan':
         return (
-          <ScrollView contentContainerStyle={styles.content} testID="early-answer-page">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.content}
+            testID="early-answer-page"
+          >
             {stage.problem === null ? null : (
               <AppText variant="callout" accessibilityRole="alert" testID="early-answer-problem">
                 {vaultFlowCopy.failure(stage.problem)}

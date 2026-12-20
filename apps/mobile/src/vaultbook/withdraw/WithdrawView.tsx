@@ -160,6 +160,8 @@ export function WithdrawView(props: WithdrawViewProps) {
   return (
     <Screen padded title={text.title} onBack={props.onBack}>
       <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         testID="withdraw-form"

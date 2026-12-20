@@ -123,7 +123,11 @@ export function BackupScreen({
 
   return (
     <Screen title={backupCopy.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         {failedAt !== null ? (
           <View style={styles.banner}>
             <Banner

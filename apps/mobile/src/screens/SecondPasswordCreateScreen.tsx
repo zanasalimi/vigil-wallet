@@ -46,7 +46,12 @@ export function SecondPasswordCreateScreen({ onBack, onSet }: SecondPasswordCrea
 
   return (
     <Screen title={secondPasswordCopy.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <AppText variant="sub" color="secondary" style={styles.body}>
           {secondPasswordCopy.create.body}
         </AppText>

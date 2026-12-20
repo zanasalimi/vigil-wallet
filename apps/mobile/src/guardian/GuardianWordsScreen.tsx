@@ -88,7 +88,11 @@ export function GuardianWordsScreen({ mode, onDone, onBack }: GuardianWordsScree
       {words === null ? (
         <EmptyState title={copy.show.unavailable} body={copy.show.unavailableBody} mood="sleep" />
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.content}
+        >
           <AppText color="secondary">{body}</AppText>
           {mode === 'show' ? (
             <AppText variant="footnote" color="tertiary">

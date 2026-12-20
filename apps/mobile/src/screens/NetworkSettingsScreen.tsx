@@ -68,7 +68,11 @@ export function NetworkSettingsScreen({
 
   return (
     <Screen title={networksCopy.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <SegmentedControl
           label={networksCopy.mode}
           options={[

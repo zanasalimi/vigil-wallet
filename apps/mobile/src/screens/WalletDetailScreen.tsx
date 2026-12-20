@@ -50,7 +50,11 @@ export function WalletDetailScreen({
   const blocked = removalBlock(wallet, wallets, vaultName);
   return (
     <Screen title={wallet.name} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <View
           accessible
           accessibilityRole="header"

@@ -98,7 +98,12 @@ export function WithdrawReview(props: WithdrawReviewProps) {
 
   return (
     <Screen padded title={text.reviewTitle} onBack={props.onLeave}>
-      <ScrollView contentContainerStyle={styles.content} testID="withdraw-review">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        testID="withdraw-review"
+      >
         <View style={styles.guardian} testID="withdraw-mascot">
           <GuardianMark mood={quote === null ? 'scan' : 'ok'} size="md" decorative />
         </View>

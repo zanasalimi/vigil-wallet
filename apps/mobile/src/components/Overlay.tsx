@@ -68,7 +68,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const open = entries.length > 0;
   return (
     <ScopeContext.Provider value={scope}>
+      {/*
+        Not collapsable: a view that only has layout props is flattened away by the native renderer, and
+        the accessibility props below make it a real view while an overlay is open. That flip would
+        re-create every native view of the screen behind and flash it. */}
       <View
+        testID="overlay-content"
+        collapsable={false}
         style={styles.fill}
         importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
         accessibilityElementsHidden={open}

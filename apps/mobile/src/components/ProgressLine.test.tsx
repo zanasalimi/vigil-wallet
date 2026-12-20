@@ -89,6 +89,13 @@ describe('ProgressLine', () => {
       expect(column).toHaveStyle({ alignItems: 'flex-start' });
     });
 
+    it('stacks the spinner over centred words when asked', async () => {
+      await render(<ProgressLine phase="explain" align="stacked" words="Checking..." />);
+      expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
+      expect(screen.getByTestId('progress-line-words')).toHaveStyle({ textAlign: 'center' });
+      expect(screen.getByTestId('progress-line')).toHaveStyle({ alignItems: 'center' });
+    });
+
     it('centres the words and actions without a spinner when asked', async () => {
       await render(<ProgressLine phase="stuck" align="center" actions={actions} />);
       expect(screen.queryByTestId('progress-line-mark')).toBeNull();

@@ -36,7 +36,11 @@ export function SecondPasswordIntroScreen({ onBack, onStart }: SecondPasswordInt
       footerClearance={footerClearance}
       footer={<Button label={copy.start} onPress={onStart} />}
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.plate}>
           <IconPlate icon="mask" />
         </View>

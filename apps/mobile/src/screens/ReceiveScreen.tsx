@@ -98,7 +98,11 @@ export function ReceiveScreen({
 
   return (
     <Screen title={copy.receive.title} onBack={onBack} leading="close">
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         {asset !== undefined && assets.length > 1 ? (
           <AssetPill
             testID="receive-network-picker"

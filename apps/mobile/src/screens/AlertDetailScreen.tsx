@@ -322,6 +322,8 @@ export function AlertDetailScreen({
   return (
     <Screen title={alertsCopy.detail.title} onBack={onBack}>
       <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.content}
         style={styles.scroll}
         testID="alert-scroll"

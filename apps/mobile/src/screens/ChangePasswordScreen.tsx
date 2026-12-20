@@ -26,7 +26,12 @@ export function ChangePasswordScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <Screen title={changePasswordCopy.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <AppText variant="sub" color="secondary" style={styles.body}>
           {changePasswordCopy.body}
         </AppText>

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 
 import { mockBackButton } from '../../test/backButton';
@@ -41,7 +41,34 @@ function Toggle({
   );
 }
 
+let mounts = 0;
+function Counted() {
+  useEffect(() => {
+    mounts += 1;
+  }, []);
+  return <Text>content</Text>;
+}
+
 describe('Overlay', () => {
+  it('leaves the content behind mounted and a real native view when something opens', async () => {
+    mounts = 0;
+    await render(
+      <OverlayProvider>
+        <Counted />
+        <Toggle />
+      </OverlayProvider>,
+    );
+    const before = screen.getByText('content');
+    await fireEvent.press(screen.getByTestId('trigger', { includeHiddenElements: true }));
+    await fireEvent.press(screen.getByTestId('trigger', { includeHiddenElements: true }));
+    expect(mounts).toBe(1);
+    expect(screen.getByText('content')).toBe(before);
+    expect(screen.getByTestId('overlay-content', { includeHiddenElements: true })).toHaveProp(
+      'collapsable',
+      false,
+    );
+  });
+
   it('draws in place when there is no provider', async () => {
     await render(<Toggle />);
     await fireEvent.press(screen.getByTestId('trigger', { includeHiddenElements: true }));

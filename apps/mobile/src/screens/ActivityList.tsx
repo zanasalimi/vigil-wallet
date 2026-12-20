@@ -206,6 +206,7 @@ export function ActivityLoading({ onRetry }: { onRetry: () => void }) {
       </View>
       <ProgressLine
         phase={phase}
+        align="stacked"
         words={activityCopy.loading}
         actions={[{ label: componentCopy.slowOp.tryAgain, onPress: onRetry }]}
       />
@@ -331,7 +332,7 @@ export function ActivityList({
 
 const styles = StyleSheet.create({
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
-  partial: { paddingVertical: theme.space['2'] },
+  partial: { paddingVertical: theme.space['2'], textAlign: 'center' },
   filters: {
     flexDirection: 'row',
     flexWrap: 'wrap',

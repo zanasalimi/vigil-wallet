@@ -151,7 +151,12 @@ function NetworkDetail({ chain, onBack }: { chain: SupportedChain; onBack: () =>
 
   return (
     <Screen title={chain.name} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <SettingsGroup>
           <Row
             variant="setting"

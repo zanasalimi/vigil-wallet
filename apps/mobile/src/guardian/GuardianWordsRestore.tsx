@@ -110,7 +110,11 @@ export function GuardianWordsRestore({
         </View>
       }
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <AppText color="secondary">{copy.body}</AppText>
         <AppText variant="headline">{copy.question}</AppText>
         <RadioCard

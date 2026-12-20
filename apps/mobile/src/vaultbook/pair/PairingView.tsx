@@ -125,7 +125,12 @@ export function PairingView(props: PairingViewProps) {
         />
       }
     >
-      <ScrollView contentContainerStyle={styles.content} testID="pair-body">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        testID="pair-body"
+      >
         {state !== null && !finished ? (
           <AppText variant="footnote" color="secondary" testID="pair-progress">
             {vaultFlowCopy.step(stepNumber(state), 5)}

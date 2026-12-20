@@ -98,7 +98,11 @@ export function ResetScreen({ onBack, onBackUp }: ResetScreenProps) {
   const dialog = eraseCopy.dialog[level === 'ok' ? 'backed' : level];
   return (
     <Screen title={eraseCopy.title} onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <AppText variant="sub" color="secondary" style={styles.intro}>
           {eraseCopy.intro}
         </AppText>

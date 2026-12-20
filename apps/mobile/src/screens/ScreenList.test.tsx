@@ -42,6 +42,23 @@ describe('ScreenList', () => {
   });
 });
 
+describe('ScreenList indicators', () => {
+  it('shows no scroll indicator', async () => {
+    await render(
+      <Screen title="Approvals" heading="large">
+        <ScreenList
+          testID="list"
+          data={['one']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+        />
+      </Screen>,
+    );
+    expect(screen.getByTestId('list')).toHaveProp('showsVerticalScrollIndicator', false);
+    expect(screen.getByTestId('list')).toHaveProp('showsHorizontalScrollIndicator', false);
+  });
+});
+
 describe('ScreenList pull to refresh', () => {
   it('wraps the list so a pull at the top can refresh it', async () => {
     await render(

@@ -49,7 +49,11 @@ export function SecondWalletScreen({ onBack }: { onBack: () => void }) {
           onAction={reload}
         />
       ) : lookup.status === 'ready' ? (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.content}
+        >
           <AppText variant="sub" color="secondary" style={styles.body}>
             {secondWalletCopy.body}
           </AppText>

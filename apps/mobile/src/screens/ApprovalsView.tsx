@@ -356,7 +356,12 @@ export function ApprovalsView({
         />
       ) : null}
       {state.chains.some((chain) => !chain.riskComplete) ? (
-        <AppText variant="footnote" color="secondary" testID="approvals-partial-risk">
+        <AppText
+          variant="footnote"
+          color="secondary"
+          style={styles.centred}
+          testID="approvals-partial-risk"
+        >
           {copy.approvals.partialRisk}
         </AppText>
       ) : null}
@@ -380,6 +385,7 @@ export function ApprovalsView({
       {loading.length === 0 ? null : (
         <ProgressLine
           phase={loadPhase}
+          align="stacked"
           words={approvalsCopy.loadingWords}
           actions={[
             {
@@ -460,7 +466,12 @@ export function ApprovalsView({
   const footer = (
     <View style={styles.footer}>
       {backfilling ? (
-        <AppText variant="footnote" color="secondary" testID="approvals-scanning">
+        <AppText
+          variant="footnote"
+          color="secondary"
+          style={styles.centred}
+          testID="approvals-scanning"
+        >
           {copy.approvals.scanning(allRows.length)}
         </AppText>
       ) : null}
@@ -727,7 +738,8 @@ const styles = StyleSheet.create({
   chips: { flexWrap: 'wrap', flexDirection: 'row', gap: theme.space['2'] },
   skeletons: { gap: theme.space['3'] },
   item: { paddingBottom: theme.space['2'] },
-  loadingNote: { paddingVertical: theme.space['1'] },
+  loadingNote: { paddingVertical: theme.space['1'], textAlign: 'center' },
+  centred: { textAlign: 'center' },
   footer: { gap: theme.space['4'], paddingTop: theme.space['2'] },
   detail: { gap: theme.space['3'] },
   badgeRow: {

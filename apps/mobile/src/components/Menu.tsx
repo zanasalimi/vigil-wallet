@@ -307,7 +307,12 @@ export function Menu({
                   {explainer}
                 </AppText>
               )}
-              <ScrollView style={styles.scroll} bounces={false}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
+                style={styles.scroll}
+                bounces={false}
+              >
                 {rows.map((row, index) => (
                   <RowView
                     key={row.id}

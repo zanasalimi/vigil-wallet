@@ -430,6 +430,7 @@ export function AlertsScreen({
       ))}
       <ProgressLine
         phase={phase}
+        align="stacked"
         words={alertsCopy.slow.loading}
         stuckWords={alertsCopy.loadError.message}
         actions={[{ label: alertsCopy.loadError.retry, onPress: refresh }]}

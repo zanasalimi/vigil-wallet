@@ -29,7 +29,12 @@ export function OwnerNameStep(props: OwnerNameStepProps) {
       title={props.kind === 'owner' ? text.ownerTitle : text.replaceTitle}
       {...(props.onClose === undefined ? {} : { onBack: props.onClose })}
     >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <AppText variant="footnote" color="secondary">
           {vaultFlowCopy.step(1, 5)}
         </AppText>

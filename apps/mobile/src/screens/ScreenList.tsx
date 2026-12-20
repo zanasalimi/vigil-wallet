@@ -49,6 +49,8 @@ export function ScreenList<T>({
       : clearanceAboveTabBar(tabBarHeight, insets.bottom);
   const list = (
     <Animated.FlatList<T>
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={[styles.content, { paddingBottom: end }, contentContainerStyle]}

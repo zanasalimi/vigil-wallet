@@ -88,7 +88,11 @@ export function SettingsScreen({
 
   return (
     <Screen title={settingsCopy.title} heading="large" emptyBar>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: clearance }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={[styles.content, { paddingBottom: clearance }]}
+      >
         {card === null ? (
           accounts.status === 'loading' ? (
             // The card keeps its place while the wallet is read, so nothing jumps when it arrives.

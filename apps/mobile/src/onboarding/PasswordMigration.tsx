@@ -123,6 +123,8 @@ export function PasswordMigration({ shell, vault }: PasswordMigrationProps) {
         }}
       >
         <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           testID="migration-pick"
           contentContainerStyle={styles.pick}
           keyboardShouldPersistTaps="handled"
