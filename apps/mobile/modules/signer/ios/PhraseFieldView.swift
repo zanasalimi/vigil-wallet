@@ -213,17 +213,23 @@ struct PhraseFieldContent: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private static let chipHeight: CGFloat = 32
+  private static let entrySlot = -1
 
   var body: some View {
     let entry = model.entry
     VStack(alignment: .leading, spacing: 0) {
       FlowLayout(spacing: Space.s1_5, lineSpacing: Space.s1_5) {
-        ForEach(0..<entry.chipCount + 1, id: \.self) { slot in
-          if slot == entry.insertAt {
+        // The entry keeps one identity wherever it sits. Keyed by slot, a new chip before it would
+        // rebuild the text field, which drops the keyboard and every key typed after the space.
+        ForEach(
+          Array(0..<entry.insertAt) + [Self.entrySlot] + Array(entry.insertAt..<entry.chipCount),
+          id: \.self
+        ) { slot in
+          if slot == Self.entrySlot {
             PhraseEntryField(model: model, placeholder: entry.chipCount == 0 ? Copy.phraseEmpty : "")
               .frame(width: entry.chipCount == 0 ? nil : 96, height: Self.chipHeight)
           } else {
-            chip(slot < entry.insertAt ? slot : slot - 1)
+            chip(slot)
           }
         }
       }
