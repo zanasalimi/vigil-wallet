@@ -1,4 +1,4 @@
-import { maxSendable, validateAmount } from './amount';
+import { maxSendable, presetAmountText, validateAmount } from './amount';
 
 const base = {
   decimals: 18,
@@ -99,5 +99,57 @@ describe('validateAmount boundaries', () => {
   it('reports a shortfall of one wei when the fee cannot be covered', () => {
     const short = { ...base, balance: 10n ** 18n, nativeBalance: 10n ** 18n + base.maxFee - 1n };
     expect(validateAmount({ ...short, text: '1' })).toEqual({ kind: 'fee-shortfall', missing: 1n });
+  });
+});
+
+describe('presetAmountText', () => {
+  const eth = { balance: 12_027_540_978_246_458n, decimals: 18, symbol: 'ETH', maxFee: 0n };
+
+  it('cuts a share down to four places, never rounding up, with no longer digits for the pad', () => {
+    const text = (percent: 25n | 50n | 100n) =>
+      presetAmountText({ ...eth, percent, isNative: false });
+    expect(text(100n)).toBe('0.0120');
+    expect(text(50n)).toBe('0.0060');
+    expect(text(25n)).toBe('0.0030');
+  });
+
+  it('leaves the network fee behind on a native balance', () => {
+    const fee = 4_027_540_978_246_458n;
+    expect(presetAmountText({ ...eth, percent: 100n, isNative: true, maxFee: fee })).toBe('0.0080');
+  });
+
+  it('gives nothing when a native balance cannot cover the fee', () => {
+    expect(
+      presetAmountText({ ...eth, percent: 100n, isNative: true, maxFee: eth.balance }),
+    ).toBeNull();
+  });
+
+  it('keeps stablecoins to two places and whole-number tokens whole', () => {
+    expect(
+      presetAmountText({
+        percent: 100n,
+        balance: 12_345_678n,
+        decimals: 6,
+        symbol: 'USDC',
+        isNative: false,
+        maxFee: 0n,
+      }),
+    ).toBe('12.34');
+    expect(
+      presetAmountText({
+        percent: 50n,
+        balance: 25n,
+        decimals: 0,
+        symbol: 'GOLD',
+        isNative: false,
+        maxFee: 0n,
+      }),
+    ).toBe('12');
+  });
+
+  it('shows a share below the shown places as zero, not as a long fraction', () => {
+    expect(
+      presetAmountText({ ...eth, balance: 40_000_000_000_000n, percent: 100n, isNative: false }),
+    ).toBe('0.0000');
   });
 });

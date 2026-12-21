@@ -11,6 +11,25 @@ describe('AddressText', () => {
     expect(screen.getByLabelText(`Address ${'1111 '.repeat(9)}1111`)).toBeOnTheScreen();
   });
 
+  it('sets the first and last groups bolder when asked, as the kit does', async () => {
+    const spread = `0x${['1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999', 'aaaa'].join('')}`;
+    await render(<AddressText address={spread} edges />);
+    expect(screen.getByTestId('address-text-edge')).toHaveStyle({ fontFamily: 'Geist-SemiBold' });
+    for (const edge of ['1', 'a']) {
+      for (const char of screen.getAllByText(edge)) {
+        expect(char).toHaveStyle({ fontFamily: 'Geist-SemiBold' });
+      }
+    }
+    for (const char of screen.getAllByText('5')) {
+      expect(char).not.toHaveStyle({ fontFamily: 'Geist-SemiBold' });
+    }
+  });
+
+  it('keeps every group the same weight by default', async () => {
+    await render(<AddressText address={a} />);
+    expect(screen.queryByTestId('address-text-edge')).toBeNull();
+  });
+
   it('marks nothing by default', async () => {
     await render(<AddressText address={a} />);
     expect(screen.queryAllByTestId('address-mark')).toHaveLength(0);

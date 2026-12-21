@@ -38,10 +38,6 @@ const networkLogos: Readonly<Record<number, ImageSourcePropType>> = {
   80002: polygonLogo,
 };
 
-// Test-network coins are worth nothing, so they wear the network's own picture alone instead of a
-// real coin with a badge, which would look like the real asset.
-const testNetworks: ReadonlySet<number> = new Set([84532, 421614, 11155420, 80002]);
-
 export interface AvatarLogos {
   logo?: ImageSourcePropType;
   networkLogo?: ImageSourcePropType;
@@ -63,13 +59,12 @@ export function networkLogoOf(chainId: number): ImageSourcePropType | undefined 
 
 export function avatarLogos(chainId: number, token: string | null, symbol: string): AvatarLogos {
   const networkLogo = networkLogos[chainId];
-  if (token === null && networkLogo !== undefined && testNetworks.has(chainId)) {
-    return { logo: networkLogo };
-  }
   const known = token === null || findListedToken(chainId, token) !== undefined;
   const logo = known ? tokenLogos[symbol.toUpperCase()] : undefined;
+  // A coin whose own picture is the network's (Polygon's) has nothing to add in a corner badge.
+  const badge = networkLogo === logo ? undefined : networkLogo;
   return {
     ...(logo === undefined ? {} : { logo }),
-    ...(networkLogo === undefined ? {} : { networkLogo }),
+    ...(badge === undefined ? {} : { networkLogo: badge }),
   };
 }

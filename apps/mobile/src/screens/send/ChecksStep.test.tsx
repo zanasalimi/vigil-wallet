@@ -102,8 +102,29 @@ describe('ChecksStep results', () => {
     expect(screen.getByText('Max fee per unit of gas')).toBeOnTheScreen();
     expect(screen.getByText('41 \u00b7 read from the chain')).toBeOnTheScreen();
     expect(screen.getByText('1.2 gwei')).toBeOnTheScreen();
-    expect(screen.getByText('0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F')).toBeOnTheScreen();
+    // The whole address, in groups of four, with its ends set bold.
+    expect(
+      screen.getByLabelText('Address 71C9 0e3a 8F21 bD4c 7709 Ab1e 44e2 b9d0 5c7e 8a3F'),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('checks-recipient-address-edge')).toBeOnTheScreen();
+    // The raw bytes sit one step further in.
+    expect(screen.queryByText('0x02f86a')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Technical data' }));
     expect(screen.getByText('0x02f86a')).toBeOnTheScreen();
+  });
+
+  it('shows the summary rows while the checks are still running, with the checks pending', async () => {
+    await render(setup({ view: { kind: 'scanning' } }).view);
+    expect(screen.getByText('You send')).toBeOnTheScreen();
+    expect(screen.getByText('Network fee')).toBeOnTheScreen();
+    expect(screen.getByText('Checking with 2 sources')).toBeOnTheScreen();
+    expect(screen.getByTestId('checks-hold')).toBeDisabled();
+  });
+
+  it('shows every digit of a long amount', async () => {
+    const amount = '0.003006885244561614 ETH';
+    await render(setup({ summary: { ...summary, amount } }).view);
+    expect(screen.getByText(`−${amount}`)).toBeOnTheScreen();
   });
 
   it('asks to check, lists why and needs a red hold when the app raised a caution', async () => {

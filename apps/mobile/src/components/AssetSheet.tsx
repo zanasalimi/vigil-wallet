@@ -55,6 +55,11 @@ export interface AssetSheetProps {
   testID?: string;
 }
 
+/** A coin named after its network, such as "Base Sepolia Ether", would say the network twice. */
+export function rowSubtitle(name: string, chainName: string): string {
+  return name.toLowerCase().includes(chainName.toLowerCase()) ? name : `${name} · ${chainName}`;
+}
+
 function rowBalance(row: SheetRow): string | null {
   return row.balance === undefined ? null : row.balance.text;
 }
@@ -99,21 +104,24 @@ function AssetRow({
             <Icon name="check" size={theme.size['icon-sm']} color={theme.color.text.primary} />
           ) : null}
         </View>
-        <AppText variant="footnote" color="secondary">
-          {`${row.name} \u00b7 ${row.chainName}`}
+        <AppText variant="footnote" color="secondary" numberOfLines={1}>
+          {rowSubtitle(row.name, row.chainName)}
         </AppText>
-        {row.unavailable === undefined ? null : (
-          <AppText variant="footnote" color="tertiary">
-            {row.unavailable}
-          </AppText>
-        )}
         {row.unverified === true ? (
           <AppText variant="footnote" weight="600" style={styles.unverified}>
             {assetSheetCopy.notVerified}
           </AppText>
         ) : null}
       </View>
-      {row.balance === undefined ? null : (
+      {row.unavailable === undefined ? null : (
+        // Beside the name, where the balance would be, so a row with none is no taller than the rest.
+        <View style={styles.trailing}>
+          <AppText variant="footnote" color="tertiary" style={styles.figure}>
+            {row.unavailable}
+          </AppText>
+        </View>
+      )}
+      {row.unavailable !== undefined || row.balance === undefined ? null : (
         <View style={styles.trailing}>
           <AppText variant="callout" weight="600" style={styles.figure}>
             {row.balance.text}

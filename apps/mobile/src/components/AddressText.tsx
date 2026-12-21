@@ -11,6 +11,8 @@ export interface AddressTextProps {
   marks?: readonly boolean[];
   /** Where the groups sit when the address wraps. Centre it under a centred heading. */
   align?: 'start' | 'center';
+  /** Sets the first and last group bolder, the ends a sender checks first. */
+  edges?: boolean;
   testID?: string;
 }
 
@@ -45,6 +47,7 @@ export function AddressText({
   address,
   marks,
   align = 'start',
+  edges = false,
   testID = 'address-text',
 }: AddressTextProps) {
   const groups = groupsWithMarks(address, marks);
@@ -63,7 +66,12 @@ export function AddressText({
         testID={`${testID}-groups`}
         style={[styles.wrap, align === 'center' ? styles.centered : null]}
       >
-        <AppText variant="callout" style={styles.mono}>
+        <AppText
+          variant="callout"
+          testID={edges ? `${testID}-edge` : undefined}
+          {...(edges ? { weight: '600' as const } : {})}
+          style={styles.mono}
+        >
           0x
         </AppText>
         {groups.map((group, at) => (
@@ -73,7 +81,9 @@ export function AddressText({
                 key={index}
                 variant="callout"
                 testID={entry.marked ? 'address-mark' : undefined}
-                {...(entry.marked ? { weight: '600' as const } : {})}
+                {...(entry.marked || (edges && (at === 0 || at === groups.length - 1))
+                  ? { weight: '600' as const }
+                  : {})}
                 style={[styles.mono, entry.marked ? styles.marked : null]}
               >
                 {entry.char}

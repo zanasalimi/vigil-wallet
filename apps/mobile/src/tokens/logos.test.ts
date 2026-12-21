@@ -15,9 +15,18 @@ describe('avatarLogos', () => {
     expect(avatarLogos(11155111, null, 'ETH').networkLogo).toBeUndefined();
   });
 
-  it('shows a test network coin as the network picture alone, never as the real coin', () => {
-    const logos = avatarLogos(84532, null, 'ETH');
-    expect(logos.logo).toBe(avatarLogos(8453, null, 'ETH').networkLogo);
+  it('shows the native coin of a layer two with its own logo and the network as a badge, test or not', () => {
+    const ether = avatarLogos(1, null, 'ETH').logo;
+    for (const chainId of [8453, 84532, 42161, 421614, 10, 11155420]) {
+      const logos = avatarLogos(chainId, null, 'ETH');
+      expect(logos.logo).toBe(ether);
+      expect(logos.networkLogo).toBeDefined();
+    }
+  });
+
+  it('adds no badge where the coin and the network share one picture', () => {
+    const logos = avatarLogos(137, null, 'POL');
+    expect(logos.logo).toBeDefined();
     expect(logos.networkLogo).toBeUndefined();
   });
 

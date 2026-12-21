@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { behindValues, sheetBehind } from '../motion/sheetBehind';
+import { useModalOpen } from './modalOpen';
 
 /**
  * Wraps the screens a sheet opens over. On iOS the whole screen shrinks, drops and dims as the
@@ -17,8 +18,23 @@ export function SheetBehind({ children }: { children: ReactNode }) {
       borderRadius: behind.radius,
     };
   });
-  if (Platform.OS !== 'ios') return <>{children}</>;
-  return <Animated.View style={[styles.fill, style]}>{children}</Animated.View>;
+  const covered = useModalOpen();
+  const hidden = {
+    importantForAccessibility: covered ? ('no-hide-descendants' as const) : ('auto' as const),
+    accessibilityElementsHidden: covered,
+  };
+  if (Platform.OS !== 'ios') {
+    return (
+      <View testID="sheet-behind" collapsable={false} style={styles.fill} {...hidden}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <Animated.View testID="sheet-behind" style={[styles.fill, style]} {...hidden}>
+      {children}
+    </Animated.View>
+  );
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1, overflow: 'hidden' } });

@@ -22,10 +22,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { componentCopy } from '../copy/components';
-import { columnWidth, sheetDetentHeight, sheetFooterInset } from '../layout/metrics';
+import { columnWidth, sheetClamp, sheetDetentHeight, sheetFooterInset } from '../layout/metrics';
 import { useLayout } from '../layout/useLayout';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
+import { useKeyboardHeight } from '../shell/useKeyboardHeight';
 import { reducedMotionDuration, spring, theme } from '../theme';
 import { AppText } from './AppText';
 import { announce, useFocusOnChange } from './a11y';
@@ -89,6 +90,7 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   const { compactHeight } = useLayout();
   const window = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
   const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
   // Distance from fully open, in points: zero at rest, the sheet's height when gone.
@@ -180,7 +182,16 @@ export function Sheet({
 
   if (!mounted) return null;
 
-  const fixedHeight = sheetDetentHeight(detent, window.height, insets.top);
+  const detentHeight = sheetDetentHeight(detent, window.height, insets.top);
+  // The keyboard takes room from the bottom and the sheet is pushed up by what it covers, so a
+  // tall sheet would leave through the top. Keeping it under the status bar keeps its title and
+  // search field in view.
+  const aboveKeyboard =
+    keyboardHeight === 0 ? undefined : sheetClamp(window.height - keyboardHeight, insets.top);
+  const fixedHeight =
+    detentHeight === undefined || aboveKeyboard === undefined
+      ? detentHeight
+      : Math.min(detentHeight, aboveKeyboard);
   const width = columnWidth(window.width, 'sheet');
   const ios = Platform.OS === 'ios';
   const grabber = ios
@@ -239,6 +250,7 @@ export function Sheet({
                   ? { paddingBottom: sheetFooterInset(insets.bottom, compactHeight) }
                   : null,
                 fixedHeight === undefined ? null : { height: fixedHeight },
+                aboveKeyboard === undefined ? null : { maxHeight: aboveKeyboard },
                 sheetStyle,
               ]}
             >

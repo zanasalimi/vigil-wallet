@@ -37,6 +37,28 @@ describe('useRecipient', () => {
     expect(result.current.state.kind).toBe('empty');
   });
 
+  it.each(['0x', '0x12', '0xabcdef12', 'sara', `0x${'1'.repeat(39)}`])(
+    'stays quiet while "%s" could still become an address',
+    async (partial) => {
+      const services = testServices({ access: accessWith([node(), node()]) });
+      const { result } = await renderHook(() => useRecipient(partial, []), {
+        wrapper: wrapper(services),
+      });
+      expect(result.current.state.kind).toBe('empty');
+    },
+  );
+
+  it.each(['hello world', '0xZZ1111', `0x${'1'.repeat(41)}`, `0x${'1'.repeat(44)}`])(
+    'calls "%s" invalid once it cannot become an address',
+    async (typed) => {
+      const services = testServices({ access: accessWith([node(), node()]) });
+      const { result } = await renderHook(() => useRecipient(typed, []), {
+        wrapper: wrapper(services),
+      });
+      expect(result.current.state.kind).toBe('invalid');
+    },
+  );
+
   it('rejects a mixed-case address with a bad checksum as a typo', async () => {
     const services = testServices({ access: accessWith([node(), node()]) });
     const { result } = await renderHook(

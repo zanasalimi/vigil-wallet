@@ -106,14 +106,56 @@ describe('AmountStep', () => {
     const { view, handlers } = setup();
     await render(view);
     await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
-    expect(handlers.onChangeText).toHaveBeenCalledWith(
-      '1.249974799999999999'.slice(0, 0) + '1.2499748',
+    // Four places, cut down: the pad never holds the long tail of an 18-decimal balance.
+    expect(handlers.onChangeText).toHaveBeenCalledWith('1.2499');
+  });
+
+  it('fills a quarter and a half to the same four places', async () => {
+    const { view, handlers } = setup();
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: '25%' }));
+    expect(handlers.onChangeText).toHaveBeenLastCalledWith('0.3124');
+    await fireEvent.press(screen.getByRole('button', { name: '50%' }));
+    expect(handlers.onChangeText).toHaveBeenLastCalledWith('0.6249');
+  });
+
+  it('waits for the fee before a share of the native balance can be filled', async () => {
+    const { view, handlers } = setup({ fee: { kind: 'loading' } });
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
+    expect(handlers.onChangeText).not.toHaveBeenCalled();
+  });
+
+  it('still fills a token share while the fee is loading', async () => {
+    const token: HomeRow = {
+      ...eth,
+      key: 'usdc',
+      token: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+      symbol: 'USDC',
+      decimals: 6,
+      balance: 12_345_678n,
+    };
+    const { view, handlers } = setup({ asset: token, fee: { kind: 'loading' } });
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
+    expect(handlers.onChangeText).toHaveBeenCalledWith('12.34');
+  });
+
+  it('says so, and keeps Review off, when the native balance cannot cover the fee', async () => {
+    const dust: HomeRow = { ...eth, balance: 10_000_000_000_000n };
+    const { view, handlers } = setup({ asset: dust, nativeBalance: dust.balance });
+    await render(view);
+    expect(screen.getByTestId('send-amount-error')).toHaveTextContent(
+      'Your ETH is too low to send anything after the network fee.',
     );
+    expect(screen.getByTestId('send-review')).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
+    expect(handlers.onChangeText).not.toHaveBeenCalled();
   });
 
   it('says what is held and what can be sent when the amount is too big', async () => {
     await render(setup({ text: '2' }).view);
-    expect(screen.getByText('You have 1.2500 ETH. Enter 1.2499 ETH or less.')).toBeOnTheScreen();
+    expect(screen.getByText('More than you can send. The most is 1.2499 ETH.')).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 
@@ -250,13 +292,13 @@ describe('amountMessage over balance', () => {
     const balance = 12_027_540_978_246_458n;
     const held = { ...eth, balance };
     const message = amountMessage({ kind: 'over-balance' }, held, 'ETH', 'Main', balance);
-    expect(message).toBe('You have 0.0120 ETH. Enter 0.0120 ETH or less.');
+    expect(message).toBe('More than you can send. The most is 0.0120 ETH.');
   });
 
   it('never rounds the maximum up past what is owned', () => {
     const balance = 1_999_999_999_999_999_999n;
     const held = { ...eth, balance };
     const message = amountMessage({ kind: 'over-balance' }, held, 'ETH', 'Main', balance);
-    expect(message).toBe('You have 1.9999 ETH. Enter 1.9999 ETH or less.');
+    expect(message).toBe('More than you can send. The most is 1.9999 ETH.');
   });
 });

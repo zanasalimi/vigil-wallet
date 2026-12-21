@@ -154,3 +154,13 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
     canContinue: context.code.kind !== 'unavailable',
   };
 }
+
+/**
+ * Whether typed text can still turn into an address. A prefix such as "0x12" is on its way and
+ * must not be called wrong; only text with characters no address has, or too long a one, is.
+ */
+export function canStillBecomeAddress(text: string): boolean {
+  const typed = text.trim();
+  if (typed.length > 42) return false;
+  return typed.length <= 5 || /^0x[0-9a-fA-F]*$/u.test(typed);
+}

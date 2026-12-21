@@ -11,6 +11,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLayout } from '../layout/useLayout';
+import { registerModal } from './modalOpen';
 import { OverlayProvider } from './Overlay';
 import { rubber, sheetShouldClose } from '../motion/physics';
 import { reduceMotion } from '../motion/reduceMotion';
@@ -53,6 +54,8 @@ export function ModalSheet({ onClosed, children }: ModalSheetProps) {
       offset.value = withSpring(0, spring('smooth'));
     }
   }, []);
+
+  useEffect(registerModal, []);
 
   // The screen underneath follows the sheet; it stays put when motion is reduced.
   useAnimatedReaction(

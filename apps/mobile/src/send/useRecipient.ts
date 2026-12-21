@@ -9,7 +9,12 @@ import { readCode, type Reading } from '../rpc/crossCheck';
 import { useStore } from '../store/store';
 import { listedTokensFor } from '../tokens/lists';
 import { useActiveChain, useSettings, useWallet } from '../wallet/context';
-import { analyzeRecipient, type OwnWallet, type RecipientAnalysis } from './recipient';
+import {
+  analyzeRecipient,
+  canStillBecomeAddress,
+  type OwnWallet,
+  type RecipientAnalysis,
+} from './recipient';
 import { resolveName, type NameResult } from './ens';
 
 export type RecipientState =
@@ -123,7 +128,8 @@ export function useRecipient(
       return;
     }
     if (parsed.kind === 'invalid') {
-      setState({ kind: 'invalid' });
+      // Nothing to judge yet: the person is still typing toward an address.
+      setState(canStillBecomeAddress(text) ? { kind: 'empty' } : { kind: 'invalid' });
       return;
     }
     const ticket = { live: true };

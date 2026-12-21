@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -40,6 +40,8 @@ export interface AmountPadProps {
   /** What can be spent, with its unit, such as `1.25 ETH`. It rides on the same line as the estimate. */
   available?: string | null;
   onPreset?: (preset: AmountPreset) => void;
+  /** Turns the quick amounts off while the keys stay live, for a share that is not known yet. */
+  presetsDisabled?: boolean;
   disabled?: boolean;
   testID?: string;
 }
@@ -53,6 +55,16 @@ export function amountScale(characters: number): number {
     1,
     Math.max(smallestScale, fullSizeCharacters / Math.max(fullSizeCharacters, characters + 1)),
   );
+}
+
+/**
+ * The scale that fits the number into the room it has. The kit's count-based scale handles the usual
+ * case; this takes over when the digits are wider than that guess, so the number never wraps or is cut.
+ */
+export function fitScale(characters: number, naturalWidth: number, room: number): number {
+  const byCount = amountScale(characters);
+  if (naturalWidth <= 0 || room <= 0) return byCount;
+  return Math.min(byCount, room / naturalWidth);
 }
 
 function keyLabel(key: PadKey): string {
@@ -75,6 +87,7 @@ export function AmountPad({
   alt = null,
   available = null,
   onPreset,
+  presetsDisabled = false,
   disabled = false,
   testID = 'amount-pad',
 }: AmountPadProps) {
@@ -88,10 +101,14 @@ export function AmountPad({
   const valueStyle = useTextStyle(compactHeight ? 'amount-entry-sm' : 'amount-entry');
   const lineHeight = compactHeight ? amountLineHeightCompact : amountLineHeight;
   const wasOver = useRef(false);
+  // The room the line has, and the width the number would take at full size: the number is laid out
+  // in a box wider than the screen so it never wraps, then scaled down to fit.
+  const [room, setRoom] = useState(0);
+  const [natural, setNatural] = useState(0);
 
   useEffect(() => {
-    scale.value = settle(amountScale(characters), 'smooth');
-  }, [characters, scale]);
+    scale.value = settle(fitScale(characters, natural, room), 'smooth');
+  }, [characters, natural, room, scale]);
 
   // Crossing the balance rattles the number once; the red colour and the words carry the rest.
   useEffect(() => {
@@ -131,37 +148,51 @@ export function AmountPad({
   return (
     <View style={styles.column} testID={testID}>
       <View style={styles.amount}>
-        <Animated.View style={shaker.style}>
-          <Animated.View style={animated}>
-            <Animated.Text
-              testID="amount-value"
-              accessibilityRole="text"
-              accessibilityValue={{ text: spoken }}
-              accessibilityLiveRegion="polite"
-              style={[
-                valueStyle,
-                styles.value,
-                { minHeight: lineHeight },
-                {
-                  color: empty
-                    ? theme.color.text.disabled
-                    : over
-                      ? theme.color.status.danger
-                      : theme.color.text.primary,
-                },
-              ]}
-            >
-              {empty ? '0 ' : `${text} `}
-              <AppText
-                variant="title-2"
-                color="tertiary"
-                style={compactHeight ? styles.unitCompact : styles.unit}
-              >
-                {symbol}
-              </AppText>
-            </Animated.Text>
-          </Animated.View>
-        </Animated.View>
+        <View
+          style={styles.line}
+          pointerEvents="none"
+          onLayout={(event) => {
+            setRoom(event.nativeEvent.layout.width);
+          }}
+        >
+          <View style={styles.wide}>
+            <Animated.View style={shaker.style}>
+              <Animated.View style={animated}>
+                <Animated.Text
+                  testID="amount-value"
+                  numberOfLines={1}
+                  onLayout={(event) => {
+                    setNatural(event.nativeEvent.layout.width);
+                  }}
+                  accessibilityRole="text"
+                  accessibilityValue={{ text: spoken }}
+                  accessibilityLiveRegion="polite"
+                  style={[
+                    valueStyle,
+                    styles.value,
+                    { minHeight: lineHeight },
+                    {
+                      color: empty
+                        ? theme.color.text.disabled
+                        : over
+                          ? theme.color.status.danger
+                          : theme.color.text.primary,
+                    },
+                  ]}
+                >
+                  {empty ? '0 ' : `${text} `}
+                  <AppText
+                    variant="title-2"
+                    color="tertiary"
+                    style={compactHeight ? styles.unitCompact : styles.unit}
+                  >
+                    {symbol}
+                  </AppText>
+                </Animated.Text>
+              </Animated.View>
+            </Animated.View>
+          </View>
+        </View>
         {alt === null && available === null ? null : (
           <View style={styles.alt} testID="amount-alt">
             {alt === null ? null : (
@@ -195,7 +226,7 @@ export function AmountPad({
             size="sm"
             width="auto"
             label={componentCopy.amountPad[preset]}
-            state={disabled ? 'disabled' : 'default'}
+            state={disabled || presetsDisabled ? 'disabled' : 'default'}
             onPress={() => {
               onPreset?.(preset);
             }}
@@ -235,10 +266,14 @@ export function AmountPad({
 }
 
 const keyBasis = '33.333%';
+// Wide enough for the longest number the pad accepts at full size.
+const wideLine = '600%';
 
 const styles = StyleSheet.create({
   column: { gap: theme.space['1.5'] },
   amount: { alignItems: 'center', gap: theme.space['1.5'], paddingTop: theme.space['1'] },
+  line: { alignItems: 'center', alignSelf: 'stretch' },
+  wide: { alignItems: 'center', width: wideLine },
   value: {
     textAlign: 'center',
     fontVariant: ['tabular-nums'],

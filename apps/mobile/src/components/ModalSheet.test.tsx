@@ -3,6 +3,7 @@ import { BackHandler, Pressable, Text } from 'react-native';
 
 import { sheetBehind } from '../motion/sheetBehind';
 import { ModalSheet } from './ModalSheet';
+import { useModalOpen } from './modalOpen';
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -32,6 +33,22 @@ describe('ModalSheet', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it('tells the screen under it that a sheet covers the app, until it goes', async () => {
+    const seen: boolean[] = [];
+    function Probe() {
+      seen.push(useModalOpen());
+      return null;
+    }
+    await render(<Probe />);
+    expect(seen.at(-1)).toBe(false);
+    const sheet = await render(
+      <ModalSheet onClosed={jest.fn()}>{() => <Text>Send</Text>}</ModalSheet>,
+    );
+    expect(seen.at(-1)).toBe(true);
+    await sheet.unmount();
+    expect(seen.at(-1)).toBe(false);
   });
 
   it('shows what the route renders', async () => {

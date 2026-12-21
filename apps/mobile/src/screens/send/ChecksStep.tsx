@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AddressText } from '../../components/AddressText';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Disclosure } from '../../components/Disclosure';
 import { CheckLine, type CheckMark as Mark } from '../../components/CheckLine';
 import { Spinner } from '../../components/Spinner';
-import { Enter } from '../../components/Enter';
 import { GuardianMark } from '../../components/GuardianMark';
 import { HoldButton } from '../../components/HoldButton';
 import { haptic } from '../../components/haptics';
@@ -101,7 +101,29 @@ function RowMark({ icon }: { icon: IconName }) {
 const slowChains: ReadonlySet<number> = new Set([1, 11155111]);
 const arrivalSeconds = (chainId: number): number => (slowChains.has(chainId) ? 12 : 2);
 
+const sideBySideAmountLength = 14;
+
 const shorten = (address: string): string => `${address.slice(0, 6)}\u2026${address.slice(-4)}`;
+
+/** An address is too long for a side-by-side row: it gets its own block, in groups with the ends bold. */
+function AddressFact({
+  label,
+  address,
+  testID,
+}: {
+  label: string;
+  address: string;
+  testID: string;
+}) {
+  return (
+    <View style={styles.addressFact}>
+      <AppText variant="subhead" color="secondary">
+        {label}
+      </AppText>
+      <AddressText address={address} edges testID={testID} />
+    </View>
+  );
+}
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -203,63 +225,63 @@ export function ChecksStep({
         />
       ) : null}
 
-      <Enter index={1}>
-        <View style={styles.card} testID="checks-card">
-          <Row
-            variant="transaction"
-            dense
-            oneLine
-            title={sendCopy.checks.from}
-            subtitle={`${summary.from.name} \u00b7 ${shorten(summary.from.address)}`}
-            leading={<Identicon address={summary.from.address} size={identiconSizes.menu} />}
-          />
-          <Row
-            variant="transaction"
-            dense
-            oneLine
-            title={sendCopy.checks.youSend}
-            subtitle={sendCopy.checks.to(summary.recipientName, shorten(summary.address))}
-            leading={
-              <TokenAvatar
-                size="sm"
-                symbol={summary.symbol}
-                {...avatarLogos(
-                  summary.technical.chainId,
-                  summary.technical.contract,
-                  summary.symbol,
-                )}
-              />
-            }
-            value={`−${summary.amount}`}
-            {...(summary.fiat === null ? {} : { subValue: summary.fiat })}
-          />
-          <Row
-            variant="transaction"
-            dense
-            oneLine
-            title={sendCopy.checks.network}
-            subtitle={sendCopy.checks.arrives(arrivalSeconds(summary.technical.chainId))}
-            leading={
-              <TokenAvatar
-                size="sm"
-                symbol={summary.networkName}
-                {...(networkLogo === undefined ? {} : { logo: networkLogo })}
-              />
-            }
-            value={summary.networkName}
-          />
-          <Row
-            variant="transaction"
-            dense
-            oneLine
-            title={sendCopy.checks.fee}
-            subtitle={sendCopy.checks.feePaidTo(summary.networkName)}
-            leading={<RowMark icon="gas" />}
-            value={sendCopy.checks.feeValue(summary.fee.row)}
-            subValue={summary.fee.rowDetail}
-          />
-        </View>
-      </Enter>
+      {/* Drawn at once, as the kit does: the checks run beside the rows, not before them. */}
+      <View style={styles.card} testID="checks-card">
+        <Row
+          variant="transaction"
+          dense
+          oneLine
+          title={sendCopy.checks.from}
+          subtitle={`${summary.from.name} \u00b7 ${shorten(summary.from.address)}`}
+          leading={<Identicon address={summary.from.address} size={identiconSizes.menu} />}
+        />
+        <Row
+          variant="transaction"
+          dense
+          // Eighteen decimals do not fit beside the label; they wrap under it instead of crushing it.
+          oneLine={summary.amount.length <= sideBySideAmountLength}
+          title={sendCopy.checks.youSend}
+          subtitle={sendCopy.checks.to(summary.recipientName, shorten(summary.address))}
+          leading={
+            <TokenAvatar
+              size="sm"
+              symbol={summary.symbol}
+              {...avatarLogos(
+                summary.technical.chainId,
+                summary.technical.contract,
+                summary.symbol,
+              )}
+            />
+          }
+          value={`−${summary.amount}`}
+          {...(summary.fiat === null ? {} : { subValue: summary.fiat })}
+        />
+        <Row
+          variant="transaction"
+          dense
+          oneLine
+          title={sendCopy.checks.network}
+          subtitle={sendCopy.checks.arrives(arrivalSeconds(summary.technical.chainId))}
+          leading={
+            <TokenAvatar
+              size="sm"
+              symbol={summary.networkName}
+              {...(networkLogo === undefined ? {} : { logo: networkLogo })}
+            />
+          }
+          value={summary.networkName}
+        />
+        <Row
+          variant="transaction"
+          dense
+          oneLine
+          title={sendCopy.checks.fee}
+          subtitle={sendCopy.checks.feePaidTo(summary.networkName)}
+          leading={<RowMark icon="gas" />}
+          value={sendCopy.checks.feeValue(summary.fee.row)}
+          subValue={summary.fee.rowDetail}
+        />
+      </View>
 
       {view.kind === 'blocked' ? null : (
         <View testID="checks-details" style={styles.details}>
@@ -271,11 +293,23 @@ export function ChecksStep({
               value={sendCopy.checks.nonceValue(summary.technical.nonce)}
             />
             <Fact label={sendCopy.checks.chainId} value={String(summary.technical.chainId)} />
-            <Fact label={sendCopy.checks.recipient} value={summary.address} />
+            <AddressFact
+              label={sendCopy.checks.recipient}
+              address={summary.address}
+              testID="checks-recipient-address"
+            />
             {summary.technical.contract === null ? null : (
-              <Fact label={sendCopy.checks.contract} value={summary.technical.contract} />
+              <AddressFact
+                label={sendCopy.checks.contract}
+                address={summary.technical.contract}
+                testID="checks-contract-address"
+              />
             )}
-            <Fact label={sendCopy.checks.data} value={summary.technical.data} />
+            <Disclosure label={sendCopy.checks.technicalData} testID="checks-technical-data">
+              <AppText variant="footnote" color="secondary" style={styles.hex} selectable={false}>
+                {summary.technical.data}
+              </AppText>
+            </Disclosure>
           </Disclosure>
         </View>
       )}
@@ -418,4 +452,6 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space['2'],
   },
   factValue: { flexShrink: 1, textAlign: 'right' },
+  addressFact: { gap: theme.space['1'], paddingVertical: theme.space['2'] },
+  hex: { fontVariant: ['tabular-nums'] },
 });

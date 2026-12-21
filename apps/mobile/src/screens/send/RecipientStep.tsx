@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { getAddress, isAddress, type Address } from 'viem';
 
 import { diffAddresses } from '../../address/address';
@@ -73,9 +73,11 @@ function lineFor(state: Ready): Line | null {
   const status = state.status;
   switch (status.kind) {
     case 'blocked':
+      // A different lead and icon from the yellow warnings: this one cannot be sent past, and
+      // that must not depend on colour alone.
       return {
         tone: 'danger',
-        title: sendCopy.checks.caution,
+        title: sendCopy.status.blockedTitle,
         message:
           status.reason === 'burn' ? sendCopy.status.burn : sendCopy.status.tokenContract('token'),
       };
@@ -265,6 +267,8 @@ export function RecipientStep({
           placeholder={sendCopy.field.placeholder}
           autoCapitalize="none"
           autoCorrect={false}
+          // Keeps the keyboard from learning addresses or offering them back as suggestions.
+          {...(Platform.OS === 'android' ? { keyboardType: 'visible-password' as const } : {})}
           {...(problem === undefined ? {} : { error: problem })}
           icon="search"
           ellipsizeIdle
@@ -349,7 +353,15 @@ export function RecipientStep({
             tone={line.tone}
             title={line.title}
             message={line.message}
-            icon={ready?.status.kind === 'new' ? 'user' : line.tone === 'info' ? 'info' : 'alert'}
+            icon={
+              ready?.status.kind === 'blocked'
+                ? 'blocked'
+                : ready?.status.kind === 'new'
+                  ? 'user'
+                  : line.tone === 'info'
+                    ? 'info'
+                    : 'alert'
+            }
             testID="recipient-status"
           />
         </View>

@@ -16,7 +16,13 @@ import { assetSheetCopy } from '../../copy/assetSheet';
 import { sendCopy } from '../../copy/send';
 import type { HomeRow } from '../../home/model';
 import { fiatValueE18, formatBalance, formatFiat, formatTokenDetail } from '../../money/amount';
-import { maxSendable, validateAmount, type AmountState } from '../../send/amount';
+import {
+  maxSendable,
+  presetAmountText,
+  validateAmount,
+  type AmountState,
+  type PresetPercent,
+} from '../../send/amount';
 import { networkFee } from '../../send/feeText';
 import type { FeeEstimate } from '../../send/useFeeEstimate';
 import { theme } from '../../theme';
@@ -71,7 +77,6 @@ export function amountMessage(
       return sendCopy.amount.tooManyDecimals(asset.symbol, state.places);
     case 'over-balance':
       return sendCopy.amount.overBalance(
-        `${formatBalance(asset.balance, asset.decimals, asset.symbol)} ${asset.symbol}`,
         `${formatBalance(max, asset.decimals, asset.symbol)} ${asset.symbol}`,
       );
     case 'fee-shortfall':
@@ -87,9 +92,10 @@ export function amountMessage(
   }
 }
 
-const presetPercent: Readonly<Record<Exclude<AmountPreset, 'max'>, bigint>> = {
+const presetPercent: Readonly<Record<AmountPreset, PresetPercent>> = {
   quarter: 25n,
   half: 50n,
+  max: 100n,
 };
 
 export function AmountStep({
@@ -115,6 +121,7 @@ export function AmountStep({
   onFeeNoteSeen,
   onReview,
 }: AmountStepProps) {
+  const feeReady = fee.kind === 'ready';
   const maxFee = fee.kind === 'ready' ? fee.maxFee : 0n;
   const isNative = asset.token === null;
   const state = validateAmount({
@@ -127,9 +134,12 @@ export function AmountStep({
   });
   const max = maxSendable({ isNative, balance: asset.balance, maxFee });
   const ceiling = max.kind === 'ok' ? max.value : 0n;
-  const message = amountMessage(state, asset, nativeSymbol, walletName, ceiling);
+  // A native balance that cannot pay the fee has nothing to send, whatever is typed.
+  const noFeeCover = isNative && feeReady && max.kind === 'no-fee-cover' && asset.balance > 0n;
+  const message =
+    amountMessage(state, asset, nativeSymbol, walletName, ceiling) ??
+    (noFeeCover ? sendCopy.amount.balanceBelowFee(nativeSymbol) : null);
   const over = state.kind === 'over-balance' || state.kind === 'fee-shortfall';
-  const feeReady = fee.kind === 'ready';
   const estimating = fee.kind === 'loading';
   const phase = useSlowOp({ running: estimating });
   const canReview = state.kind === 'ok' && feeReady && recipientChecked && !offline && !reviewing;
@@ -159,9 +169,15 @@ export function AmountStep({
     : null;
 
   function preset(kind: AmountPreset) {
-    const base = max.kind === 'ok' ? max.value : asset.balance;
-    const value = kind === 'max' ? base : (base * presetPercent[kind]) / 100n;
-    onChangeText(formatTokenDetail(value, asset.decimals).replace(/,/gu, ''));
+    const next = presetAmountText({
+      percent: presetPercent[kind],
+      balance: asset.balance,
+      decimals: asset.decimals,
+      symbol: asset.symbol,
+      isNative,
+      maxFee,
+    });
+    if (next !== null) onChangeText(next);
   }
 
   return (
@@ -186,10 +202,15 @@ export function AmountStep({
         alt={alt}
         available={`${formatBalance(asset.balance, asset.decimals, asset.symbol)} ${asset.symbol}`}
         onPreset={preset}
+        // A share of a native balance depends on the fee, so it waits for the estimate.
+        presetsDisabled={isNative && (!feeReady || noFeeCover)}
         disabled={reviewing}
       />
 
-      {message === null ? null : (
+      {message === null ? (
+        // Holds the line's place so Review does not drop when an error appears.
+        <View style={styles.errorSlot} />
+      ) : (
         <View
           style={styles.error}
           {...liveRegion('assertive')}
@@ -298,8 +319,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: theme.space['2'],
     justifyContent: 'center',
+    minHeight: theme.typography.callout.lineHeight,
   },
   errorText: { flexShrink: 1, textAlign: 'center' },
+  errorSlot: { minHeight: theme.typography.callout.lineHeight },
   centred: { textAlign: 'center' },
   feeBlock: { alignItems: 'center', gap: theme.space['1'] },
   detailRow: {

@@ -211,7 +211,7 @@ describe('watch an address', () => {
     await show();
     await fireEvent.press(screen.getByTestId('add-watch'));
     expect(screen.getByTestId('watch-continue')).toBeDisabled();
-    await fireEvent.changeText(screen.getByTestId('watch-address'), '0x123');
+    await fireEvent.changeText(screen.getByTestId('watch-address'), '0x123 not an address');
     expect(screen.getByText(addWalletCopy.watch.invalid)).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByTestId('watch-address'), watched);
     await act(async () => {

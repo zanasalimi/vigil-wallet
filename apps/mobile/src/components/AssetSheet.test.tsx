@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { AssetSheet, searchDebounceMs, type AssetSheetProps } from './AssetSheet';
+import { AssetSheet, rowSubtitle, searchDebounceMs, type AssetSheetProps } from './AssetSheet';
 import type { SheetRow } from './assetSearch';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -211,5 +211,17 @@ describe('AssetSheet', () => {
     const odd: SheetRow = { ...rows[0], id: '1:odd', symbol: 'ODD', unverified: true } as SheetRow;
     await render(sheet({ rows: [odd] }));
     expect(screen.getByText('Not verified')).toBeOnTheScreen();
+  });
+});
+
+describe('asset row subtitle', () => {
+  it('does not say the network twice for a coin named after it', () => {
+    expect(rowSubtitle('Arbitrum Sepolia Ether', 'Arbitrum Sepolia')).toBe(
+      'Arbitrum Sepolia Ether',
+    );
+  });
+
+  it('names the network after the asset otherwise', () => {
+    expect(rowSubtitle('Ether', 'Base Sepolia')).toBe('Ether \u00b7 Base Sepolia');
   });
 });

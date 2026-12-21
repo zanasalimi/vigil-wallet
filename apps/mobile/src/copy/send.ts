@@ -8,7 +8,7 @@ export const sendCopy = {
   scan: 'Scan QR code',
   field: {
     label: 'To',
-    placeholder: 'Name, ENS or 0x address',
+    placeholder: 'Name or address',
     paste: 'Paste',
   },
   status: {
@@ -26,6 +26,7 @@ export const sendCopy = {
     },
     contract: 'This is a contract. Sending here may not reach a person.',
     delegated: 'This address has code that can act for it. Check who controls it.',
+    blockedTitle: "Can't send here",
     burn: "This address can't receive funds you can get back.",
     tokenContract: (symbol: string) =>
       `This is the ${symbol} contract itself. Tokens sent here are lost. Use the recipient's wallet address.`,
@@ -88,7 +89,9 @@ export const sendCopy = {
     checking: 'Checking...',
     checkingRecipient: 'Checking the recipient on this network...',
     offline: 'Connect to the internet to send.',
-    overBalance: (have: string, unit: string) => `You have ${have}. Enter ${unit} or less.`,
+    overBalance: (unit: string) => `More than you can send. The most is ${unit}.`,
+    balanceBelowFee: (symbol: string) =>
+      `Your ${symbol} is too low to send anything after the network fee.`,
     cannotCoverFee: (wallet: string, missing: string, symbol: string) =>
       `${wallet} needs ${missing} more ${symbol} to cover the network fee.`,
     wouldFail: (reason: string | null) =>
@@ -130,7 +133,6 @@ export const sendCopy = {
     nonceValue: (nonce: number) => `${String(nonce)} \u00b7 read from the chain`,
     chainId: 'Chain ID',
     contract: 'Contract',
-    data: 'Data',
     holdToSign: 'Hold to sign',
     holdAnyway: 'Hold to sign anyway',
     reasons: 'Why Vigil is asking you to check',

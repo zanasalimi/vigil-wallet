@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 import { formatGwei, type Hex } from 'viem';
 
 import { AssetSheet } from '../../components/AssetSheet';
@@ -138,6 +138,8 @@ export function SendScreen({
   );
   const broadcastPhase = useSlowOp({ running: sending, attempt: broadcastAttempt });
   const [text, setText] = useState(prefill?.recipient ?? '');
+  // The last text that came in by paste and was handed to the clipboard guard.
+  const pastedText = useRef<string | null>(null);
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
   const [assetKey, setAssetKey] = useState<string | null>(null);
   const [tokenDismissed, setTokenDismissed] = useState(false);
@@ -233,10 +235,15 @@ export function SendScreen({
    * is compared with what is on the clipboard. A match goes through the same guard as a paste.
    */
   async function continueFromRecipient() {
-    const clipboard = await wallet.platform
-      .readText()
-      .then((value) => value.trim())
-      .catch(() => '');
+    // A paste that already went through the guard is not read again: Android announces every read
+    // of the clipboard, and a second notice at Continue would alarm for nothing.
+    const alreadyChecked = pastedText.current === text.trim().toLowerCase();
+    const clipboard = alreadyChecked
+      ? ''
+      : await wallet.platform
+          .readText()
+          .then((value) => value.trim())
+          .catch(() => '');
     const equal = clipboard !== '' && clipboard.toLowerCase() === text.trim().toLowerCase();
     if (equal) {
       wallet.clipboard.notePaste(clipboard);
@@ -515,9 +522,28 @@ export function SendScreen({
     } else onClose();
   }
 
+  // The sheet around this screen closes it on Back, which would throw away the amount and the
+  // recipient. From the second step on, Back goes one step back instead. This registers after the
+  // sheet's own handler, so it runs first; on the first step it stays out and the sheet closes.
+  const stepBack = useRef(back);
+  stepBack.current = back;
+  const signingNow = stage.step === 'checks' && stage.job.signing;
+  useEffect(() => {
+    if (step !== 'amount' && step !== 'checks') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      // The drawer is an overlay of its own and closes first.
+      if (choosing) return false;
+      if (!signingNow) stepBack.current();
+      return true;
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [step, choosing, signingNow]);
+
   const title =
-    step === 'amount' && recipientName !== null
-      ? sendCopy.titleTo(recipientName)
+    step === 'amount' && state.kind === 'ready'
+      ? sendCopy.titleTo(recipientName ?? shortAddress(state.address))
       : step === 'checks'
         ? sendCopy.checks.title
         : step === 'done'
@@ -561,10 +587,12 @@ export function SendScreen({
             onRetryCheck={recheck}
             {...(missingToken ? { notice: copy.send.tokenNotHeld(missingSymbol, chain.name) } : {})}
             onTextPasted={(pasted) => {
+              pastedText.current = pasted.trim().toLowerCase();
               wallet.clipboard.notePaste(pasted);
             }}
             onPaste={() => {
               void wallet.platform.readText().then((pasted) => {
+                pastedText.current = pasted.trim().toLowerCase();
                 wallet.clipboard.notePaste(pasted);
                 setText(pasted);
               });

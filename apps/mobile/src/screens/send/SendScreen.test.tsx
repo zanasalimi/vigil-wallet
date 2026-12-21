@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
+import { mockBackButton } from '../../../test/backButton';
 import { fakeReader } from '../../../test/fakes/reader';
 import { confirmHold } from '../../../test/fakes/hold';
 import { fakeSigner } from '../../../test/fakes/signer';
@@ -286,6 +287,19 @@ describe('SendScreen', () => {
       expect(screen.getByTestId('send-continue')).toBeDisabled();
     });
 
+    it('does not read the clipboard again on Continue after a paste it already checked', async () => {
+      const wallet = withClipboard(other);
+      const read = jest.spyOn(wallet.platform, 'readText');
+      await show(wallet);
+      await fireEvent.press(screen.getByText('Paste'));
+      await settle();
+      expect(read).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByTestId('send-continue'));
+      await settle();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('send-asset')).toBeOnTheScreen();
+    });
+
     it('continues when the clipboard holds something else', async () => {
       const wallet = withClipboard(other);
       wallet.clipboard.remember(copied);
@@ -334,6 +348,56 @@ describe('SendScreen', () => {
     expect(screen.queryByLabelText('Close')).toBeNull();
   });
 
+  describe('hardware Back', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('steps back from the review to the amount to the recipient, then leaves it to the sheet', async () => {
+      const pressBack = mockBackButton();
+      await show(services({ kind: 'unavailable' }));
+      await toAmountStep();
+      await toChecks();
+      expect(screen.getByTestId('checks-hold')).toBeOnTheScreen();
+
+      let handled = false;
+      await act(() => {
+        handled = pressBack();
+      });
+      expect(handled).toBe(true);
+      expect(screen.queryByTestId('checks-hold')).toBeNull();
+      expect(screen.getByTestId('send-review')).toBeOnTheScreen();
+      // What was typed is still there.
+      expect(screen.getByTestId('amount-value')).toHaveTextContent('0.5 ETH');
+
+      await act(() => {
+        handled = pressBack();
+      });
+      expect(handled).toBe(true);
+      expect(screen.getByTestId('send-recipient-input').props['value']).toBe(other);
+
+      await act(() => {
+        handled = pressBack();
+      });
+      expect(handled).toBe(false);
+    });
+
+    it('leaves Back alone while the asset drawer is open so it closes first', async () => {
+      const pressBack = mockBackButton();
+      await show(services({ kind: 'unavailable' }));
+      await toAmountStep();
+      await fireEvent.press(screen.getByTestId('send-asset'));
+      await settle();
+      let handled = false;
+      await act(() => {
+        handled = pressBack();
+      });
+      expect(handled).toBe(true);
+      await settle();
+      expect(screen.getByTestId('send-review')).toBeOnTheScreen();
+    });
+  });
+
   it('shows the paying wallet on the review, and above the amount only when there are several', async () => {
     await show(services({ kind: 'unavailable' }));
     expect(screen.queryByTestId('send-from')).toBeNull();
@@ -341,6 +405,13 @@ describe('SendScreen', () => {
     expect(screen.queryByTestId('send-from')).toBeNull();
     await toChecks();
     expect(screen.getByText('From')).toBeOnTheScreen();
+  });
+
+  it('titles the amount step with who is paid, by short address when there is no name', async () => {
+    await show(services({ kind: 'unavailable' }));
+    expect(screen.getByText('Send')).toBeOnTheScreen();
+    await toAmountStep();
+    expect(screen.getByText('Send to 0x1111…1111')).toBeOnTheScreen();
   });
 
   it('names the asset and the network in the pill above the amount', async () => {
@@ -354,7 +425,7 @@ describe('SendScreen', () => {
     await toAmountStep();
     await settle();
     await typeAmount('5');
-    expect(screen.getByText(/You have 1.0000 ETH\. Enter .* or less\./)).toBeOnTheScreen();
+    expect(screen.getByText(/More than you can send\. The most is .*\./)).toBeOnTheScreen();
     expect(screen.getByTestId('send-review')).toBeDisabled();
   });
 

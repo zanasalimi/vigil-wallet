@@ -268,6 +268,7 @@ describe('Send with a choice of asset and network', () => {
     await fireEvent.press(screen.getByTestId('send-review'));
     await settle();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Technical data' }));
     const raw = shownHex(/^0x[0-9a-f]{120,}$/u);
     const tx = parseTransaction(raw);
     expect(tx.chainId).toBe(sepolia);
@@ -285,6 +286,7 @@ describe('Send with a choice of asset and network', () => {
     await fireEvent.press(screen.getByTestId('send-review'));
     await settle();
     await fireEvent.press(screen.getByRole('button', { name: 'Details' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Technical data' }));
     const raw = shownHex(/^0x[0-9a-f]{60,}$/u);
     const tx = parseTransaction(raw);
     expect(tx.chainId).toBe(sepolia);

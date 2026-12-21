@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
-import { AmountPad } from './AmountPad';
+import { AmountPad, fitScale } from './AmountPad';
 import { haptic } from './haptics';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
@@ -26,7 +26,36 @@ function setup(props: Partial<React.ComponentProps<typeof AmountPad>> = {}) {
   return { onChange, onPreset, view };
 }
 
+describe('fitScale', () => {
+  it('follows the kit count when the digits fit the room', () => {
+    expect(fitScale(6, 200, 300)).toBe(1);
+    expect(fitScale(12, 300, 300)).toBeCloseTo(8 / 13);
+  });
+
+  it('shrinks further when the digits are wider than the room', () => {
+    expect(fitScale(12, 900, 300)).toBeCloseTo(1 / 3);
+  });
+
+  it('falls back to the count before the line has been measured', () => {
+    expect(fitScale(12, 0, 0)).toBeCloseTo(8 / 13);
+  });
+});
+
 describe('AmountPad', () => {
+  it('keeps a long number on one line', async () => {
+    await render(setup({ value: '0.012027540978246458' }).view);
+    expect(screen.getByTestId('amount-value')).toHaveProp('numberOfLines', 1);
+  });
+
+  it('turns the quick amounts off without turning the keys off', async () => {
+    const { view, onPreset, onChange } = setup({ value: '1', presetsDisabled: true });
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Max' }));
+    expect(onPreset).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: '2' }));
+    expect(onChange).toHaveBeenCalledWith('12');
+  });
+
   beforeEach(() => {
     jest.mocked(haptic).mockClear();
   });

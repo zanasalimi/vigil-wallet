@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 import type { Address } from 'viem';
 
 import type { RecipientState } from '../../send/useRecipient';
@@ -68,7 +69,7 @@ describe('RecipientStep empty and recents', () => {
 
   it('asks for a name, an ENS name or an address, with the one hint under the field', async () => {
     await render(setup().view);
-    expect(screen.getByPlaceholderText('Name, ENS or 0x address')).toBeOnTheScreen();
+    expect(screen.getByPlaceholderText('Name or address')).toBeOnTheScreen();
     expect(screen.queryByText('Paste an address, scan a code or type a name.')).toBeNull();
   });
 
@@ -99,6 +100,26 @@ describe('RecipientStep empty and recents', () => {
   it('hides the lists once something is typed', async () => {
     await render(setup({ text: '0x', state: { kind: 'invalid' } }).view);
     expect(screen.queryByText('Recent')).toBeNull();
+  });
+});
+
+describe('RecipientStep while typing', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('shows no error for the start of an address', async () => {
+    await render(setup({ text: '0x12', state: { kind: 'empty' } }).view);
+    expect(screen.queryByText("That's not an address or a name")).toBeNull();
+    expect(screen.getByText('Recent')).toBeOnTheScreen();
+  });
+
+  it('keeps the Android keyboard from suggesting or learning addresses', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(setup().view);
+    const input = screen.getByTestId('send-recipient-input');
+    expect(input).toHaveProp('keyboardType', 'visible-password');
+    expect(input).toHaveProp('autoCorrect', false);
   });
 });
 
@@ -250,6 +271,17 @@ describe('RecipientStep cautions', () => {
       /This address can't receive funds you can get back\./,
     );
     expect(screen.getByTestId('send-continue')).toBeDisabled();
+  });
+
+  it('leads a blocked address with its own words, apart from the yellow warnings', async () => {
+    await render(
+      setup({
+        text: ana,
+        state: ready({ status: { kind: 'blocked', reason: 'burn' }, canContinue: false }),
+      }).view,
+    );
+    expect(screen.getByTestId('recipient-status')).toHaveTextContent(/^Can't send here/);
+    expect(screen.queryByText(/Check this/)).toBeNull();
   });
 
   it.each([

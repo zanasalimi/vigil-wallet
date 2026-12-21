@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import {
   AccessibilityInfo,
   Dimensions,
+  Keyboard,
   Platform,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import {
   View,
 } from 'react-native';
 
-import type { KeyboardAvoidingViewProps } from 'react-native';
+import type { KeyboardAvoidingViewProps, KeyboardEvent } from 'react-native';
 import { theme } from '../theme';
 import { minTouchTarget } from './metrics';
 import { Sheet, sheetDetents } from './Sheet';
@@ -197,6 +198,59 @@ describe('Sheet shape and detents', () => {
     );
     expect(screen.getByTestId('sheet')).toHaveStyle({
       height: windowHeight - 47 - theme.space['2'],
+    });
+  });
+
+  describe('with the keyboard up', () => {
+    const keyboardHeight = 300;
+    const listeners = new Map<string, (event: KeyboardEvent) => void>();
+    beforeEach(() => {
+      listeners.clear();
+      jest.spyOn(Keyboard, 'addListener').mockImplementation((name, listener) => {
+        listeners.set(name, listener);
+        return { remove: () => listeners.delete(name) };
+      });
+    });
+    const show = () =>
+      act(() => {
+        listeners.get('keyboardWillShow')?.({
+          endCoordinates: { height: keyboardHeight },
+        } as KeyboardEvent);
+      });
+
+    it('keeps a large sheet under the status bar so its title and search stay in view', async () => {
+      await render(
+        <Sheet visible title="T" onDismiss={noop} detent="large">
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      await show();
+      expect(screen.getByTestId('sheet')).toHaveStyle({
+        height: windowHeight - keyboardHeight - 47 - theme.space['2'],
+      });
+    });
+
+    it('caps a sheet that sizes itself the same way', async () => {
+      await render(<Basic />);
+      await show();
+      expect(screen.getByTestId('sheet')).toHaveStyle({
+        maxHeight: windowHeight - keyboardHeight - 47 - theme.space['2'],
+      });
+    });
+
+    it('returns to the full height when the keyboard goes down', async () => {
+      await render(
+        <Sheet visible title="T" onDismiss={noop} detent="large">
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      await show();
+      await act(() => {
+        listeners.get('keyboardWillHide')?.({} as KeyboardEvent);
+      });
+      expect(screen.getByTestId('sheet')).toHaveStyle({
+        height: windowHeight - 47 - theme.space['2'],
+      });
     });
   });
 
