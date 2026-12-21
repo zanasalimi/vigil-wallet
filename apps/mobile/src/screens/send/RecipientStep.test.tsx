@@ -334,9 +334,11 @@ describe('RecipientStep cautions', () => {
 describe('RecipientStep moving on', () => {
   const known = () => ready({ status: { kind: 'known', name: 'Ana', times: 4 } });
 
-  it('has no Continue button for someone already known', async () => {
-    await render(setup({ text: ana, state: known() }).view);
-    expect(screen.queryByTestId('send-continue')).toBeNull();
+  it('offers Continue for someone already known who was not just picked, such as after Back', async () => {
+    const { view, handlers } = setup({ text: ana, state: known() });
+    await render(view);
+    await fireEvent.press(screen.getByTestId('send-continue'));
+    expect(handlers.onContinue).toHaveBeenCalledTimes(1);
   });
 
   it('does not move on by itself when the person only arrives on the screen', async () => {

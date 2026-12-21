@@ -538,7 +538,8 @@ export function RecipientStep({
         </View>
       ) : null}
 
-      {ready === null || known !== null ? null : (
+      {/* A pick of someone known moves on by itself; arriving back at them needs the button. */}
+      {ready === null || (known !== null && wantsOn) ? null : (
         <Button
           label={sendCopy.continue}
           state={canContinue ? 'default' : 'disabled'}
