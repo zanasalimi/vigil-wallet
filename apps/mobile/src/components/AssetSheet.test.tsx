@@ -98,10 +98,12 @@ describe('AssetSheet', () => {
     expect(onSelect).toHaveBeenCalledWith('2:native');
   });
 
-  it('never lets the trailing words give up width to the name, so "You have none" is not cut', async () => {
+  it('cannot break "You have none" across lines, whatever width the row measures', async () => {
     await render(sheet());
     const words = screen.getByText('You have none');
+    expect(words.props['children']).toBe('You\u00a0have\u00a0none');
     expect(words.parent).toHaveStyle({ flexShrink: 0 });
+    expect(words.parent).not.toHaveStyle({ maxWidth: '45%' });
     expect(words).not.toHaveProp('numberOfLines');
   });
 

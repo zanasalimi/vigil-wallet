@@ -342,7 +342,10 @@ export function AlertsScreen({
   const header = (
     <View testID="alerts-header" style={styles.header}>
       <WalletTitleChip {...chipFor(account, null)} />
-      <WatchLine status={status} names={names} nowMs={now} testID="alerts-status" />
+      {/* A limited state has its own banner below, so the row would say the same thing twice. */}
+      {banner === null ? (
+        <WatchLine status={status} names={names} nowMs={now} testID="alerts-status" />
+      ) : null}
       <SegmentedControl
         label={alertsCopy.tabs.label}
         value={tab}

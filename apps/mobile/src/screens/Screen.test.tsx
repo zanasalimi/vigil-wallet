@@ -31,6 +31,28 @@ describe('Screen padded', () => {
   });
 });
 
+describe('Screen scroll edge', () => {
+  it('fades content into the canvas under a large-title bar, and only there', async () => {
+    await render(
+      <Screen title="Settings" heading="large">
+        <Text>body</Text>
+      </Screen>,
+    );
+    const fade = screen.getByTestId('screen-edge-fade', { includeHiddenElements: true });
+    expect(fade).toHaveProp('pointerEvents', 'none');
+    expect(fade).toHaveStyle({ position: 'absolute' });
+  });
+
+  it('draws no fade on a screen with a plain bar', async () => {
+    await render(
+      <Screen title="Send">
+        <Text>body</Text>
+      </Screen>,
+    );
+    expect(screen.queryByTestId('screen-edge-fade', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
 describe('Screen bar centre', () => {
   it('keeps a pill in the bar centre in place of the collapsing title', async () => {
     await render(

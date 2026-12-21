@@ -240,7 +240,12 @@ export function ApprovalsView({
   const counted = state.chains.flatMap((chain) => chain.rows);
   const open = counted.find((row) => row.key === selected) ?? null;
 
-  const loading = chains.filter((chain) => chain.status === 'loading');
+  // A scan that is still paging with nothing found yet is as unfinished as a first load, so it shows the
+  // same waiting state instead of an empty body.
+  const loading = chains.filter(
+    (chain) =>
+      chain.status === 'loading' || (chain.status === 'backfilling' && allRows.length === 0),
+  );
   const loadPhase = useSlowOp({ running: loading.length > 0 });
   const failed = chains.filter(
     (chain) =>
@@ -351,7 +356,7 @@ export function ApprovalsView({
         />
       )}
 
-      {degraded.length > 0 && failed.length === 0 ? (
+      {degraded.length > 0 && failed.length === 0 && loading.length === 0 ? (
         <Banner
           variant="info"
           title={approvalsCopy.staleTitle}
@@ -446,7 +451,7 @@ export function ApprovalsView({
         />
       ) : null}
 
-      {allDone && allRows.length === 0 && failed.length > 0 && loading.length === 0 ? (
+      {allDone && allRows.length === 0 && (failed.length > 0 || degraded.length > 0) ? (
         <EmptyState
           mood="warn"
           title={approvalsCopy.partialEmpty.title}
@@ -455,16 +460,17 @@ export function ApprovalsView({
         />
       ) : null}
 
-      {allDone && visible.length === 0 && failed.length === 0 ? (
+      {allDone &&
+      visible.length === 0 &&
+      failed.length === 0 &&
+      (allRows.length > 0 || degraded.length === 0) ? (
         allRows.length === 0 ? (
-          backfilling ? null : (
-            <EmptyState
-              mood="happy"
-              title={approvalsCopy.empty.title}
-              body={approvalsCopy.empty.body}
-              testID="approvals-empty"
-            />
-          )
+          <EmptyState
+            mood="happy"
+            title={approvalsCopy.empty.title}
+            body={approvalsCopy.empty.body}
+            testID="approvals-empty"
+          />
         ) : (
           <EmptyState
             title={copy.approvals.filterEmptyTitle}

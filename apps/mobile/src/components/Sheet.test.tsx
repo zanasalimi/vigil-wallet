@@ -218,24 +218,27 @@ describe('Sheet shape and detents', () => {
         } as KeyboardEvent);
       });
 
-    it('keeps a large sheet under the status bar so its title and search stay in view', async () => {
+    it('keeps the top of a large sheet where it rests and lets only its room shrink', async () => {
       await render(
         <Sheet visible title="T" onDismiss={noop} detent="large">
           <Text>Body</Text>
         </Sheet>,
       );
+      const top = { paddingTop: 47 + theme.space['2'] };
+      expect(screen.getByTestId('sheet-keyboard-avoider')).toHaveStyle(top);
       await show();
+      expect(screen.getByTestId('sheet-keyboard-avoider')).toHaveStyle(top);
+      // The height stays the resting one; the room left above the keyboard is what caps it.
       expect(screen.getByTestId('sheet')).toHaveStyle({
-        height: windowHeight - keyboardHeight - 47 - theme.space['2'],
+        height: windowHeight - 47 - theme.space['2'],
+        maxHeight: '100%',
       });
     });
 
-    it('caps a sheet that sizes itself the same way', async () => {
+    it('does not work out its own cap from the keyboard height', async () => {
       await render(<Basic />);
       await show();
-      expect(screen.getByTestId('sheet')).toHaveStyle({
-        maxHeight: windowHeight - keyboardHeight - 47 - theme.space['2'],
-      });
+      expect(screen.getByTestId('sheet')).toHaveStyle({ maxHeight: '100%' });
     });
 
     it('returns to the full height when the keyboard goes down', async () => {

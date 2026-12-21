@@ -406,6 +406,55 @@ describe('ApprovalsView with a network that could not be checked', () => {
     expect(screen.queryByTestId('approvals-partial-empty')).toBeNull();
   });
 
+  it('is never blank when older data is empty and another network is still scanning', async () => {
+    const older: Partial<ChainView> = {
+      status: 'unavailable',
+      cached: true,
+      rows: [],
+      updatedAtMs: now - 180_000,
+    };
+    await render(
+      <ApprovalsView
+        {...props([
+          chain(older),
+          chain({ ...older, chainId: 1, name: 'Ethereum', status: 'backfilling', cached: false }),
+        ])}
+      />,
+    );
+    expect(screen.getByTestId('approvals-loading')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.staleTitle)).toBeNull();
+    expect(screen.queryByTestId('approvals-empty')).toBeNull();
+    expect(screen.getByTestId('approvals-pill')).not.toHaveTextContent(/^Watching/);
+  });
+
+  it('shows one final state: older data with nothing listed is a partial empty, not an all clear', async () => {
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({ status: 'unavailable', cached: true, rows: [], updatedAtMs: now - 180_000 }),
+        ])}
+      />,
+    );
+    expect(screen.getByTestId('approvals-partial-empty')).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.staleTitle)).toBeOnTheScreen();
+    expect(screen.queryByTestId('approvals-empty')).toBeNull();
+    expect(screen.queryByTestId('approvals-loading')).toBeNull();
+  });
+
+  it('hides final banners while another network is still loading', async () => {
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({ status: 'unavailable', cached: true, rows: [] }),
+          chain({ chainId: 1, name: 'Ethereum', status: 'loading', updatedAtMs: null }),
+        ])}
+      />,
+    );
+    expect(screen.getByTestId('approvals-loading')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.staleTitle)).toBeNull();
+    expect(screen.queryByTestId('approvals-partial-empty')).toBeNull();
+  });
+
   it('never reads Watching while older data is on screen, in either order of arrival', async () => {
     const older = chain({
       status: 'unavailable',

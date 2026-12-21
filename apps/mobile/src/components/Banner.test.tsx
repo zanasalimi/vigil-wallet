@@ -109,6 +109,28 @@ describe('Banner action at large text', () => {
     expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'row' });
   });
 
+  it('stacks the action once the message would wrap past two lines beside it', async () => {
+    await render(
+      <Banner
+        variant="warning"
+        title="T"
+        message={'A long message. '.repeat(8)}
+        actionLabel="Review approvals"
+        onAction={jest.fn()}
+      />,
+    );
+    const lines = (count: number) => ({
+      nativeEvent: { lines: Array.from({ length: count }, () => ({})) },
+    });
+    await fireEvent(screen.getByText(/A long message/), 'textLayout', lines(2));
+    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'row' });
+    await fireEvent(screen.getByText(/A long message/), 'textLayout', lines(5));
+    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'column' });
+    // Wider now, the text reads in fewer lines, and the banner must not flip back and forth.
+    await fireEvent(screen.getByText(/A long message/), 'textLayout', lines(2));
+    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'column' });
+  });
+
   it('stacks the action under the text above the normal scale', async () => {
     jest.mocked(useWindowDimensions).mockReturnValue(dimensions(1.3));
     await render(

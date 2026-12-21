@@ -170,14 +170,16 @@ describe('AlertsScreen header', () => {
     expect(screen.getByTestId('alerts-status-text')).toHaveTextContent(/^Watching /);
   });
 
-  it('adds the reason when protection is limited', async () => {
+  it('says a limited state once, in the banner, and not again in the status row', async () => {
     setProtectionSource(
       createProtectionSource(
-        status({ level: 'limited', reasons: [{ reason: 'backend_unreachable', chainId: null }] }),
+        status({ level: 'limited', reasons: [{ reason: 'watcher_behind', chainId: null }] }),
       ),
     );
     await show(testServices());
-    expect(screen.getByTestId('alerts-status-text')).toHaveTextContent('Limited protection');
+    expect(screen.getByTestId('alerts-protection-banner')).toBeOnTheScreen();
+    expect(screen.queryByTestId('alerts-status')).toBeNull();
+    expect(screen.getAllByText('Alerts may be late')).toHaveLength(1);
   });
 
   it('shows the delay note under the status on iPhone, and not on Android', async () => {

@@ -98,9 +98,17 @@ describe('AddressLine', () => {
 
   it('wraps only between groups of four, so a large font never splits a group', async () => {
     await render(<AddressLine address={full} />);
-    expect(screen.getByTestId('address-line')).toHaveStyle({ flexWrap: 'wrap' });
+    expect(screen.getByTestId('address-line-row-0')).toHaveStyle({ flexWrap: 'wrap' });
     expect(screen.getByTestId('address-line-start')).toHaveTextContent(/^0x[0-9a-fA-F]{4}$/);
     expect(screen.getByTestId('address-line-end')).toHaveTextContent(/^[0-9a-fA-F]{4}$/);
+  });
+
+  it('splits the groups into two even lines so none sits alone', async () => {
+    await render(<AddressLine address={full} />);
+    const lines = screen.getAllByTestId(/^address-line-row-/);
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => line.children.length)).toEqual([5, 5]);
+    expect(lines[0]).toHaveStyle({ flexWrap: 'wrap' });
   });
 
   it('is read out in groups of four, as the grouped address is', async () => {

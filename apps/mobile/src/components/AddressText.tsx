@@ -120,29 +120,40 @@ export function AddressLine({
 }) {
   const groups = chunkAddress(address);
   const last = groups.length - 1;
+  // Two even lines: letting the row wrap on its own left the last group alone on a second line.
+  const split = Math.ceil(groups.length / 2);
   return (
     <View
       testID={testID}
       accessible
       accessibilityLabel={`Address ${groups.join(' ')}`}
-      style={[styles.wrap, styles.centered]}
+      style={styles.lines}
     >
-      {groups.map((group, at) => {
-        const edge = at === 0 || at === last;
-        const name = at === 0 ? 'start' : at === last ? 'end' : undefined;
-        return (
-          <AppText
-            key={at}
-            testID={name === undefined ? undefined : `${testID}-${name}`}
-            variant="footnote"
-            color="secondary"
-            {...(edge ? { weight: '600' as const } : {})}
-            style={styles.mono}
-          >
-            {at === 0 ? `0x${group}` : group}
-          </AppText>
-        );
-      })}
+      {[groups.slice(0, split), groups.slice(split)].map((line, row) => (
+        <View
+          key={row}
+          testID={`${testID}-row-${String(row)}`}
+          style={[styles.wrap, styles.centered]}
+        >
+          {line.map((group, index) => {
+            const at = row === 0 ? index : split + index;
+            const edge = at === 0 || at === last;
+            const name = at === 0 ? 'start' : at === last ? 'end' : undefined;
+            return (
+              <AppText
+                key={at}
+                testID={name === undefined ? undefined : `${testID}-${name}`}
+                variant="footnote"
+                color="secondary"
+                {...(edge ? { weight: '600' as const } : {})}
+                style={styles.mono}
+              >
+                {at === 0 ? `0x${group}` : group}
+              </AppText>
+            );
+          })}
+        </View>
+      ))}
     </View>
   );
 }
@@ -176,6 +187,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     rowGap: theme.space['0.5'],
   },
+  lines: { alignItems: 'center', gap: theme.space['0.5'] },
   centered: { justifyContent: 'center' },
   centeredText: { textAlign: 'center' },
   mono: { fontVariant: ['tabular-nums'] },

@@ -60,6 +60,12 @@ export function rowSubtitle(name: string, chainName: string): string {
   return name.toLowerCase().includes(chainName.toLowerCase()) ? name : `${name} · ${chainName}`;
 }
 
+// Android can measure a short phrase a pixel narrower than it lays out and wrap it, hiding the last word.
+// Joining the words with no-break spaces leaves nowhere to wrap.
+function unbreakable(words: string): string {
+  return words.replace(/ /g, '\u00a0');
+}
+
 function rowBalance(row: SheetRow): string | null {
   return row.balance === undefined ? null : row.balance.text;
 }
@@ -115,9 +121,9 @@ function AssetRow({
       </View>
       {row.unavailable === undefined ? null : (
         // Beside the name, where the balance would be, so a row with none is no taller than the rest.
-        <View style={styles.trailing}>
-          <AppText variant="footnote" color="tertiary" style={styles.figure}>
-            {row.unavailable}
+        <View style={styles.reason}>
+          <AppText variant="footnote" color="tertiary" style={styles.words}>
+            {unbreakable(row.unavailable)}
           </AppText>
         </View>
       )}
@@ -406,6 +412,8 @@ const styles = StyleSheet.create({
   unverified: { color: theme.color.status.warning },
   // The name column gives way instead, so the amount or "You have none" is never cut mid-phrase.
   trailing: { alignItems: 'flex-end', flexShrink: 0, maxWidth: '45%' },
+  reason: { alignItems: 'flex-end', flexShrink: 0 },
+  words: { textAlign: 'right' },
   figure: { fontVariant: ['tabular-nums'], textAlign: 'right' },
   skeletonRow: {
     alignItems: 'center',

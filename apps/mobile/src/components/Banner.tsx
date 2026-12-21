@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -101,6 +102,8 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+const maxInlineLines = 2;
+
 export function Banner({
   variant,
   title,
@@ -116,7 +119,11 @@ export function Banner({
 }: BannerProps) {
   const look = looks[variant];
   // Beside the text the button takes a column of its own, which at large text squeezes the words into a sliver.
-  const stacked = useWindowDimensions().fontScale > 1;
+  const largeText = useWindowDimensions().fontScale > 1;
+  // A message that runs past two lines beside the button is squeezed into a narrow column, so it moves
+  // the button below. Once moved it stays: the wider text would otherwise read short and flip it back.
+  const [crowdedBy, setCrowdedBy] = useState<string | null>(null);
+  const stacked = largeText || crowdedBy === message;
   const spoken = `${look.name}. ${title}. ${message}`;
   const physics = usePressPhysics({ soft: true });
   useAnnounceChange(spoken);
@@ -133,7 +140,14 @@ export function Banner({
         <AppText variant="callout" weight="600">
           {title}
         </AppText>
-        <AppText variant="detail" weight="400" style={{ color: look.body }}>
+        <AppText
+          variant="detail"
+          weight="400"
+          style={{ color: look.body }}
+          onTextLayout={(event) => {
+            if (event.nativeEvent.lines.length > maxInlineLines) setCrowdedBy(message);
+          }}
+        >
           {message}
         </AppText>
       </View>

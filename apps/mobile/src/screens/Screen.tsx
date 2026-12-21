@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -19,6 +20,8 @@ import { theme } from '../theme';
 // Past this much scroll the large title has moved under the bar, so the bar takes over.
 export const largeTitleCollapseAt = 32;
 const crossFadeMs = 160;
+// How far content dissolves into the canvas under the collapsed bar, so a line is never sliced flat.
+const edgeFadeHeight = theme.space['6'];
 
 const ScrollOffsetContext = createContext<SharedValue<number> | null>(null);
 
@@ -105,8 +108,12 @@ export function Screen({
     return reduceMotion.value ? target : withTiming(target, { duration: crossFadeMs });
   });
   const [claimed, setClaimed] = useState(false);
+  const [barHeight, setBarHeight] = useState<number>(
+    theme.size['touch-min-android'] + theme.space['3'],
+  );
   const barTitle = useAnimatedStyle(() => ({ opacity: collapsed.value }));
   const bigTitle = useAnimatedStyle(() => ({ opacity: 1 - collapsed.value }));
+  const edgeFade = useAnimatedStyle(() => ({ opacity: collapsed.value }));
   const largeTitleNode = (gutter: boolean) => (
     <Animated.View style={bigTitle}>
       <AppText
@@ -137,6 +144,9 @@ export function Screen({
           {title === undefined && onBack === undefined ? null : (
             <View
               testID="screen-header"
+              onLayout={(event) => {
+                setBarHeight(event.nativeEvent.layout.height);
+              }}
               style={[styles.header, emptyBar ? styles.emptyHeader : null]}
             >
               <View style={styles.side}>
@@ -202,6 +212,24 @@ export function Screen({
               )}
             </LargeTitleContext>
           </ScrollOffsetContext>
+          {large ? (
+            <Animated.View
+              testID="screen-edge-fade"
+              pointerEvents="none"
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.edgeFade, { top: barHeight }, edgeFade]}
+            >
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <LinearGradient id="screen-edge-fade" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={theme.color.background.canvas} stopOpacity="1" />
+                    <Stop offset="1" stopColor={theme.color.background.canvas} stopOpacity="0" />
+                  </LinearGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill="url(#screen-edge-fade)" />
+              </Svg>
+            </Animated.View>
+          ) : null}
           {footer === undefined ? null : (
             <View
               testID="screen-footer"
@@ -238,6 +266,13 @@ const styles = StyleSheet.create({
   // A pill aligns itself to the start, which would override the centring of its parent.
   centreSlot: { alignSelf: 'center', maxWidth: '100%' },
   fill: { flex: 1 },
+  // Sits just under the bar, over the first content row.
+  edgeFade: {
+    height: edgeFadeHeight,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+  },
   padded: { flex: 1, paddingHorizontal: theme.space['screen-gutter'] },
   column: { alignSelf: 'center', flex: 1, width: '100%' },
   footer: {

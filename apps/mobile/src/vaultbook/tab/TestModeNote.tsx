@@ -14,7 +14,7 @@ const lineHeight = theme.space['5'];
 const overhang = (lineHeight - badgeHeight) / 2;
 
 export interface TestModeNoteProps {
-  /** Under the centred error the pill sits above the words, so the whole note shares one axis. */
+  /** Under the centred error the bar already shows the chip, so only the words stay, on one axis. */
   centered?: boolean;
 }
 
@@ -31,7 +31,6 @@ export function TestModeNote({ centered = false }: TestModeNoteProps) {
   if (centered) {
     return (
       <View testID="vault-test-note" style={styles.centeredNote}>
-        <Badge variant="neutral" label={text.testMode} />
         <AppText variant="footnote" color="secondary" style={styles.centeredWords}>
           {text.testNote}
         </AppText>

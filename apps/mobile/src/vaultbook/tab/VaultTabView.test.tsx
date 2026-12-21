@@ -202,9 +202,9 @@ describe('VaultTabView', () => {
       });
     });
 
-    it('keeps the Test mode chip, the plus button and the footer note', async () => {
+    it('shows the Test mode chip once, in the bar, with the plus button and the footer note', async () => {
       await setup({}, { stage: { kind: 'error' } });
-      expect(screen.getAllByText('Test mode')).toHaveLength(2);
+      expect(screen.getAllByText('Test mode')).toHaveLength(1);
       expect(screen.getByTestId('vault-new')).toBeOnTheScreen();
       expect(screen.getByTestId('vault-test-note')).toBeOnTheScreen();
     });
