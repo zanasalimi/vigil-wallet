@@ -279,18 +279,18 @@ describe('ChecksStep card against the kit', () => {
       summary: {
         ...summary,
         fee: {
-          headline: 'a small amount of test ETH',
-          row: 'test ETH',
+          headline: '0.0000004 ETH',
+          row: '0.0000004 ETH',
           exact: 'up to 0.0000004 ETH',
-          rowDetail: '0.0000004 ETH',
+          rowDetail: 'Test money',
           both: 'up to 0.0000004 ETH',
         },
       },
     });
     await render(view);
-    expect(screen.getByText('Test ETH')).toBeOnTheScreen();
-    expect(screen.queryByText('A small amount of test ETH')).toBeNull();
     expect(screen.getByText('0.0000004 ETH')).toBeOnTheScreen();
+    expect(screen.getByText('Test money')).toBeOnTheScreen();
+    expect(screen.queryByText('Test ETH')).toBeNull();
   });
 
   it('pulls Details up under the card by the step gap', async () => {

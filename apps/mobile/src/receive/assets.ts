@@ -15,6 +15,8 @@ export interface ReceiveAsset {
   /** The token contract; null for the network's own coin. */
   address: Address | null;
   native: boolean;
+  /** Test money only exists on its own network. */
+  testnet: boolean;
 }
 
 /** The coin of each network, then the tokens the bundled lists name on it, in network order. */
@@ -28,6 +30,7 @@ export function receiveAssets(chains: readonly SupportedChain[]): ReceiveAsset[]
       name: chain.viem.nativeCurrency.name,
       address: null,
       native: true,
+      testnet: chain.viem.testnet === true,
     },
     ...listedTokensFor(chain.id).map((token) => ({
       id: `${String(chain.id)}:${token.address}`,
@@ -37,12 +40,15 @@ export function receiveAssets(chains: readonly SupportedChain[]): ReceiveAsset[]
       name: token.name,
       address: token.address,
       native: false,
+      testnet: chain.viem.testnet === true,
     })),
   ]);
 }
 
 export function receiveNote(asset: ReceiveAsset): string {
-  return copy.receive.worksEverywhereBody(asset.symbol, asset.chainName);
+  return asset.testnet
+    ? copy.receive.testNote(asset.symbol, asset.chainName)
+    : copy.receive.mainNote(asset.chainName);
 }
 
 export const receiveSections: readonly SheetSection[] = [

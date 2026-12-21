@@ -158,6 +158,13 @@ describe('TextField idle truncation', () => {
     expect(shown).toHaveProp('importantForAccessibility', 'no-hide-descendants');
   });
 
+  it('hides the input text completely while idle, so no second copy shows behind the cut line', async () => {
+    await render(<TextField label="Recipient" value={long} onChangeText={noop} ellipsizeIdle />);
+    expect(screen.getByLabelText('Recipient')).toHaveStyle({ color: 'transparent', opacity: 0 });
+    await fireEvent(screen.getByLabelText('Recipient'), 'focus');
+    expect(screen.getByLabelText('Recipient')).not.toHaveStyle({ opacity: 0 });
+  });
+
   it('hands the field back to the input while it is focused', async () => {
     await render(<TextField label="Recipient" value={long} onChangeText={noop} ellipsizeIdle />);
     await fireEvent(screen.getByLabelText('Recipient'), 'focus');

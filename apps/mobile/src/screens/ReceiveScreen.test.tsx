@@ -65,8 +65,8 @@ describe('ReceiveScreen', () => {
     await show(testServices());
     expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for your address')).toBeOnTheScreen();
-    expect(screen.getByText('Works on every network')).toBeOnTheScreen();
-    expect(screen.getByText(/Only send ETH on Sepolia to it\./)).toBeOnTheScreen();
+    expect(screen.getByText('Same address on every network')).toBeOnTheScreen();
+    expect(screen.getByText(/Tell the sender to pick Sepolia\./)).toBeOnTheScreen();
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 
@@ -130,7 +130,7 @@ describe('ReceiveScreen', () => {
     await openSheet();
     await fireEvent.press(screen.getByLabelText('USD Coin, USDC, Base Sepolia'));
     expect(screen.getByLabelText('Choose asset, USDC on Base Sepolia')).toBeOnTheScreen();
-    expect(screen.getByText(/Only send USDC on Base Sepolia to it\./)).toBeOnTheScreen();
+    expect(screen.getByText(/Tell the sender to pick Base Sepolia\./)).toBeOnTheScreen();
     expect(codeValue()).toBe(getAddress(testAccount.address));
   });
 
@@ -173,7 +173,7 @@ describe('ReceiveScreen', () => {
 
   it('centres the address under the centred title', async () => {
     await show(testServices());
-    expect(screen.getByTestId('receive-address')).toHaveStyle({ textAlign: 'center' });
+    expect(screen.getByTestId('receive-address')).toHaveStyle({ justifyContent: 'center' });
   });
 
   it('copies the address and confirms it', async () => {

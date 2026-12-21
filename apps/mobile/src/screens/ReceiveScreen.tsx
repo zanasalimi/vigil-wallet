@@ -228,7 +228,9 @@ export function ReceiveScreen({
               title={copy.receive.worksEverywhereTitle}
               message={
                 asset === undefined
-                  ? copy.receive.worksEverywhereBody(chain.viem.nativeCurrency.symbol, chain.name)
+                  ? chain.viem.testnet === true
+                    ? copy.receive.testNote(chain.viem.nativeCurrency.symbol, chain.name)
+                    : copy.receive.mainNote(chain.name)
                   : receiveNote(asset)
               }
               testID="receive-works-everywhere"

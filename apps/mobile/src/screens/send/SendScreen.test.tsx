@@ -537,6 +537,43 @@ describe('SendScreen', () => {
     expect(screen.getByText('0x1111\u20261111')).toBeOnTheScreen();
   });
 
+  it('never reads the clipboard when a recent recipient is picked', async () => {
+    const wallet = services({ kind: 'unavailable' });
+    wallet.persona.set((data) => ({
+      ...data,
+      sent: [
+        {
+          hash: '0x01',
+          chainId: 11155111,
+          from: testAccount.address,
+          to: other,
+          recipientName: null,
+          token: null,
+          amount: 1n,
+          symbol: 'ETH',
+          decimals: 18,
+          nonce: 0,
+          rawTransaction: '0x02',
+          sentAtMs: 1,
+          kind: 'send',
+          replaces: null,
+          status: 'confirmed',
+          feePaid: null,
+          maxFeePerGas: 1n,
+          maxPriorityFeePerGas: 1n,
+          gasLimit: 21_000n,
+          l1FeeBuffer: 0n,
+        },
+      ],
+    }));
+    const read = jest.spyOn(wallet.platform, 'readText');
+    await show(wallet);
+    await fireEvent.press(screen.getByTestId(`recent-${other}`));
+    await settle();
+    expect(screen.getByTestId('send-asset')).toBeOnTheScreen();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('says so when the build has no signer', async () => {
     const wallet = services({ kind: 'unavailable' });
     const onSent = await show(wallet);

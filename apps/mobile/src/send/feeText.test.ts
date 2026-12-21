@@ -37,10 +37,10 @@ describe('networkFee', () => {
       priceUsdE18: null,
       testnet: true,
     });
-    expect(fee.headline).toBe('a small amount of test ETH');
-    expect(fee.row).toBe('test ETH');
+    expect(fee.headline).toBe('0.0000252 ETH');
     // The review row drops "up to" so the pair stays on one line beside the title.
-    expect(fee.rowDetail).toBe('0.0000252 ETH');
+    expect(fee.row).toBe('0.0000252 ETH');
+    expect(fee.rowDetail).toBe('Test money');
     expect(fee.exact).toBe('up to 0.0000252 ETH');
   });
 

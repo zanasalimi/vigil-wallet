@@ -29,6 +29,8 @@ import { theme } from '../../theme';
 export interface RecipientStepProps {
   text: string;
   onChangeText: (text: string) => void;
+  /** Text chosen from a list rather than typed or pasted, so there is nothing to compare with the clipboard. */
+  onTextPicked: (text: string) => void;
   state: RecipientState;
   chainName: string;
   /** Something about the scanned code the person must see before continuing. */
@@ -174,6 +176,7 @@ function looksPasted(before: string, after: string): boolean {
 export function RecipientStep({
   text,
   onChangeText,
+  onTextPicked,
   state,
   notice,
   recents,
@@ -310,7 +313,7 @@ export function RecipientStep({
           </AppText>
         ) : null}
 
-        {lookingUp && !needsNetwork ? (
+        {lookingUp && !needsNetwork && phase !== 'explain' && phase !== 'stuck' ? (
           <View style={styles.looking} testID="send-looking-up">
             <Spinner size={theme.size['icon-md']} />
             <AppText variant="callout" color="secondary">
@@ -437,7 +440,7 @@ export function RecipientStep({
             label={sendCopy.status.clipboardUse}
             onPress={() => {
               setChecked(false);
-              onChangeText(mismatch.copied);
+              onTextPicked(mismatch.copied);
             }}
             testID="clipboard-use-copied"
           />
@@ -451,7 +454,12 @@ export function RecipientStep({
       ) : null}
 
       {ready !== null && ready.name !== null ? (
-        <AddressText address={ready.address} testID="resolved-address" />
+        <View style={styles.resolved}>
+          <AppText variant="headline" testID="resolved-name">
+            {ready.name}
+          </AppText>
+          <AddressText address={ready.address} testID="resolved-address" />
+        </View>
       ) : null}
 
       {state.kind === 'empty' ? (
@@ -475,7 +483,7 @@ export function RecipientStep({
                     }
                     onPress={() => {
                       setWantsOn(true);
-                      onChangeText(person.address);
+                      onTextPicked(person.address);
                     }}
                     {...editShortcut(person.address)}
                     testID={`recent-${person.address}`}
@@ -526,7 +534,7 @@ export function RecipientStep({
                         return;
                       }
                       setWantsOn(true);
-                      onChangeText(contact.address);
+                      onTextPicked(contact.address);
                     }}
                     {...editShortcut(contact.address)}
                     testID={`contact-${contact.address}`}
@@ -578,6 +586,7 @@ const styles = StyleSheet.create({
     gap: theme.space['3'],
     padding: theme.space['2.5'],
   },
+  resolved: { gap: theme.space['1.5'] },
   grow: { flex: 1 },
   diff: { gap: theme.space['2'] },
 });

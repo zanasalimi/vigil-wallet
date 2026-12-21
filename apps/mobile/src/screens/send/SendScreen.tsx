@@ -140,6 +140,9 @@ export function SendScreen({
   const [text, setText] = useState(prefill?.recipient ?? '');
   // The last text that came in by paste and was handed to the clipboard guard.
   const pastedText = useRef<string | null>(null);
+  // The last text chosen from Recent or the book. It never came through the clipboard, so Continue
+  // must not read it: Android announces every read to the person.
+  const pickedText = useRef<string | null>(null);
   const [amountText, setAmountText] = useState(prefill?.amountText ?? '');
   const [assetKey, setAssetKey] = useState<string | null>(null);
   const [tokenDismissed, setTokenDismissed] = useState(false);
@@ -237,7 +240,8 @@ export function SendScreen({
   async function continueFromRecipient() {
     // A paste that already went through the guard is not read again: Android announces every read
     // of the clipboard, and a second notice at Continue would alarm for nothing.
-    const alreadyChecked = pastedText.current === text.trim().toLowerCase();
+    const current = text.trim().toLowerCase();
+    const alreadyChecked = pastedText.current === current || pickedText.current === current;
     const clipboard = alreadyChecked
       ? ''
       : await wallet.platform
@@ -579,6 +583,10 @@ export function SendScreen({
           <RecipientStep
             text={text}
             onChangeText={setText}
+            onTextPicked={(picked) => {
+              pickedText.current = picked.trim().toLowerCase();
+              setText(picked);
+            }}
             state={state}
             chainName={chain.name}
             recents={recents}

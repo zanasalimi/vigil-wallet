@@ -96,6 +96,13 @@ describe('AddressLine', () => {
     expect(screen.getByTestId('address-line')).toHaveTextContent(full);
   });
 
+  it('wraps only between groups of four, so a large font never splits a group', async () => {
+    await render(<AddressLine address={full} />);
+    expect(screen.getByTestId('address-line')).toHaveStyle({ flexWrap: 'wrap' });
+    expect(screen.getByTestId('address-line-start')).toHaveTextContent(/^0x[0-9a-fA-F]{4}$/);
+    expect(screen.getByTestId('address-line-end')).toHaveTextContent(/^[0-9a-fA-F]{4}$/);
+  });
+
   it('is read out in groups of four, as the grouped address is', async () => {
     await render(<AddressLine address={full} />);
     expect(screen.getByTestId('address-line').props['accessibilityLabel']).toMatch(

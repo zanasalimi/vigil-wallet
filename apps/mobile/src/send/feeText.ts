@@ -26,13 +26,9 @@ export interface NetworkFeeText {
 export function networkFee(input: NetworkFeeInput): NetworkFeeText {
   const exact = `up to ${formatFeeCeiling(input.maxFee, 18)} ${input.symbol}`;
   if (input.testnet === true) {
-    return {
-      headline: `a small amount of test ${input.symbol}`,
-      row: `test ${input.symbol}`,
-      exact,
-      rowDetail: `${formatFeeCeiling(input.maxFee, 18)} ${input.symbol}`,
-      both: exact,
-    };
+    // Test coins have no price, so the same fixed figure is shown on every screen instead of a vague amount.
+    const figure = `${formatFeeCeiling(input.maxFee, 18)} ${input.symbol}`;
+    return { headline: figure, row: figure, exact, rowDetail: 'Test money', both: exact };
   }
   if (input.priceUsdE18 === null)
     return { headline: exact, row: exact, exact, rowDetail: exact, both: exact };

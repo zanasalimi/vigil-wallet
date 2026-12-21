@@ -88,9 +88,9 @@ describe('AmountStep', () => {
     expect(screen.getByText(/about \$600.00/)).toBeOnTheScreen();
   });
 
-  it('says a small amount of test coins on a test network, with no dollars', async () => {
+  it('shows the fixed fee figure on a test network, with no dollars', async () => {
     await render(setup({ testnet: true }).view);
-    expect(screen.getByTestId('send-fee-value')).toHaveTextContent('a small amount of test ETH');
+    expect(screen.getByTestId('send-fee-value')).toHaveTextContent(/^\d\.\d+ ETH$/);
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 

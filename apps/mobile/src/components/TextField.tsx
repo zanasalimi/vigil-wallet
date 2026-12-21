@@ -334,7 +334,8 @@ const styles = StyleSheet.create({
   },
   inputSlot: { flex: 1, minWidth: 0, justifyContent: 'center' },
   input: { minWidth: 0, paddingVertical: theme.space['3'] },
-  hiddenText: { color: 'transparent' },
+  // Colour alone left a faint copy of the scrolled end of the value on Android, drawn under the cut-off line.
+  hiddenText: { color: 'transparent', opacity: 0 },
   // Sits over the input, which keeps the touch and the caret but draws nothing while idle.
   idleSlot: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   message: {

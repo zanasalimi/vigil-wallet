@@ -107,7 +107,8 @@ export function AddressText({
 }
 
 /**
- * The whole address on one line for a screen that only shows it, as Receive does. The first six and
+ * The whole address for a screen that only shows it, as Receive does. It wraps only between groups
+ * of four, never inside one, so a large font cannot split a group over two lines. The first six and
  * last four characters are the ones a sender checks, so they are bolder than the rest.
  */
 export function AddressLine({
@@ -117,23 +118,32 @@ export function AddressLine({
   address: string;
   testID?: string;
 }) {
+  const groups = chunkAddress(address);
+  const last = groups.length - 1;
   return (
-    <AppText
+    <View
       testID={testID}
       accessible
-      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
-      variant="footnote"
-      color="secondary"
-      style={styles.line}
+      accessibilityLabel={`Address ${groups.join(' ')}`}
+      style={[styles.wrap, styles.centered]}
     >
-      <AppText testID={`${testID}-start`} variant="footnote" weight="600" style={styles.mono}>
-        {address.slice(0, 6)}
-      </AppText>
-      {address.slice(6, -4)}
-      <AppText testID={`${testID}-end`} variant="footnote" weight="600" style={styles.mono}>
-        {address.slice(-4)}
-      </AppText>
-    </AppText>
+      {groups.map((group, at) => {
+        const edge = at === 0 || at === last;
+        const name = at === 0 ? 'start' : at === last ? 'end' : undefined;
+        return (
+          <AppText
+            key={at}
+            testID={name === undefined ? undefined : `${testID}-${name}`}
+            variant="footnote"
+            color="secondary"
+            {...(edge ? { weight: '600' as const } : {})}
+            style={styles.mono}
+          >
+            {at === 0 ? `0x${group}` : group}
+          </AppText>
+        );
+      })}
+    </View>
   );
 }
 
@@ -169,7 +179,6 @@ const styles = StyleSheet.create({
   centered: { justifyContent: 'center' },
   centeredText: { textAlign: 'center' },
   mono: { fontVariant: ['tabular-nums'] },
-  line: { fontVariant: ['tabular-nums'], textAlign: 'center' },
   marked: { textDecorationLine: 'underline' },
   diff: { gap: theme.space['1.5'] },
   block: { alignItems: 'center', gap: theme.space['1'] },

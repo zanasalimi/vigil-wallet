@@ -98,6 +98,13 @@ describe('AssetSheet', () => {
     expect(onSelect).toHaveBeenCalledWith('2:native');
   });
 
+  it('never lets the trailing words give up width to the name, so "You have none" is not cut', async () => {
+    await render(sheet());
+    const words = screen.getByText('You have none');
+    expect(words.parent).toHaveStyle({ flexShrink: 0 });
+    expect(words).not.toHaveProp('numberOfLines');
+  });
+
   it('keeps a zero-balance row disabled, says why and does not select it', async () => {
     const onSelect = jest.fn();
     await render(sheet({ onSelect }));

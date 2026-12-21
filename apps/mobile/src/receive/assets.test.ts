@@ -1,4 +1,5 @@
 import { chainsForMode } from '../chains/chains';
+import { copy } from '../copy/copy';
 import { listedTokensFor } from '../tokens/lists';
 import { receiveAssets, receiveNote, receiveRows } from './assets';
 
@@ -41,15 +42,24 @@ describe('receiveAssets', () => {
     expect(new Set(assets.map((a) => a.id)).size).toBe(assets.length);
   });
 
-  it('tells the sender which asset and network to use, without claiming every network works', () => {
+  it('names the network to pick and says test money exists only there', () => {
     const assets = receiveAssets(chainsForMode('testnet'));
     const usdc = assets.find((a) => a.symbol === 'USDC' && a.chainName === 'Base Sepolia');
     const eth = assets[0];
     if (usdc === undefined || eth === undefined) throw new Error('missing');
     expect(receiveNote(usdc)).toBe(
-      'This address is the same on every network. Only send USDC on Base Sepolia to it.',
+      'Tell the sender to pick Base Sepolia. USDC here is test money and only exists on Base Sepolia.',
     );
-    expect(receiveNote(eth)).toMatch(/Only send ETH on Sepolia to it\.$/);
+    expect(receiveNote(eth)).toMatch(/^Tell the sender to pick Sepolia\./);
+    expect(copy.receive.worksEverywhereTitle).not.toMatch(/works on every network/i);
+  });
+
+  it('says funds sent on another real network arrive there, not here', () => {
+    const eth = receiveAssets(chainsForMode('mainnet'))[0];
+    if (eth === undefined) throw new Error('missing');
+    expect(receiveNote(eth)).toBe(
+      'Tell the sender to pick Ethereum. Funds sent on another network arrive there, not here.',
+    );
   });
 
   it('puts coins under Popular and listed tokens under All assets, with no balances', () => {

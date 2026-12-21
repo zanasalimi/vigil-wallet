@@ -39,6 +39,7 @@ function ready(
 function setup(props: Partial<RecipientStepProps> = {}) {
   const handlers = {
     onChangeText: jest.fn(),
+    onTextPicked: jest.fn(),
     onPaste: jest.fn(),
     onTextPasted: jest.fn(),
     onContinue: jest.fn(),
@@ -88,7 +89,7 @@ describe('RecipientStep empty and recents', () => {
     expect(screen.getAllByText('0x3bD2…19AC')).toHaveLength(1);
     expect(screen.getByText('last week')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Ana'));
-    expect(handlers.onChangeText).toHaveBeenCalledWith(ana);
+    expect(handlers.onTextPicked).toHaveBeenCalledWith(ana);
   });
 
   it('shows the address book under the recents', async () => {
@@ -123,6 +124,14 @@ describe('RecipientStep while typing', () => {
   });
 });
 
+describe('RecipientStep resolved name', () => {
+  it('shows the name that was looked up beside the address it resolved to', async () => {
+    await render(setup({ text: 'vitalik.eth', state: ready({ name: 'vitalik.eth' }) }).view);
+    expect(screen.getByTestId('resolved-name')).toHaveTextContent('vitalik.eth');
+    expect(screen.getByTestId('resolved-address')).toBeOnTheScreen();
+  });
+});
+
 describe('RecipientStep slow, loading and offline', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -139,6 +148,8 @@ describe('RecipientStep slow, loading and offline', () => {
       jest.advanceTimersByTime(2100);
     });
     expect(screen.getByText('Looking up that name…')).toBeOnTheScreen();
+    // The progress line takes over, so the lookup is never announced twice at once.
+    expect(screen.queryByText('Looking up name…')).toBeNull();
     await act(() => {
       jest.advanceTimersByTime(8000);
     });
@@ -257,7 +268,7 @@ describe('RecipientStep cautions', () => {
     await render(view);
     expect(screen.getByText(/isn't the one you copied/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('clipboard-use-copied'));
-    expect(handlers.onChangeText).toHaveBeenCalledWith(bo);
+    expect(handlers.onTextPicked).toHaveBeenCalledWith(bo);
   });
 
   it('blocks a burn address with no way past', async () => {
@@ -545,7 +556,7 @@ describe('RecipientStep editing the address book', () => {
     const { handlers, view } = setup({ contacts: book, onEditContact });
     await render(view);
     await fireEvent.press(screen.getByText('Mom'));
-    expect(handlers.onChangeText).toHaveBeenCalledWith(bo);
+    expect(handlers.onTextPicked).toHaveBeenCalledWith(bo);
     expect(onEditContact).not.toHaveBeenCalled();
   });
 

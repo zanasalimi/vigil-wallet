@@ -400,11 +400,12 @@ const styles = StyleSheet.create({
   pressed: { opacity: theme.opacity.dimmed },
   // Dimming alone is not enough: the row also says "You have none" in words.
   dimmed: { opacity: theme.opacity.disabled },
-  text: { flex: 1, gap: theme.space['0.5'] },
+  text: { flex: 1, gap: theme.space['0.5'], minWidth: 0 },
   titleLine: { alignItems: 'center', flexDirection: 'row', gap: theme.space['2'] },
   symbol: { flexShrink: 1 },
   unverified: { color: theme.color.status.warning },
-  trailing: { alignItems: 'flex-end', flexShrink: 1, maxWidth: '45%' },
+  // The name column gives way instead, so the amount or "You have none" is never cut mid-phrase.
+  trailing: { alignItems: 'flex-end', flexShrink: 0, maxWidth: '45%' },
   figure: { fontVariant: ['tabular-nums'], textAlign: 'right' },
   skeletonRow: {
     alignItems: 'center',
