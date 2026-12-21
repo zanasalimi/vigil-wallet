@@ -69,6 +69,8 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
     // The protection banner already covers a limited feed and denied notifications.
     if (banner.id === 'limited' && protection !== null) continue;
     if (banner.id === 'permission' && protection?.variant === 'permission') continue;
+    // Both sources say the watcher is behind; the protection one names the network, so it stays.
+    if (protection !== null && banner.title === protection.title) continue;
     specs.push({
       id: banner.id,
       variant: banner.variant,

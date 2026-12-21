@@ -100,9 +100,6 @@ export default function HomeRoute() {
           onProtection={() => {
             nav.open('/protection');
           }}
-          onOpenActivity={() => {
-            nav.open('/history');
-          }}
         />
       )}
     </AccountGate>

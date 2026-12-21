@@ -43,6 +43,21 @@ describe('composeHomeBanners', () => {
     expect(ids({})).toEqual([]);
   });
 
+  it('names a late watcher once, however many sources know about it', () => {
+    const late: AlertBanner = {
+      id: 'late',
+      variant: 'warning',
+      title: 'Alerts may be late',
+      message: 'x',
+    };
+    const behind: ProtectionBanner = {
+      ...protection('watcher_behind', 'warning'),
+      title: 'Alerts may be late',
+    };
+    expect(ids({ alerts: [late], protection: behind })).toEqual(['protection-watcher_behind-all']);
+    expect(ids({ alerts: [late] })).toEqual(['late']);
+  });
+
   it('says to back up until the wallet is backed up, with a way in', () => {
     const [banner] = composeHomeBanners({ ...base, backedUp: false });
     expect(banner).toMatchObject({

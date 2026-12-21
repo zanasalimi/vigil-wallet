@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { Wallet } from '../../modules/signer';
 import { walletIdOf } from '../../test/fakes/wallets';
-import { Linking } from 'react-native';
+import { Linking, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
 import { applyDrafts, resolveAlert } from '../alerts/state';
 import { emptyAlerts, type AlertDraft } from '../alerts/types';
@@ -116,6 +116,20 @@ async function show(services: WalletServices, key: string, walletShown: Wallet |
 }
 
 describe('AlertDetailScreen, hack alert', () => {
+  it('sets each paragraph in by the same amount as the label above it', async () => {
+    const { services, alert } = setup();
+    await show(services, alert.key);
+    const label = StyleSheet.flatten(
+      screen.getByText(alertsCopy.detail.whatToDo).props['style'] as StyleProp<ViewStyle>,
+    );
+    for (const id of ['alert-happened', 'alert-todo']) {
+      const body = StyleSheet.flatten(
+        screen.getByTestId(id).props['style'] as StyleProp<ViewStyle>,
+      );
+      expect(body?.paddingHorizontal).toBe(label?.paddingHorizontal);
+    }
+  });
+
   it('says what happened from the alert, with the victim count from the feed', async () => {
     const { services, alert } = setup();
     await show(services, alert.key);

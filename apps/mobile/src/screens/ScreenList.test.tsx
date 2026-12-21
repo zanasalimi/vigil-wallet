@@ -6,6 +6,11 @@ import { clearanceAboveTabBar } from '../layout/metrics';
 import { Screen } from './Screen';
 import { ScreenList } from './ScreenList';
 
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 24, left: 0, right: 0 }),
+}));
+
 describe('ScreenList', () => {
   it('draws its rows and ends above the tab bar when it is told the bar height', async () => {
     await render(
@@ -23,7 +28,7 @@ describe('ScreenList', () => {
     expect(screen.getByTestId('list')).toHaveProp(
       'contentContainerStyle',
       expect.arrayContaining([
-        expect.objectContaining({ paddingBottom: clearanceAboveTabBar(theme.size['tab-bar'], 0) }),
+        expect.objectContaining({ paddingBottom: clearanceAboveTabBar(theme.size['tab-bar'], 24) }),
       ]),
     );
   });
@@ -39,6 +44,23 @@ describe('ScreenList', () => {
       </Screen>,
     );
     expect(screen.getByText('row')).toBeOnTheScreen();
+  });
+
+  it('leaves a gutter between the last row and the gesture bar', async () => {
+    await render(
+      <Screen title="Send">
+        <ScreenList
+          testID="plain"
+          data={['row']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+        />
+      </Screen>,
+    );
+    expect(screen.getByTestId('plain')).toHaveProp(
+      'contentContainerStyle',
+      expect.arrayContaining([expect.objectContaining({ paddingBottom: 24 + theme.space['4'] })]),
+    );
   });
 });
 

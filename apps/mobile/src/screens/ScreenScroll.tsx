@@ -1,13 +1,17 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
 
 import { clearanceAboveTabBar } from '../layout/metrics';
 import { useLayout } from '../layout/useLayout';
 import { theme } from '../theme';
-import { useScreenScrollOffset } from './Screen';
+import { useLargeTitle, useScreenScrollOffset } from './Screen';
 
-export interface ScreenScrollProps extends ComponentProps<typeof Animated.ScrollView> {
+export interface ScreenScrollProps extends Omit<
+  ComponentProps<typeof Animated.ScrollView>,
+  'children'
+> {
+  children?: ReactNode;
   /** Set on tab screens so the last row ends above the floating bar. */
   tabBarHeight?: number;
 }
@@ -24,13 +28,15 @@ export function ScreenScroll({
   ...rest
 }: ScreenScrollProps) {
   const offset = useScreenScrollOffset();
+  const largeTitle = useLargeTitle();
   const { insets } = useLayout();
   const onScroll = useAnimatedScrollHandler((event) => {
     if (offset !== null) offset.value = event.contentOffset.y;
   });
   const end =
     tabBarHeight === undefined
-      ? Math.max(insets.bottom, theme.space['4'])
+      ? // The last row must clear the gesture bar, not touch it.
+        insets.bottom + theme.space['4']
       : clearanceAboveTabBar(tabBarHeight, insets.bottom);
   return (
     <Animated.ScrollView
@@ -41,6 +47,7 @@ export function ScreenScroll({
       contentContainerStyle={[styles.content, { paddingBottom: end }, contentContainerStyle]}
       {...rest}
     >
+      {largeTitle}
       {children}
     </Animated.ScrollView>
   );

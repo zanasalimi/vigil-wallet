@@ -5,6 +5,7 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 import { componentCopy } from '../copy/components';
 import { spring, theme } from '../theme';
 import { AppText } from './AppText';
+import { Icon } from './Icon';
 import { Banner, type BannerProps, type BannerVariant } from './Banner';
 import { haptic } from './haptics';
 import { minTouchTarget } from './metrics';
@@ -90,7 +91,7 @@ export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackPro
           }}
           style={styles.more}
         >
-          <View>
+          <View style={styles.moreLabel}>
             <AppText
               variant="subhead"
               weight="600"
@@ -99,6 +100,14 @@ export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackPro
             >
               {open ? componentCopy.banner.less : componentCopy.banner.more(rest.length)}
             </AppText>
+            {/* The arrow is what tells a reader this line opens something. */}
+            <View
+              testID="banner-more-arrow"
+              style={open ? styles.arrowUp : null}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Icon name="chevD" size={theme.size['icon-sm']} color={theme.color.text.secondary} />
+            </View>
           </View>
         </Pressable>
       )}
@@ -107,6 +116,8 @@ export function BannerStack({ banners, testID = 'banner-stack' }: BannerStackPro
 }
 
 const styles = StyleSheet.create({
+  moreLabel: { flexDirection: 'row', alignItems: 'center', gap: theme.space['1'] },
+  arrowUp: { transform: [{ rotate: '180deg' }] },
   stack: { alignSelf: 'stretch', gap: theme.space['2'] },
   // At the start edge with the banner's text, so it reads as part of the stack and not as a stray line.
   more: {

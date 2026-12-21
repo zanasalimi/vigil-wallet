@@ -11,6 +11,7 @@ import { emptyPersona, markFileExported, type PersonaData } from '../store/perso
 import { createStore } from '../store/store';
 import { theme } from '../theme';
 import { WalletProvider } from '../wallet/context';
+import { createProtectionSource, setProtectionSource } from '../protection/source';
 import { SettingsScreen, type SettingsScreenProps } from './SettingsScreen';
 
 const guardianBook: PairingBook = {
@@ -84,6 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
+  setProtectionSource(createProtectionSource());
 });
 
 describe('SettingsScreen groups', () => {
@@ -495,6 +497,39 @@ describe('SettingsScreen protection and backend', () => {
     });
     expect(screen.getByTestId('settings-protection')).toHaveTextContent(
       settingsCopy.protection.limited,
+      { exact: false },
+    );
+  });
+
+  it('never says Protected while the watcher is behind, even with the server answering', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    services.backend.status.set({ available: true });
+    setProtectionSource(
+      createProtectionSource({
+        level: 'limited',
+        reasons: [{ reason: 'watcher_behind', chainId: null }],
+        notices: [],
+        checkedAtMs: 1,
+      }),
+    );
+    await mount({}, services);
+    const status = screen.getByTestId('settings-protection');
+    expect(status).toHaveTextContent(settingsCopy.protection.limited, { exact: false });
+    expect(status).not.toHaveTextContent(settingsCopy.protection.safe, { exact: false });
+    expect(status).toHaveTextContent(settingsCopy.protectionSubtitle.watcher, { exact: false });
+  });
+
+  it('says Protected again once the core reports it', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    services.backend.status.set({ available: true });
+    setProtectionSource(
+      createProtectionSource({ level: 'protected', reasons: [], notices: [], checkedAtMs: 1 }),
+    );
+    await mount({}, services);
+    expect(screen.getByTestId('settings-protection')).toHaveTextContent(
+      settingsCopy.protection.safe,
       { exact: false },
     );
   });

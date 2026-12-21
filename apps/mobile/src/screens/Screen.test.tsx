@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { theme } from '../theme';
+import { ScreenList } from './ScreenList';
+import { ScreenScroll } from './ScreenScroll';
 import { Screen } from './Screen';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -188,6 +190,43 @@ describe('Screen large title', () => {
       'no-hide-descendants',
     );
     expect(screen.getAllByRole('header')).toHaveLength(1);
+  });
+});
+
+describe('Screen large title in a scroll view', () => {
+  it('scrolls away with the content, so no empty band is left under the bar', async () => {
+    await render(
+      <Screen title="Settings" heading="large">
+        <ScreenScroll testID="scroller">
+          <Text>row</Text>
+        </ScreenScroll>
+      </Screen>,
+    );
+    const heading = screen.getByRole('header', { name: 'Settings' });
+    let node = heading.parent;
+    let inside = false;
+    while (node !== null) {
+      if (node.props['testID'] === 'scroller') inside = true;
+      node = node.parent;
+    }
+    expect(inside).toBe(true);
+    expect(screen.getAllByRole('header')).toHaveLength(1);
+  });
+
+  it('is drawn once inside a list too', async () => {
+    await render(
+      <Screen title="Activity" heading="large">
+        <ScreenList
+          data={['one']}
+          keyExtractor={(item) => item}
+          renderItem={({ item }) => <Text>{item}</Text>}
+          ListHeaderComponent={<Text>chip</Text>}
+        />
+      </Screen>,
+    );
+    expect(screen.getAllByRole('header', { name: 'Activity' })).toHaveLength(1);
+    expect(screen.getByText('chip')).toBeOnTheScreen();
+    expect(screen.getByText('one')).toBeOnTheScreen();
   });
 });
 

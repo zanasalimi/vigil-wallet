@@ -9,7 +9,7 @@ export const alertsCopy = {
   pill: {
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
-    needsYou: (count: number) => `${String(count)} needs you`,
+    needsYou: (count: number) => (count === 1 ? '1 needs you' : `${String(count)} need you`),
     // Said in full so a screen reader hears what the short pill means.
     needsYouSpoken: (count: number) =>
       count === 1 ? '1 alert needs you' : `${String(count)} alerts need you`,
@@ -49,7 +49,7 @@ export const alertsCopy = {
       `${amount} can be released now. Not you? Stop it from your guardian phone.`,
     place: (vault: string, network: string) => `${vault} on ${network}`,
     configTitle: 'Vault settings changed',
-    configBody: "If this wasn't you, don't deposit, and move funds out.",
+    configBody: "If this wasn't you, don't deposit. Move your funds out.",
     cancelledTitle: 'A queued withdrawal was cancelled',
     cancelledBody: 'Your guardian stopped a withdrawal. Nothing left your vault.',
     cancelGuardian: 'Cancel from guardian',

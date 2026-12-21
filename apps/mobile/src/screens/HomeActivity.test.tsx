@@ -70,7 +70,6 @@ async function showActivity(status: SentRecord['status'] = 'pending') {
         onAlerts={noop}
         onScan={noop}
         onOpenToken={noop}
-        onOpenActivity={noop}
         onBackUp={noop}
         onProtection={noop}
       />
@@ -98,7 +97,6 @@ describe('Home Activity empty', () => {
           onAlerts={noop}
           onScan={noop}
           onOpenToken={noop}
-          onOpenActivity={noop}
           onBackUp={noop}
           onProtection={noop}
         />
@@ -114,6 +112,13 @@ describe('Home Activity empty', () => {
 });
 
 describe('Home Activity', () => {
+  it('opens that transaction in a details sheet instead of leaving Home', async () => {
+    await showActivity('confirmed');
+    await fireEvent.press(screen.getByTestId(`activity-${hash}:local`));
+    expect(screen.getByText('Details')).toBeOnTheScreen();
+    expect(screen.getByText('Status')).toBeOnTheScreen();
+  });
+
   it('lists a send that is still pending as soon as it was made', async () => {
     await showActivity();
     expect(screen.getByTestId(`activity-${hash}:local`)).toBeOnTheScreen();

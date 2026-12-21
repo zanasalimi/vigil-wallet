@@ -16,5 +16,6 @@ export function WalletTitleChip(props: Omit<WalletChipProps, 'onPress' | 'pressL
 }
 
 const styles = StyleSheet.create({
-  row: { marginBottom: theme.space['3.5'], marginTop: -theme.space['1.5'] },
+  // No negative top margin: the chip is the first thing in a scroll view, which clips anything above its edge.
+  row: { marginBottom: theme.space['3.5'] },
 });

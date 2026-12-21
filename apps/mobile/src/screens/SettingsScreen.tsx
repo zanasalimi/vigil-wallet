@@ -15,6 +15,7 @@ import { Toast } from '../components/Toast';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { chainsForMode } from '../chains/chains';
 import { isBackedUp } from '../store/persona';
+import { useProtectionStatus } from '../protection/source';
 import { useStore } from '../store/store';
 import { guardedNames, guardsAVault } from '../vaultbook/bookStore';
 import { withSystemUi } from '../shell/systemUi';
@@ -77,7 +78,17 @@ export function SettingsScreen({
   const backendLabel = settingsCopy.backendStatus[backendReading];
   // The summary and the server row must not disagree: a server that does not answer the row's
   // own check is never "Protected", even when the last signed answer was good.
-  const protectedNow = serverKnown && backendReading !== 'unreachable';
+  const serverFine = serverKnown && backendReading !== 'unreachable';
+  // The server answering is not enough: a watcher that has gone quiet means alerts may not arrive,
+  // so protection is only claimed while the core's own status agrees.
+  const status = useProtectionStatus();
+  const coreLimited = status.level === 'limited' || status.level === 'offline';
+  const protectedNow = serverFine && !coreLimited;
+  const limitedWords = !serverFine
+    ? settingsCopy.protectionSubtitle.limited
+    : status.reasons.some((entry) => entry.reason === 'watcher_behind')
+      ? settingsCopy.protectionSubtitle.watcher
+      : settingsCopy.protectionSubtitle.other;
   const backupValue = useBackupValue();
   const backupDone = backupValue === settingsCopy.backupValue.done;
   const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
@@ -237,11 +248,7 @@ export function SettingsScreen({
               : { control: 'chevron' as const, onPress: onProtection })}
             leading={glyph('shieldCheck')}
             title={settingsCopy.protectionRow}
-            subtitle={
-              protectedNow
-                ? settingsCopy.protectionSubtitle.safe
-                : settingsCopy.protectionSubtitle.limited
-            }
+            subtitle={protectedNow ? settingsCopy.protectionSubtitle.safe : limitedWords}
             valueTone={protectedNow ? 'positive' : 'default'}
             value={protectedNow ? settingsCopy.protection.safe : settingsCopy.protection.limited}
             testID="settings-protection"

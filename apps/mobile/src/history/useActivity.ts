@@ -3,6 +3,7 @@ import type { Address } from 'viem';
 
 import { sameAddress, type KnownAddress } from '../address/address';
 import { chainById } from '../chains/chains';
+import { activityCopy } from '../copy/activity';
 import { findListedToken } from '../tokens/lists';
 import { setApprovalStatus } from '../store/persona';
 import { useStore } from '../store/store';
@@ -212,7 +213,7 @@ export function useActivity(account: Address): Activity {
             (entry) => entry.chainId === chain.id && sameAddress(entry.address, token),
           );
           return {
-            symbol: found?.symbol ?? '?',
+            symbol: found?.symbol ?? activityCopy.unknownToken,
             decimals: found?.decimals ?? 18,
             spam: persona.tokenChoices[`${String(chain.id)}:${token.toLowerCase()}`] !== 'shown',
           };

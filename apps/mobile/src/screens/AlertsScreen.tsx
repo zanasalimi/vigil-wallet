@@ -11,7 +11,7 @@ import { useAtRisk } from '../alerts/useAtRisk';
 import { queuedWithdrawalBody, vaultPlace } from '../alerts/vaultQueued';
 import { useVaultsSnapshot } from '../vaultbook/context';
 import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
-import { handledAlerts, openAlerts } from '../alerts/state';
+import { groupVaultChanges, handledAlerts, openAlerts } from '../alerts/state';
 import type { ApprovalRow } from '../approvals/rows';
 import { approvalsController } from '../approvals/useApprovals';
 import { Toast } from '../components/Toast';
@@ -36,6 +36,8 @@ import { ProgressLine } from '../components/ProgressLine';
 import { SectionHeader } from '../components/SectionHeader';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton } from '../components/Skeleton';
+import { WalletTitleChip } from '../components/WalletTitleChip';
+import { chipFor } from '../wallet/chipOf';
 import { useSlowOp } from '../components/useSlowOp';
 import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
@@ -195,8 +197,8 @@ export function AlertsScreen({
     };
   }, [notifications]);
 
-  const open = openAlerts(data);
-  const seen = handledAlerts(data);
+  const open = groupVaultChanges(openAlerts(data));
+  const seen = groupVaultChanges(handledAlerts(data));
   const entries = useMemo<Entry[]>(
     () => [
       ...(tab === 'activity' ? [] : open.map((alert): Entry => ({ kind: 'alert', alert }))),
@@ -339,6 +341,7 @@ export function AlertsScreen({
 
   const header = (
     <View testID="alerts-header" style={styles.header}>
+      <WalletTitleChip {...chipFor(account, null)} />
       <WatchLine status={status} names={names} nowMs={now} testID="alerts-status" />
       <SegmentedControl
         label={alertsCopy.tabs.label}
@@ -620,12 +623,9 @@ export function AlertsScreen({
 }
 
 const styles = StyleSheet.create({
-  // The kit pulls the status line 6 up under the title's 14 and leaves 14 before the tabs.
-  header: {
-    gap: theme.space['3.5'],
-    marginTop: -theme.space['1.5'],
-    paddingBottom: theme.space['3'],
-  },
+  // 14 between the lines before the tabs. No negative top margin: this is the first thing in a
+  // scroll view, which clips whatever is pulled above its edge.
+  header: { gap: theme.space['3.5'], paddingBottom: theme.space['3'] },
   item: { gap: theme.space['1'], alignItems: 'stretch', paddingBottom: theme.space['3'] },
   skeletons: { gap: theme.space['3'] },
 });

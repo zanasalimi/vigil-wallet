@@ -7,7 +7,7 @@ import { PullToRefresh } from '../components/PullToRefresh';
 import { clearanceAboveTabBar } from '../layout/metrics';
 import { useLayout } from '../layout/useLayout';
 import { theme } from '../theme';
-import { useScreenScrollOffset } from './Screen';
+import { useLargeTitle, useScreenScrollOffset } from './Screen';
 
 export type ScreenListProps<T> = Omit<ComponentProps<typeof Animated.FlatList<T>>, 'onScroll'> & {
   /** Set on tab screens so the last row ends above the floating bar. */
@@ -26,8 +26,10 @@ export function ScreenList<T>({
   contentContainerStyle,
   onRefresh,
   refreshing = false,
+  ListHeaderComponent,
   ...rest
 }: ScreenListProps<T>) {
+  const largeTitle = useLargeTitle();
   const [atTop, setAtTop] = useState(true);
   const atTopNow = useSharedValue(true);
   const reportTop = useCallback((value: boolean) => {
@@ -45,7 +47,8 @@ export function ScreenList<T>({
   });
   const end =
     tabBarHeight === undefined
-      ? Math.max(insets.bottom, theme.space['4'])
+      ? // The last row must clear the gesture bar, not touch it.
+        insets.bottom + theme.space['4']
       : clearanceAboveTabBar(tabBarHeight, insets.bottom);
   const list = (
     <Animated.FlatList<T>
@@ -54,6 +57,20 @@ export function ScreenList<T>({
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={[styles.content, { paddingBottom: end }, contentContainerStyle]}
+      ListHeaderComponent={
+        largeTitle === null ? (
+          ListHeaderComponent
+        ) : (
+          <>
+            {largeTitle}
+            {typeof ListHeaderComponent === 'function' ? (
+              <ListHeaderComponent />
+            ) : (
+              ListHeaderComponent
+            )}
+          </>
+        )
+      }
       {...rest}
     />
   );

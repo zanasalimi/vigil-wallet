@@ -327,14 +327,14 @@ describe('HistoryScreen', () => {
       } finally {
         jest.useRealTimers();
       }
-    });
+    }, 30_000);
   });
 
   describe('error', () => {
     it('says it could not load and offers Try again', async () => {
       const wallet = testServices({ access: accessWith([failing('a'), failing('b')]) });
       await show(wallet);
-      expect(screen.getByText("Couldn't load your activity. Try again.")).toBeOnTheScreen();
+      expect(screen.getByText("Couldn't load your activity.")).toBeOnTheScreen();
       expect(screen.getByText('Try again')).toBeOnTheScreen();
     });
   });

@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -25,6 +25,32 @@ const ScrollOffsetContext = createContext<SharedValue<number> | null>(null);
 /** The scroll offset a `ScreenScroll` reports, or null when the screen has no large title. */
 export function useScreenScrollOffset(): SharedValue<number> | null {
   return useContext(ScrollOffsetContext);
+}
+
+interface LargeTitleSlot {
+  /** The title, drawn without side padding because the scroll view's own gutter already insets it. */
+  node: ReactNode;
+  claim: (claimed: boolean) => void;
+}
+
+const LargeTitleContext = createContext<LargeTitleSlot | null>(null);
+
+/**
+ * The large title as the first thing inside a scroll view, or null when the screen has none. The
+ * title scrolls away with the content, as in the kit, so no empty band is left where it was and the
+ * list is never cut off under it. Taking the slot stops the screen drawing the title itself.
+ */
+export function useLargeTitle(): ReactNode {
+  const slot = useContext(LargeTitleContext);
+  const claim = slot?.claim;
+  useLayoutEffect(() => {
+    if (claim === undefined) return undefined;
+    claim(true);
+    return () => {
+      claim(false);
+    };
+  }, [claim]);
+  return slot?.node ?? null;
 }
 
 export interface ScreenProps {
@@ -78,8 +104,25 @@ export function Screen({
     const target = offset.value > largeTitleCollapseAt ? 1 : 0;
     return reduceMotion.value ? target : withTiming(target, { duration: crossFadeMs });
   });
+  const [claimed, setClaimed] = useState(false);
   const barTitle = useAnimatedStyle(() => ({ opacity: collapsed.value }));
   const bigTitle = useAnimatedStyle(() => ({ opacity: 1 - collapsed.value }));
+  const largeTitleNode = (gutter: boolean) => (
+    <Animated.View style={bigTitle}>
+      <AppText
+        variant={compactHeight ? 'page-title-sm' : 'page-title'}
+        accessibilityRole="header"
+        style={[
+          styles.largeTitle,
+          gutter ? styles.largeTitleGutter : null,
+          compactHeight ? styles.largeTitleCompact : null,
+        ]}
+      >
+        {title}
+      </AppText>
+    </Animated.View>
+  );
+  const slot: LargeTitleSlot = { node: largeTitleNode(false), claim: setClaimed };
   return (
     <View testID="screen" style={[styles.screen, { paddingTop: top }]}>
       {/* Edge-to-edge drawing stops Android resizing the window for the keyboard, so both
@@ -147,25 +190,17 @@ export function Screen({
               <View style={[styles.side, styles.trailingSide]}>{trailing}</View>
             </View>
           )}
-          {large ? (
-            <Animated.View style={bigTitle}>
-              <AppText
-                variant={compactHeight ? 'page-title-sm' : 'page-title'}
-                accessibilityRole="header"
-                style={[styles.largeTitle, compactHeight ? styles.largeTitleCompact : null]}
-              >
-                {title}
-              </AppText>
-            </Animated.View>
-          ) : null}
+          {large && !claimed ? largeTitleNode(true) : null}
           <ScrollOffsetContext value={large ? offset : null}>
-            {padded ? (
-              <View testID="screen-content" style={styles.padded}>
-                {children}
-              </View>
-            ) : (
-              children
-            )}
+            <LargeTitleContext value={large ? slot : null}>
+              {padded ? (
+                <View testID="screen-content" style={styles.padded}>
+                  {children}
+                </View>
+              ) : (
+                children
+              )}
+            </LargeTitleContext>
           </ScrollOffsetContext>
           {footer === undefined ? null : (
             <View
@@ -213,7 +248,7 @@ const styles = StyleSheet.create({
   largeTitleCompact: { paddingBottom: theme.space['2.5'], paddingTop: theme.space['0.5'] },
   largeTitle: {
     paddingBottom: theme.space['3.5'],
-    paddingHorizontal: theme.space['screen-gutter'],
     paddingTop: theme.space['1.5'],
   },
+  largeTitleGutter: { paddingHorizontal: theme.space['screen-gutter'] },
 });

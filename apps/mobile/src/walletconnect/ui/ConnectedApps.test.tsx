@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import type { Wallet, WalletId } from '../../../modules/signer';
+import { appsCopy } from '../copy';
 import type { SessionSummary } from '../manager';
 import type { WaitingRead } from '../requests';
 import { ConnectedApps, type ConnectedAppsProps } from './ConnectedApps';
@@ -194,6 +195,9 @@ describe('Connected apps states', () => {
     const { view, handlers } = setup({ sessions: [], camera: 'denied' });
     await render(view);
     expect(screen.getByText('Camera is off for Vigil')).toBeOnTheScreen();
+    expect(screen.getByText(appsCopy.emptyTitle)).toBeOnTheScreen();
+    expect(screen.getByText(appsCopy.emptyBody)).toBeOnTheScreen();
+    expect(screen.queryByText(appsCopy.scan)).toBeNull();
     await fireEvent.press(screen.getByText('Open settings'));
     expect(handlers.onOpenSettings).toHaveBeenCalledTimes(1);
   });

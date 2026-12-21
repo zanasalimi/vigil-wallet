@@ -387,6 +387,39 @@ describe('ApprovalsView empty, loading and error', () => {
   });
 });
 
+describe('ApprovalsView with a network that could not be checked', () => {
+  const unchecked = () => [
+    chain(),
+    chain({ chainId: 84532, name: 'Base Sepolia', status: 'unavailable', updatedAtMs: null }),
+  ];
+
+  it('fills the body when the checked networks have nothing, without claiming a clear all', async () => {
+    await render(<ApprovalsView {...props(unchecked())} />);
+    expect(screen.getByTestId('approvals-partial-empty')).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.partialEmpty.title)).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.partialEmpty.body)).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
+  });
+
+  it('does not show the partial empty state when there are approvals to list', async () => {
+    await render(<ApprovalsView {...props([chain({ rows: [row()] }), ...unchecked().slice(1)])} />);
+    expect(screen.queryByTestId('approvals-partial-empty')).toBeNull();
+  });
+
+  it('never reads Watching while older data is on screen, in either order of arrival', async () => {
+    const older = chain({
+      status: 'unavailable',
+      cached: true,
+      rows: [row()],
+      updatedAtMs: now - 2 * 3600_000,
+    });
+    await render(<ApprovalsView {...props([older])} />);
+    expect(screen.getByText(approvalsCopy.staleTitle)).toBeOnTheScreen();
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent('Limited protection');
+    expect(screen.queryByText(/^Watching/)).toBeNull();
+  });
+});
+
 describe('ApprovalsView offline and stale', () => {
   const offlineView = () =>
     props([

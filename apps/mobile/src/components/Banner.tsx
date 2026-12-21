@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
@@ -115,6 +115,8 @@ export function Banner({
   testID = 'banner',
 }: BannerProps) {
   const look = looks[variant];
+  // Beside the text the button takes a column of its own, which at large text squeezes the words into a sliver.
+  const stacked = useWindowDimensions().fontScale > 1;
   const spoken = `${look.name}. ${title}. ${message}`;
   const physics = usePressPhysics({ soft: true });
   useAnnounceChange(spoken);
@@ -165,12 +167,9 @@ export function Banner({
     );
   }
 
-  return (
-    <Animated.View testID={testID} {...motion} {...live} style={container}>
-      <View accessible accessibilityLabel={spoken} style={styles.group}>
-        {content}
-      </View>
-      {actionLabel !== undefined && onAction !== undefined ? (
+  const action =
+    actionLabel !== undefined && onAction !== undefined ? (
+      <View style={stacked ? styles.stackedAction : null}>
         <Button
           label={actionLabel}
           variant="secondary"
@@ -179,17 +178,46 @@ export function Banner({
           state={loading ? 'loading' : 'default'}
           onPress={onAction}
         />
-      ) : null}
-      {onDismiss === undefined ? null : (
-        <IconButton
-          icon="close"
-          label={componentCopy.banner.dismiss}
-          size="sm"
-          tone="clear"
-          onPress={onDismiss}
-          testID="banner-dismiss"
-        />
-      )}
+      </View>
+    ) : null;
+  const dismiss =
+    onDismiss === undefined ? null : (
+      <IconButton
+        icon="close"
+        label={componentCopy.banner.dismiss}
+        size="sm"
+        tone="clear"
+        onPress={onDismiss}
+        testID="banner-dismiss"
+      />
+    );
+
+  if (stacked) {
+    return (
+      <Animated.View
+        testID={testID}
+        {...motion}
+        {...live}
+        style={[container, styles.containerStacked]}
+      >
+        <View style={styles.stackedTop}>
+          <View accessible accessibilityLabel={spoken} style={styles.group}>
+            {content}
+          </View>
+          {dismiss}
+        </View>
+        {action}
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Animated.View testID={testID} {...motion} {...live} style={container}>
+      <View accessible accessibilityLabel={spoken} style={styles.group}>
+        {content}
+      </View>
+      {action}
+      {dismiss}
     </Animated.View>
   );
 }
@@ -206,6 +234,10 @@ const styles = StyleSheet.create({
     paddingRight: theme.space['3'],
     borderRadius: theme.radius.tile,
   },
+  containerStacked: { flexDirection: 'column', alignItems: 'stretch' },
+  stackedTop: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.space['3'] },
+  // Lines the button up with the text, not the icon disc.
+  stackedAction: { alignItems: 'flex-start', paddingLeft: bannerDisc + theme.space['3'] },
   icon: {
     width: bannerDisc,
     height: bannerDisc,

@@ -140,19 +140,47 @@ describe('BackupScreen hero and rows', () => {
     ).toBeOnTheScreen();
   });
 
-  it('says only the words, or only the file, when only one is done', async () => {
+  it('never says backed up while the file row says it is not saved yet', async () => {
     await mount({ backup: { phrase: { state: 'checked', atMs: dec8 }, file: null } });
-    expect(screen.getByText(backupCopy.hero.wordsOnly(fullDate(dec8)))).toBeOnTheScreen();
-    await screen.unmount();
-    await mount({ backup: { phrase: { state: 'none' }, file: { atMs: dec10 } } });
-    expect(screen.getByText(backupCopy.hero.fileOnly(fullDate(dec10)))).toBeOnTheScreen();
+    const hero = within(screen.getByTestId('backup-hero'));
+    expect(hero.getByText(backupCopy.hero.partial)).toBeOnTheScreen();
+    expect(hero.queryByText(backupCopy.hero.ok)).toBeNull();
+    expect(hero.getByText(backupCopy.hero.todoLine(backupCopy.hero.todo.file))).toBeOnTheScreen();
+    expect(screen.getByText(backupCopy.file.none)).toBeOnTheScreen();
   });
 
-  it('names no date for words that were typed in', async () => {
-    await mount({ backup: { phrase: { state: 'imported' }, file: null } });
-    expect(screen.getAllByText(backupCopy.hero.imported)).toHaveLength(1);
+  it('asks for the words when only the file is done', async () => {
+    await mount({ backup: { phrase: { state: 'none' }, file: { atMs: dec10 } } });
+    expect(
+      screen.getByText(backupCopy.hero.todoLine(backupCopy.hero.todo.words)),
+    ).toBeOnTheScreen();
+  });
+
+  it('asks for a new file when a change since the last save made it stale', async () => {
+    mockWallets = ready(true);
+    await mount({ backup: { phrase: { state: 'checked', atMs: dec8 }, file: { atMs: dec10 } } });
+    expect(
+      screen.getByText(backupCopy.hero.todoLine(backupCopy.hero.todo.fileStale)),
+    ).toBeOnTheScreen();
+  });
+
+  it('counts the guardian words once this phone guards a vault', async () => {
+    mockWallets = ready(false);
+    await mount(
+      { backup: { phrase: { state: 'checked', atMs: dec8 }, file: { atMs: dec10 } } },
+      fakeVault({ book: guardianBook }),
+    );
+    expect(
+      within(screen.getByTestId('backup-hero')).getByText(
+        backupCopy.hero.todoLine(backupCopy.hero.todo.guardian),
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('names only the file date for words that were typed in once the file is saved', async () => {
+    await mount({ backup: { phrase: { state: 'imported' }, file: { atMs: dec10 } } });
+    expect(screen.getByText(backupCopy.hero.fileOnly(fullDate(dec10)))).toBeOnTheScreen();
     expect(screen.getAllByText(backupCopy.words.imported)).toHaveLength(1);
-    expect(backupCopy.words.imported).not.toBe(backupCopy.hero.imported);
   });
 
   it('shows the offline banner that says nothing here needs a connection', async () => {

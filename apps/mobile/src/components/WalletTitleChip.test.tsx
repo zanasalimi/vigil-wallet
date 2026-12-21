@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react-native';
 
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+
 import { theme } from '../theme';
 import { WalletTitleChip } from './WalletTitleChip';
 
@@ -17,11 +19,12 @@ describe('WalletTitleChip', () => {
     expect(screen.getByLabelText('vitalik.eth, watch only')).toBeOnTheScreen();
   });
 
-  it('sits 6 closer to the title and leaves 14 below, as the kit does', async () => {
+  it('never pulls itself above its own box, where a scroll view would clip it, and leaves 14 below', async () => {
     await render(<WalletTitleChip name="Main" address={address} kind="derived" />);
-    expect(screen.getByTestId('wallet-title-chip')).toHaveStyle({
-      marginTop: -theme.space['1.5'],
-      marginBottom: theme.space['3.5'],
-    });
+    const style = StyleSheet.flatten(
+      screen.getByTestId('wallet-title-chip').props['style'] as StyleProp<ViewStyle>,
+    );
+    expect(style?.marginTop ?? 0).toBeGreaterThanOrEqual(0);
+    expect(style?.marginBottom).toBe(theme.space['3.5']);
   });
 });

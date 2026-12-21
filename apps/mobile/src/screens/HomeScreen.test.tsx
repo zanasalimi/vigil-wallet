@@ -68,7 +68,6 @@ const handlers = {
   onAlerts: noop,
   onScan: noop,
   onOpenToken: noop,
-  onOpenActivity: noop,
   onBackUp: noop,
   onProtection: noop,
 };

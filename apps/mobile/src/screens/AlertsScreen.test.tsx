@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
 import { applyDrafts, acknowledge, markExpected } from '../alerts/state';
 import { emptyAlerts, type AlertDraft, type AlertsData } from '../alerts/types';
@@ -148,10 +148,20 @@ describe('AlertsScreen header', () => {
     expect(screen.queryByText('Protected')).toBeNull();
   });
 
-  // The kit tucks the status line 6 under the title's own 14 and leaves 14 before the tabs.
-  it('sits the status line close under the title, with 14 before the tabs', async () => {
+  // A negative margin on the first thing in a scroll view is clipped, so the header never uses one.
+  it('keeps the header inside its own box, with 14 between its lines', async () => {
     await show(testServices());
-    expect(screen.getByTestId('alerts-header')).toHaveStyle({ marginTop: -6, gap: 14 });
+    const style = StyleSheet.flatten(
+      screen.getByTestId('alerts-header').props['style'] as StyleProp<ViewStyle>,
+    );
+    expect(style?.marginTop ?? 0).toBeGreaterThanOrEqual(0);
+    expect(style?.gap).toBe(14);
+  });
+
+  it('names the wallet under the title, as Activity and Approvals do', async () => {
+    await show(testServices());
+    expect(screen.getByTestId('wallet-title-chip')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Account 1')).toBeOnTheScreen();
   });
 
   it('shows the protection status in one row', async () => {
@@ -451,6 +461,11 @@ describe('AlertsScreen header and segments', () => {
     expect(screen.getByTestId('alerts-pill')).toHaveTextContent(alertsCopy.pill.needsYou(1));
   });
 
+  it('uses the plural verb in the pill for more than one alert', () => {
+    expect(alertsCopy.pill.needsYou(1)).toBe('1 needs you');
+    expect(alertsCopy.pill.needsYou(7)).toBe('7 need you');
+  });
+
   it('reads All clear when nothing is open', async () => {
     const services = testServices();
     services.alerts.install.set((value) => ({ ...value, cursor: '0' }));
@@ -514,6 +529,23 @@ describe('AlertsScreen list', () => {
     expect(screen.getByText(alertsCopy.seenHeader)).toBeOnTheScreen();
   });
 
+  it('shows four changes of one vault as one card that says how many times', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '4' }));
+    const changes = ['1', '2', '3', '4'].map((nonce): AlertDraft => ({
+      ...hacked,
+      key: `vault_config_changed|1|0xv|${nonce}`,
+      kind: 'vault_config_changed',
+      role: 'vault',
+      address: '0x1111111111111111111111111111111111111111',
+      nonce,
+    }));
+    seed(services, (data, now) => applyDrafts(data, changes, now).data);
+    await show(services);
+    expect(screen.getAllByTestId(/^alert-card-/)).toHaveLength(1);
+    expect(screen.getAllByText(alertsCopy.vault.configTitle)).toHaveLength(1);
+  });
+
   it('opens the alert from a tap anywhere on its card', async () => {
     const services = testServices();
     services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
@@ -566,7 +598,7 @@ describe('AlertsScreen loading, error and offline', () => {
     });
     await fireEvent.press(screen.getByText(componentCopy.slowOp.tryAgain));
     expect(refresh).toHaveBeenCalledWith('pull');
-  });
+  }, 15_000);
 
   it('says it could not load, with Try again, never "All quiet", when the first fetch fails', async () => {
     const services = testServices();

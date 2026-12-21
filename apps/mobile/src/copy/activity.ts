@@ -36,8 +36,10 @@ export const activityCopy = {
     title: 'No activity yet',
     body: 'Sends, receipts and approvals show up here.',
   },
+  // Shown where a token's own symbol would be, when the token never named itself.
+  unknownToken: 'unknown token',
   loading: 'Getting your activity...',
-  error: "Couldn't load your activity. Try again.",
+  error: "Couldn't load your activity.",
   partial: (network: string) => `Couldn't load activity for ${network}. Pull to try again.`,
   updated: (age: string) => `Updated ${age}`,
   savedOnPhone: 'Showing what is saved on this phone.',

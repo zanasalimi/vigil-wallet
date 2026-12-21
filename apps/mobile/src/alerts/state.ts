@@ -95,8 +95,50 @@ function update(data: AlertsData, key: string, change: (alert: Alert) => Alert |
   return { ...data, items };
 }
 
+const sameVaultChange = (a: Alert, b: Alert) =>
+  a.kind === 'vault_config_changed' &&
+  b.kind === 'vault_config_changed' &&
+  a.chainId === b.chainId &&
+  a.address.toLowerCase() === b.address.toLowerCase();
+
+/**
+ * Handles one alert. Changes to one vault's settings are shown as a single card, so handling the
+ * card handles every open change of that vault, or the others would come straight back.
+ */
 export function acknowledge(data: AlertsData, key: string, nowMs: number): AlertsData {
-  return update(data, key, (alert) => ({ ...alert, state: 'acknowledged', handledAtMs: nowMs }));
+  const target = data.items.find((alert) => alert.key === key);
+  if (target === undefined) return data;
+  return {
+    ...data,
+    items: data.items.map((alert) =>
+      alert.key === key || (alert.state === 'open' && sameVaultChange(alert, target))
+        ? { ...alert, state: 'acknowledged', handledAtMs: nowMs }
+        : alert,
+    ),
+  };
+}
+
+/**
+ * One card per vault for its setting changes: the newest change leads, and the others count as
+ * repeats. Four identical cards that differ only by a nonce tell the reader nothing more than one.
+ */
+export function groupVaultChanges(alerts: readonly Alert[]): Alert[] {
+  const out: Alert[] = [];
+  for (const alert of alerts) {
+    const at = out.findIndex((kept) => sameVaultChange(kept, alert));
+    const kept = out[at];
+    if (kept === undefined) {
+      out.push(alert);
+      continue;
+    }
+    const lead = alert.lastSeenMs > kept.lastSeenMs ? alert : kept;
+    out[at] = {
+      ...lead,
+      count: kept.count + alert.count,
+      firstSeenMs: Math.min(kept.firstSeenMs, alert.firstSeenMs),
+    };
+  }
+  return out;
 }
 
 export function resolveAlert(data: AlertsData, key: string, nowMs: number): AlertsData {

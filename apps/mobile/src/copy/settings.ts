@@ -39,6 +39,8 @@ export const settingsCopy = {
   protectionSubtitle: {
     safe: 'Every transaction is checked before you sign',
     limited: "Vigil's server isn't answering. Checks before signing are off.",
+    watcher: 'Alerts may be late. Checks before signing still work.',
+    other: "Vigil can't confirm everything right now. Open for the reason.",
   },
   protection: { safe: 'Protected', limited: 'Limited' },
   connectedApps: 'Connected apps',

@@ -1,6 +1,10 @@
+import { useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { EmptyState } from '../../components/EmptyState';
+import { ProgressLine } from '../../components/ProgressLine';
+import { slowOpTimeouts } from '../../components/slowOp';
+import { useSlowOp } from '../../components/useSlowOp';
 import { RoleChip } from '../../components/RoleChip';
 import { VaultRowCard } from '../../components/VaultRowCard';
 import { displayVaultName } from '../../components/vaultName';
@@ -29,10 +33,21 @@ export function OwnedVaultScreen({
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const vault = snapshot?.owned.find((entry) => entry.id === vaultId);
   const actions = useOwnedActions(vault, nav, reload);
+  const [attempt, setAttempt] = useState(0);
+  const phase = useSlowOp({
+    running: state.status === 'loading',
+    timeoutMs: slowOpTimeouts.chainRead,
+    attempt,
+  });
+  const retry = () => {
+    setAttempt((current) => current + 1);
+    reload();
+  };
 
   return (
     <Screen
-      title={vault === undefined ? '' : displayVaultName(vault.name)}
+      // The bar is named from the first frame; the vault's own name replaces it once it is read.
+      title={vault === undefined ? vaultTabCopy.title : displayVaultName(vault.name)}
       onBack={onBack}
       trailing={vault === undefined ? null : <RoleChip role="owner" />}
     >
@@ -52,7 +67,7 @@ export function OwnedVaultScreen({
               {...actions.handlers}
             />
           </>
-        ) : state.status === 'loading' ? (
+        ) : state.status === 'loading' && phase !== 'timeout' ? (
           <View testID="owned-loading">
             <VaultRowCard
               name={undefined}
@@ -62,14 +77,22 @@ export function OwnedVaultScreen({
               statusWord=""
               state="loading"
             />
+            <ProgressLine
+              phase={phase}
+              words={vaultTabCopy.slow.explain}
+              stuckWords={vaultTabCopy.slow.stuck}
+              actions={[{ label: vaultTabCopy.slow.tryAgain, onPress: retry }]}
+            />
           </View>
         ) : (
           <EmptyState
             mood="warn"
-            title={vaultTabCopy.error}
-            body=""
+            title={vaultTabCopy.loadError.title}
+            body={vaultTabCopy.loadError.body}
             actionLabel={vaultTabCopy.slow.tryAgain}
-            onAction={reload}
+            actionIcon="refresh"
+            onAction={retry}
+            testID="owned-error"
           />
         )}
       </ScreenScroll>

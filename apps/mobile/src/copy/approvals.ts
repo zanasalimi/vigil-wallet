@@ -21,6 +21,10 @@ export const approvalsCopy = {
     bodyWithOlder: (names: string, when: string) =>
       `Couldn't check ${names}. Other networks show what we saw ${when}.`,
   },
+  partialEmpty: {
+    title: 'Nothing found on the networks checked',
+    body: "Vigil couldn't check the others yet, so this isn't an all clear. Try again.",
+  },
   loadingMany: (count: number) => `Looking for approvals on ${String(count)} networks`,
   filter: { label: 'Filter by network', title: 'Show approvals on' },
   empty: {

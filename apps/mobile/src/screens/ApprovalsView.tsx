@@ -281,13 +281,14 @@ export function ApprovalsView({
         ? { tone: 'warning', label: approvalsCopy.pill.cantCheck }
         : { tone: 'neutral', label: protectionCopy.pill.checking }
       : {
-          tone: failed.length > 0 ? 'warning' : 'safe',
+          // Older data on screen is limited protection too: the pill and the banner never disagree.
+          tone: failed.length > 0 || degraded.length > 0 ? 'warning' : 'safe',
           label:
-            counted.length === 0
-              ? failed.length > 0
-                ? protectionCopy.pill.limited
-                : approvalsCopy.pill.watchingNone
-              : approvalsCopy.pill.watching(counted.length),
+            failed.length > 0 || degraded.length > 0
+              ? protectionCopy.pill.limited
+              : counted.length === 0
+                ? approvalsCopy.pill.watchingNone
+                : approvalsCopy.pill.watching(counted.length),
         };
 
   const persistentNotice =
@@ -442,6 +443,15 @@ export function ApprovalsView({
             retryAll([...failed, ...degraded].map((chain) => chain.chainId));
           }}
           testID="approvals-partial"
+        />
+      ) : null}
+
+      {allDone && allRows.length === 0 && failed.length > 0 && loading.length === 0 ? (
+        <EmptyState
+          mood="warn"
+          title={approvalsCopy.partialEmpty.title}
+          body={approvalsCopy.partialEmpty.body}
+          testID="approvals-partial-empty"
         />
       ) : null}
 

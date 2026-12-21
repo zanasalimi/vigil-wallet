@@ -32,9 +32,17 @@ export interface BackupScreenProps {
   failed?: boolean;
 }
 
+interface Gaps {
+  fileStale: boolean;
+  /** This phone guards a vault, so its guardian words are part of being backed up. */
+  guarding: boolean;
+  guardianDone: boolean;
+}
+
 function heroFor(
   status: BackupStatus,
   failed: boolean,
+  gaps: Gaps,
 ): { title: string; subtitle: string; lead: HeroLead; warning: boolean } {
   const copy = backupCopy.hero;
   if (failed) {
@@ -53,15 +61,28 @@ function heroFor(
       warning: true,
     };
   }
-  const words = status.phrase.state === 'checked' ? fullDate(status.phrase.atMs) : null;
-  const file = status.file === null ? null : fullDate(status.file.atMs);
-  let subtitle: string = copy.imported;
-  if (words !== null && file !== null) subtitle = copy.both(words, file);
-  else if (words !== null) subtitle = copy.wordsOnly(words);
-  else if (file !== null) subtitle = copy.fileOnly(file);
+  const todo: string[] = [];
+  if (status.phrase.state === 'none') todo.push(copy.todo.words);
+  if (status.file === null) todo.push(copy.todo.file);
+  else if (gaps.fileStale) todo.push(copy.todo.fileStale);
+  if (gaps.guarding && !gaps.guardianDone) todo.push(copy.todo.guardian);
+  // The file check also narrows the type for the success case below.
+  if (todo.length > 0 || status.file === null) {
+    return {
+      title: copy.partial,
+      subtitle: copy.todoLine(joinNames(todo)),
+      lead: { kind: 'eyes', mood: 'warn' },
+      warning: true,
+    };
+  }
+  // Words typed in at a restore have no date to name, so only the file's is said.
+  const file = fullDate(status.file.atMs);
   return {
     title: copy.ok,
-    subtitle,
+    subtitle:
+      status.phrase.state === 'checked'
+        ? copy.both(fullDate(status.phrase.atMs), file)
+        : copy.fileOnly(file),
     lead: { kind: 'eyes', mood: 'happy' },
     warning: false,
   };
@@ -98,13 +119,13 @@ export function BackupScreen({
     });
   }
 
-  const hero = heroFor(status, failedAt !== null);
+  const guardianDone = guardianWords.state === 'checked';
+  const hero = heroFor(status, failedAt !== null, { fileStale, guarding, guardianDone });
   const explain = phase === 'explain' || phase === 'stuck' || phase === 'timeout';
   const glyph = (name: IconName) => (
     <Icon name={name} size={theme.size['icon-md']} color={theme.color.text.secondary} />
   );
   const wordsDone = status.phrase.state !== 'none';
-  const guardianDone = guardianWords.state === 'checked';
   const fileLine =
     failedAt !== null
       ? backupCopy.file.failed(fullDate(failedAt))

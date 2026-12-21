@@ -65,6 +65,7 @@ import { useWalletAmounts } from '../wallet/useWalletAmounts';
 import type { VaultEntry } from '../wallet/vaultEntries';
 import type { Wallet, WalletId } from '../../modules/signer';
 import type { WalletAccount } from '../wallet/services';
+import { ActivityDetailSheet } from './ActivityDetailSheet';
 import { ActivityList } from './ActivityList';
 import { Screen } from './Screen';
 
@@ -77,7 +78,6 @@ export interface HomeScreenProps {
   onAlerts: () => void;
   onScan: () => void;
   onOpenToken: (row: HomeRow) => void;
-  onOpenActivity: (entry: HistoryEntry) => void;
   onBackUp: () => void;
   /** Opens Settings > Protection. */
   onProtection: () => void;
@@ -122,7 +122,6 @@ export function HomeScreen({
   onAlerts,
   onScan,
   onOpenToken,
-  onOpenActivity,
   onBackUp,
   onProtection,
   showActivity = false,
@@ -555,7 +554,7 @@ export function HomeScreen({
         nowSeconds={vault.nowSeconds}
       />
     ) : tab === 'activity' ? (
-      <HomeActivity account={account} nowMs={now} onOpen={onOpenActivity} />
+      <HomeActivity account={account} nowMs={now} />
     ) : !model.loaded ? (
       <View
         style={styles.skeletons}
@@ -738,15 +737,8 @@ export function HomeScreen({
 }
 
 /** Mounted only once the Activity tab is opened, so Home's first frame does not load history. */
-function HomeActivity({
-  account,
-  nowMs,
-  onOpen,
-}: {
-  account: WalletAccount;
-  nowMs: number;
-  onOpen: (entry: HistoryEntry) => void;
-}) {
+function HomeActivity({ account, nowMs }: { account: WalletAccount; nowMs: number }) {
+  const [selected, setSelected] = useState<HistoryEntry | null>(null);
   const wallet = useWallet();
   const activity = useActivity(account.address);
   const fiatOf = useEntryFiat();
@@ -757,7 +749,7 @@ function HomeActivity({
       <ActivityList
         activity={activity}
         nowMs={nowMs}
-        onOpen={onOpen}
+        onOpen={setSelected}
         onRetry={() => {
           void activity.refresh();
         }}
@@ -765,6 +757,14 @@ function HomeActivity({
         offline={offline}
         fiatOf={fiatOf}
         feeFiatOf={feeFiatOf}
+      />
+      <ActivityDetailSheet
+        entry={selected}
+        fiat={selected === null ? null : fiatOf(selected)}
+        nowMs={nowMs}
+        onDismiss={() => {
+          setSelected(null);
+        }}
       />
     </>
   );

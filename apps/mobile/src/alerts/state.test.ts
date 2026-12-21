@@ -2,6 +2,7 @@ import {
   acknowledge,
   applyDrafts,
   expireExpected,
+  groupVaultChanges,
   markExpected,
   openAlerts,
   resolveAlert,
@@ -127,6 +128,60 @@ describe('acknowledge and resolve', () => {
 
   it('leaves unknown keys alone', () => {
     expect(acknowledge(emptyAlerts, 'nope', 1)).toBe(emptyAlerts);
+  });
+});
+
+const change = (nonce: string, overrides: Partial<AlertDraft> = {}) =>
+  draft({
+    key: `vault_config_changed|1|0xv|${nonce}`,
+    kind: 'vault_config_changed',
+    level: 'red',
+    role: 'vault',
+    address: '0x1111111111111111111111111111111111111111',
+    nonce,
+    ...overrides,
+  });
+
+describe('vault setting changes', () => {
+  const four = [change('1'), change('2'), change('3'), change('4')];
+
+  it('shows several changes of one vault as one card with the times added up', () => {
+    let data = emptyAlerts;
+    four.forEach((one, at) => {
+      data = applyDrafts(data, [one], 1000 + at).data;
+    });
+    const grouped = groupVaultChanges(openAlerts(data));
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]).toMatchObject({ key: four[3]?.key, count: 4, lastSeenMs: 1003 });
+  });
+
+  it('keeps changes of different vaults apart and leaves other kinds alone', () => {
+    let data = applyDrafts(
+      emptyAlerts,
+      [
+        change('1'),
+        change('1', { key: 'x', address: '0x2222222222222222222222222222222222222222' }),
+        draft(),
+      ],
+      1000,
+    ).data;
+    data = applyDrafts(data, [], 1000).data;
+    expect(groupVaultChanges(openAlerts(data))).toHaveLength(3);
+  });
+
+  it('handles every change of the vault when one is handled', () => {
+    let data = emptyAlerts;
+    four.forEach((one, at) => {
+      data = applyDrafts(data, [one], 1000 + at).data;
+    });
+    const next = acknowledge(data, four[3]?.key ?? '', 5000);
+    expect(next.items.every((alert) => alert.state === 'acknowledged')).toBe(true);
+  });
+
+  it('does not touch another vault or a hack alert when one change is handled', () => {
+    let data = applyDrafts(emptyAlerts, [change('1'), draft()], 1000).data;
+    data = acknowledge(data, change('1').key, 2000);
+    expect(data.items.find((alert) => alert.kind === 'contract_hacked')?.state).toBe('open');
   });
 });
 

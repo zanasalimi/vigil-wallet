@@ -8,9 +8,17 @@ export const backupCopy = {
     failed: "Backup file didn't save",
     failedLine: 'Your words on paper still bring your wallet back',
     both: (words: string, file: string) => `Words written down ${words} · file saved ${file}`,
-    wordsOnly: (words: string) => `Words written down ${words}`,
     fileOnly: (file: string) => `File saved ${file}`,
-    imported: 'Restored from your words',
+    // Said when one way back is in place and another is not, so the hero never reads "backed up"
+    // above a row that says "not saved yet".
+    partial: 'Partly backed up',
+    todoLine: (items: string) => `Still to do: ${items}`,
+    todo: {
+      words: 'write down your wallet words',
+      file: 'save the backup file',
+      fileStale: 'update the backup file',
+      guardian: 'write down the guardian words',
+    },
   },
   banners: {
     failed: {

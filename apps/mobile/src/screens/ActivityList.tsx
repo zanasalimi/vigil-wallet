@@ -24,6 +24,7 @@ import { theme } from '../theme';
 import type { WalletAccount } from '../wallet/services';
 import { PendingCard } from './PendingCard';
 import { isApproval } from '../history/build';
+import { joinNames } from '../vaultbook/names';
 
 export interface ActivityListProps {
   activity: Activity;
@@ -210,7 +211,17 @@ export function ActivityLoading({ onRetry }: { onRetry: () => void }) {
         testID="activity-loading"
       >
         {[0, 1, 2].map((key) => (
-          <Skeleton key={key} width="100%" height={theme.size['row-min']} radius="md" />
+          <View key={key} style={styles.skeletonRow} testID="activity-skeleton-row">
+            <Skeleton
+              width={theme.size['avatar-token']}
+              height={theme.size['avatar-token']}
+              radius="full"
+            />
+            <View style={styles.skeletonLines}>
+              <Skeleton text="row-title" ratio={0.5} />
+              <Skeleton text="footnote" ratio={0.3} />
+            </View>
+          </View>
         ))}
       </View>
       <ProgressLine
@@ -247,14 +258,11 @@ export function ActivityEmpty({
 }
 
 export function ActivityPartial({ networks }: { networks: readonly string[] }) {
+  if (networks.length === 0) return null;
   return (
-    <>
-      {networks.map((name) => (
-        <AppText key={name} variant="footnote" color="secondary" style={styles.partial}>
-          {activityCopy.partial(name)}
-        </AppText>
-      ))}
-    </>
+    <AppText variant="footnote" color="secondary" style={styles.partial}>
+      {activityCopy.partial(joinNames(networks))}
+    </AppText>
   );
 }
 
@@ -340,6 +348,8 @@ export function ActivityList({
 }
 
 const styles = StyleSheet.create({
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space['3'] },
+  skeletonLines: { flex: 1, gap: theme.space['1'] },
   skeletons: { gap: theme.space['3'], paddingVertical: theme.space['4'] },
   partial: { paddingVertical: theme.space['2'], textAlign: 'center' },
   filters: {

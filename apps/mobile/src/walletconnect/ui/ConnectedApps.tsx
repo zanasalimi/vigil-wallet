@@ -225,19 +225,20 @@ export function ConnectedApps({
         ) : null}
 
         {status === 'ready' && shown.length === 0 && !removed?.pending ? (
-          camera === 'denied' ? (
-            <PermissionState variant="camera-denied" onAction={onOpenSettings} />
-          ) : (
-            <View style={styles.empty}>
-              <EmptyState
-                title={appsCopy.emptyTitle}
-                body={appsCopy.emptyBody}
-                actionLabel={appsCopy.scan}
-                actionIcon="scan"
-                onAction={onScan}
-              />
-            </View>
-          )
+          // The empty list is always said; with the camera denied, scanning cannot start, so the
+          // way to turn it on stands where the scan button would.
+          <View style={styles.empty}>
+            <EmptyState
+              title={appsCopy.emptyTitle}
+              body={appsCopy.emptyBody}
+              {...(camera === 'denied'
+                ? {}
+                : { actionLabel: appsCopy.scan, actionIcon: 'scan' as const, onAction: onScan })}
+            />
+            {camera === 'denied' ? (
+              <PermissionState variant="camera-denied" onAction={onOpenSettings} />
+            ) : null}
+          </View>
         ) : null}
 
         {listed ? (

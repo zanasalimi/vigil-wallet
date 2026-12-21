@@ -97,7 +97,6 @@ async function show(
           onAlerts={noop}
           onScan={noop}
           onOpenToken={noop}
-          onOpenActivity={noop}
           onBackUp={noop}
           onProtection={noop}
           wallets={wallets(vaults)}

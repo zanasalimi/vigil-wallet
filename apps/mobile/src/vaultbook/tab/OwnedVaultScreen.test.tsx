@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { slowOpTimeouts, stuckAfterMs } from '../../components/slowOp';
+import { vaultTabCopy } from '../../copy/vaults';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
 import { WalletProvider } from '../../wallet/context';
@@ -34,6 +36,44 @@ async function setup(service: Partial<VaultsService>, nav = navMock()) {
   await act(() => undefined);
   return nav;
 }
+
+const never = () => new Promise<never>(() => undefined);
+
+describe('OwnedVaultScreen while the read is slow', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('is titled from the first frame, before it knows the vault name', async () => {
+    await setup({ snapshot: never });
+    expect(screen.getByText(vaultTabCopy.title)).toBeOnTheScreen();
+  });
+
+  it('says it is taking a while after 10 seconds and offers Try again', async () => {
+    jest.useFakeTimers();
+    await setup({ snapshot: never });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(stuckAfterMs + 500);
+    });
+    expect(screen.getByText(vaultTabCopy.slow.stuck)).toBeOnTheScreen();
+    expect(screen.getByText(vaultTabCopy.slow.tryAgain)).toBeOnTheScreen();
+  });
+
+  it('ends in the error state with a retry instead of waiting forever', async () => {
+    jest.useFakeTimers();
+    const snapshot = jest.fn(never);
+    await setup({ snapshot });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(slowOpTimeouts.chainRead + 1000);
+    });
+    expect(screen.queryByTestId('owned-loading')).toBeNull();
+    expect(screen.getByText(vaultTabCopy.loadError.title)).toBeOnTheScreen();
+    const before = snapshot.mock.calls.length;
+    await fireEvent.press(screen.getByText(vaultTabCopy.slow.tryAgain));
+    expect(snapshot.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.getByTestId('owned-loading')).toBeOnTheScreen();
+  });
+});
 
 describe('OwnedVaultScreen', () => {
   it('names the vault and its role in the bar', async () => {
@@ -77,13 +117,13 @@ describe('OwnedVaultScreen', () => {
 
   it('shows a placeholder, not an error, while the first read is still running', async () => {
     await setup({ snapshot: () => new Promise(() => undefined) });
-    expect(screen.queryByText("Couldn't load your vaults. Try again.")).toBeNull();
+    expect(screen.queryByText(vaultTabCopy.loadError.title)).toBeNull();
     expect(screen.getByTestId('owned-loading')).toBeOnTheScreen();
   });
 
   it('offers to try again when the read fails', async () => {
     await setup({ snapshot: () => Promise.resolve({ ok: false, reason: 'unavailable' }) });
-    expect(screen.getByText("Couldn't load your vaults. Try again.")).toBeOnTheScreen();
+    expect(screen.getByText(vaultTabCopy.loadError.title)).toBeOnTheScreen();
     expect(screen.queryByTestId('owned-loading')).toBeNull();
   });
 });

@@ -357,7 +357,7 @@ export function AlertDetailScreen({
         {happened === null ? null : (
           <>
             <SectionHeader title={alertsCopy.detail.whatHappened} />
-            <AppText variant="body" color="secondary" testID="alert-happened">
+            <AppText variant="body" color="secondary" style={styles.inset} testID="alert-happened">
               {happened}
             </AppText>
           </>
@@ -444,7 +444,7 @@ export function AlertDetailScreen({
         ) : null}
 
         <SectionHeader title={alertsCopy.detail.whatToDo} />
-        <AppText variant="body" color="secondary">
+        <AppText variant="body" color="secondary" style={styles.inset} testID="alert-todo">
           {removed ? alertsCopy.detail.removedBody(appName, symbol) : body}
         </AppText>
 
@@ -702,6 +702,8 @@ const styles = StyleSheet.create({
   },
   hero: { alignItems: 'center', gap: theme.space['3'], paddingTop: theme.space['2'] },
   center: { textAlign: 'center' },
+  // Lines the paragraph up with the section label above it, which sits in by the same amount.
+  inset: { paddingHorizontal: theme.space['1'] },
   card: {
     backgroundColor: theme.color.background['surface-1'],
     borderRadius: theme.radius.lg,

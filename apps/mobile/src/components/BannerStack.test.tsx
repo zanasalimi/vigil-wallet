@@ -60,6 +60,19 @@ describe('BannerStack', () => {
     expect(screen.getByTestId('banner-more')).toHaveStyle({ alignItems: 'flex-start' });
   });
 
+  it('draws an arrow on the more row that turns over when it is open', async () => {
+    await render(<BannerStack banners={[make('a', 'info'), make('b', 'info')]} />);
+    expect(
+      screen.getByTestId('banner-more-arrow', { includeHiddenElements: true }),
+    ).not.toHaveStyle({
+      transform: [{ rotate: '180deg' }],
+    });
+    await fireEvent.press(screen.getByTestId('banner-more'));
+    expect(screen.getByTestId('banner-more-arrow', { includeHiddenElements: true })).toHaveStyle({
+      transform: [{ rotate: '180deg' }],
+    });
+  });
+
   it('has no more row for a single banner', async () => {
     await render(<BannerStack banners={[make('i', 'info')]} />);
     expect(screen.queryByTestId('banner-more')).toBeNull();

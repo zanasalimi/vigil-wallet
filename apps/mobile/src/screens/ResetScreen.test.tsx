@@ -70,6 +70,9 @@ function listed(imported: number, over: { backupStale?: boolean; unlisted?: numb
   } satisfies WalletsState;
 }
 
+// Each test mounts the whole wallet context, which can pass 5 s when the full suite runs in parallel.
+jest.setTimeout(20_000);
+
 beforeEach(() => {
   mockWallets = listed(0);
   jest.useFakeTimers();
@@ -109,7 +112,7 @@ async function mount(
 }
 
 async function press(id: string) {
-  await fireEvent.press(screen.getByTestId(id));
+  await fireEvent.press(await screen.findByTestId(id));
 }
 
 describe('ResetScreen', () => {

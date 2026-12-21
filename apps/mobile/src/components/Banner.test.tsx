@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Platform, useWindowDimensions } from 'react-native';
 
 import { riseIn, riseOut } from '../motion/rise';
 import { theme } from '../theme';
@@ -26,6 +26,11 @@ const names: Record<BannerVariant, string> = {
   device: 'Device',
   permission: 'Permission needed',
 };
+
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ width: 390, height: 844, scale: 3, fontScale: 1 })),
+}));
 
 describe('Banner variants', () => {
   it.each(bannerVariants)('%s shows icon, title and one line of text', async (variant) => {
@@ -87,6 +92,32 @@ describe('Banner at large text', () => {
   it('keeps a space-token gap between the title and the line under it', async () => {
     await render(<Banner variant="info" title="Heads up" message="A longer line of detail" />);
     expect(screen.getByText('Heads up').parent).toHaveStyle({ gap: theme.space['1'] });
+  });
+});
+
+describe('Banner action at large text', () => {
+  const dimensions = (fontScale: number) => ({ width: 390, height: 844, scale: 3, fontScale });
+
+  afterEach(() => {
+    jest.mocked(useWindowDimensions).mockReturnValue(dimensions(1));
+  });
+
+  it('keeps the action beside the text at the normal scale', async () => {
+    await render(
+      <Banner variant="info" title="T" message="M" actionLabel="Try again" onAction={jest.fn()} />,
+    );
+    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'row' });
+  });
+
+  it('stacks the action under the text above the normal scale', async () => {
+    jest.mocked(useWindowDimensions).mockReturnValue(dimensions(1.3));
+    await render(
+      <Banner variant="info" title="T" message="M" actionLabel="Try again" onAction={jest.fn()} />,
+    );
+    expect(screen.getByTestId('banner')).toHaveStyle({
+      flexDirection: 'column',
+      alignItems: 'stretch',
+    });
   });
 });
 
