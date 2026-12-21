@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { BannerStack, orderBanners, type StackedBanner } from '../components/BannerStack';
@@ -148,7 +148,11 @@ export const HomeBanners = memo(function HomeBanners({
   ]);
 
   const first = orderBanners(items)[0];
-  const above = first !== undefined && sitsAboveTiles(first);
+  // The status sources answer after the tiles are on screen. A notice that arrives then goes below them, because
+  // one above would push the tiles down while a finger is already aiming at them. Only a notice present on the
+  // first render of this stack sits above, where the kit draws it.
+  const mountedWithAbove = useRef(first !== undefined && sitsAboveTiles(first));
+  const above = mountedWithAbove.current && first !== undefined && sitsAboveTiles(first);
   const stack =
     items.length === 0 ? null : (
       <View style={above ? styles.stackAbove : styles.stackBelow}>

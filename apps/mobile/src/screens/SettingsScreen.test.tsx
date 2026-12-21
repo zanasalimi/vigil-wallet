@@ -7,7 +7,12 @@ import { secretFieldHarness } from '../../test/fakes/secretField';
 import { testServices } from '../../test/fakes/services';
 import { fakeVault } from '../../test/fakes/vault';
 import { autoLockCopy, settingsCopy } from '../copy/settings';
-import { emptyPersona, markFileExported, type PersonaData } from '../store/persona';
+import {
+  emptyPersona,
+  markFileExported,
+  markPhraseChecked,
+  type PersonaData,
+} from '../store/persona';
 import { createStore } from '../store/store';
 import { theme } from '../theme';
 import { WalletProvider } from '../wallet/context';
@@ -266,10 +271,22 @@ describe('SettingsScreen backup value', () => {
     );
   });
 
-  it('says Backed up once the wallet words are checked and nothing is guarded', async () => {
+  it('says Partly backed up, as the Backup page does, while only the file exists', async () => {
     const persona = createStore({
       ...emptyPersona,
       backup: markFileExported(emptyPersona.backup, 1),
+    });
+    await mount({}, testServices({ persona }));
+    expect(screen.getByTestId('settings-backup')).toHaveTextContent(
+      settingsCopy.backupValue.partial,
+      { exact: false },
+    );
+  });
+
+  it('says Backed up once the words are checked and the file is saved', async () => {
+    const persona = createStore({
+      ...emptyPersona,
+      backup: markFileExported(markPhraseChecked(emptyPersona.backup, 1), 1),
     });
     await mount({}, testServices({ persona }));
     expect(screen.getByTestId('settings-backup')).toHaveTextContent(settingsCopy.backupValue.done, {
@@ -281,24 +298,27 @@ describe('SettingsScreen backup value', () => {
     const persona = createStore(emptyPersona);
     await mount({}, testServices({ persona }));
     await act(() => {
-      persona.set({ ...emptyPersona, backup: markFileExported(emptyPersona.backup, 1) });
+      persona.set({
+        ...emptyPersona,
+        backup: markFileExported(markPhraseChecked(emptyPersona.backup, 1), 1),
+      });
     });
     expect(screen.getByTestId('settings-backup')).toHaveTextContent(settingsCopy.backupValue.done, {
       exact: false,
     });
   });
 
-  it('asks for the guardian words when only those are missing on a guarding phone', async () => {
+  it('says Partly backed up when only the guardian words are missing on a guarding phone', async () => {
     const persona = createStore({
       ...emptyPersona,
-      backup: markFileExported(emptyPersona.backup, 1),
+      backup: markFileExported(markPhraseChecked(emptyPersona.backup, 1), 1),
     });
     const vault = fakeVault({ book: guardianBook });
     const services = testServices({ persona, vault });
     await services.book.refresh();
     await mount({}, services);
     expect(screen.getByTestId('settings-backup')).toHaveTextContent(
-      settingsCopy.backupValue.guardian,
+      settingsCopy.backupValue.partial,
       { exact: false },
     );
     expect(screen.getByTestId('settings-guardian-key')).toBeOnTheScreen();
@@ -546,6 +566,24 @@ describe('SettingsScreen protection and backend', () => {
     const status = screen.getByTestId('settings-protection');
     expect(status).toHaveTextContent(settingsCopy.protection.limited, { exact: false });
     expect(status).not.toHaveTextContent(settingsCopy.protection.safe, { exact: false });
+  });
+
+  it('says Limited, not Working, while the server answers but simulation fails', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    services.backend.status.set({ available: true });
+    setProtectionSource(
+      createProtectionSource({
+        level: 'limited',
+        reasons: [{ reason: 'simulation_unavailable', chainId: null }],
+        notices: [],
+        checkedAtMs: 1,
+      }),
+    );
+    await mount({}, services);
+    const row = screen.getByTestId('settings-backend');
+    expect(row).toHaveTextContent(settingsCopy.backendStatus.limited, { exact: false });
+    expect(row).not.toHaveTextContent(settingsCopy.backendStatus.reachable, { exact: false });
   });
 
   it('opens the protection page only when protection is limited', async () => {

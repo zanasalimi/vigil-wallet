@@ -13,7 +13,11 @@ import { chainById } from '../chains/chains';
 import type { ChainReader } from '../rpc/reader';
 import { createStore } from '../store/store';
 import { emptyPersona, type PersonaData } from '../store/persona';
-import { createApprovalsController, type ApprovalsControllerDeps } from './controller';
+import {
+  createApprovalsController,
+  type ApprovalsControllerDeps,
+  type ScanTimer,
+} from './controller';
 import type { ApprovalsResult } from './request';
 import type { ApprovalsPage, ApprovalRecord } from './types';
 
@@ -95,6 +99,7 @@ function build(
     limit?: ApprovalsControllerDeps['limit'];
     onScanned?: ApprovalsControllerDeps['onScanned'];
     store?: boolean;
+    scanTimeout?: ApprovalsControllerDeps['scanTimeout'];
   } = {},
 ) {
   const queue = [...(options.pages ?? [Promise.resolve({ ok: true as const, page: page() })])];
@@ -127,11 +132,14 @@ function build(
       },
       signer,
     },
+    ...(options.scanTimeout === undefined ? {} : { scanTimeout: options.scanTimeout }),
     ...(options.limit === undefined ? {} : { limit: options.limit }),
     ...(options.onScanned === undefined ? {} : { onScanned: options.onScanned }),
   };
   return { controller: createApprovalsController(deps), queries, sleeps, persona, signer, reader };
 }
+
+const expiresAtOnce = (): ScanTimer => ({ expired: Promise.resolve(), cancel: () => undefined });
 
 const view = (controller: ReturnType<typeof build>['controller']) =>
   controller.state.get().chains[0];
@@ -346,6 +354,53 @@ describe('approvals controller', () => {
     await controller.load();
     expect(queries).toHaveLength(1);
     expect(sleeps).toEqual([]);
+  });
+
+  it('ends a scan whose backend never answers as unavailable, so the screen leaves its loading state', async () => {
+    const never = new Promise<ApprovalsResult>(() => undefined);
+    const { controller } = build({ pages: [never], scanTimeout: () => expiresAtOnce() });
+    await controller.load();
+    expect(view(controller)).toMatchObject({ status: 'unavailable', rows: [] });
+  });
+
+  it('ends a scan whose chain never answers as unavailable', async () => {
+    const reader = fakeReader('a', { head: () => new Promise(() => undefined) });
+    const { controller } = build({ reader, scanTimeout: () => expiresAtOnce() });
+    await controller.load();
+    expect(view(controller)?.status).toBe('unavailable');
+  });
+
+  it('treats two timeouts with no answer as a dead backend and gives up on the rest at once', async () => {
+    const networks = [11155111, 84532, 421614, 11155420].map((id) => chainById(id));
+    const never = () => new Promise<ApprovalsResult>(() => undefined);
+    const { controller, queries } = build({
+      chains: () => networks,
+      pages: [never(), never(), never(), never()],
+      scanTimeout: () => expiresAtOnce(),
+    });
+    await controller.load();
+    expect(queries.length).toBeLessThanOrEqual(2);
+    expect(controller.state.get().chains.every((entry) => entry.status === 'unavailable')).toBe(
+      true,
+    );
+  });
+
+  it('starts a fresh scan on retry after a timeout instead of waiting on the stuck one', async () => {
+    const never = new Promise<ApprovalsResult>(() => undefined);
+    let calls = 0;
+    const { controller } = build({
+      pages: [never, Promise.resolve({ ok: true, page: page() })],
+      scanTimeout: () => {
+        calls += 1;
+        return calls === 1
+          ? expiresAtOnce()
+          : { expired: new Promise<void>(() => undefined), cancel: () => undefined };
+      },
+    });
+    await controller.load();
+    expect(view(controller)?.status).toBe('unavailable');
+    await controller.retry(chain.id);
+    expect(view(controller)?.status).toBe('ready');
   });
 
   it('keeps scanning the other networks when only one of them fails', async () => {

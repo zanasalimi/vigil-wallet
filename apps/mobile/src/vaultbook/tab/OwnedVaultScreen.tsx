@@ -32,6 +32,12 @@ export function OwnedVaultScreen({
   const now = useNowSeconds(wallet.nowMs);
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const vault = snapshot?.owned.find((entry) => entry.id === vaultId);
+  // A failed re-read keeps the name from the last good one, so the bar does not fall back to a generic title.
+  const named =
+    vault ??
+    (state.status === 'error'
+      ? state.last?.owned.find((entry) => entry.id === vaultId)
+      : undefined);
   const actions = useOwnedActions(vault, nav, reload);
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({
@@ -47,9 +53,9 @@ export function OwnedVaultScreen({
   return (
     <Screen
       // The bar is named from the first frame; the vault's own name replaces it once it is read.
-      title={vault === undefined ? vaultTabCopy.title : displayVaultName(vault.name)}
+      title={named === undefined ? vaultTabCopy.title : displayVaultName(named.name)}
       onBack={onBack}
-      trailing={vault === undefined ? null : <RoleChip role="owner" />}
+      trailing={named === undefined ? null : <RoleChip role="owner" />}
     >
       <ScreenScroll>
         {snapshot !== null && vault !== undefined ? (
@@ -87,8 +93,8 @@ export function OwnedVaultScreen({
         ) : (
           <EmptyState
             mood="warn"
-            title={vaultTabCopy.loadError.title}
-            body={vaultTabCopy.loadError.body}
+            title={vaultTabCopy.loadErrorOne.title}
+            body={vaultTabCopy.loadErrorOne.body}
             actionLabel={vaultTabCopy.slow.tryAgain}
             actionIcon="refresh"
             onAction={retry}

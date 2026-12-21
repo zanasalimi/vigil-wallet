@@ -10,3 +10,6 @@ export function shortAge(thenMs: number, nowMs: number): string {
   if (elapsed < dayMs) return `${String(Math.floor(elapsed / hourMs))}h`;
   return `${String(Math.floor(elapsed / dayMs))}d`;
 }
+
+/** A line with its age after a dot. The dot and the age never part, so a wrapped line does not strand "3d". */
+export const withAge = (line: string, age: string): string => `${line} \u00b7\u00a0${age}`;

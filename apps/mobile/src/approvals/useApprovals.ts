@@ -65,6 +65,18 @@ function buildController(
       new Promise((resolve) => {
         setTimeout(resolve, ms);
       }),
+    scanTimeout: (ms) => {
+      let handle: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<void>((resolve) => {
+        handle = setTimeout(resolve, ms);
+      });
+      return {
+        expired,
+        cancel: () => {
+          clearTimeout(handle);
+        },
+      };
+    },
     revoke: {
       builder: wallet.revokeBuilder,
       signer: wallet.signer,

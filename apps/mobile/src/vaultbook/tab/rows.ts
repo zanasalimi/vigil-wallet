@@ -13,9 +13,24 @@ export interface RowLook {
   waiting: number;
 }
 
-/** One line for a guarded vault in the Guarding list. */
-export function guardedRow(vault: VaultSummary): RowLook {
+const changedRow = (waiting: number): RowLook => ({
+  status: text.status.changed,
+  statusIcon: 'alert',
+  statusWord: text.statusWord.changed,
+  waiting,
+});
+
+// A mismatch or a replaced vault already says something stronger than "settings changed".
+const outranksChange = (vault: VaultSummary): boolean =>
+  vault.status === 'mismatch' || vault.status === 'replaced';
+
+/**
+ * One line for a guarded vault in the Guarding list. `changed` is true while an alert about the vault is open: such
+ * a vault is never called quiet.
+ */
+export function guardedRow(vault: VaultSummary, changed = false): RowLook {
   const waiting = vault.queue.length;
+  if (changed && !outranksChange(vault)) return changedRow(waiting);
   switch (vault.status) {
     case 'waiting':
       return {
@@ -64,8 +79,9 @@ export function guardedRow(vault: VaultSummary): RowLook {
 }
 
 /** One line for an owned vault in the My vaults list. */
-export function ownedRow(vault: VaultSummary, now: number): RowLook {
+export function ownedRow(vault: VaultSummary, now: number, changed = false): RowLook {
   const waiting = vault.queue.length;
+  if (changed && !outranksChange(vault)) return changedRow(waiting);
   if (vault.status === 'no-guardian') {
     return {
       status: list.noGuardian,

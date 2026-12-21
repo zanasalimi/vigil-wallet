@@ -88,6 +88,12 @@ export interface ApprovalsController {
   dismissNotice(): void;
 }
 
+/** A running deadline: `expired` resolves when it passes, and `cancel` frees the timer once the scan is over. */
+export interface ScanTimer {
+  expired: Promise<void>;
+  cancel(): void;
+}
+
 export interface ApprovalsControllerDeps {
   account: Address;
   walletId: WalletId;
@@ -102,6 +108,11 @@ export interface ApprovalsControllerDeps {
   persona: Store<PersonaData>;
   nowMs: () => number;
   sleep: (ms: number) => Promise<void>;
+  /**
+   * Resolves after `ms`. A network whose scan has not finished by then is shown as not checked, so a hung endpoint
+   * or a long queue behind other scans cannot leave the screen loading for ever. Absent means no deadline.
+   */
+  scanTimeout?: (ms: number) => ScanTimer;
   revoke: Pick<RevokeDeps, 'builder' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
   /** Builds approve(spender, amount) in the core. Absent until the core offers it: Limit then says it cannot. */
   limit?: LimitBuilder;
@@ -137,6 +148,7 @@ const maxConcurrentChains = 2;
 // Two refusals with no answer in between say the backend itself is down, not one network.
 const backendDownAfter = 2;
 const maxPages = 200;
+export const scanDeadlineMs = 30_000;
 // A rate-limited page is asked for again after 2, 4, 8 and 16 seconds before the chain is given up on.
 const retryBaseMs = 2000;
 const retryCapMs = 16_000;
@@ -421,19 +433,45 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     publish();
   }
 
+  // A scan that outlives its deadline is left to finish on its own; the network reads as not checked meanwhile,
+  // and a retry starts a fresh scan rather than waiting on the stuck one.
+  function withDeadline(
+    chainId: number,
+    work: Promise<void>,
+    current: () => boolean,
+  ): Promise<void> {
+    if (deps.scanTimeout === undefined) return work;
+    const timer = deps.scanTimeout(scanDeadlineMs);
+    const expired = timer.expired.then(() => {
+      // An older scan's timer must not mark a newer scan of the same network.
+      if (!current()) return;
+      const entry = dataFor(chainId);
+      if (entry.status === 'ready') return;
+      entry.status = 'unavailable';
+      backend.failed += 1;
+      publish();
+    });
+    return Promise.race([work, expired]).finally(() => {
+      timer.cancel();
+    });
+  }
+
   function scanOnce(chainId: number): Promise<void> {
     const running = inflight.get(chainId);
     if (running !== undefined) return running;
     const chain = chainOf(chainId);
     if (chain === undefined) return Promise.resolve();
-    const task = scan(chain)
-      .catch(() => {
-        dataFor(chainId).status = 'unavailable';
-        publish();
-      })
-      .finally(() => {
-        inflight.delete(chainId);
-      });
+    const work = scan(chain).catch(() => {
+      dataFor(chainId).status = 'unavailable';
+      publish();
+    });
+    const task: Promise<void> = withDeadline(
+      chainId,
+      work,
+      () => inflight.get(chainId) === task,
+    ).finally(() => {
+      if (inflight.get(chainId) === task) inflight.delete(chainId);
+    });
     inflight.set(chainId, task);
     return task;
   }

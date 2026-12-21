@@ -52,7 +52,7 @@ export const rowStates = ['default', 'pressed', 'disabled', 'loading'] as const;
 
 export type RowVariant = (typeof rowVariants)[number];
 export type RowState = (typeof rowStates)[number];
-export type RowValueTone = 'default' | 'positive' | 'negative' | 'danger';
+export type RowValueTone = 'default' | 'positive' | 'warning' | 'negative' | 'danger';
 
 export interface RowProps {
   variant: RowVariant;
@@ -117,6 +117,7 @@ export function swipeArmed(translationX: number, width: number): boolean {
 const toneColors: Readonly<Record<RowValueTone, string>> = {
   default: theme.color.text.primary,
   positive: theme.color.status.safe,
+  warning: theme.color.status.warning,
   negative: theme.color.text.primary,
   danger: theme.color.status.danger,
 };
@@ -420,9 +421,11 @@ export function Row({
                     color: grouped
                       ? valueTone === 'positive'
                         ? theme.color.status.safe
-                        : valueTone === 'danger'
-                          ? theme.color.status.danger
-                          : theme.color.text.secondary
+                        : valueTone === 'warning'
+                          ? theme.color.status.warning
+                          : valueTone === 'danger'
+                            ? theme.color.status.danger
+                            : theme.color.text.secondary
                       : toneColors[valueTone],
                   },
                 ]}

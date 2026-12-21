@@ -1,3 +1,5 @@
+import { backupCopy } from './backup';
+
 /**
  * Words for Settings, backup, networks, advanced security and the guardian words screens.
  * Both wallets read the same file and the same screens, so nothing here can name a persona.
@@ -27,7 +29,8 @@ export const settingsCopy = {
   },
   backupRow: 'Backup',
   backupSubtitle: 'Wallet words and backup file',
-  backupValue: { done: 'Backed up', missing: 'Not backed up', guardian: 'Guardian words needed' },
+  // The partial words are the Backup page's own title, so the row and the page say the same thing.
+  backupValue: { done: 'Backed up', missing: 'Not backed up', partial: backupCopy.hero.partial },
   autoLockRow: 'Auto-lock',
   changePasswordRow: 'Password',
   changePasswordSubtitle: 'Change the password that opens Vigil',
@@ -61,6 +64,8 @@ export const settingsCopy = {
   backendStatus: {
     checking: 'Checking...',
     reachable: 'Working',
+    // The server answers but cannot do its job: it simulates nothing or its answers do not verify.
+    limited: 'Limited',
     unreachable: 'Not answering',
     offline: 'Offline',
   },

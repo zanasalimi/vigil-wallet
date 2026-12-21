@@ -11,7 +11,7 @@ import { isApproval, type HistoryEntry } from '../history/build';
 import { counterpartyLabel, entryTitle } from '../history/rows';
 import { useEntryFiat } from '../history/useEntryFiat';
 import { formatTokenList, minus } from '../money/amount';
-import { shortAge } from './age';
+import { shortAge, withAge } from './age';
 import { segmentEnter } from './enter';
 
 /** How many recent transactions the alert center lists; the full list is Activity. */
@@ -43,7 +43,7 @@ const ActivityLine = memo(function ActivityLine({ entry, nowMs, fiat, onOpen }: 
       <Row
         variant="transaction"
         title={title}
-        subtitle={`${line} \u00b7 ${shortAge(entry.atMs, nowMs)}`}
+        subtitle={withAge(line, shortAge(entry.atMs, nowMs))}
         leading={
           <TxIcon
             direction={approval ? 'revoke' : entry.direction}

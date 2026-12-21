@@ -7,7 +7,9 @@ import {
   openAlerts,
   resolveAlert,
   undoExpected,
+  vaultAlertKey,
   vaultNews,
+  vaultsWithOpenAlerts,
 } from './state';
 import { emptyAlerts, maxAlerts, type AlertDraft, type AlertsData } from './types';
 
@@ -233,5 +235,26 @@ describe('vaultNews', () => {
     const withStop = applyDrafts(withSpender, [stopped], 0).data;
     expect(vaultNews(withStop)).not.toBe(vaultNews(withSpender));
     expect(vaultNews(acknowledge(withStop, stopped.key, 1))).toBe(vaultNews(withStop));
+  });
+});
+
+describe('vaultsWithOpenAlerts', () => {
+  const vault = '0x1111111111111111111111111111111111111111';
+
+  it('names the vaults that have an open alert, by network and lower-case address', () => {
+    const data = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    expect([...vaultsWithOpenAlerts(data)]).toEqual([vaultAlertKey(1, vault.toUpperCase())]);
+    expect(vaultAlertKey(1n, vault)).toBe(vaultAlertKey(1, vault));
+  });
+
+  it('drops a vault once its alerts are handled', () => {
+    const first = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    const data = acknowledge(first, change('1').key, 2000);
+    expect(vaultsWithOpenAlerts(data).size).toBe(0);
+  });
+
+  it('ignores alerts that are not about a vault', () => {
+    const data = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    expect(vaultsWithOpenAlerts(data).size).toBe(0);
   });
 });

@@ -48,3 +48,34 @@ describe('ownedRow', () => {
     expect(row.waiting).toBe(1);
   });
 });
+
+describe('guarded by a guardian with no name', () => {
+  it('keeps the sentence in lower case', () => {
+    expect(ownedRow(vaultSummary({ peerName: 'Your guardian' }), now).status).toBe(
+      'Guarded by your guardian',
+    );
+  });
+});
+
+describe('a vault with an open alert', () => {
+  it('never reads Quiet in the Guarding list', () => {
+    const row = guardedRow(vaultSummary({ role: 'guardian' }), true);
+    expect(row.status).toBe('Settings changed');
+    expect(row.statusWord).toBe('Check');
+    expect(row.statusIcon).toBe('alert');
+  });
+
+  it('never reads Guarded by in My vaults, and keeps the waiting count', () => {
+    expect(ownedRow(vaultSummary(), now, true).status).toBe('Settings changed');
+    const queue = [{ nonce: 1n, value: 1n, to: '0xa', readyAt: now + hour }];
+    const row = ownedRow(vaultSummary({ status: 'waiting', queue }), now, true);
+    expect(row).toMatchObject({ status: 'Settings changed', waiting: 1 });
+  });
+
+  it('leaves a mismatch or a replaced vault with its own, stronger words', () => {
+    expect(ownedRow(vaultSummary({ status: 'mismatch' }), now, true).status).not.toBe(
+      'Settings changed',
+    );
+    expect(guardedRow(vaultSummary({ status: 'replaced' }), true).status).toBe('Replaced');
+  });
+});

@@ -1,4 +1,5 @@
 import type { PairingBook } from '../../modules/signer';
+import { yourGuardian } from '../copy/vaults';
 import { displayVaultName } from '../components/vaultName';
 import { looksLikeModel } from '../pairing/label';
 
@@ -22,6 +23,6 @@ export function guardianOwnerNames(book: PairingBook): string[] {
  * replaced by a role word, so a device identifier is never drawn as a person's name.
  */
 export function displayPeerName(label: string, peerIsGuardian: boolean): string {
-  if (looksLikeModel(label)) return peerIsGuardian ? 'Your guardian' : 'The owner';
+  if (looksLikeModel(label)) return peerIsGuardian ? yourGuardian : 'The owner';
   return displayVaultName(label);
 }

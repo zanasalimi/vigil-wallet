@@ -1,4 +1,4 @@
-import { shortAge } from './age';
+import { shortAge, withAge } from './age';
 
 const now = 10 * 24 * 3_600_000;
 
@@ -18,5 +18,12 @@ describe('shortAge', () => {
 
   it('never goes negative when the clock moved back', () => {
     expect(shortAge(now + 5_000, now)).toBe('now');
+  });
+});
+
+describe('withAge', () => {
+  it('keeps the dot and the age together so only the line before them can wrap', () => {
+    expect(withAge('To 0x1234\u2026abcd', '3d')).toBe('To 0x1234\u2026abcd \u00b7\u00a03d');
+    expect(withAge('x', '3d')).not.toContain('\u00b7 ');
   });
 });

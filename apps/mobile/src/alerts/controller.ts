@@ -16,6 +16,7 @@ import {
   acknowledge as acknowledgeAlert,
   applyDrafts,
   markExpected as markAlertExpected,
+  groupVaultChanges,
   openAlerts,
   resolveAlert,
   undoExpected as undoAlertExpected,
@@ -103,7 +104,8 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   let coveredThrough = 0n;
 
   function counts(): Pick<AlertsState, 'openCount' | 'redOpen'> {
-    const open = openAlerts(deps.persona.get().alerts);
+    // Counted as the list shows them, or Home would say 7 where Alerts lists one card.
+    const open = groupVaultChanges(openAlerts(deps.persona.get().alerts));
     return {
       openCount: open.length,
       redOpen: open.filter((alert) => alert.level === 'red').length,

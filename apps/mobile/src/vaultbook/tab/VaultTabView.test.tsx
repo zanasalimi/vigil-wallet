@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { vaultAlertKey } from '../../alerts/state';
 import { snapshotOf, testnet, vaultSummary } from '../../../test/fakes/vaultsService';
 import type { VaultsSnapshot } from '../types';
 import { navigateAfterSheetMs } from './AddVaultSheet';
@@ -55,6 +56,15 @@ describe('VaultTabView', () => {
     expect(screen.getAllByText('Test mode').length).toBeGreaterThan(0);
     expect(screen.getByText('My vaults')).toBeOnTheScreen();
     expect(screen.getByText('Guarding')).toBeOnTheScreen();
+  });
+
+  it('never calls a vault with an open alert quiet', async () => {
+    const vault = owned('Savings', 'aa');
+    await setup(
+      { owned: [vault] },
+      { alertedVaults: new Set([vaultAlertKey(vault.key.chainId, vault.key.safe)]) },
+    );
+    expect(screen.getByText('Settings changed')).toBeOnTheScreen();
   });
 
   it('puts the waiting count on the Guarding segment', async () => {

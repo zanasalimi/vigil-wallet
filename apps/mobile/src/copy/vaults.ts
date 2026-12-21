@@ -1,5 +1,8 @@
 // Words for the Vault tab, its setup, the owner's dashboard and the guarded vault detail.
 
+/** What a screen calls a guardian whose phone only gave a hardware model. */
+export const yourGuardian = 'Your guardian';
+
 export const vaultTabCopy = {
   title: 'Vault',
   testMode: 'Test mode',
@@ -24,6 +27,11 @@ export const vaultTabCopy = {
   offlineBanner: {
     title: "You're offline",
     message: (age: string) => `Showing what we saw ${age}.`,
+  },
+  // The page of one vault names that vault, never "your vaults".
+  loadErrorOne: {
+    title: "Couldn't load this vault",
+    body: 'Nothing is lost. This vault is safe on the network.',
   },
   iosNote: {
     title: 'Updates can take about 20 seconds',
@@ -119,7 +127,9 @@ export const vaultTabCopy = {
     createAnother: 'Create another vault',
     limit: (max: number) => `You have ${String(max)} vaults, the most this wallet can own.`,
     list: {
-      guardedBy: (name: string) => `Guarded by ${name}`,
+      // The stand-in for an unnamed guardian starts a sentence on its own but not after "by".
+      guardedBy: (name: string) =>
+        `Guarded by ${name === yourGuardian ? yourGuardian.toLowerCase() : name}`,
       waiting: (count: number, left: string) => `${String(count)} waiting · ${left} left`,
       noGuardian: 'No guardian yet',
     },
@@ -144,6 +154,7 @@ export const vaultTabCopy = {
       notReachable: 'Not reachable',
       replaced: 'Replaced',
       mismatch: "Doesn't match",
+      changed: 'Settings changed',
     },
     statusWord: {
       quiet: 'Quiet',
@@ -152,6 +163,7 @@ export const vaultTabCopy = {
       notReachable: 'Offline',
       replaced: 'Replaced',
       mismatch: 'Check',
+      changed: 'Check',
     },
   },
   detail: {

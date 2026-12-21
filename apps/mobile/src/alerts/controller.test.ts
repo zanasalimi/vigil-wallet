@@ -639,6 +639,20 @@ describe('addDrafts', () => {
     expect(controller.state.get().openCount).toBe(1);
   });
 
+  it('counts the changes of one vault as the single card the Alerts screen shows', () => {
+    const { controller } = setup();
+    const change = (nonce: string) => ({
+      ...unlimited,
+      key: `vault_config_changed|1|0xv|${nonce}`,
+      kind: 'vault_config_changed' as const,
+      level: 'red' as const,
+      role: 'vault' as const,
+      nonce,
+    });
+    controller.addDrafts([change('1'), change('2'), change('3')]);
+    expect(controller.state.get()).toMatchObject({ openCount: 1, redOpen: 1 });
+  });
+
   it('does not bump the count of an alert it already holds, so a rescan stays quiet', () => {
     const { controller, persona } = setup();
     controller.addDrafts([unlimited]);

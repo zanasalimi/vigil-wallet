@@ -67,7 +67,7 @@ describe('OwnedVaultScreen while the read is slow', () => {
       await jest.advanceTimersByTimeAsync(slowOpTimeouts.chainRead + 1000);
     });
     expect(screen.queryByTestId('owned-loading')).toBeNull();
-    expect(screen.getByText(vaultTabCopy.loadError.title)).toBeOnTheScreen();
+    expect(screen.getByText(vaultTabCopy.loadErrorOne.title)).toBeOnTheScreen();
     const before = snapshot.mock.calls.length;
     await fireEvent.press(screen.getByText(vaultTabCopy.slow.tryAgain));
     expect(snapshot.mock.calls.length).toBeGreaterThan(before);
@@ -117,13 +117,35 @@ describe('OwnedVaultScreen', () => {
 
   it('shows a placeholder, not an error, while the first read is still running', async () => {
     await setup({ snapshot: () => new Promise(() => undefined) });
-    expect(screen.queryByText(vaultTabCopy.loadError.title)).toBeNull();
+    expect(screen.queryByText(vaultTabCopy.loadErrorOne.title)).toBeNull();
     expect(screen.getByTestId('owned-loading')).toBeOnTheScreen();
   });
 
   it('offers to try again when the read fails', async () => {
     await setup({ snapshot: () => Promise.resolve({ ok: false, reason: 'unavailable' }) });
-    expect(screen.getByText(vaultTabCopy.loadError.title)).toBeOnTheScreen();
+    expect(screen.getByText(vaultTabCopy.loadErrorOne.title)).toBeOnTheScreen();
+    expect(screen.queryByText(vaultTabCopy.loadError.title)).toBeNull();
     expect(screen.queryByTestId('owned-loading')).toBeNull();
+  });
+
+  it('keeps the vault name in the bar when a later read fails', async () => {
+    const vault = vaultSummary({ id: 'a', name: 'Savings' });
+    let notify: () => void = () => undefined;
+    const snapshot = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, value: snapshotOf({ owned: [vault] }) })
+      .mockResolvedValue({ ok: false, reason: 'unavailable' });
+    await setup({
+      snapshot,
+      subscribe: (listener) => {
+        notify = listener;
+        return () => undefined;
+      },
+    });
+    await act(() => {
+      notify();
+    });
+    expect(screen.getByTestId('owned-error')).toBeOnTheScreen();
+    expect(screen.getByText('Savings')).toBeOnTheScreen();
   });
 });

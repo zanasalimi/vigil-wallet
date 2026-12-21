@@ -11,6 +11,7 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { VaultRowCard } from '../../components/VaultRowCard';
+import { vaultAlertKey } from '../../alerts/state';
 import { vaultTabCopy } from '../../copy/vaults';
 import { IconButton } from '../../components/IconButton';
 import { Screen } from '../../screens/Screen';
@@ -26,6 +27,7 @@ import { TestModeNote } from './TestModeNote';
 import { VaultIntro } from './VaultIntro';
 
 const text = vaultTabCopy;
+const noVaults: ReadonlySet<string> = new Set();
 
 export type VaultTabStage =
   { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; snapshot: VaultsSnapshot };
@@ -38,6 +40,8 @@ export interface VaultTabViewProps {
   ios: boolean;
   /** Unix seconds. */
   now: number;
+  /** Vaults with an open alert, by `vaultAlertKey`: their rows never read as quiet. */
+  alertedVaults?: ReadonlySet<string>;
   tabBarHeight?: number;
   onSegment: (segment: 'owned' | 'guarded') => void;
   onRetry: () => void;
@@ -63,6 +67,7 @@ export function VaultTabView(props: VaultTabViewProps) {
   const snapshot = stage.kind === 'ready' ? stage.snapshot : null;
   const waiting = snapshot?.guarded.reduce((sum, vault) => sum + vault.queue.length, 0) ?? 0;
   const test = snapshot?.network.test ?? true;
+  const alerted = props.alertedVaults ?? noVaults;
 
   const showsBanner =
     snapshot !== null &&
@@ -147,6 +152,7 @@ export function VaultTabView(props: VaultTabViewProps) {
           <ListRow
             key={vault.id}
             vault={vault}
+            changed={alerted.has(vaultAlertKey(vault.key.chainId, vault.key.safe))}
             owned
             network={data.network}
             now={props.now}
@@ -210,6 +216,7 @@ export function VaultTabView(props: VaultTabViewProps) {
             <ListRow
               key={vault.id}
               vault={vault}
+              changed={alerted.has(vaultAlertKey(vault.key.chainId, vault.key.safe))}
               owned={false}
               network={data.network}
               now={props.now}
@@ -315,17 +322,19 @@ function ListRow({
   owned,
   network,
   now,
+  changed,
   onOpen,
   onAddGuardian,
 }: {
   vault: VaultSummary;
+  changed: boolean;
   owned: boolean;
   network: VaultNetwork;
   now: number;
   onOpen: (id: string) => void;
   onAddGuardian?: (id: string, hours: number) => void;
 }) {
-  const look = owned ? ownedRow(vault, now) : guardedRow(vault);
+  const look = owned ? ownedRow(vault, now, changed) : guardedRow(vault, changed);
   return (
     <VaultRowCard
       testID={`vault-${vault.id}`}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 
@@ -340,6 +340,27 @@ describe('HomeScreen', () => {
     await show(testServices({ access: accessWith([funded(1n)]) }));
     await screen.findByText(homeCopy.banners.backup.title);
     expect(screen.getByTestId('home-tiles')).not.toHaveStyle({ marginTop: 0 });
+  });
+
+  it('puts a warning that arrives after first paint below the tiles, so they never move under a finger', async () => {
+    const source = createProtectionSource(checkingStatus);
+    setProtectionSource(source);
+    try {
+      await show(testServices({ access: accessWith([funded(1n)]) }));
+      const tiles = await screen.findByTestId('home-tiles');
+      const before = tiles.parent?.children.indexOf(tiles) ?? -1;
+      await act(() => {
+        source.set({
+          ...checkingStatus,
+          level: 'limited',
+          reasons: [{ reason: 'watcher_behind', chainId: null }],
+          checkedAtMs: 1,
+        });
+      });
+      expect(screen.getByTestId('home-tiles').parent?.children.indexOf(tiles)).toBe(before);
+    } finally {
+      setProtectionSource(createProtectionSource(checkingStatus));
+    }
   });
 
   it('lists a new account zero balances as rows, with no empty state, as the kit does', async () => {

@@ -24,7 +24,9 @@ import { useTabBarClearance } from '../shell/TabBar';
 import { theme } from '../theme';
 import { useConnectedApps } from '../walletconnect/useConnectedApps';
 import { useAccounts, useSettings, useWallet } from '../wallet/context';
+import { backupGaps } from '../wallet/backupSummary';
 import { useHomeSelection } from '../wallet/useHomeSelection';
+import { useWallets } from '../wallet/useWallets';
 import { AutoLockSheet } from './AutoLockSheet';
 import { Screen } from './Screen';
 import { ScreenScroll } from './ScreenScroll';
@@ -75,7 +77,6 @@ export function SettingsScreen({
   const connectedApps = useConnectedApps().sessions.length;
   const serverKnown = useStore(wallet.backend.status, (status) => status.available);
   const backendReading = useBackendStatus();
-  const backendLabel = settingsCopy.backendStatus[backendReading];
   // The summary and the server row must not disagree: a server that does not answer the row's
   // own check is never "Protected", even when the last signed answer was good.
   const serverFine = serverKnown && backendReading !== 'unreachable';
@@ -83,14 +84,24 @@ export function SettingsScreen({
   // so protection is only claimed while the core's own status agrees.
   const status = useProtectionStatus();
   const coreLimited = status.level === 'limited' || status.level === 'offline';
+  // An answering server is only "Working" while the core finds its simulation and signed answers usable.
+  const serverImpaired = status.reasons.some(
+    (entry) =>
+      entry.reason === 'simulation_unavailable' ||
+      entry.reason === 'backend_unverified' ||
+      entry.reason === 'backend_unreachable',
+  );
+  const backendLabel =
+    backendReading === 'reachable' && serverImpaired
+      ? settingsCopy.backendStatus.limited
+      : settingsCopy.backendStatus[backendReading];
   const protectedNow = serverFine && !coreLimited;
   const limitedWords = !serverFine
     ? settingsCopy.protectionSubtitle.limited
     : status.reasons.some((entry) => entry.reason === 'watcher_behind')
       ? settingsCopy.protectionSubtitle.watcher
       : settingsCopy.protectionSubtitle.other;
-  const backupValue = useBackupValue();
-  const backupDone = backupValue === settingsCopy.backupValue.done;
+  const { value: backupValue, tone: backupTone } = useBackupValue();
   const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
   const book = useStore(wallet.book.store, (state) => state.book);
   const guarded = useMemo(() => guardedNames(book), [book]);
@@ -158,7 +169,7 @@ export function SettingsScreen({
             title={settingsCopy.backupRow}
             subtitle={settingsCopy.backupSubtitle}
             value={backupValue}
-            valueTone={backupDone ? 'positive' : 'default'}
+            valueTone={backupTone}
             onPress={onBackup}
             testID="settings-backup"
           />
@@ -406,14 +417,21 @@ export function SettingsScreen({
 }
 
 /** Backup is one word on this row: the hub has the detail, and nothing here is colour only. */
-function useBackupValue(): string {
+function useBackupValue(): { value: string; tone: 'positive' | 'warning' | 'default' } {
   const { persona, book } = useWallet();
   const backup = useStore(persona, (data) => data.backup);
   const guardianWords = useStore(persona, (data) => data.guardianWords);
   const guarding = useStore(book.store, (state) => guardsAVault(state.book));
-  if (!isBackedUp(backup)) return settingsCopy.backupValue.missing;
-  if (guarding && guardianWords.state === 'none') return settingsCopy.backupValue.guardian;
-  return settingsCopy.backupValue.done;
+  const { state: wallets } = useWallets();
+  if (!isBackedUp(backup)) return { value: settingsCopy.backupValue.missing, tone: 'default' };
+  const gaps = backupGaps(backup, {
+    fileStale: wallets.status === 'ready' && wallets.backupStale,
+    guarding,
+    guardianDone: guardianWords.state === 'checked',
+  });
+  return gaps.length > 0
+    ? { value: settingsCopy.backupValue.partial, tone: 'warning' }
+    : { value: settingsCopy.backupValue.done, tone: 'positive' };
 }
 
 const styles = StyleSheet.create({

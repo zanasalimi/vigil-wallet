@@ -141,6 +141,19 @@ export function groupVaultChanges(alerts: readonly Alert[]): Alert[] {
   return out;
 }
 
+/** One vault, the same way for an alert's address and a vault's safe: network and lower-case address. */
+export const vaultAlertKey = (chainId: number | bigint, address: string): string =>
+  `${String(chainId)}:${address.toLowerCase()}`;
+
+/** The vaults with an open alert about them, so a list never calls one of them quiet. */
+export function vaultsWithOpenAlerts(data: AlertsData): ReadonlySet<string> {
+  return new Set(
+    data.items
+      .filter((alert) => alert.state === 'open' && alert.role === 'vault')
+      .map((alert) => vaultAlertKey(alert.chainId, alert.address)),
+  );
+}
+
 export function resolveAlert(data: AlertsData, key: string, nowMs: number): AlertsData {
   return update(data, key, (alert) => ({ ...alert, state: 'resolved', handledAtMs: nowMs }));
 }

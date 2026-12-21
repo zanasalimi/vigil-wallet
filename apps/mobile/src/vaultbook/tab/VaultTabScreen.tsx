@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { useAlerts } from '../../alerts/useAlerts';
+import { vaultsWithOpenAlerts } from '../../alerts/state';
 import { slowOpTimeouts } from '../../components/slowOp';
 import { useSlowOp } from '../../components/useSlowOp';
 import { theme } from '../../theme';
@@ -27,6 +29,8 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
   const wallet = useWallet();
   const { state, reload } = useVaultsSnapshot();
   const now = useNowSeconds(wallet.nowMs);
+  const { data: alertData } = useAlerts();
+  const alerted = useMemo(() => vaultsWithOpenAlerts(alertData), [alertData]);
   const [segment, setSegment] = useState(() => service.selectedSegment());
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({
@@ -50,6 +54,7 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
         segment={segment}
         ios={Platform.OS === 'ios'}
         now={now}
+        alertedVaults={alerted}
         tabBarHeight={theme.size['tab-bar']}
         onSegment={(next) => {
           setSegment(next);

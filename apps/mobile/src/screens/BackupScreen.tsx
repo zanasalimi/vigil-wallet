@@ -16,7 +16,7 @@ import { backupCopy } from '../copy/backup';
 import { isBackedUp, markPhraseChecked, type BackupStatus } from '../store/persona';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
-import { fullDate } from '../wallet/backupSummary';
+import { backupGaps, fullDate, type BackupContext } from '../wallet/backupSummary';
 import { useWallet } from '../wallet/context';
 import { guardsAVault } from '../vaultbook/bookStore';
 import { guardianOwnerNames, joinNames } from '../vaultbook/names';
@@ -32,17 +32,10 @@ export interface BackupScreenProps {
   failed?: boolean;
 }
 
-interface Gaps {
-  fileStale: boolean;
-  /** This phone guards a vault, so its guardian words are part of being backed up. */
-  guarding: boolean;
-  guardianDone: boolean;
-}
-
 function heroFor(
   status: BackupStatus,
   failed: boolean,
-  gaps: Gaps,
+  context: BackupContext,
 ): { title: string; subtitle: string; lead: HeroLead; warning: boolean } {
   const copy = backupCopy.hero;
   if (failed) {
@@ -61,11 +54,7 @@ function heroFor(
       warning: true,
     };
   }
-  const todo: string[] = [];
-  if (status.phrase.state === 'none') todo.push(copy.todo.words);
-  if (status.file === null) todo.push(copy.todo.file);
-  else if (gaps.fileStale) todo.push(copy.todo.fileStale);
-  if (gaps.guarding && !gaps.guardianDone) todo.push(copy.todo.guardian);
+  const todo = backupGaps(status, context).map((gap) => copy.todo[gap]);
   // The file check also narrows the type for the success case below.
   if (todo.length > 0 || status.file === null) {
     return {
