@@ -226,12 +226,13 @@ describe('protectionStatus reasons', () => {
   });
 
   describe('integrity_unchecked in a release build', () => {
-    const original = __DEV__;
+    const devFlag = globalThis as unknown as { __DEV__: boolean };
+    const original = devFlag.__DEV__;
     beforeEach(() => {
-      globalThis.__DEV__ = false;
+      devFlag.__DEV__ = false;
     });
     afterEach(() => {
-      globalThis.__DEV__ = original;
+      devFlag.__DEV__ = original;
     });
 
     it('limits protection when the device or the app could not be checked', () => {
