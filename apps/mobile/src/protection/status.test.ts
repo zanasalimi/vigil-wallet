@@ -225,6 +225,45 @@ describe('protectionStatus reasons', () => {
     }
   });
 
+  describe('integrity_unchecked in a release build', () => {
+    const original = __DEV__;
+    beforeEach(() => {
+      globalThis.__DEV__ = false;
+    });
+    afterEach(() => {
+      globalThis.__DEV__ = original;
+    });
+
+    it('limits protection when the device or the app could not be checked', () => {
+      const unchecked = [
+        { device: 'unknown', app: 'verified' },
+        { device: 'clean', app: 'unverified_build' },
+        { device: 'clean', app: 'not_checked' },
+        { device: 'clean', app: 'unknown' },
+        { device: 'unknown', app: 'unknown' },
+      ] as const;
+      for (const integrity of unchecked) {
+        const status = protectionStatus(inputs({ integrity }));
+        expect(status.level).toBe('limited');
+        expect(reasonsOf(inputs({ integrity }))).toEqual(['integrity_unchecked']);
+      }
+    });
+
+    it('stays protected when both checks passed, and a modified phone keeps its own reason', () => {
+      expect(protectionStatus(inputs()).level).toBe('protected');
+      expect(
+        reasonsOf(inputs({ integrity: { device: 'compromised', app: 'not_checked' } })),
+      ).toEqual(['device_modified']);
+    });
+  });
+
+  it('does not count unchecked integrity in a development build', () => {
+    expect(__DEV__).toBe(true);
+    expect(
+      protectionStatus(inputs({ integrity: { device: 'unknown', app: 'not_checked' } })).level,
+    ).toBe('protected');
+  });
+
   it('lists vault_watch_failed for a failed slot or one older than 30 days', () => {
     const key = '84532|0xabc';
     expect(reasonsOf(inputs({ vaultWatch: [{ key, nextAtMs: 0, failed: true }] }))).toEqual([

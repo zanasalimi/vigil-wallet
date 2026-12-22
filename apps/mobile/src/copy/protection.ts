@@ -33,6 +33,11 @@ export const protectionCopy = {
           line: 'Other apps may see your screen. Keep large amounts elsewhere.',
           action: 'Details',
         },
+        integrity_unchecked: {
+          title: 'Phone not verified',
+          line: "Vigil can't confirm this phone and app are unmodified, so risky actions ask for extra care.",
+          action: 'Try again',
+        },
         backend_unverified: {
           title: 'Limited protection',
           line: "Answers from the alert service didn't pass Vigil's checks, so Vigil ignores them. Check the backend address in Settings, or update the app.",

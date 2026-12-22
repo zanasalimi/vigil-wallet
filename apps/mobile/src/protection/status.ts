@@ -13,6 +13,7 @@ export type ProtectionReason =
   | 'chain_unreachable'
   | 'alerts_off'
   | 'device_modified'
+  | 'integrity_unchecked'
   | 'vault_watch_failed';
 
 export type ProtectionNotice = 'ios_wakes_best_effort';
@@ -75,6 +76,7 @@ export interface ProtectionInputs {
 
 const severity: readonly ProtectionReason[] = [
   'device_modified',
+  'integrity_unchecked',
   'no_network',
   'backend_unverified',
   'backend_unreachable',
@@ -84,6 +86,10 @@ const severity: readonly ProtectionReason[] = [
   'vault_watch_failed',
   'alerts_off',
 ];
+
+function integrityUnchecked(integrity: ProtectionInputs['integrity']): boolean {
+  return integrity.device === 'unknown' || integrity.app !== 'verified';
+}
 
 function blockTimeOf(chainId: number): number | null {
   return supportedChains.find((chain) => chain.id === chainId)?.blockTimeSecs ?? null;
@@ -130,6 +136,10 @@ function compute(inputs: ProtectionInputs, reads: Reads, readable: Readable): Pr
 
   if (inputs.integrity.device === 'compromised' || inputs.integrity.app === 'tampered') {
     add('device_modified');
+  } else if (!__DEV__ && integrityUnchecked(inputs.integrity)) {
+    // A release build that could not check the phone or itself must not read as fully protected.
+    // Development builds are never attested, so they are exempt.
+    add('integrity_unchecked');
   }
   if (!inputs.online) add('no_network');
 

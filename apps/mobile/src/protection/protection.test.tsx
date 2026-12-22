@@ -88,6 +88,7 @@ describe('protectionBanner', () => {
 
   it.each([
     ['device_modified', 'device', 'details'],
+    ['integrity_unchecked', 'limited-protection', 'retry'],
     ['alerts_off', 'permission', 'settings'],
     ['backend_unverified', 'limited-protection', 'settings'],
     ['backend_unreachable', 'limited-protection', 'retry'],
