@@ -21,8 +21,6 @@ export const copy = {
     approvals: 'Approvals',
   },
   network: {
-    mainnetBannerTitle: 'Mainnet \u00b7 not audited',
-    mainnetBannerBody: 'Only use amounts you can afford to lose.',
     unreachable: (network: string, time: string) =>
       `Can't reach ${network} right now. Balances shown are from ${time}.`,
     sourcesDisagree: "Vigil's data sources disagree about this network right now.",
