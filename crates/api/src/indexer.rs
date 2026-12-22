@@ -200,8 +200,9 @@ struct Endpoint {
     base: &'static str,
 }
 
-/// The built-in table. Etherscan's free plan serves Ethereum, Arbitrum, Polygon and their test
-/// networks; Base and OP Mainnet are paid there, so those chains use Blockscout. Redirecting
+/// The built-in table. Etherscan's free plan serves Ethereum, Arbitrum, Polygon and every test
+/// network; Base and OP Mainnet are paid there, so those two use Blockscout. The test networks'
+/// own Blockscout hosts sit behind a browser challenge that refuses every server. Redirecting
 /// hosts are listed by their final address because redirects are never followed.
 fn endpoint(chain_id: u64) -> Option<Endpoint> {
     let etherscan = Endpoint {
@@ -213,9 +214,7 @@ fn endpoint(chain_id: u64) -> Option<Endpoint> {
         base,
     };
     match chain_id {
-        1 | 137 | 42_161 | 11_155_111 | 80_002 | 421_614 => Some(etherscan),
-        84_532 => Some(blockscout("https://base-sepolia.blockscout.com/api")),
-        11_155_420 => Some(blockscout("https://testnet-explorer.optimism.io/api")),
+        1 | 137 | 42_161 | 11_155_111 | 80_002 | 421_614 | 84_532 | 11_155_420 => Some(etherscan),
         8_453 => Some(blockscout("https://base.blockscout.com/api")),
         10 => Some(blockscout("https://explorer.optimism.io/api")),
         _ => None,
@@ -1076,7 +1075,7 @@ mod tests {
         let script = Script::new(vec![Ok(ok(&[])), Ok(ok(&[]))]);
         let both = indexer(&script, Some(SECRET));
         both.read(421_614, vec![filter(3, 90)]).await.unwrap();
-        both.read(84_532, vec![filter(3, 90)]).await.unwrap();
+        both.read(8_453, vec![filter(3, 90)]).await.unwrap();
         let urls = script.urls();
         let etherscan = &urls[0];
         assert_eq!(etherscan.scheme(), "https");
@@ -1093,7 +1092,7 @@ mod tests {
         assert_eq!(param(etherscan, "topic1").as_deref(), Some(owner.as_str()));
         assert_eq!(param(etherscan, "page").as_deref(), Some("1"));
         let blockscout = &urls[1];
-        assert_eq!(blockscout.host_str(), Some("base-sepolia.blockscout.com"));
+        assert_eq!(blockscout.host_str(), Some("base.blockscout.com"));
         assert!(param(blockscout, "apikey").is_none() && param(blockscout, "chainid").is_none());
     }
 
@@ -1199,7 +1198,7 @@ mod tests {
                 .into_bytes();
             let script = Script::new(vec![Ok(body)]);
             let logs = indexer(&script, Some(SECRET))
-                .read(84_532, vec![filter(0, 100)])
+                .read(8_453, vec![filter(0, 100)])
                 .await
                 .unwrap();
             assert!(logs.is_empty(), "{message}");
@@ -1391,10 +1390,12 @@ mod tests {
         let script = Script::new(Vec::new());
         let without = indexer(&script, None);
         let with = indexer(&script, Some(SECRET));
-        for chain in [11_155_111, 421_614, 80_002, 1, 42_161, 137] {
+        for chain in [
+            11_155_111, 421_614, 80_002, 1, 42_161, 137, 84_532, 11_155_420,
+        ] {
             assert!(!without.covers(chain) && with.covers(chain), "{chain}");
         }
-        for chain in [84_532, 11_155_420, 8_453, 10] {
+        for chain in [8_453, 10] {
             assert!(without.covers(chain) && with.covers(chain), "{chain}");
         }
         assert!(!with.covers(5));
@@ -1537,7 +1538,7 @@ mod tests {
             busy.push(tokio::spawn(async move {
                 explorer
                     .logs(
-                        84_532,
+                        8_453,
                         vec![filter(0, 9)],
                         limits(Duration::from_secs(60), 10),
                     )
@@ -1548,7 +1549,7 @@ mod tests {
         let started = Instant::now();
         let error = explorer
             .logs(
-                84_532,
+                8_453,
                 vec![filter(0, 9)],
                 limits(Duration::from_secs(2), 10),
             )
@@ -1557,7 +1558,7 @@ mod tests {
         assert_eq!(error, IndexerError::Unavailable(Cause::PermitWait));
         assert!(started.elapsed() >= Duration::from_secs(2));
         let error = explorer
-            .indexed_height(84_532, Instant::now() + Duration::from_secs(1))
+            .indexed_height(8_453, Instant::now() + Duration::from_secs(1))
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Unavailable(Cause::PermitWait));
@@ -1574,16 +1575,16 @@ mod tests {
         for refusal in [IndexerError::RateLimited, IndexerError::Rejected] {
             let script = Script::new(vec![Err(refusal); 4]);
             let explorer = indexer(&script, None);
-            assert!(explorer.covers(84_532) && explorer.covers(11_155_420));
-            explorer.read(84_532, vec![filter(0, 9)]).await.unwrap_err();
-            assert!(!explorer.covers(84_532), "{refusal:?}");
-            assert!(explorer.covers(11_155_420), "other chains carry on");
+            assert!(explorer.covers(8_453) && explorer.covers(10));
+            explorer.read(8_453, vec![filter(0, 9)]).await.unwrap_err();
+            assert!(!explorer.covers(8_453), "{refusal:?}");
+            assert!(explorer.covers(10), "other chains carry on");
             let calls = script.urls().len();
-            let error = explorer.read(84_532, vec![filter(0, 9)]).await.unwrap_err();
+            let error = explorer.read(8_453, vec![filter(0, 9)]).await.unwrap_err();
             assert_eq!(error, IndexerError::Unavailable(Cause::ChainSkipped));
             assert_eq!(script.urls().len(), calls, "a skipped chain is not asked");
             tokio::time::advance(BREAKER_COOLDOWN + Duration::from_secs(1)).await;
-            assert!(explorer.covers(84_532), "{refusal:?}");
+            assert!(explorer.covers(8_453), "{refusal:?}");
         }
     }
 
@@ -1591,15 +1592,15 @@ mod tests {
     async fn a_timeout_does_not_open_the_breaker() {
         let script = Script::new(vec![Err(IndexerError::Unavailable(Cause::Timeout)); 3]);
         let explorer = indexer(&script, None);
-        explorer.read(84_532, vec![filter(0, 9)]).await.unwrap_err();
-        assert!(explorer.covers(84_532));
+        explorer.read(8_453, vec![filter(0, 9)]).await.unwrap_err();
+        assert!(explorer.covers(8_453));
     }
 
     #[tokio::test(start_paused = true)]
     async fn blockscouts_rate_limit_is_not_retried() {
         let script = Script::new(vec![Err(IndexerError::RateLimited), Ok(ok(&[]))]);
         let error = indexer(&script, None)
-            .read(84_532, vec![filter(0, 9)])
+            .read(8_453, vec![filter(0, 9)])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::RateLimited);
@@ -1790,12 +1791,12 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(60);
         let script = Script::new(vec![Ok(tip_body(Provider::Blockscout, "0x47743bf"))]);
         let height = indexer(&script, None)
-            .indexed_height(84_532, deadline)
+            .indexed_height(8_453, deadline)
             .await
             .unwrap();
         assert_eq!(height, 0x0477_43bf);
         let url = &script.urls()[0];
-        assert_eq!(url.host_str(), Some("base-sepolia.blockscout.com"));
+        assert_eq!(url.host_str(), Some("base.blockscout.com"));
         assert_eq!(param(url, "module").as_deref(), Some("block"));
         assert_eq!(param(url, "action").as_deref(), Some("eth_block_number"));
 
@@ -1841,17 +1842,6 @@ mod tests {
         assert_eq!(
             parse_tip(b"<html>", Provider::Etherscan),
             Err(IndexerError::Malformed)
-        );
-    }
-
-    #[test]
-    fn the_table_holds_only_final_hosts() {
-        // The explorer's own host for OP Sepolia is a redirect to this one, and redirects are
-        // never followed.
-        let found = endpoint(11_155_420).unwrap();
-        assert_eq!(
-            Url::parse(found.base).unwrap().host_str(),
-            Some("testnet-explorer.optimism.io")
         );
     }
 }
