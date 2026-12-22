@@ -15,7 +15,7 @@ supersedes the old one.
 | [0007](0007-database-migrations.md) | Database migration ownership | Accepted |
 | [0008](0008-logging-and-crash-policy.md) | Logging and crash policy | Accepted |
 | [0009](0009-dependency-policy.md) | Dependency policy | Accepted |
-| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted, amended by 0020 and 0032 |
+| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted, amended by 0020 |
 | [0011](0011-push-notification-provider.md) | Push notification provider and broadcast wake | Accepted |
 | [0012](0012-rpc-providers-and-privacy.md) | RPC providers and privacy | Accepted, amended by 0020 and 0032 |
 | [0013](0013-simulation-test-fixtures.md) | Simulation test fixtures | Accepted |

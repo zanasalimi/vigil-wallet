@@ -162,10 +162,12 @@ Sepolia (chain 11155111). Simulation, approvals and risk verdicts then work agai
 state. Set `COINGECKO_API_KEY` as well if you want fiat prices.
 
 Set `ETHERSCAN_API_KEY` (a free key is enough) to make the first approvals scan fast on
-Ethereum, Arbitrum and Polygon networks: the history then comes from Etherscan's log index and
-only the last few minutes of blocks are read through the RPC. Without it those chains scan
+Ethereum, Arbitrum and Polygon networks: a long history then comes from Etherscan's log index
+and only the last few minutes of blocks are read through the RPC. Short ranges are always read
+through the RPC. Without it those chains scan
 every block through the RPC, which takes hours on a test network with a large head. Base and OP
-chains use Blockscout and need no key.
+chains use Blockscout and need no key, but a keyless Blockscout allows only about ten calls
+per window of many minutes, after which scans use the RPC until it opens again.
 
 ## What CI runs
 
