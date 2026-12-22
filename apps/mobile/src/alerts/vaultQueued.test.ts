@@ -64,7 +64,10 @@ describe('vaultPlace', () => {
 });
 
 describe('vaultPlaceFromBook', () => {
-  const inBook = { chainId: 84532, address: safeA };
+  const inBook: { chainId: number; address: `0x${string}` } = {
+    chainId: 84532,
+    address: safeA,
+  };
 
   it('names the vault from the saved book, before any chain read has finished', () => {
     expect(vaultPlaceFromBook(inBook, ownerBook)).toBe('Savings on Base Sepolia');
@@ -72,10 +75,7 @@ describe('vaultPlaceFromBook', () => {
 
   it('matches the address whatever its case', () => {
     expect(
-      vaultPlaceFromBook(
-        { ...inBook, address: safeA.toUpperCase().replace('0X', '0x') },
-        ownerBook,
-      ),
+      vaultPlaceFromBook({ ...inBook, address: `0x${safeA.slice(2).toUpperCase()}` }, ownerBook),
     ).toBe('Savings on Base Sepolia');
   });
 
@@ -85,7 +85,7 @@ describe('vaultPlaceFromBook', () => {
   });
 
   it('is null for a vault the book does not hold or an empty book', () => {
-    expect(vaultPlaceFromBook({ ...inBook, address: '0x1' }, ownerBook)).toBeNull();
+    expect(vaultPlaceFromBook({ ...inBook, address: '0x01' }, ownerBook)).toBeNull();
     expect(vaultPlaceFromBook({ ...inBook, chainId: 1 }, ownerBook)).toBeNull();
     expect(vaultPlaceFromBook(inBook, bookOf())).toBeNull();
   });

@@ -50,7 +50,7 @@ describe('useVaultsSnapshot', () => {
 
     await render(show(service));
     expect(screen.getByTestId('probe')).toHaveTextContent('Savings');
-    await act(async () => {
+    await act(() => {
       release?.();
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('Renamed');
