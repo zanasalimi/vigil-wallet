@@ -39,12 +39,13 @@ export function Disclosure({
   const chevron = useAnimatedStyle(() => ({
     transform: [{ rotate: `${String(progress.value * 180)}deg` }],
   }));
-  // Until the content has been measured the box stays unconstrained, so it can never clip.
-  const box = useAnimatedStyle(() =>
-    measured.value === 0 || progress.value >= 1
-      ? { opacity: progress.value }
-      : { height: measured.value * progress.value, opacity: progress.value },
-  );
+  // Until the content has been measured, and once it is fully open, the box sizes itself so it can
+  // never clip. The height is always stated: on Android a property dropped from an animated style
+  // keeps its last value, which left the opened box one pixel high.
+  const box = useAnimatedStyle(() => ({
+    height: measured.value === 0 || progress.value >= 1 ? 'auto' : measured.value * progress.value,
+    opacity: progress.value,
+  }));
 
   function toggle() {
     haptic('selection');
@@ -77,7 +78,7 @@ export function Disclosure({
         </Animated.View>
       </Pressable>
       {mounted ? (
-        <Animated.View style={[styles.clip, box]}>
+        <Animated.View style={[styles.clip, box]} testID={`${testID}-content`}>
           <View
             style={styles.body}
             onLayout={(event) => {
