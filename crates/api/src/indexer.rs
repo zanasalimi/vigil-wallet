@@ -597,10 +597,22 @@ fn parse_tip(body: &[u8], provider: Provider) -> Result<u64, IndexerError> {
         Provider::Etherscan if envelope.status == "1" => {
             text.parse::<u64>().map_err(|_| IndexerError::Malformed)
         }
-        Provider::Etherscan if text.to_ascii_lowercase().contains("rate limit") => {
-            Err(IndexerError::RateLimited)
-        }
-        Provider::Etherscan => Err(IndexerError::Rejected),
+        Provider::Etherscan => Err(refusal(&text)),
+    }
+}
+
+/// Etherscan's status 0 text as an error. Only refusals that concern the whole key (a limit, a
+/// bad key) are `RateLimited` or `Rejected` and open the breaker; anything else, such as a
+/// query timeout for an owner with a huge history, is about that one question, so a single
+/// request cannot switch the explorer off for everyone.
+fn refusal(text: &str) -> IndexerError {
+    let text = text.to_ascii_lowercase();
+    if text.contains("api key") {
+        IndexerError::Rejected
+    } else if text.contains("rate limit") || text.contains("daily") {
+        IndexerError::RateLimited
+    } else {
+        IndexerError::Unavailable
     }
 }
 
@@ -664,11 +676,7 @@ fn parse(body: &[u8], question: &Question, from_block: u64) -> Result<Vec<ChainL
     let rows = match envelope.result {
         Value::Array(rows) => rows,
         Value::String(text) if envelope.status != "1" => {
-            return Err(if text.to_ascii_lowercase().contains("rate limit") {
-                IndexerError::RateLimited
-            } else {
-                IndexerError::Rejected
-            });
+            return Err(refusal(&text));
         }
         _ => return Err(IndexerError::Malformed),
     };
@@ -683,7 +691,7 @@ fn parse(body: &[u8], question: &Question, from_block: u64) -> Result<Vec<ChainL
         return if nothing {
             Ok(Vec::new())
         } else {
-            Err(IndexerError::Rejected)
+            Err(IndexerError::Unavailable)
         };
     }
     let mut logs = Vec::with_capacity(rows.len());
@@ -1000,7 +1008,52 @@ mod tests {
             .read(1, vec![filter(0, 100)])
             .await
             .unwrap_err();
-        assert_eq!(error, IndexerError::Rejected);
+        assert_eq!(error, IndexerError::Unavailable);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_per_query_error_does_not_open_the_breaker() {
+        for text in [
+            "Query Timeout occured. Please select a smaller result dataset",
+            "Result window is too large",
+        ] {
+            let body = json!({ "status": "0", "message": "NOTOK", "result": text })
+                .to_string()
+                .into_bytes();
+            let script = Script::new(vec![Ok(body)]);
+            let explorer = indexer(&script, Some(SECRET));
+            let error = explorer.read(1, vec![filter(0, 100)]).await.unwrap_err();
+            assert_eq!(error, IndexerError::Unavailable, "{text}");
+            assert!(explorer.covers(1), "{text}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_key_level_refusal_opens_the_breaker() {
+        for (text, expected) in [
+            ("Invalid API Key", IndexerError::Rejected),
+            (
+                "Missing/Invalid API Key, rate limit of 1/5sec applied",
+                IndexerError::Rejected,
+            ),
+            (
+                "Max daily rate limit reached. 100000 (100%) of day limit",
+                IndexerError::RateLimited,
+            ),
+            (
+                "Max calls per sec rate limit reached (3/sec)",
+                IndexerError::RateLimited,
+            ),
+        ] {
+            let body = json!({ "status": "0", "message": "NOTOK", "result": text })
+                .to_string()
+                .into_bytes();
+            let script = Script::new(vec![Ok(body.clone()), Ok(body.clone()), Ok(body)]);
+            let explorer = indexer(&script, Some(SECRET));
+            let error = explorer.read(1, vec![filter(0, 100)]).await.unwrap_err();
+            assert_eq!(error, expected, "{text}");
+            assert!(!explorer.covers(1), "{text}");
+        }
     }
 
     #[tokio::test]
