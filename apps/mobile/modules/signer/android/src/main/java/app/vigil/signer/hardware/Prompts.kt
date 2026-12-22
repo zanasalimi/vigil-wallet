@@ -6,6 +6,9 @@ import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import java.security.Signature
 import javax.crypto.Cipher
 import kotlin.coroutines.resume
@@ -144,10 +147,23 @@ class Prompts(
   ): PromptResult<BiometricPrompt.CryptoObject?> =
     suspendCancellableCoroutine { continuation ->
       onOpen()
+      // A prompt belongs to the activity that showed it. If that activity is destroyed, for example
+      // by a font size change, the prompt never calls back, and the flow that waits on it would hold
+      // the signer's one-flow lock for good. Treat the loss of the activity as a cancel.
+      val lifecycle = activity.lifecycle
+      val watcher = object : LifecycleEventObserver {
+        override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+          if (event != Lifecycle.Event.ON_DESTROY) return
+          lifecycle.removeObserver(this)
+          if (continuation.isActive) continuation.resume(PromptResult.Cancelled)
+        }
+      }
+      lifecycle.addObserver(watcher)
       val callback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationFailed() = onFailedScan()
 
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          lifecycle.removeObserver(watcher)
           if (continuation.isActive) continuation.resume(PromptResult.Success(result.cryptoObject))
         }
 
@@ -158,11 +174,15 @@ class Prompts(
             BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_CANCELED -> PromptResult.Cancelled
             else -> PromptResult.Unavailable
           }
+          lifecycle.removeObserver(watcher)
           if (continuation.isActive) continuation.resume(outcome)
         }
       }
       val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
-      continuation.invokeOnCancellation { prompt.cancelAuthentication() }
+      continuation.invokeOnCancellation {
+        lifecycle.removeObserver(watcher)
+        prompt.cancelAuthentication()
+      }
       if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
     }
 }

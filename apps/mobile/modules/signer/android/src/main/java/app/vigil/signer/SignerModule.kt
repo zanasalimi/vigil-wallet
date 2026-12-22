@@ -87,6 +87,13 @@ class SignerModule : Module() {
       controller.onBackground()
     }
 
+    // The windows and prompts a flow waits on belong to the activity that showed them. When it is
+    // destroyed, for example by a locale change, none of them can answer, so the flows end instead
+    // of holding the one-flow lock against the password field of the activity that replaces it.
+    OnActivityDestroys {
+      controller.abortOpenScreens()
+    }
+
     OnActivityResult { _, result -> documents.onActivityResult(result.requestCode, result.resultCode, result.data) }
 
     Function("walletExists") { controller.walletExists() }

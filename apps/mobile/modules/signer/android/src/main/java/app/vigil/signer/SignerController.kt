@@ -778,6 +778,11 @@ class SignerController(
     books = null
     ticket?.close()
     ticket = null
+    abortOpenScreens()
+  }
+
+  /** Ends every flow that waits on a native window; each one answers as if the person cancelled. */
+  fun abortOpenScreens() {
     aborts.toList().forEach { it() }
   }
 
