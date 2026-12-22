@@ -60,7 +60,7 @@ export const supportedChains: readonly SupportedChain[] = [
     // network's own endpoint stops at 200 and is kept for the other reads.
     rpcUrls: [
       'https://base-sepolia-rpc.publicnode.com',
-      'https://base-sepolia.api.onfinality.io/public',
+      'https://base-sepolia.gateway.tenderly.co',
       'https://sepolia.base.org',
     ],
   },
