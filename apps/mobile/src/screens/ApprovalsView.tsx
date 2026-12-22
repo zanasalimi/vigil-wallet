@@ -246,7 +246,8 @@ export function ApprovalsView({
     (chain) =>
       chain.status === 'loading' || (chain.status === 'backfilling' && allRows.length === 0),
   );
-  const loadPhase = useSlowOp({ running: loading.length > 0 });
+  // Only a network with no page yet can be stuck: one still paging is moving, and the controller ends it if it stops.
+  const loadPhase = useSlowOp({ running: chains.some((chain) => chain.status === 'loading') });
   const failed = chains.filter(
     (chain) =>
       (chain.status === 'unavailable' || chain.status === 'offline') &&

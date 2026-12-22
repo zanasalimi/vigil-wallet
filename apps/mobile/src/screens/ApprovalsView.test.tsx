@@ -243,6 +243,18 @@ describe('ApprovalsView wallet and waiting', () => {
     expect(screen.queryByText('Checking...')).toBeNull();
   });
 
+  it('stays on Checking while a first scan is still bringing in pages', async () => {
+    jest.useFakeTimers();
+    await render(
+      <ApprovalsView {...props([chain({ status: 'backfilling', rows: [], updatedAtMs: null })])} />,
+    );
+    await act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Checking...')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.pill.cantCheck)).toBeNull();
+  });
+
   it('draws each loading card with a logo, two lines and a badge', async () => {
     await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
     expect(screen.getAllByTestId('approval-skeleton')).toHaveLength(3);
