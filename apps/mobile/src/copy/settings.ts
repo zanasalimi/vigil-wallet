@@ -208,12 +208,13 @@ export const networksCopy = {
   serverRow: 'Simulations and risk checks',
   serverHint: 'Its answers are signed and checked on this phone',
   serverWorking: 'Working',
+  serverLimited: 'Limited',
   serverDown: 'Not answering',
   serverChecking: 'Checking...',
   serverOffline: 'Offline',
   limitedTitle: 'Limited protection',
   limitedBody:
-    "The server isn't answering, so transactions can't be checked before you sign. Sending still works, but check each one yourself.",
+    "The server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
 } as const;
 
 export const forgetCopy = {

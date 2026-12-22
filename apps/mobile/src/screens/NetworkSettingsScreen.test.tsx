@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { screenTexts } from '../../test/fakes/screenText';
 import { testServices } from '../../test/fakes/services';
 import { theme } from '../theme';
-import { networksCopy } from '../copy/settings';
+import { networksCopy, settingsCopy } from '../copy/settings';
+import { createProtectionSource, setProtectionSource } from '../protection/source';
 import { emptyPersona, type PersonaData } from '../store/persona';
 import { createStore } from '../store/store';
 import { WalletProvider } from '../wallet/context';
@@ -30,6 +31,7 @@ async function show(
 }
 
 afterEach(() => {
+  setProtectionSource(createProtectionSource());
   jest.useRealTimers();
 });
 
@@ -135,6 +137,58 @@ describe('NetworkSettingsScreen server', () => {
     );
     expect(await screen.findByText(networksCopy.serverDown)).toBeOnTheScreen();
     expect(screen.getByText(networksCopy.limitedBody)).toBeOnTheScreen();
+  });
+
+  it('reads Limited in amber with the banner while the server answers but cannot simulate', async () => {
+    const services = testServices();
+    setProtectionSource(
+      createProtectionSource({
+        level: 'limited',
+        reasons: [{ reason: 'simulation_unavailable', chainId: null }],
+        notices: [],
+        checkedAtMs: 1,
+      }),
+    );
+    await show(services);
+    const row = screen.getByTestId('networks-server');
+    expect(row).toHaveTextContent(networksCopy.serverLimited, { exact: false });
+    expect(row).not.toHaveTextContent(networksCopy.serverWorking, { exact: false });
+    expect(screen.getByText(networksCopy.serverLimited)).toHaveStyle({
+      color: theme.color.status.warning,
+    });
+    expect(screen.getByText(networksCopy.limitedTitle)).toBeOnTheScreen();
+    expect(screen.getByText(networksCopy.limitedBody)).toBeOnTheScreen();
+  });
+
+  it('reads the same words as Settings for the same server state', async () => {
+    const services = testServices();
+    setProtectionSource(
+      createProtectionSource({
+        level: 'limited',
+        reasons: [{ reason: 'backend_unverified', chainId: null }],
+        notices: [],
+        checkedAtMs: 1,
+      }),
+    );
+    await show(services);
+    expect(networksCopy.serverLimited).toBe(settingsCopy.backendStatus.limited);
+    expect(screen.getByTestId('networks-server')).toHaveTextContent(
+      settingsCopy.backendStatus.limited,
+      { exact: false },
+    );
+  });
+
+  it('draws a server that does not answer in amber too', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'fail' });
+    await render(
+      <WalletProvider services={services}>
+        <NetworkSettingsScreen onBack={() => undefined} onOpenNetwork={() => undefined} />
+      </WalletProvider>,
+    );
+    expect(await screen.findByText(networksCopy.serverDown)).toHaveStyle({
+      color: theme.color.status.warning,
+    });
   });
 
   it('says Offline and does not warn while the phone has no network', async () => {

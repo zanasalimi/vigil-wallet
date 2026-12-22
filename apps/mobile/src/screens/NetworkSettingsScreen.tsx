@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 
-import { useBackendStatus } from '../api/useBackendStatus';
 import { AppText } from '../components/AppText';
 import { Banner } from '../components/Banner';
 import { Dialog } from '../components/Dialog';
@@ -14,6 +13,7 @@ import { Toast } from '../components/Toast';
 import { TokenAvatar } from '../components/TokenAvatar';
 import { chainsForMode, type NetworkMode, type SupportedChain } from '../chains/chains';
 import { networksCopy } from '../copy/settings';
+import { useServerReading } from '../protection/useServerReading';
 import { hostOf } from '../rpc/userEndpoint';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
@@ -25,6 +25,7 @@ import { Screen } from './Screen';
 const serverWords = {
   checking: networksCopy.serverChecking,
   reachable: networksCopy.serverWorking,
+  limited: networksCopy.serverLimited,
   unreachable: networksCopy.serverDown,
   offline: networksCopy.serverOffline,
 } as const;
@@ -45,7 +46,7 @@ export function NetworkSettingsScreen({
   const mode = settings.mode;
   const [confirming, setConfirming] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const server = useBackendStatus();
+  const server = useServerReading();
   const ownUrls = useStore(wallet.persona, (data) => data.rpcUrls);
   useStore(wallet.settings, (value) => value);
 
@@ -117,7 +118,7 @@ export function NetworkSettingsScreen({
         </SettingsGroup>
 
         <SectionHeader title={networksCopy.serverTitle} />
-        {server === 'unreachable' ? (
+        {server === 'unreachable' || server === 'limited' ? (
           <Banner
             variant="limited-protection"
             title={networksCopy.limitedTitle}
@@ -134,7 +135,14 @@ export function NetworkSettingsScreen({
             title={networksCopy.serverRow}
             subtitle={networksCopy.serverHint}
             value={serverWords[server]}
-            valueTone={server === 'reachable' ? 'positive' : 'default'}
+            valueReserve={Object.values(serverWords)}
+            valueTone={
+              server === 'reachable'
+                ? 'positive'
+                : server === 'limited' || server === 'unreachable'
+                  ? 'warning'
+                  : 'default'
+            }
             testID="networks-server"
           />
           {onVerification === undefined ? null : (

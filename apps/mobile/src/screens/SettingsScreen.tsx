@@ -16,6 +16,7 @@ import { autoLockCopy, settingsCopy } from '../copy/settings';
 import { chainsForMode } from '../chains/chains';
 import { isBackedUp } from '../store/persona';
 import { useProtectionStatus } from '../protection/source';
+import { useServerReading } from '../protection/useServerReading';
 import { useStore } from '../store/store';
 import { guardedNames, guardsAVault } from '../vaultbook/bookStore';
 import { withSystemUi } from '../shell/systemUi';
@@ -84,17 +85,8 @@ export function SettingsScreen({
   // so protection is only claimed while the core's own status agrees.
   const status = useProtectionStatus();
   const coreLimited = status.level === 'limited' || status.level === 'offline';
-  // An answering server is only "Working" while the core finds its simulation and signed answers usable.
-  const serverImpaired = status.reasons.some(
-    (entry) =>
-      entry.reason === 'simulation_unavailable' ||
-      entry.reason === 'backend_unverified' ||
-      entry.reason === 'backend_unreachable',
-  );
-  const backendLabel =
-    backendReading === 'reachable' && serverImpaired
-      ? settingsCopy.backendStatus.limited
-      : settingsCopy.backendStatus[backendReading];
+  const serverReading = useServerReading();
+  const backendLabel = settingsCopy.backendStatus[serverReading];
   const protectedNow = serverFine && !coreLimited;
   const limitedWords = !serverFine
     ? settingsCopy.protectionSubtitle.limited
