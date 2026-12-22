@@ -345,7 +345,8 @@ describe('ApprovalsView empty, loading and error', () => {
     });
     expect(screen.getByText(approvalsCopy.slowStuck)).toBeOnTheScreen();
     expect(screen.getByText(approvalsCopy.tryAgain)).toBeOnTheScreen();
-  });
+    // Two passes through the 30 s ladder render many frames, which is slow on a loaded runner.
+  }, 20_000);
 
   it('also words a first backfill that has shown no rows yet', async () => {
     jest.useFakeTimers();

@@ -88,9 +88,14 @@ export function SettingsScreen({
   const serverReading = useServerReading();
   const backendLabel = settingsCopy.backendStatus[serverReading];
   const protectedNow = serverFine && !coreLimited;
+  // A watcher that is only behind still leaves the checks before signing working, so it keeps its
+  // own words instead of the unreliable-checks line.
+  const checksImpaired = status.reasons.some(
+    (entry) => entry.reason === 'simulation_unavailable' || entry.reason === 'backend_unverified',
+  );
   const limitedWords = !serverFine
     ? settingsCopy.protectionSubtitle.limited
-    : serverReading === 'limited'
+    : serverReading === 'limited' && checksImpaired
       ? settingsCopy.protectionSubtitle.checks
       : status.reasons.some((entry) => entry.reason === 'watcher_behind')
         ? settingsCopy.protectionSubtitle.watcher
