@@ -88,7 +88,9 @@ export function createShell(deps: ShellDeps): Shell {
   let stores: SessionStores | null = null;
   let leftAt: ClockReading | null = null;
   let systemTrip = false;
-  let busy = false;
+  // Kept apart: a biometric prompt that never answers must not hold back a typed password.
+  let promptOpen = false;
+  let passwordOpening = false;
   let autoUnlockSpent = false;
   // Setup learned things (a passed phrase check) but the native session locked before the store
   // opened, for example while the user was in system settings. They belong to the persona that
@@ -195,23 +197,25 @@ export function createShell(deps: ShellDeps): Shell {
       return true;
     },
     async unlock() {
-      if (busy) return;
-      busy = true;
+      if (promptOpen) return;
+      promptOpen = true;
       try {
         const result = await vault.unlock();
         if (result.status === 'cancelled') return;
+        // The password may have opened the wallet while this prompt was still up.
+        if (phase.get().kind !== 'locked') return;
         await open(result.mustSetPassword);
       } finally {
-        busy = false;
+        promptOpen = false;
       }
     },
     async opened(mustSetPassword) {
-      if (busy) return;
-      busy = true;
+      if (passwordOpening) return;
+      passwordOpening = true;
       try {
         await open(mustSetPassword);
       } finally {
-        busy = false;
+        passwordOpening = false;
       }
     },
     async finishMigration() {

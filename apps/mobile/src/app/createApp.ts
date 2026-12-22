@@ -22,6 +22,7 @@ import { readProjectId } from '../walletconnect/projectId';
 import { createWalletConnectRuntime } from '../walletconnect/runtime';
 import { createTokenGateway } from '../walletconnect/tokenGateway';
 import { createDappBus, type DappBus } from '../walletconnect/ui/dappBus';
+import { createHolder } from './appHolder';
 import { createBaseServices, type BaseServices } from './createServices';
 
 export interface App {
@@ -141,3 +142,6 @@ export function createApp(): App {
   });
   return { shell, vault, base, prompts, dappPrompts, signing, stack };
 }
+
+/** The one app for this JavaScript runtime, however many times the root layout mounts. */
+export const sharedApp = createHolder(createApp);

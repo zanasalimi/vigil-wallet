@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useAlertsRefresh } from '../src/alerts/useAlerts';
 import { useProtectionMonitor } from '../src/protection/useProtectionMonitor';
 import { useBackendRefresh } from '../src/api/useBackendRefresh';
-import { createApp } from '../src/app/createApp';
+import { sharedApp } from '../src/app/createApp';
 import { OverlayProvider } from '../src/components/Overlay';
 import { StackKeeper } from '../src/nav/StackKeeper';
 import { usePrices } from '../src/prices/usePrices';
@@ -48,7 +48,7 @@ const sheetRoute = {
 } as const;
 
 export default function RootLayout() {
-  const [app] = useState(createApp);
+  const [app] = useState(sharedApp);
   useTapCapture(app.base.alerts.wakes, tapInbox);
   const offline = useOffline();
   return (

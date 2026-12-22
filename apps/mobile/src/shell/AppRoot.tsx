@@ -85,7 +85,9 @@ export function AppRoot({
   useEffect(() => vault.onDeviceLock(() => void shell.lock()), [vault, shell]);
 
   useEffect(() => {
-    shell.start();
+    // A relaunched Android activity mounts a second root on the same shell. The shell is already
+    // past booting then, and starting it again would open the store a second time.
+    if (shell.phase.get().kind === 'booting') shell.start();
     const subscription = AppState.addEventListener('change', (next) => {
       // A pause caused by the app's own share sheet is the person's own action, not a trip away.
       if (next === 'background' && isOwnSheet()) return;
