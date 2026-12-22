@@ -86,12 +86,14 @@ export const HomeHero = memo(function HomeHero({
           animated
           flash={flash}
         />
-        <View style={styles.meta}>
+        <View style={styles.meta} testID="home-meta">
           <AppText variant="callout" color="secondary">
             {homeCopy.testFunds}
           </AppText>
           {compact ? null : pill}
-          <Badge variant="neutral" label={homeCopy.testModeChip} testID="test-mode-chip" />
+          <View style={styles.keep} testID="test-mode-slot">
+            <Badge variant="neutral" label={homeCopy.testModeChip} testID="test-mode-chip" />
+          </View>
         </View>
         {progress}
       </View>
@@ -163,7 +165,15 @@ function Delta({ text, negative }: { text: string; negative: boolean }) {
 
 const styles = StyleSheet.create({
   hero: { gap: theme.space['3'], paddingHorizontal: theme.space['0.5'], paddingTop: heroTop },
-  meta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2.5'] },
+  meta: {
+    alignItems: 'center',
+    columnGap: theme.space['2.5'],
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: theme.space['2'],
+  },
+  // Beside the Offline pill the label would be squeezed to what is left of the row; it wraps instead.
+  keep: { flexShrink: 0 },
   delta: { alignItems: 'center', flexDirection: 'row', gap: theme.space['1'] },
   money: { fontVariant: ['tabular-nums'] },
 });

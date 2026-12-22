@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
 import { theme } from '../theme';
 import { homeCopy } from '../copy/home';
@@ -47,6 +47,22 @@ describe('HomeHero', () => {
     expect(screen.getByText(homeCopy.testModeChip)).toBeOnTheScreen();
   });
 
+  it('never lets the pill squeeze the Test mode label, which wraps to its own line instead', async () => {
+    await render(
+      <HomeHero
+        {...handlers}
+        hero={{ kind: 'native', text: '0.51 ETH', chainName: 'Sepolia' }}
+        compact={false}
+        pill={pill}
+      />,
+    );
+    const slot = StyleSheet.flatten(screen.getByTestId('test-mode-slot').props.style as never);
+    expect(slot).toMatchObject({ flexShrink: 0 });
+    expect(StyleSheet.flatten(screen.getByTestId('home-meta').props.style as never)).toMatchObject({
+      flexWrap: 'wrap',
+    });
+  });
+
   it('keeps the space between the figures and the unit and sets the unit small', async () => {
     await render(
       <HomeHero
@@ -77,8 +93,8 @@ describe('HomeHero', () => {
     const props = { ...handlers, compact: false, pill } as const;
     const { rerender } = await render(<HomeHero {...props} hero={usd} walletKey="1" />);
     await rerender(<HomeHero {...props} hero={{ ...usd, total: '$99,000.00' }} walletKey="2" />);
-    expect(screen.queryByTestId('odometer-arrow')).toBeNull();
+    expect(screen.queryByTestId('odometer-arrow', { includeHiddenElements: true })).toBeNull();
     await rerender(<HomeHero {...props} hero={{ ...usd, total: '$99,500.00' }} walletKey="2" />);
-    expect(screen.getByTestId('odometer-arrow')).toBeOnTheScreen();
+    expect(screen.getByTestId('odometer-arrow', { includeHiddenElements: true })).toBeOnTheScreen();
   });
 });
