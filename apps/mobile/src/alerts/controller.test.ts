@@ -5,7 +5,7 @@ import { createStore } from '../store/store';
 import { emptyPersona, type PersonaData } from '../store/persona';
 import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeMatcher } from '../../test/fakes/matcher';
-import { fakeReader } from '../../test/fakes/reader';
+import { answerBatches, fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
@@ -411,13 +411,16 @@ describe('a persona that is behind the cache', () => {
     const reader = (url: string, extra: () => bigint) =>
       fakeReader(url, {
         head: () => Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n }),
-        call: (_to, data) => {
-          const answers: Record<string, bigint> = {
-            '0xc66323e5': txNonce,
-            '0xde8dd91d': queueNonce + extra(),
-          };
-          return Promise.resolve(uint(answers[data.slice(0, 10)] ?? 86_400n));
-        },
+        call: answerBatches(
+          (_to, data) => {
+            const answers: Record<string, bigint> = {
+              '0xc66323e5': txNonce,
+              '0xde8dd91d': queueNonce + extra(),
+            };
+            return Promise.resolve(uint(answers[data.slice(0, 10)] ?? 86_400n));
+          },
+          () => 1n,
+        ),
       });
     return accessWith([reader('a', () => 0n), reader('b', () => (agree() ? 0n : 1n))]);
   }
@@ -493,10 +496,13 @@ describe('a persona that is behind the cache', () => {
             calls.push(`${url}:head`);
             return Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n });
           },
-          call: (_to, data) => {
-            calls.push(`${url}:${data.slice(0, 10)}`);
-            return Promise.resolve(uint(3n));
-          },
+          call: answerBatches(
+            (_to, data) => {
+              calls.push(`${url}:${data.slice(0, 10)}`);
+              return Promise.resolve(uint(3n));
+            },
+            () => 1n,
+          ),
         });
       return { access: accessWith([reader('a'), reader('b')]), calls };
     }

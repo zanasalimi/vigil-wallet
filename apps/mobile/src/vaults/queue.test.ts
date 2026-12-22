@@ -7,7 +7,7 @@ import {
 } from 'viem';
 
 import { decodeDelayCall } from '../../test/fakes/delay';
-import { fakeReader } from '../../test/fakes/reader';
+import { answerBatches, fakeReader } from '../../test/fakes/reader';
 import type { ChainReader, ModuleExecutionLog, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
 import { emptyQueueMemory, keepReadable, loadQueue, type QueueLoad } from './queue';
@@ -43,27 +43,32 @@ const record: VaultRecord = {
 
 /** A chain with items 5 and 6 queued, each one second later than the one before. */
 function chain(overrides: Partial<ChainReader> = {}, head = 1_300_000n): ChainReader {
+  const { call: single, ...rest } = overrides;
   return fakeReader('https://a.example', {
     head: () => Promise.resolve({ number: 500n, timestamp: head, baseFeePerGas: 1n }),
-    call: (_to, data) => {
-      const { functionName, nonce } = decodeDelayCall(data);
-      switch (functionName) {
-        case 'txNonce':
-          return Promise.resolve(word(5n));
-        case 'queueNonce':
-          return Promise.resolve(word(7n));
-        case 'txCooldown':
-          return Promise.resolve(word(172_800n));
-        case 'txExpiration':
-          return Promise.resolve(word(604_800n));
-        case 'txHash':
-          return Promise.resolve(hashOf(nonce));
-        case 'txCreatedAt':
-          return Promise.resolve(word(1_000_000n + nonce * 1000n));
-      }
-    },
+    call: answerBatches(
+      single ??
+        ((_to, data) => {
+          const { functionName, nonce } = decodeDelayCall(data);
+          switch (functionName) {
+            case 'txNonce':
+              return Promise.resolve(word(5n));
+            case 'queueNonce':
+              return Promise.resolve(word(7n));
+            case 'txCooldown':
+              return Promise.resolve(word(172_800n));
+            case 'txExpiration':
+              return Promise.resolve(word(604_800n));
+            case 'txHash':
+              return Promise.resolve(hashOf(nonce));
+            case 'txCreatedAt':
+              return Promise.resolve(word(1_000_000n + nonce * 1000n));
+          }
+        }),
+      () => head,
+    ),
     queueLogs: () => Promise.resolve([]),
-    ...overrides,
+    ...rest,
   });
 }
 

@@ -1,5 +1,6 @@
 import { decodeFunctionData, encodeAbiParameters } from 'viem';
 
+import { answerBatches } from '../../test/fakes/reader';
 import { createChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import { delayAbi } from '../vaults/delayAbi';
@@ -50,15 +51,20 @@ function meteredReader(url: string, meter: Meter, waiting: bigint): ChainReader 
   return adapterReader(url, {
     head: () => slow('head', { number: headNumber, timestamp: 1_000n, baseFeePerGas: 1_000n }),
     balance: () => slow('balance', 10n ** 18n),
-    call: (_to, data) => {
-      const { functionName } = decodeFunctionData({ abi: delayAbi, data });
-      const answer: Record<string, bigint> = {
-        queueNonce: waiting,
-        txCreatedAt: 10n,
-        txHash: BigInt(itemHash),
-      };
-      return slow('call', word(answer[functionName] ?? 0n));
-    },
+    // A batch is one request on the wire, however many reads it holds.
+    call: (to, data) =>
+      answerBatches(
+        (_target, single) => {
+          const { functionName } = decodeFunctionData({ abi: delayAbi, data: single });
+          const answer: Record<string, bigint> = {
+            queueNonce: waiting,
+            txCreatedAt: 10n,
+            txHash: BigInt(itemHash),
+          };
+          return Promise.resolve(word(answer[functionName] ?? 0n));
+        },
+        () => 1_000n,
+      )(to, data).then((answered) => slow('call', answered)),
     codeAt: (_address, block) => slow('codeAt', block >= deployedAt ? '0x6001' : '0x'),
     tokenBalances: (_owner, tokens) =>
       slow(
@@ -210,6 +216,13 @@ describe('reading the vaults over a slow public node', () => {
   it('reads all four padded slots in the time of one', async () => {
     const { elapsed } = await fourSlots(true);
     expect(elapsed).toBeLessThanOrEqual(20_000);
+  });
+
+  it('reads a slot with one batched request per source for its counters and clock', async () => {
+    const { meter } = await fourSlots(true);
+    // Four slots, two sources each. The counters, the cooldown, the expiry and the clock were
+    // five separate requests per source before they were batched.
+    expect(meter.byMethod['call']).toBe(8);
   });
 
   it('looks the same with a vault as without one: same requests', async () => {

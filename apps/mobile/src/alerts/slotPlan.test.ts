@@ -1,6 +1,6 @@
 import { encodeAbiParameters, type Hex } from 'viem';
 
-import { fakeReader } from '../../test/fakes/reader';
+import { answerBatches, fakeReader } from '../../test/fakes/reader';
 import { accessWith, unavailableVaultCore } from '../../test/fakes/services';
 import type { Send, SignedRequest } from '../api/signedRequest';
 import { chainById } from '../chains/chains';
@@ -37,10 +37,13 @@ async function run(count: number, kind: 'wallet' | 'guardian') {
         reads.push('head');
         return Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n });
       },
-      call: (_to, data) => {
-        reads.push(`call ${data.slice(0, 10)}`);
-        return Promise.resolve(word(5n));
-      },
+      call: answerBatches(
+        (_to, data) => {
+          reads.push(`call ${data.slice(0, 10)}`);
+          return Promise.resolve(word(5n));
+        },
+        () => 1n,
+      ),
       balance: () => {
         reads.push('balance');
         return Promise.resolve(0n);

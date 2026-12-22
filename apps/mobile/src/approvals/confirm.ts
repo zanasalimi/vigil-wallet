@@ -8,11 +8,11 @@ import {
   type Hex,
 } from 'viem';
 
+import { multicall3 } from '../rpc/multicall';
 import type { ChainReader } from '../rpc/reader';
 import type { ApprovalRecord } from './types';
 
-/** Multicall3 is deployed at this address on every chain Vigil supports. */
-export const multicall3: Address = '0xcA11bde05977b3631167028862bE2a173976CA11';
+export { multicall3 };
 /** The canonical Permit2 deployment, the same address on every supported chain. */
 export const permit2: Address = '0x000000000022D473030F116dDEE9F6B43aC78BA3';
 

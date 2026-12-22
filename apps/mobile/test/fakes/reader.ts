@@ -1,3 +1,6 @@
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult } from 'viem';
+
+import { multicall3, multicallAbi } from '../../src/rpc/multicall';
 import type { ChainReader } from '../../src/rpc/reader';
 
 const unreachable = (name: string) => () => Promise.reject(new Error(`${name} not stubbed`));
@@ -30,5 +33,31 @@ export function fakeReader(url: string, overrides: Partial<ChainReader> = {}): C
     storageAt: unreachable('storageAt'),
     feeHistory: unreachable('feeHistory'),
     ...overrides,
+  };
+}
+
+/**
+ * Lets a reader whose `call` answers single contract reads also answer a Multicall3 batch of them,
+ * as a node would. `timestamp` is what the batch reports as the block time.
+ */
+export function answerBatches(
+  single: ChainReader['call'],
+  timestamp: () => bigint = () => 0n,
+): ChainReader['call'] {
+  return async (to, data) => {
+    if (to.toLowerCase() !== multicall3.toLowerCase()) return single(to, data);
+    const decoded = decodeFunctionData({ abi: multicallAbi, data });
+    if (decoded.functionName !== 'aggregate3') throw new Error('unexpected multicall');
+    const clock = encodeAbiParameters([{ type: 'uint256' }], [timestamp()]);
+    const results = await Promise.all(
+      decoded.args[0].map(async (call) => ({
+        success: true,
+        returnData:
+          call.target.toLowerCase() === multicall3.toLowerCase()
+            ? clock
+            : await single(call.target, call.callData),
+      })),
+    );
+    return encodeFunctionResult({ abi: multicallAbi, functionName: 'aggregate3', result: results });
   };
 }
