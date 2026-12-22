@@ -239,7 +239,7 @@ describe('ApprovalsView wallet and waiting', () => {
     await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
     expect(screen.getByTestId('approvals-pill')).toHaveTextContent(protectionCopy.pill.checking);
     await act(() => {
-      jest.advanceTimersByTime(15_100);
+      jest.advanceTimersByTime(30_100);
     });
     expect(screen.getByText(approvalsCopy.pill.cantCheck)).toBeOnTheScreen();
     expect(screen.queryByText(approvalsCopy.pill.watchingNone)).toBeNull();
@@ -326,6 +326,34 @@ describe('ApprovalsView empty, loading and error', () => {
     });
     await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
     expect(onRetry).toHaveBeenCalledWith(11155111);
+  });
+
+  it('keeps the stuck words and Try again past 30 s instead of bare skeletons', async () => {
+    jest.useFakeTimers();
+    const onRetry = jest.fn();
+    await render(
+      <ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })], { onRetry })} />,
+    );
+    await act(() => {
+      jest.advanceTimersByTime(31_000);
+    });
+    expect(screen.getByText(approvalsCopy.slowStuck)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
+    expect(onRetry).toHaveBeenCalledWith(11155111);
+    await act(() => {
+      jest.advanceTimersByTime(31_000);
+    });
+    expect(screen.getByText(approvalsCopy.slowStuck)).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.tryAgain)).toBeOnTheScreen();
+  });
+
+  it('also words a first backfill that has shown no rows yet', async () => {
+    jest.useFakeTimers();
+    await render(<ApprovalsView {...props([chain({ status: 'backfilling', rows: [] })])} />);
+    await act(() => {
+      jest.advanceTimersByTime(11_000);
+    });
+    expect(screen.getByText(approvalsCopy.slowStuck)).toBeOnTheScreen();
   });
 
   it('says so when offline with nothing cached', async () => {

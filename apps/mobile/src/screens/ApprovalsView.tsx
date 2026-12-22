@@ -39,6 +39,7 @@ import type { WalletChipProps } from '../components/WalletChip';
 import { Toast } from '../components/Toast';
 import { avatarLogos } from '../tokens/logos';
 import { TokenAvatar } from '../components/TokenAvatar';
+import { slowOpTimeouts } from '../components/slowOp';
 import { useSlowOp } from '../components/useSlowOp';
 import { chainById, nativeInfo } from '../chains/chains';
 import { approvalsCopy } from '../copy/approvals';
@@ -246,8 +247,18 @@ export function ApprovalsView({
     (chain) =>
       chain.status === 'loading' || (chain.status === 'backfilling' && allRows.length === 0),
   );
-  // Only a network with no page yet can be stuck: one still paging is moving, and the controller ends it if it stops.
-  const loadPhase = useSlowOp({ running: chains.some((chain) => chain.status === 'loading') });
+  const [retries, setRetries] = useState(0);
+  // Runs for as long as skeletons show, including a first backfill that has produced no row yet. The
+  // controller ends a scan that stops, but until it does the skeletons must never stand without words.
+  const waited = useSlowOp({
+    running: loading.length > 0,
+    timeoutMs: slowOpTimeouts.chainRead,
+    attempt: retries,
+  });
+  // Past the budget the words and Try again stay: the line has no timeout state of its own.
+  const loadPhase = waited === 'timeout' ? 'stuck' : waited;
+  // Only a network with no page yet is out of time: one still paging is moving, and the controller ends it if it stops.
+  const outOfTime = waited === 'timeout' && chains.some((chain) => chain.status === 'loading');
   const failed = chains.filter(
     (chain) =>
       (chain.status === 'unavailable' || chain.status === 'offline') &&
@@ -280,7 +291,7 @@ export function ApprovalsView({
       ? { tone: 'asleep', label: protectionCopy.pill.offline }
       : { tone: 'warning', label: protectionCopy.pill.limited }
     : loading.length > 0 && counted.length === 0
-      ? loadPhase === 'timeout'
+      ? outOfTime
         ? { tone: 'warning', label: approvalsCopy.pill.cantCheck }
         : { tone: 'neutral', label: protectionCopy.pill.checking }
       : failed.length > 0 || degraded.length > 0
@@ -317,6 +328,7 @@ export function ApprovalsView({
   );
 
   const retryAll = (ids: readonly number[]) => {
+    setRetries((value) => value + 1);
     ids.forEach((id) => {
       onRetry(id);
     });
