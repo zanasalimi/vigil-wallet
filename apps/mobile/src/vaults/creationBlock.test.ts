@@ -123,7 +123,7 @@ describe('findCreationBlock', () => {
       const first = counted(created);
       const second = counted(created);
       await expect(findCreationBlock([first.reader, second.reader], safe)).resolves.toBe(created);
-      expect(second.meter.reads).toBe(2);
+      expect(second.meter.reads).toBe(1);
       expect(first.meter.reads + second.meter.reads).toBeLessThanOrEqual(50);
     });
 
@@ -139,7 +139,7 @@ describe('findCreationBlock', () => {
       const first = counted(created);
       const second = counted(created + 7n);
       await expect(findCreationBlock([first.reader, second.reader], safe)).resolves.toBe(created);
-      expect(second.meter.reads).toBe(2);
+      expect(second.meter.reads).toBe(1);
     });
   });
 });

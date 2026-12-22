@@ -48,28 +48,24 @@ async function firstBlockWithCode(reader: ChainReader, address: Address): Promis
 }
 
 /**
- * Whether `reader` has code at `block` and none just before it: true agrees, false has code
- * earlier and must be searched, null cannot tell (pruned or failing) and is left out.
+ * Whether `reader` agrees the contract was made at `block`: true when it has no code just before
+ * it, false when it has code earlier and must be searched, null when it cannot tell (pruned or
+ * failing) and is left out. The block itself is not read: a source that sees the code later
+ * leaves the earlier answer standing, so only the block before can change the result.
  */
 async function confirms(
   reader: ChainReader,
   address: Address,
   block: bigint,
 ): Promise<boolean | null> {
-  const has = (at: bigint): Promise<boolean | null> =>
-    reader.codeAt(address, at).then(
-      (code) => code !== '0x',
-      () => null,
-    );
-  const [atBlock, before] = await Promise.all([has(block), block === 0n ? false : has(block - 1n)]);
-  if (atBlock === null || before === null) return null;
-  // No code at the block means this source sees the contract later, so the earlier answer stands.
-  return !before;
+  if (block === 0n) return true;
+  const code = await reader.codeAt(address, block - 1n).catch(() => null);
+  return code === null ? null : code === '0x';
 }
 
 /**
  * The block a contract first has code in, found by bisecting `eth_getCode` on the first source
- * and confirming the answer on the second with two reads, which is half the requests of
+ * and confirming the answer on the second with one read, which is half the requests of
  * bisecting both. It only decides where a log scan starts, so when the two disagree the earlier
  * answer wins: starting too early costs time. A source that cannot tell, because it has pruned
  * the state before the contract or fails, is left out and the other one decides. A start that
