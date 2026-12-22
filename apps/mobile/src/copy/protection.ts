@@ -40,7 +40,7 @@ export const protectionCopy = {
         },
         backend_unreachable: {
           title: 'Limited protection',
-          line: "Vigil's server isn't answering, so transactions can't be checked before you sign. Sending still works, but check each one yourself.",
+          line: "Vigil's server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
           action: 'Try again',
         },
         simulation_unavailable: {

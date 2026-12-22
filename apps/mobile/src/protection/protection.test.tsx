@@ -102,6 +102,16 @@ describe('protectionBanner', () => {
     expect(banner).toMatchObject({ variant, action });
   });
 
+  it('tells a silent server in the kit words: sends to known people still work', () => {
+    const banner = protectionBanner(limited({ reason: 'backend_unreachable', chainId: null }), {
+      networkName: names,
+      lagMinutes: null,
+    });
+    expect(banner?.message).toBe(
+      "Vigil's server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
+    );
+  });
+
   it('says how far behind the watcher is when the core knows', () => {
     const banner = protectionBanner(limited({ reason: 'watcher_behind', chainId: 1 }), {
       networkName: names,
