@@ -83,6 +83,12 @@ export function HoldButton({
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tickTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const lastAdvance = useRef(0);
+  // A finger still down when the hold completes owns the touch. If the confirmed action removes
+  // this button at once (a sheet closing), the touch ends on a view that is gone, the responder
+  // system never sees it finish and swallows the next tap on whatever opens next. So the action
+  // waits for the finger to lift.
+  const touching = useRef(false);
+  const [awaitingRelease, setAwaitingRelease] = useState(false);
   // The timer outlives the render that started it, so it must call the latest handler.
   const onConfirmRef = useRef(onConfirm);
   useEffect(() => {
@@ -129,11 +135,16 @@ export function HoldButton({
       finish.value = finishScale;
       finish.value = withSpring(1, spring('bouncy'));
     }
+    if (touching.current) {
+      setAwaitingRelease(true);
+      return;
+    }
     onConfirmRef.current();
   }, [clearTimers, finish]);
 
   function handlePressIn() {
     physics.pressIn();
+    touching.current = true;
     if (inert || phase !== 'idle') return;
     haptic('primary-press');
     setPhase('holding');
@@ -152,6 +163,12 @@ export function HoldButton({
 
   function handlePressOut() {
     physics.pressOut();
+    touching.current = false;
+    if (awaitingRelease) {
+      setAwaitingRelease(false);
+      onConfirmRef.current();
+      return;
+    }
     if (phase !== 'holding') return;
     clearTimers();
     setPhase('idle');
@@ -215,7 +232,8 @@ export function HoldButton({
           accessibilityActions={[{ name: 'activate', label: actionLabel }]}
           onAccessibilityAction={handleAction}
           accessibilityState={{ disabled: inert, busy: state === 'loading' || confirmed }}
-          disabled={inert}
+          // Stays live until the finger lifts so the release reaches this button.
+          disabled={inert && !awaitingRelease}
           hitSlop={hitSlopFor(height)}
           onLayout={physics.onLayout}
           onPressIn={handlePressIn}

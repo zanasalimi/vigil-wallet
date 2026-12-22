@@ -52,6 +52,7 @@ async function hold(testID: string) {
   await act(async () => {
     await jest.advanceTimersByTimeAsync(1300);
   });
+  await fireEvent(screen.getByTestId(testID), 'pressOut');
 }
 
 describe('GuardingDetailView, open alert', () => {

@@ -63,12 +63,13 @@ describe('HoldButton hold timing', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it('confirms exactly once after the full hold', async () => {
+  it('confirms exactly once, when the finger lifts after the full hold', async () => {
     const onConfirm = jest.fn();
     await render(<HoldButton onConfirm={onConfirm} />);
     const button = await press(holdMs);
-    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
     await fireEvent(button, 'pressOut');
+    expect(onConfirm).toHaveBeenCalledTimes(1);
     await act(async () => {
       await jest.advanceTimersByTimeAsync(holdMs * 2);
     });
@@ -119,6 +120,7 @@ describe('HoldButton hold timing', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(200);
     });
+    await fireEvent(first, 'pressOut');
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
@@ -165,11 +167,13 @@ describe('HoldButton labels and progress', () => {
   it('lets the person hold again after a confirmed hold ends in an error', async () => {
     const onConfirm = jest.fn();
     const { rerender } = await render(<HoldButton onConfirm={onConfirm} />);
-    await press(holdMs);
+    const first = await press(holdMs);
     expect(screen.getByText('Signing')).toBeOnTheScreen();
+    await fireEvent(first, 'pressOut');
     await rerender(<HoldButton onConfirm={onConfirm} state="error" />);
     expect(screen.getByText('Hold to sign')).toBeOnTheScreen();
-    await press(holdMs);
+    const second = await press(holdMs);
+    await fireEvent(second, 'pressOut');
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 

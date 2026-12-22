@@ -150,10 +150,12 @@ describe('ContactSheet saving a look-alike', () => {
     const onSave = jest.fn();
     await render(<ContactSheet {...props({ onSave, lookalike: { label: 'Sara' } })} />);
     await fireEvent.changeText(nameField(), 'Fake Sara');
-    await fireEvent(screen.getByRole('button', { name: copy.saveAnyway }), 'pressIn');
+    const hold = screen.getByRole('button', { name: copy.saveAnyway });
+    await fireEvent(hold, 'pressIn');
     await act(async () => {
       await jest.advanceTimersByTimeAsync(holdMs + 50);
     });
+    await fireEvent(hold, 'pressOut');
     expect(onSave).toHaveBeenCalledWith({ name: 'Fake Sara', note: '' });
   });
 });

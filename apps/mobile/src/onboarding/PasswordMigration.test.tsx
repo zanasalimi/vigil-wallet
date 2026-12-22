@@ -89,10 +89,12 @@ describe('S79 password after the update', () => {
   });
 
   async function holdToSetSecond() {
-    await fireEvent(await screen.findByTestId('migration-set-second'), 'pressIn');
+    const hold = await screen.findByTestId('migration-set-second');
+    await fireEvent(hold, 'pressIn');
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1300);
     });
+    await fireEvent(hold, 'pressOut');
   }
 
   it('asks for the second password on its own page after a full hold, as the kit does', async () => {

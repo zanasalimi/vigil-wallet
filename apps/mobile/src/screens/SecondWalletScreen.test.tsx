@@ -94,6 +94,7 @@ describe('SecondWalletScreen', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1300);
     });
+    await fireEvent(screen.getByTestId('second-password-remove-confirm'), 'pressOut');
     expect(vault.calls).toContain('removeSecondPassword');
     expect(persona.get().duressSet).toBe(false);
     expect(screen.getByText(secondPasswordCopy.removed)).toBeOnTheScreen();
@@ -117,6 +118,7 @@ describe('SecondWalletScreen', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1300);
     });
+    await fireEvent(screen.getByTestId('second-password-remove-confirm'), 'pressOut');
     expect(screen.getByText(secondPasswordCopy.failed)).toBeOnTheScreen();
   });
 

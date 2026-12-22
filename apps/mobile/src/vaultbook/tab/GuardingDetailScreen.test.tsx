@@ -82,6 +82,7 @@ async function holdStop() {
   await act(async () => {
     await jest.advanceTimersByTimeAsync(1300);
   });
+  await fireEvent(screen.getByTestId('dialog-confirm'), 'pressOut');
 }
 
 describe('GuardingDetailScreen', () => {
