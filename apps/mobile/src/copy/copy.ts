@@ -207,9 +207,6 @@ export const copy = {
       "Vigil can't find your vault on the network yet. It may still be confirming. Check again, or start again if you stopped it. Vigil won't send anything on its own.",
     checkAgain: 'Check again',
     protectedLabel: (hours: number) => `Protected, ${String(hours)} hour delay`,
-    depositTitle: 'Deposit',
-    depositNote: (network: string) =>
-      `Send only on ${network}. This address has no vault on other networks.`,
     copyAddress: 'Copy vault address',
     qrLabel: 'QR code of the vault address',
     queueTitle: 'Waiting to leave',
