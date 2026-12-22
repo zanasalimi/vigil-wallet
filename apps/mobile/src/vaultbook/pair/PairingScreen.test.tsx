@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService, steerableFlow } from '../../../test/fakes/vaultsService';
+import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { PairingInput } from '../service';
 import { PairingScreen, type PairingScreenProps } from './PairingScreen';
@@ -21,29 +24,41 @@ function setup(over: Partial<PairingScreenProps> = {}) {
   });
   const onClose = jest.fn();
   const onDone = jest.fn();
+  const vault = fakeVault();
   const ui = (
-    <VaultsProvider service={service}>
-      <PairingScreen
-        kind="owner"
-        hours={24}
-        defaultVaultName="My vault"
-        permission="granted"
-        onRequestPermission={jest.fn()}
-        onOpenSettings={jest.fn()}
-        renderCamera={() => null}
-        readText={() => Promise.resolve('')}
-        shareText={jest.fn()}
-        nowMs={() => 1_800_000_000_000}
-        onClose={onClose}
-        onDone={onDone}
-        {...over}
-      />
-    </VaultsProvider>
+    <WalletProvider services={testServices({ vault })}>
+      <VaultsProvider service={service}>
+        <PairingScreen
+          kind="owner"
+          hours={24}
+          defaultVaultName="My vault"
+          permission="granted"
+          onRequestPermission={jest.fn()}
+          onOpenSettings={jest.fn()}
+          renderCamera={() => null}
+          readText={() => Promise.resolve('')}
+          shareText={jest.fn()}
+          nowMs={() => 1_800_000_000_000}
+          onClose={onClose}
+          onDone={onDone}
+          {...over}
+        />
+      </VaultsProvider>
+    </WalletProvider>
   );
-  return { flow, inputs, onClose, onDone, ui };
+  return { flow, inputs, onClose, onDone, ui, vault };
 }
 
 describe('PairingScreen', () => {
+  it('keeps the screen out of captures while it is open and releases it on leaving', async () => {
+    const { ui, vault } = setup();
+    const view = await render(ui);
+    expect(vault.calls).toContain('setScreenSecure:true');
+    expect(vault.calls).not.toContain('setScreenSecure:false');
+    await view.unmount();
+    expect(vault.calls).toContain('setScreenSecure:false');
+  });
+
   it('asks the owner for a name first, then starts the flow with the chosen wait', async () => {
     const { inputs, ui } = setup();
     await render(ui);

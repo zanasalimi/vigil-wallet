@@ -5,6 +5,7 @@ import { vaultTabCopy } from '../../copy/vaults';
 import { vaultActionCopy } from '../../copy/vaultActions';
 import { Screen } from '../../screens/Screen';
 import { displayVaultName } from '../../components/vaultName';
+import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { useVaultsSnapshot } from '../context';
 import { encodeLocator, type Locator } from '../locator';
@@ -15,6 +16,7 @@ const secondsOf = (ms: number): number => Math.floor(ms / 1000);
 /** Makes the code on arrival and again on request; nothing about it is kept. */
 export function MoveScreen({ vaultId, onBack }: { vaultId: string; onBack: () => void }) {
   const wallet = useWallet();
+  useSecureScreen(wallet.vault);
   const { state, reload } = useVaultsSnapshot();
   const vault =
     state.status === 'ready' ? state.snapshot.owned.find((v) => v.id === vaultId) : undefined;

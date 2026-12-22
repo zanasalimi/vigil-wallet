@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useSlowOp } from '../../components/useSlowOp';
 import type { CameraPermission } from '../../pairing/camera';
+import { useSecureScreen } from '../../shell/useSecureScreen';
+import { useWallet } from '../../wallet/context';
 import { useVaultsService } from '../context';
 import type { DelayHours, PairingFlow, PairingInput, PairingKind, PairingState } from '../service';
 import { OwnerNameStep } from './OwnerNameStep';
@@ -33,6 +35,8 @@ export interface PairingScreenProps {
 /** Runs one pairing flow: asks for the owner's name first, then follows the flow's own steps. */
 export function PairingScreen(props: PairingScreenProps) {
   const service = useVaultsService();
+  const { vault } = useWallet();
+  useSecureScreen(vault);
   const { kind } = props;
   const [names, setNames] = useState<{ ownerName: string; vaultName: string } | null>(null);
   const [round, setRound] = useState(0);
