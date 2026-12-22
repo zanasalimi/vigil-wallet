@@ -262,10 +262,10 @@ describe('VaultTabView', () => {
   });
 
   describe('guarding', () => {
-    it('shows the empty state with Join a vault as the primary action', async () => {
+    it("shows the empty state with Join someone's vault as the primary action", async () => {
       const { props } = await setup({}, { segment: 'guarded' });
       expect(screen.getByText("You're not guarding anyone yet")).toBeOnTheScreen();
-      await fireEvent.press(screen.getByText('Join a vault'));
+      await fireEvent.press(screen.getByText("Join someone's vault"));
       expect(props.onJoin).toHaveBeenCalledTimes(1);
     });
 
@@ -295,7 +295,7 @@ describe('VaultTabView', () => {
           'This phone is guarding 1 vaults, the most it can guard. Stop guarding one to add another.',
         ),
       ).toBeOnTheScreen();
-      expect(screen.queryByText('Join a vault')).toBeNull();
+      expect(screen.queryByText("Join someone's vault")).toBeNull();
     });
   });
 
@@ -308,7 +308,7 @@ describe('VaultTabView', () => {
         const { props } = await setup(mainnet, { segment });
         expect(screen.getByText('Vaults work on test networks for now')).toBeOnTheScreen();
         expect(screen.queryByText('Create a vault')).toBeNull();
-        expect(screen.queryByText('Join a vault')).toBeNull();
+        expect(screen.queryByText("Join someone's vault")).toBeNull();
         await fireEvent.press(screen.getByText('Open network settings'));
         expect(props.onOpenNetworks).toHaveBeenCalledTimes(1);
       },

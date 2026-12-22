@@ -18,6 +18,8 @@ export interface EmptyStateProps {
   onAction?: () => void;
   /** Drawn before the action's label, as the kit's Scan a code button does. */
   actionIcon?: IconName;
+  /** Quiet by default; the one empty state whose only way forward is the action asks for primary. */
+  actionVariant?: 'primary' | 'secondary';
   testID?: string;
 }
 
@@ -28,6 +30,7 @@ export function EmptyState({
   actionLabel,
   onAction,
   actionIcon,
+  actionVariant = 'secondary',
   testID = 'empty-state',
 }: EmptyStateProps) {
   const { compactHeight } = useLayout();
@@ -49,7 +52,7 @@ export function EmptyState({
           <Button
             label={actionLabel}
             onPress={onAction}
-            variant="secondary"
+            variant={actionVariant}
             size="md"
             width="auto"
             {...(actionIcon === undefined
@@ -60,7 +63,11 @@ export function EmptyState({
                       name={actionIcon}
                       testID="empty-action-icon"
                       size={theme.size['icon-sm']}
-                      color={theme.color.action['on-secondary']}
+                      color={
+                        actionVariant === 'primary'
+                          ? theme.color.action['on-primary']
+                          : theme.color.action['on-secondary']
+                      }
                     />
                   ),
                 })}

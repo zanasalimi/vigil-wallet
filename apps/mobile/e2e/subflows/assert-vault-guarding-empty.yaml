@@ -10,8 +10,8 @@ appId: app.vigil.wallet
       id: guarding-empty
     timeout: 60000
 - assertVisible: You're not guarding anyone yet
-- assertVisible: If someone you trust asks you to guard their vault.*
-- assertVisible: Join a vault
+- assertVisible: When a friend asks you to watch their vault.*
+- assertVisible: Join someone's vault
 - assertVisible: New phone\? Guard again
 - assertNotVisible:
     id: vault-skeleton

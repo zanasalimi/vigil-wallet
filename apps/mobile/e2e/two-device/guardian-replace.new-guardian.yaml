@@ -32,7 +32,7 @@ env:
 - tapOn:
     id: tab-vault
 - tapOn: Guarding.*
-- tapOn: Join a vault
+- tapOn: Join someone's vault
 - extendedWaitUntil:
     visible:
       id: join-enter

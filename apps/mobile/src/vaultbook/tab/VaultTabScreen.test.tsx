@@ -103,7 +103,7 @@ describe('VaultTabScreen', () => {
 
   it('starts setup, join and guard again through the navigation it was given', async () => {
     const nav = await setup({ selectedSegment: () => 'guarded' });
-    await fireEvent.press(screen.getByText('Join a vault'));
+    await fireEvent.press(screen.getByText("Join someone's vault"));
     await fireEvent.press(screen.getByText('New phone? Guard again'));
     expect(nav.join).toHaveBeenCalledTimes(1);
     expect(nav.guardAgain).toHaveBeenCalledTimes(1);

@@ -141,9 +141,8 @@ export const vaultTabCopy = {
   },
   guarding: {
     emptyTitle: "You're not guarding anyone yet",
-    emptyBody:
-      "If someone you trust asks you to guard their vault, join it here. You'll be able to stop their withdrawals, never move their funds.",
-    join: 'Join a vault',
+    emptyBody: 'When a friend asks you to watch their vault, it shows up here.',
+    join: "Join someone's vault",
     guardAgain: 'New phone? Guard again',
     limit: (max: number) =>
       `This phone is guarding ${String(max)} vaults, the most it can guard. Stop guarding one to add another.`,

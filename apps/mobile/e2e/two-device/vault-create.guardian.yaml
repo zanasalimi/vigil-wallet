@@ -1,5 +1,5 @@
 # Two phones, this is the guardian. It is an ordinary wallet: it joins the vault the main phone
-# describes through "Join a vault" and sees it under Guarding. Run it with vault-create.main.yaml
+# describes through "Join someone's vault" and sees it under Guarding. Run it with vault-create.main.yaml
 # at the same time; see "Running two-device flows" in the README.
 appId: app.vigil.wallet
 tags:

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { theme } from '../theme';
 import { EmptyState } from './EmptyState';
 
 describe('EmptyState', () => {
@@ -31,6 +32,21 @@ describe('EmptyState', () => {
     expect(
       screen.getByTestId('empty-action-icon', { includeHiddenElements: true }),
     ).toBeOnTheScreen();
+  });
+
+  it('can lead with a primary action instead of the quiet one', async () => {
+    await render(
+      <EmptyState
+        title="t"
+        body="b"
+        actionLabel="Join"
+        actionVariant="primary"
+        onAction={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Join' })).toHaveStyle({
+      backgroundColor: theme.color.action.primary,
+    });
   });
 
   it('shows the guardian in a calm mood instead of an icon', async () => {

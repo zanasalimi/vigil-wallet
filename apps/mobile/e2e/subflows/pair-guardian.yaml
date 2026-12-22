@@ -1,4 +1,4 @@
-# The guardian phone's half of pairing, from "Join a vault" on the Guarding list to the vault
+# The guardian phone's half of pairing, from "Join someone's vault" on the Guarding list to the vault
 # being named on this phone. The other phone runs pair-owner.yaml.
 # Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
 appId: app.vigil.wallet
@@ -6,7 +6,7 @@ appId: app.vigil.wallet
 - tapOn:
     id: tab-vault
 - tapOn: Guarding.*
-- tapOn: Join a vault
+- tapOn: Join someone's vault
 - runFlow:
     file: pair-exchange-guardian.yaml
     env:

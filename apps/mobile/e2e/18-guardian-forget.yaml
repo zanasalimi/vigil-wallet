@@ -68,4 +68,4 @@ env:
 - extendedWaitUntil:
     visible: You're not guarding anyone yet
     timeout: 60000
-- assertVisible: Join a vault
+- assertVisible: Join someone's vault

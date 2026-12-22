@@ -24,7 +24,7 @@ env:
     id: tab-vault
 - tapOn: Guarding.*
 - assertVisible: You're not guarding anyone yet
-- assertVisible: Join a vault
+- assertVisible: Join someone's vault
 - assertVisible: New phone\? Guard again
 
 # Guarding again asks for the words before anything else, and says which words they are.

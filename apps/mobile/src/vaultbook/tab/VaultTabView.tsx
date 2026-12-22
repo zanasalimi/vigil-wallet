@@ -209,6 +209,10 @@ export function VaultTabView(props: VaultTabViewProps) {
             mood="sleep"
             title={text.guarding.emptyTitle}
             body={text.guarding.emptyBody}
+            actionLabel={text.guarding.join}
+            actionIcon="userAdd"
+            actionVariant="primary"
+            onAction={props.onJoin}
             testID="guarding-empty"
           />
         ) : (
@@ -228,12 +232,8 @@ export function VaultTabView(props: VaultTabViewProps) {
           <AppText variant="callout" color="secondary">
             {text.guarding.limit(data.limits.guarded)}
           </AppText>
-        ) : (
-          <Button
-            label={text.guarding.join}
-            variant={none ? 'primary' : 'secondary'}
-            onPress={props.onJoin}
-          />
+        ) : none ? null : (
+          <Button label={text.guarding.join} variant="secondary" onPress={props.onJoin} />
         )}
         <Button label={text.guarding.guardAgain} variant="ghost" onPress={props.onGuardAgain} />
       </View>
