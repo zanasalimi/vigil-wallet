@@ -525,6 +525,17 @@ describe('HomeScreen alerts', () => {
     expect(onAlerts).toHaveBeenCalledTimes(2);
   });
 
+  it('offers the missed-alerts review as a button, as the alerts screen does', async () => {
+    const onApprovals = jest.fn();
+    const services = testServices();
+    services.persona.set((data) => ({ ...data, alerts: { ...data.alerts, missed: true } }));
+    alertsController(services).match();
+    await show(services, { onApprovals });
+    const action = await screen.findByRole('button', { name: alertsCopy.missed.action });
+    await fireEvent.press(action);
+    expect(onApprovals).toHaveBeenCalledTimes(1);
+  });
+
   it('puts the protection state back in the pill while nothing needs the user', async () => {
     await show(testServices());
     expect(screen.queryByTestId('alerts-pill')).toBeNull();

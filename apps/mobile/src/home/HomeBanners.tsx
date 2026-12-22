@@ -42,7 +42,6 @@ const opens: ReadonlySet<HomeBannerAction> = new Set([
   'choose-remove',
   'back-up',
   'open-alerts',
-  'review-approvals',
   'settings',
 ]);
 

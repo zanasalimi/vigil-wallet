@@ -160,7 +160,7 @@ export function Banner({
         style={[container, physics.style]}
       >
         {disc}
-        <View style={styles.text}>{words}</View>
+        <View style={[styles.text, styles.words]}>{words}</View>
         <Icon name="chevR" size={theme.size['icon-sm']} color={theme.color.text.primary} />
       </AnimatedPressable>
     );

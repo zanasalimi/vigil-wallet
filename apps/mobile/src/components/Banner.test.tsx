@@ -261,6 +261,20 @@ describe('Banner action', () => {
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
+  it('keeps the title and text apart when the whole banner is a link', async () => {
+    await render(
+      <Banner
+        variant="backup"
+        title="Title here"
+        message="Detail."
+        actionLabel="Fix it"
+        onAction={jest.fn()}
+        link
+      />,
+    );
+    expect(screen.getByText('Title here').parent).toHaveStyle({ gap: theme.space['1'] });
+  });
+
   it('swaps the action for a spinner while it works and refuses a second press', async () => {
     const onAction = jest.fn();
     await render(
