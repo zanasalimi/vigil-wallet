@@ -133,6 +133,17 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
   }
 
   /**
+   * Seals a freshly made presence public key into the open slot after a counted password check. The
+   * stored slot only changes once the core has sealed the new one.
+   */
+  fun replacePresence(session: CoreSession, password: ByteArray, presenceKey: ByteArray, hardware: HardwareDevice): SecretOutcome =
+    counted {
+      vault.writeSlot(session.slot(), session.replacePresenceKey(password, presenceKey, hardware))
+      counter.passwordSucceeded()
+      SecretOutcome.Done
+    }
+
+  /**
    * Seals the other slot under [newPassword] with an empty store. The same calls and writes
    * from either slot, so nothing here depends on which persona is open.
    */

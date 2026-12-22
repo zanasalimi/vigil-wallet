@@ -89,6 +89,7 @@ import app.vigil.signer.hardware.Vault
 import app.vigil.signer.logic.AttemptCounter
 import app.vigil.signer.logic.SignFailureText
 import app.vigil.signer.logic.AttemptGate
+import app.vigil.signer.logic.ConfirmRoute
 import app.vigil.signer.logic.AttemptSchedule
 import app.vigil.signer.logic.BiometricSensor
 import app.vigil.signer.logic.EraseGate
@@ -2215,9 +2216,16 @@ class SignerController(
               (confirmation as? Confirmation.Password)?.password?.wipe()
               return refused
             }
+            // A copy for the repair, since the core wipes the one it signs with.
+            val repairWith = if (confirmation is Confirmation.Password && prepared.outcome != OutcomeKind.Guarded && needsPresenceRepair(open)) {
+              confirmation.password.copyOf()
+            } else {
+              null
+            }
             val signed = try {
               withContext(Dispatchers.Default) { open.sign(input, signingList(), prepared.confirmDigest, confirmation, keys) }
             } catch (failure: SignFailure) {
+              repairWith?.wipe()
               when (failure.code) {
                 SignFailureCode.ConfirmationInvalid -> {
                   // A wrong password and a changed sheet look alike to the caller; only a changed sheet needs a new check.
@@ -2237,6 +2245,13 @@ class SignerController(
               (confirmation as? Confirmation.Password)?.password?.wipe()
             }
             if (confirmation is Confirmation.Password) counter.passwordSucceeded()
+            if (repairWith != null) {
+              try {
+                withContext(Dispatchers.Default) { restorePresenceKey(open, repairWith) }
+              } finally {
+                repairWith.wipe()
+              }
+            }
             onMain { sheet.signed() }
             // The replacement was built once for this attempt; the app must use that one, never build its own.
             val replacement = (input.vault as? VaultRequest.ReplaceGuardian)?.let { open.replacement(input.chainId, it) }
@@ -2298,7 +2313,12 @@ class SignerController(
    */
   private suspend fun confirm(open: CoreSession, confirmDigest: ByteArray, summary: String): Confirmation? {
     val prompts = prompts()
-    if (prompts != null && prompts.presenceAvailable && keys.hasPresenceKey(open.slot())) {
+    val route = ConfirmRoute.of(
+      presenceAvailable = prompts?.presenceAvailable == true,
+      hasScreenLock = keys.hasScreenLock,
+      hasPresenceKey = keys.hasPresenceKey(open.slot()),
+    )
+    if (route == ConfirmRoute.Prompt && prompts != null) {
       val signature = keys.presenceSignature(open.slot())
       if (signature != null) {
         val message = CONFIRM_PREFIX + confirmDigest
@@ -2309,9 +2329,38 @@ class SignerController(
           else -> null
         }
       }
+      // A key that is listed but cannot be used is the same as a missing one.
+      return passwordConfirmation(body = Copy.PASSWORD_SIGN_REPAIR_BODY)
     }
-    return passwordConfirmation()
+    return passwordConfirmation(
+      body = when (route) {
+        ConfirmRoute.PasswordRepair, ConfirmRoute.Prompt -> Copy.PASSWORD_SIGN_REPAIR_BODY
+        ConfirmRoute.PasswordNoPrompt -> Copy.PASSWORD_SIGN_NO_PROMPT_BODY
+        ConfirmRoute.PasswordNoScreenLock -> Copy.PASSWORD_SIGN_BODY
+      },
+    )
   }
+
+  /**
+   * After a signature the password confirmed on a phone that has a screen lock, the presence key
+   * is made again so the next signature takes the prompt. Failing to do so is safe, since the
+   * password still works: the new key is dropped so the two sides never disagree.
+   */
+  private fun restorePresenceKey(open: CoreSession, password: ByteArray) {
+    if (!keys.hasScreenLock) return
+    val slot = open.slot()
+    val publicKey = keys.createPresenceKey(slot)
+    val outcome = try {
+      flows.replacePresence(open, password, publicKey, keys)
+    } catch (failure: Exception) {
+      if (BuildConfig.DEBUG) Log.w(LOG_TAG, "presence key repair failed: ${failure.javaClass.simpleName}")
+      SecretOutcome.Failed
+    }
+    if (outcome != SecretOutcome.Done) keys.deletePresenceKey(slot)
+  }
+
+  private fun needsPresenceRepair(open: CoreSession): Boolean =
+    keys.hasScreenLock && !keys.hasPresenceKey(open.slot())
 
   private suspend fun passwordConfirmation(title: String = Copy.PASSWORD_SIGN_TITLE, body: String = Copy.PASSWORD_SIGN_BODY): Confirmation.Password? {
     val window = openSecret(SecretWindowSpec(title, body, Copy.PASSWORD_LABEL, SecretPurpose.SignFallback, SubmitLabel.Continue))

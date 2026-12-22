@@ -74,6 +74,8 @@ enum Copy {
   static let passwordSignTitle = "Enter your password to sign"
   static let passwordCreateTitle = "Create a password"
   static let passwordSignBody = "This phone has no screen lock, so your password confirms every signature."
+  static let passwordSignRepairBody = "The key that lets your fingerprint or screen lock sign was reset on this phone, so your password confirms this signature. Vigil sets the key up again afterwards."
+  static let passwordSignNoPromptBody = "This phone cannot show its fingerprint or screen lock prompt for signing, so your password confirms every signature."
   static let passwordGuardedTitle = "Enter your password to confirm"
   static let passwordGuardedBody = "Changing a vault needs your password, not only a tap."
   static let passwordForgetTitle = "Enter your password to forget this vault"

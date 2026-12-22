@@ -112,6 +112,7 @@ private class FakeSession(
   private val onSealOther: (ByteArray) -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
   private val onClearOther: () -> SealedPersona = { SealedPersona(ByteArray(0), ByteArray(0)) },
   private val onChange: (ByteArray, ByteArray) -> ByteArray = { _, _ -> ByteArray(0) },
+  private val onReplacePresence: (ByteArray?) -> ByteArray = { ByteArray(0) },
 ) : CoreSession {
   var closed = false
 
@@ -245,7 +246,10 @@ private class FakeSession(
 
   override fun presenceKey(): ByteArray? = error("unused")
 
-  override fun replacePresenceKey(password: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray = error("unused")
+  override fun replacePresenceKey(password: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): ByteArray {
+    currents += String(password)
+    return onReplacePresence(presenceKey)
+  }
 
   override fun revealSeed(password: ByteArray, hardware: HardwareDevice): ByteArray = error("unused")
 
@@ -501,6 +505,27 @@ class WalletFlowsTest {
     assertArrayEquals(ByteArray(8) { 9 }, vault.slots().first)
     assertEquals(0L, attempts.state?.let(attemptCore::failures))
     assertEquals(listOf<String?>("real one!!"), session.currents)
+  }
+
+  @Test
+  fun `a new presence key is sealed into this slot and the attempt counter is reset`() {
+    provision()
+    var sealed: ByteArray? = null
+    val session = FakeSession(SlotLetter.A, onReplacePresence = { sealed = it; ByteArray(8) { 5 } })
+    val key = ByteArray(65) { 4 }
+    assertEquals(SecretOutcome.Done, flows.replacePresence(session, bytes("real one!!"), key, NoHardware))
+    assertArrayEquals(key, sealed)
+    assertArrayEquals(ByteArray(8) { 5 }, vault.slots().first)
+    assertArrayEquals(ByteArray(8) { 2 }, vault.slots().second)
+    assertEquals(0L, attempts.state?.let(attemptCore::failures))
+  }
+
+  @Test
+  fun `a presence key the core refuses leaves the stored slot untouched`() {
+    provision()
+    val session = FakeSession(SlotLetter.A, onReplacePresence = { throw KeyFailure(KeyFailureCode.Internal) })
+    assertEquals(SecretOutcome.Failed, flows.replacePresence(session, bytes("real one!!"), ByteArray(65), NoHardware))
+    assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)
   }
 
   @Test

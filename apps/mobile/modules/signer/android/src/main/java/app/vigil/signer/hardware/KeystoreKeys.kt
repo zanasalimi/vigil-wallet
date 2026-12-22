@@ -160,6 +160,8 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
 
   fun hasPresenceKey(slot: SlotLetter): Boolean = keystore.containsAlias(presenceAlias(slot))
 
+  fun deletePresenceKey(slot: SlotLetter) = delete(presenceAlias(slot))
+
   /** A signature object ready for BiometricPrompt, or null if the key is gone or unusable. */
   fun presenceSignature(slot: SlotLetter): Signature? =
     try {

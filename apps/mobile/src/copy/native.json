@@ -90,6 +90,8 @@
   "password.sign_title": "Enter your password to sign",
   "password.create_title": "Create a password",
   "password.sign_body": "This phone has no screen lock, so your password confirms every signature.",
+  "password.sign_repair_body": "The key that lets your fingerprint or screen lock sign was reset on this phone, so your password confirms this signature. Vigil sets the key up again afterwards.",
+  "password.sign_no_prompt_body": "This phone cannot show its fingerprint or screen lock prompt for signing, so your password confirms every signature.",
   "password.guarded_title": "Enter your password to confirm",
   "password.guarded_body": "Changing a vault needs your password, not only a tap.",
   "password.forget_title": "Enter your password to forget this vault",
