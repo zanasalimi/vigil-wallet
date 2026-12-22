@@ -350,13 +350,22 @@ async fn scan(
     let mut next = from_block;
     let mut to_block = from_block.saturating_sub(1);
     let deep = head.saturating_sub(from_block) > chunk.saturating_mul(RPC_COVERS_CHUNKS);
-    if let Some(indexer) =
-        indexer.filter(|i| deep && i.covers(chain_id) && !i.paused(chain_id, owner))
-    {
-        let history =
-            indexed_history(indexer, chain_id, owner, from_block, head, request_deadline).await;
-        deadline = deadline.max(tokio::time::Instant::now() + MIN_RPC_BUDGET);
+    // A deep range the explorer was meant to serve but did not. The RPC reads it only if it
+    // can finish within the budget: a short page that ends far below the head would send the
+    // app crawling from genesis, one request per few hundred blocks, and never arrive.
+    let mut must_finish = false;
+    if let Some(indexer) = indexer.filter(|i| deep && i.covers(chain_id)) {
+        must_finish = true;
+        let history = if indexer.paused(chain_id, owner) {
+            None
+        } else {
+            let history =
+                indexed_history(indexer, chain_id, owner, from_block, head, request_deadline).await;
+            deadline = deadline.max(tokio::time::Instant::now() + MIN_RPC_BUDGET);
+            history
+        };
         if let Some((history, ceiling)) = history {
+            must_finish = false;
             if history.len() > MAX_LOGS {
                 return Err(ApiError::Unavailable);
             }
@@ -377,6 +386,7 @@ async fn scan(
             match collect(chain, chain_id, &range, &mut budget).await {
                 Ok(part) => got.extend(part),
                 Err(error) if to_block < from_block => return Err(error),
+                Err(_) if must_finish => return Err(ApiError::Unavailable),
                 Err(_) => return Ok(Scanned { logs, to_block }),
             }
         }
@@ -389,6 +399,9 @@ async fn scan(
         if tokio::time::Instant::now() >= deadline {
             break;
         }
+    }
+    if must_finish && to_block < head {
+        return Err(ApiError::Unavailable);
     }
     Ok(Scanned { logs, to_block })
 }
@@ -1183,6 +1196,55 @@ mod tests {
             assert_eq!(*indexer.heights_asked.lock().unwrap() > 0, asked);
             assert_eq!(blocks(&scanned), [9_990]);
         }
+    }
+
+    async fn run_scan_with_budget(
+        indexer: Option<&FakeIndexer>,
+        budget: Duration,
+    ) -> Result<Scanned, ApiError> {
+        let chain = crate::chain::FixtureChain::new().with_head(1, HEAD);
+        // Small chunks put the head beyond the request limit of one scan, as a first load
+        // from genesis is on a real chain.
+        let settings = ScanSettings {
+            chunk_blocks: 10,
+            budget,
+        };
+        scan(
+            &chain,
+            1,
+            OWNER,
+            Window {
+                from_block: 0,
+                head: HEAD,
+                request_deadline: tokio::time::Instant::now() + REQUEST_BUDGET,
+            },
+            &settings,
+            indexer.map(|i| i as &dyn LogIndexer),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_deep_range_the_rpc_cannot_finish_after_an_indexer_failure_is_unavailable() {
+        let indexer = FakeIndexer::answering(Err(IndexerError::RateLimited));
+        let outcome = run_scan_with_budget(Some(&indexer), Duration::from_secs(5)).await;
+        assert!(matches!(outcome, Err(ApiError::Unavailable)));
+    }
+
+    #[tokio::test]
+    async fn a_deep_range_for_a_paused_owner_the_rpc_cannot_finish_is_unavailable() {
+        let indexer = FakeIndexer::answering(Ok(Vec::new()));
+        *indexer.paused.lock().unwrap() = true;
+        let outcome = run_scan_with_budget(Some(&indexer), Duration::from_secs(5)).await;
+        assert!(matches!(outcome, Err(ApiError::Unavailable)));
+    }
+
+    #[tokio::test]
+    async fn without_an_indexer_a_short_page_is_still_an_honest_partial_answer() {
+        let scanned = run_scan_with_budget(None, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(scanned.to_block < HEAD);
     }
 
     #[tokio::test]
