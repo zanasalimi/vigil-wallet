@@ -397,3 +397,38 @@ describe('store writes across a lock', () => {
     expect(parts.vault.sealed).toHaveLength(afterLock);
   });
 });
+
+describe('a biometric answer that races the password', () => {
+  it('opens the wallet once when the prompt answers while the password is still opening', async () => {
+    const { shell, vault, walletConnect } = harness();
+    let answer: (value: Awaited<ReturnType<FakeVault['unlock']>>) => void = () => undefined;
+    vault.unlock = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    shell.start();
+    const prompt = shell.unlock();
+    const typed = shell.opened(true);
+    answer({ status: 'unlocked', mustSetPassword: false });
+    await Promise.all([prompt, typed]);
+    expect(kind(shell)).toBe('migrating');
+    expect(walletConnect.start).not.toHaveBeenCalled();
+  });
+
+  it('closes the session a late prompt opened when no wallet screen is left to use it', async () => {
+    const { shell, vault } = harness();
+    let answer: (value: Awaited<ReturnType<FakeVault['unlock']>>) => void = () => undefined;
+    vault.unlock = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    shell.start();
+    const prompt = shell.unlock();
+    shell.phase.set({ kind: 'unavailable' });
+    vault.unlocked = true;
+    answer({ status: 'unlocked', mustSetPassword: false });
+    await prompt;
+    expect(vault.calls).toContain('lock');
+    expect(vault.unlocked).toBe(false);
+  });
+});

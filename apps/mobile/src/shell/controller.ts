@@ -91,6 +91,7 @@ export function createShell(deps: ShellDeps): Shell {
   // Kept apart: a biometric prompt that never answers must not hold back a typed password.
   let promptOpen = false;
   let passwordOpening = false;
+  let opening = false;
   let autoUnlockSpent = false;
   // Setup learned things (a passed phrase check) but the native session locked before the store
   // opened, for example while the user was in system settings. They belong to the persona that
@@ -133,16 +134,23 @@ export function createShell(deps: ShellDeps): Shell {
   }
 
   async function open(mustSetPassword: boolean): Promise<void> {
-    const began = deps.clock().monotonicMs;
-    if (mustSetPassword) {
+    // The prompt and the password field can both answer for one unlock; the session loads once.
+    if (opening) return;
+    opening = true;
+    try {
+      const began = deps.clock().monotonicMs;
+      if (mustSetPassword) {
+        await floor(began);
+        phase.set({ kind: 'migrating' });
+        return;
+      }
+      phase.set({ kind: 'unlocking' });
+      const next = await loadSession();
       await floor(began);
-      phase.set({ kind: 'migrating' });
-      return;
+      phase.set(next);
+    } finally {
+      opening = false;
     }
-    phase.set({ kind: 'unlocking' });
-    const next = await loadSession();
-    await floor(began);
-    phase.set(next);
   }
 
   async function teardown(flush: boolean): Promise<void> {
@@ -203,7 +211,12 @@ export function createShell(deps: ShellDeps): Shell {
         const result = await vault.unlock();
         if (result.status === 'cancelled') return;
         // The password may have opened the wallet while this prompt was still up.
-        if (phase.get().kind !== 'locked') return;
+        const now = phase.get().kind;
+        if (now !== 'locked') {
+          // With no wallet screen left to use it, the session the prompt opened is closed again.
+          if (now !== 'unlocked' && now !== 'unlocking' && now !== 'migrating') await vault.lock();
+          return;
+        }
         await open(result.mustSetPassword);
       } finally {
         promptOpen = false;
