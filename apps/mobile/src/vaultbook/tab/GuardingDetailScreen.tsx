@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { openVaultAlert } from '../../alerts/state';
+import { useAlerts } from '../../alerts/useAlerts';
 import { useSlowOp } from '../../components/useSlowOp';
 import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
@@ -15,6 +17,7 @@ import { TopUpHost } from './TopUpHost';
 
 export interface GuardingDetailNav {
   back: () => void;
+  alert: (key: string) => void;
   receive: () => void;
   release: () => void;
   wallet: (id: WalletId) => void;
@@ -45,6 +48,9 @@ export function GuardingDetailScreen({
 
   const snapshot = state.status === 'ready' ? state.snapshot : null;
   const vault = snapshot?.guarded.find((entry) => entry.id === vaultId);
+  const { data: alertData } = useAlerts();
+  const alert =
+    vault === undefined ? undefined : openVaultAlert(alertData, vault.key.chainId, vault.key.safe);
 
   const stop = (target: StopRequest['target']) => {
     last.current = target;
@@ -94,6 +100,8 @@ export function GuardingDetailScreen({
           void wallet.platform.shareText(text);
         }}
         onRelease={nav.release}
+        onOpenAlert={nav.alert}
+        {...(alert === undefined ? {} : { alert })}
         onTopUp={() => {
           setTopUp(true);
         }}

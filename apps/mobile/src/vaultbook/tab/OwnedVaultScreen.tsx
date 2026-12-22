@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
 
+import { openVaultAlert } from '../../alerts/state';
+import { useAlerts } from '../../alerts/useAlerts';
 import { EmptyState } from '../../components/EmptyState';
 import { ProgressLine } from '../../components/ProgressLine';
 import { slowOpTimeouts } from '../../components/slowOp';
@@ -23,10 +25,12 @@ export function OwnedVaultScreen({
   vaultId,
   nav,
   onBack,
+  onOpenAlert,
 }: {
   vaultId: string;
   nav: OwnedNav;
   onBack: () => void;
+  onOpenAlert: (key: string) => void;
 }) {
   const wallet = useWallet();
   useSecureScreen(wallet.vault);
@@ -41,6 +45,9 @@ export function OwnedVaultScreen({
       ? state.last?.owned.find((entry) => entry.id === vaultId)
       : undefined);
   const actions = useOwnedActions(vault, nav, reload);
+  const { data: alertData } = useAlerts();
+  const alert =
+    vault === undefined ? undefined : openVaultAlert(alertData, vault.key.chainId, vault.key.safe);
   const [attempt, setAttempt] = useState(0);
   const phase = useSlowOp({
     running: state.status === 'loading',
@@ -73,6 +80,8 @@ export function OwnedVaultScreen({
               busy={actions.busy}
               phase={actions.phase}
               {...actions.handlers}
+              onOpenAlert={onOpenAlert}
+              {...(alert === undefined ? {} : { alert })}
             />
           </>
         ) : state.status === 'loading' && phase !== 'timeout' ? (

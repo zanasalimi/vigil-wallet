@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import type { Alert } from '../../alerts/types';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Icon, type IconName } from '../../components/Icon';
@@ -19,6 +20,7 @@ import { formatCountdown } from '../../vaults/format';
 import type { VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
 import { IosDelayNote } from './IosDelayNote';
 import { QueueCard } from './QueueCard';
+import { VaultAlertNotice } from './VaultAlertNotice';
 
 const text = vaultTabCopy.dashboard;
 
@@ -43,6 +45,9 @@ export interface OwnedDashboardProps {
   onRelease: (nonce: bigint) => void;
   onKeepWaiting: () => void;
   onCheckLater: () => void;
+  /** The open alert about this vault, which its card in the list already shows as changed. */
+  alert?: Alert;
+  onOpenAlert?: (key: string) => void;
 }
 
 function age(now: number, then: number): string {
@@ -77,14 +82,14 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
   return (
     <View testID="vault-dashboard" style={styles.root}>
       <View style={styles.hero}>
-        <BalanceText
-          text={`${balance} ${network.symbol}`.trim()}
-          animated
-        />
+        <BalanceText text={`${balance} ${network.symbol}`.trim()} animated />
       </View>
       <AppText variant="footnote" color="tertiary" style={styles.note}>
         {text.networkAndWait(network.name, vault.delayHours)}
       </AppText>
+      {props.alert === undefined || props.onOpenAlert === undefined ? null : (
+        <VaultAlertNotice alert={props.alert} onOpen={props.onOpenAlert} />
+      )}
       {mismatch ? (
         <Banner
           variant="danger"

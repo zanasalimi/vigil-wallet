@@ -14,6 +14,9 @@ export default function OwnedVaultRoute() {
       onBack={() => {
         nav.back();
       }}
+      onOpenAlert={(key) => {
+        nav.open(withParams('/alert', { key }));
+      }}
       nav={{
         withdraw: (vault) => {
           nav.open(withParams('/withdraw', { vault }));

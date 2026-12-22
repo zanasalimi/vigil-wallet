@@ -53,7 +53,13 @@ const waiting = vaultSummary({
 async function setup(service: Partial<VaultsService> = {}) {
   const vault = fakeVault();
   const setScreenSecure = jest.spyOn(vault, 'setScreenSecure');
-  const nav = { back: jest.fn(), receive: jest.fn(), release: jest.fn(), wallet: jest.fn() };
+  const nav = {
+    back: jest.fn(),
+    alert: jest.fn(),
+    receive: jest.fn(),
+    release: jest.fn(),
+    wallet: jest.fn(),
+  };
   await render(
     <WalletProvider services={testServices({ vault })}>
       <VaultsProvider

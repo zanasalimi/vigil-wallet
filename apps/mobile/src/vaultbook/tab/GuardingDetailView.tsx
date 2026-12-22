@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import type { Alert } from '../../alerts/types';
 import { AppText } from '../../components/AppText';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
@@ -11,6 +12,7 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { RoleChip } from '../../components/RoleChip';
 import { SectionHeader } from '../../components/SectionHeader';
 import { Skeleton } from '../../components/Skeleton';
+import { VaultAlertNotice } from './VaultAlertNotice';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
@@ -59,6 +61,9 @@ export interface GuardingDetailViewProps {
   onKeepWaiting: () => void;
   onRetry: () => void;
   onBack: () => void;
+  /** The open alert about this vault, which its card in the list already shows as changed. */
+  alert?: Alert;
+  onOpenAlert?: (key: string) => void;
 }
 
 const short = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -150,6 +155,9 @@ export function GuardingDetailView(props: GuardingDetailViewProps) {
           </AppText>
         </View>
 
+        {props.alert === undefined || props.onOpenAlert === undefined ? null : (
+          <VaultAlertNotice alert={props.alert} onOpen={props.onOpenAlert} />
+        )}
         {notice === null ? null : (
           <Banner
             variant={current.status === 'waiting-to-join' ? 'info' : 'warning'}

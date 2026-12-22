@@ -9,6 +9,7 @@ import {
   undoExpected,
   vaultAlertKey,
   vaultNews,
+  openVaultAlert,
   vaultsWithOpenAlerts,
 } from './state';
 import { emptyAlerts, maxAlerts, type AlertDraft, type AlertsData } from './types';
@@ -235,6 +236,23 @@ describe('vaultNews', () => {
     const withStop = applyDrafts(withSpender, [stopped], 0).data;
     expect(vaultNews(withStop)).not.toBe(vaultNews(withSpender));
     expect(vaultNews(acknowledge(withStop, stopped.key, 1))).toBe(vaultNews(withStop));
+  });
+});
+
+describe('openVaultAlert', () => {
+  const vault = '0x1111111111111111111111111111111111111111';
+
+  it('finds the newest open alert about one vault, whatever the address case', () => {
+    const data = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    const newer = applyDrafts(data, [change('2')], 2000).data;
+    expect(openVaultAlert(newer, 1, vault.toUpperCase())?.nonce).toBe('2');
+  });
+
+  it('is undefined once the alert is handled, for another vault or for another network', () => {
+    const data = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    expect(openVaultAlert(acknowledge(data, change('1').key, 2000), 1, vault)).toBeUndefined();
+    expect(openVaultAlert(data, 1, '0x2222222222222222222222222222222222222222')).toBeUndefined();
+    expect(openVaultAlert(data, 10, vault)).toBeUndefined();
   });
 });
 

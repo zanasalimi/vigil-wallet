@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 
+import { applyDrafts } from '../../alerts/state';
+import { emptyAlerts } from '../../alerts/types';
+import { alertsCopy } from '../../copy/alerts';
 import { testnet, vaultSummary } from '../../../test/fakes/vaultsService';
 import { GuardingDetailView, type GuardingDetailViewProps } from './GuardingDetailView';
 
@@ -50,6 +53,35 @@ async function hold(testID: string) {
     await jest.advanceTimersByTimeAsync(1300);
   });
 }
+
+describe('GuardingDetailView, open alert', () => {
+  it('says the vault settings changed and opens the alert', async () => {
+    const [alert] = applyDrafts(
+      emptyAlerts,
+      [
+        {
+          key: 'vault_config_changed|84532|0xv|1',
+          kind: 'vault_config_changed',
+          level: 'caution',
+          chainId: 84532,
+          address: '0x1111111111111111111111111111111111111111',
+          role: 'vault',
+          nonce: '1',
+          flagId: '1',
+          blockNumber: 1n,
+          facts: {},
+          count: 1,
+        },
+      ],
+      1000,
+    ).data.items;
+    const onOpenAlert = jest.fn();
+    await setup({ ...(alert === undefined ? {} : { alert }), onOpenAlert });
+    expect(screen.getByText(alertsCopy.vault.configTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(alertsCopy.newAlert.view));
+    expect(onOpenAlert).toHaveBeenCalledWith('vault_config_changed|84532|0xv|1');
+  });
+});
 
 describe('GuardingDetailView', () => {
   beforeEach(() => {

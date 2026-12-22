@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { slowOpTimeouts, stuckAfterMs } from '../../components/slowOp';
 import { theme } from '../../theme';
 import { vaultTabCopy } from '../../copy/vaults';
+import { applyDrafts } from '../../alerts/state';
+import { emptyAlerts } from '../../alerts/types';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
@@ -31,7 +33,7 @@ async function setup(service: Partial<VaultsService>, nav = navMock()) {
   await render(
     <WalletProvider services={testServices()}>
       <VaultsProvider service={fakeVaultsService(service)}>
-        <OwnedVaultScreen vaultId="a" nav={nav} onBack={jest.fn()} />
+        <OwnedVaultScreen vaultId="a" nav={nav} onBack={jest.fn()} onOpenAlert={jest.fn()} />
       </VaultsProvider>
     </WalletProvider>,
   );
@@ -39,13 +41,111 @@ async function setup(service: Partial<VaultsService>, nav = navMock()) {
   return nav;
 }
 
+describe('OwnedVaultScreen alert and list data', () => {
+  const safe = '0x00000000000000000000000000000000000000aa';
+  const services = () => {
+    const wallet = testServices();
+    wallet.persona.set((persona) => ({
+      ...persona,
+      alerts: applyDrafts(
+        emptyAlerts,
+        [
+          {
+            key: `vault_config_changed|84532|${safe}|1`,
+            kind: 'vault_config_changed',
+            level: 'caution',
+            chainId: 84532,
+            address: safe,
+            role: 'vault',
+            nonce: '1',
+            flagId: '1',
+            blockNumber: 1n,
+            facts: {},
+            count: 1,
+          },
+        ],
+        wallet.clock.now,
+      ).data,
+    }));
+    return wallet;
+  };
+  const service = () =>
+    fakeVaultsService({
+      snapshot: () =>
+        Promise.resolve({
+          ok: true,
+          value: snapshotOf({ owned: [vaultSummary({ id: 'a', key: { chainId: 84532n, safe } })] }),
+        }),
+    });
+
+  it('says the settings changed when the list card does, and opens that alert', async () => {
+    const onOpenAlert = jest.fn();
+    await render(
+      <WalletProvider services={services()}>
+        <VaultsProvider service={service()}>
+          <OwnedVaultScreen
+            vaultId="a"
+            nav={navMock()}
+            onBack={jest.fn()}
+            onOpenAlert={onOpenAlert}
+          />
+        </VaultsProvider>
+      </WalletProvider>,
+    );
+    await act(() => undefined);
+    await fireEvent.press(screen.getByText('View'));
+    expect(onOpenAlert).toHaveBeenCalledWith(`vault_config_changed|84532|${safe}|1`);
+  });
+
+  it('draws at once from what the list already read, with no skeleton', async () => {
+    let reads = 0;
+    const shared = fakeVaultsService({
+      snapshot: () => {
+        reads += 1;
+        return reads === 1
+          ? Promise.resolve({
+              ok: true as const,
+              value: snapshotOf({
+                owned: [vaultSummary({ id: 'a', key: { chainId: 84532n, safe } })],
+              }),
+            })
+          : new Promise<never>(() => undefined);
+      },
+    });
+    const wallet = services();
+    const open = () => (
+      <WalletProvider services={wallet}>
+        <VaultsProvider service={shared}>
+          <OwnedVaultScreen
+            vaultId="a"
+            nav={navMock()}
+            onBack={jest.fn()}
+            onOpenAlert={jest.fn()}
+          />
+        </VaultsProvider>
+      </WalletProvider>
+    );
+    const list = await render(open());
+    await act(() => undefined);
+    await list.unmount();
+    await render(open());
+    expect(screen.queryByTestId('owned-loading')).toBeNull();
+    expect(screen.getByTestId('vault-dashboard')).toBeOnTheScreen();
+  });
+});
+
 describe('OwnedVaultScreen capture', () => {
   it('blocks screenshots while the owner actions are on screen', async () => {
     const vault = fakeVault();
     const view = await render(
       <WalletProvider services={testServices({ vault })}>
         <VaultsProvider service={fakeVaultsService({})}>
-          <OwnedVaultScreen vaultId="a" nav={navMock()} onBack={jest.fn()} />
+          <OwnedVaultScreen
+            vaultId="a"
+            nav={navMock()}
+            onBack={jest.fn()}
+            onOpenAlert={jest.fn()}
+          />
         </VaultsProvider>
       </WalletProvider>,
     );

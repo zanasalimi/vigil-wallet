@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { applyDrafts } from '../../alerts/state';
+import { emptyAlerts } from '../../alerts/types';
+import { alertsCopy } from '../../copy/alerts';
 import { theme } from '../../theme';
 import { testnet, vaultSummary } from '../../../test/fakes/vaultsService';
 import { OwnedDashboard, type OwnedDashboardProps } from './OwnedDashboard';
@@ -31,6 +34,41 @@ async function setup(overrides: Partial<OwnedDashboardProps> = {}) {
   const view = await render(<OwnedDashboard {...props} />);
   return { props, ...view };
 }
+
+describe('OwnedDashboard, open alert', () => {
+  const alert = applyDrafts(
+    emptyAlerts,
+    [
+      {
+        key: 'vault_config_changed|84532|0xv|1',
+        kind: 'vault_config_changed',
+        level: 'caution',
+        chainId: 84532,
+        address: '0x1111111111111111111111111111111111111111',
+        role: 'vault',
+        nonce: '1',
+        flagId: '1',
+        blockNumber: 1n,
+        facts: {},
+        count: 1,
+      },
+    ],
+    1000,
+  ).data.items[0];
+
+  it('says the vault settings changed, the same as its card in the list, and opens the alert', async () => {
+    const onOpenAlert = jest.fn();
+    await setup({ ...(alert === undefined ? {} : { alert }), onOpenAlert });
+    expect(screen.getByText(alertsCopy.vault.configTitle)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText(alertsCopy.newAlert.view));
+    expect(onOpenAlert).toHaveBeenCalledWith('vault_config_changed|84532|0xv|1');
+  });
+
+  it('shows no notice when nothing is open', async () => {
+    await setup();
+    expect(screen.queryByTestId('vault-alert-notice')).toBeNull();
+  });
+});
 
 describe('OwnedDashboard', () => {
   it('shows the balance, the held card and the guardian; the bar carries the name', async () => {

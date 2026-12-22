@@ -14,6 +14,9 @@ export default function GuardingRoute() {
         back: () => {
           nav.back();
         },
+        alert: (key) => {
+          nav.open(withParams('/alert', { key }));
+        },
         receive: () => {
           nav.open('/receive');
         },

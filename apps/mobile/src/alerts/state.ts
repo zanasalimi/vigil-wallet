@@ -145,6 +145,23 @@ export function groupVaultChanges(alerts: readonly Alert[]): Alert[] {
 export const vaultAlertKey = (chainId: number | bigint, address: string): string =>
   `${String(chainId)}:${address.toLowerCase()}`;
 
+/** The newest open alert about one vault, which the vault's own screen points to. */
+export function openVaultAlert(
+  data: AlertsData,
+  chainId: number | bigint,
+  address: string,
+): Alert | undefined {
+  const wanted = vaultAlertKey(chainId, address);
+  return data.items
+    .filter(
+      (alert) =>
+        alert.state === 'open' &&
+        alert.role === 'vault' &&
+        vaultAlertKey(alert.chainId, alert.address) === wanted,
+    )
+    .sort((a, b) => b.lastSeenMs - a.lastSeenMs)[0];
+}
+
 /** The vaults with an open alert about them, so a list never calls one of them quiet. */
 export function vaultsWithOpenAlerts(data: AlertsData): ReadonlySet<string> {
   return new Set(
