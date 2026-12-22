@@ -10,6 +10,7 @@ import { kitSpenderNames } from '../dev/kitSpenderNames';
 import { spenders } from '../dev/kitScenario';
 import type { ApprovalRow } from '../approvals/rows';
 import { approvalsCopy } from '../copy/approvals';
+import { protectionCopy } from '../copy/protection';
 import { theme } from '../theme';
 import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
@@ -236,7 +237,7 @@ describe('ApprovalsView wallet and waiting', () => {
   it('changes Checking to Cannot check once the wait has run out', async () => {
     jest.useFakeTimers();
     await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
-    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(approvalsCopy.pill.watchingNone);
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(protectionCopy.pill.checking);
     await act(() => {
       jest.advanceTimersByTime(15_100);
     });
@@ -252,8 +253,30 @@ describe('ApprovalsView wallet and waiting', () => {
     await act(() => {
       jest.advanceTimersByTime(60_000);
     });
-    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(approvalsCopy.pill.watchingNone);
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(protectionCopy.pill.checking);
     expect(screen.queryByText(approvalsCopy.pill.cantCheck)).toBeNull();
+  });
+
+  it('never reads Watching while one network has rows and another is still being read', async () => {
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({ rows: [row()] }),
+          chain({ chainId: 1, name: 'Ethereum', status: 'backfilling', rows: [] }),
+        ])}
+      />,
+    );
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(protectionCopy.pill.checking);
+    expect(screen.queryByText(/^Watching/)).toBeNull();
+  });
+
+  it('says Watching only once every network is ready', async () => {
+    await render(
+      <ApprovalsView
+        {...props([chain({ rows: [row()] }), chain({ chainId: 1, name: 'Ethereum', rows: [] })])}
+      />,
+    );
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent('Watching 1 approval');
   });
 
   it('draws each loading card with a logo, two lines and a badge', async () => {
@@ -285,7 +308,7 @@ describe('ApprovalsView empty, loading and error', () => {
       <ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })], { onRetry })} />,
     );
     expect(screen.queryByText(/Looking for approvals/)).toBeNull();
-    expect(screen.getByTestId('approvals-pill')).toHaveTextContent('Watching your approvals');
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(protectionCopy.pill.checking);
     expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
     expect(screen.queryByText(approvalsCopy.loadingWords)).toBeNull();
     await act(() => {
@@ -450,7 +473,7 @@ describe('ApprovalsView with a network that could not be checked', () => {
     expect(screen.getByTestId('approvals-loading')).toBeOnTheScreen();
     expect(screen.queryByText(approvalsCopy.staleTitle)).toBeNull();
     expect(screen.queryByTestId('approvals-empty')).toBeNull();
-    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(approvalsCopy.pill.watchingNone);
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(protectionCopy.pill.checking);
   });
 
   it('shows one final state: older data with nothing listed is a partial empty, not an all clear', async () => {

@@ -256,6 +256,7 @@ export function ApprovalsView({
   );
   const everyFailed = chains.length > 0 && failed.length === chains.length;
   const backfilling = chains.some((chain) => chain.status === 'backfilling');
+  const scanning = backfilling || chains.some((chain) => chain.status === 'loading');
   const degraded = chains.filter(
     (chain) =>
       (chain.status === 'unavailable' || chain.status === 'offline') && !failed.includes(chain),
@@ -281,17 +282,20 @@ export function ApprovalsView({
     : loading.length > 0 && counted.length === 0
       ? loadPhase === 'timeout'
         ? { tone: 'warning', label: approvalsCopy.pill.cantCheck }
-        : { tone: 'neutral', label: approvalsCopy.pill.watchingNone }
-      : {
-          // Older data on screen is limited protection too: the pill and the banner never disagree.
-          tone: failed.length > 0 || degraded.length > 0 ? 'warning' : 'safe',
-          label:
-            failed.length > 0 || degraded.length > 0
-              ? protectionCopy.pill.limited
-              : counted.length === 0
-                ? approvalsCopy.pill.watchingNone
-                : approvalsCopy.pill.watching(counted.length),
-        };
+        : { tone: 'neutral', label: protectionCopy.pill.checking }
+      : failed.length > 0 || degraded.length > 0
+        ? // Older data on screen is limited protection too: the pill and the banner never disagree.
+          { tone: 'warning', label: protectionCopy.pill.limited }
+        : // Safe needs every network read: rows from one must not vouch for another still loading.
+          scanning
+          ? { tone: 'neutral', label: protectionCopy.pill.checking }
+          : {
+              tone: 'safe',
+              label:
+                counted.length === 0
+                  ? approvalsCopy.pill.watchingNone
+                  : approvalsCopy.pill.watching(counted.length),
+            };
 
   const persistentNotice =
     state.notice === null || state.notice.kind === 'revoked' ? null : state.notice;
