@@ -4,6 +4,7 @@ import { mockBackButton } from '../../../test/backButton';
 import { fakeReader } from '../../../test/fakes/reader';
 import { confirmHold } from '../../../test/fakes/hold';
 import { fakeSigner } from '../../../test/fakes/signer';
+import { fakeVault } from '../../../test/fakes/vault';
 import type { ReceiptInfo } from '../../rpc/reader';
 import { accessWith, testAccount, testServices } from '../../../test/fakes/services';
 import { balanceKey } from '../../store/persona';
@@ -746,6 +747,22 @@ describe('SendScreen', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Remove contact' }));
       await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
       expect(wallet.persona.get().contacts).toHaveLength(1);
+    });
+  });
+  describe('screen capture', () => {
+    it('is blocked on the review, where the hold to sign button is, and open elsewhere', async () => {
+      const pressBack = mockBackButton();
+      const vault = fakeVault();
+      const wallet = { ...services({ kind: 'unavailable' }), vault };
+      await show(wallet);
+      await toAmountStep();
+      expect(vault.calls).not.toContain('setScreenSecure:true');
+      await toChecks();
+      expect(vault.calls).toContain('setScreenSecure:true');
+      await act(() => {
+        pressBack();
+      });
+      expect(vault.calls).toContain('setScreenSecure:false');
     });
   });
 });

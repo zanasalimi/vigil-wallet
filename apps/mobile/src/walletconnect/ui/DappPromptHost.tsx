@@ -3,6 +3,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Wallet, WalletId } from '../../../modules/signer';
 
 import { Toast } from '../../components/Toast';
+import { SecureScreen } from '../../shell/SecureScreen';
 import { useStore } from '../../store/store';
 import { useWallet } from '../../wallet/context';
 import { eligibleFor } from '../../wallet/chooseWallet';
@@ -155,6 +156,7 @@ function ProposalCard({ prompt, offline }: { prompt: ProposalPrompt; offline: bo
   };
   return (
     <>
+      <SecureScreen />
       <ConnectSheet
         visible
         assessment={prompt.assessment}

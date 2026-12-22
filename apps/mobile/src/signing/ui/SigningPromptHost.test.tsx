@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
 import { copy } from '../../copy/copy';
+import { WalletProvider } from '../../wallet/context';
 import { SigningPromptHost } from './SigningPromptHost';
 import { createPromptBus } from './promptBus';
 
@@ -30,12 +33,25 @@ describe('limit card', () => {
       | typeof base
       | (Omit<typeof base, 'decimals'> & { decimals: null })
       | (Omit<typeof base, 'symbol'> & { symbol: null }),
+    vault = fakeVault(),
   ) {
     const bus = createPromptBus();
     const answer = bus.prompts.limitApproval(question);
-    await render(<SigningPromptHost bus={bus} />);
-    return { answer };
+    const view = await render(
+      <WalletProvider services={testServices({ vault })}>
+        <SigningPromptHost bus={bus} />
+      </WalletProvider>,
+    );
+    return { answer, view };
   }
+
+  it('blocks screenshots while the question is open and lets go when it closes', async () => {
+    const vault = fakeVault();
+    const { view } = await showLimit(base, vault);
+    expect(vault.calls).toContain('setScreenSecure:true');
+    await view.unmount();
+    expect(vault.calls).toContain('setScreenSecure:false');
+  });
 
   it('defaults to the exact amount the user stated', async () => {
     const { answer } = await showLimit(base);

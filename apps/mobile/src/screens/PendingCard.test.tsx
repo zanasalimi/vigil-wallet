@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
+import { fakeVault } from '../../test/fakes/vault';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import type { HistoryEntry } from '../history/build';
 import type { ChainReader } from '../rpc/reader';
@@ -75,6 +76,7 @@ interface Options {
   offline?: boolean;
   reader?: ChainReader;
   signer?: TransactionSigner;
+  vault?: ReturnType<typeof fakeVault>;
 }
 
 async function settle(ms = 30) {
@@ -93,6 +95,7 @@ async function show(options: Options = {}) {
   const wallet = testServices({
     access: accessWith([options.reader ?? node('a'), node('b')]),
     signer,
+    ...(options.vault === undefined ? {} : { vault: options.vault }),
   });
   const onSent = jest.fn();
   wallet.clock.now = 42_000;
@@ -195,6 +198,17 @@ describe('PendingCard', () => {
     await fireEvent.press(screen.getByTestId(`replace-back-${entry.id}`));
     expect(screen.getByTestId(`speed-up-${entry.id}`)).toBeOnTheScreen();
     expect(signer).toMatchObject({ requests: [] });
+  });
+
+  it('blocks screenshots only while the hold to sign is open', async () => {
+    const vault = fakeVault();
+    await show({ vault });
+    expect(vault.calls).not.toContain('setScreenSecure:true');
+    await fireEvent.press(screen.getByTestId(`speed-up-${entry.id}`));
+    await settle();
+    expect(vault.calls).toContain('setScreenSecure:true');
+    await fireEvent.press(screen.getByTestId(`replace-back-${entry.id}`));
+    expect(vault.calls).toContain('setScreenSecure:false');
   });
 
   it('says it went through when the chain has used the slot', async () => {

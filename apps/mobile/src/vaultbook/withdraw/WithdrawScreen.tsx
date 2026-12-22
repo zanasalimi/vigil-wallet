@@ -7,6 +7,7 @@ import { vaultTabCopy } from '../../copy/vaults';
 import { Screen } from '../../screens/Screen';
 
 import { useSlowOp } from '../../components/useSlowOp';
+import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { vaultChainId } from '../network';
 import { useVaultsService, useVaultsSnapshot } from '../context';
@@ -32,6 +33,7 @@ export interface WithdrawScreenProps {
 export function WithdrawScreen(props: WithdrawScreenProps) {
   const { vaultId, onReceive, onClose } = props;
   const wallet = useWallet();
+  useSecureScreen(wallet.vault);
   const service = useVaultsService();
   const { state, reload } = useVaultsSnapshot();
   const [quote, setQuote] = useState<QuoteStatus>({ status: 'idle' });

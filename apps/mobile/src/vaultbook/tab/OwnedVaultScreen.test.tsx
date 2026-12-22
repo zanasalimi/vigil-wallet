@@ -4,6 +4,7 @@ import { slowOpTimeouts, stuckAfterMs } from '../../components/slowOp';
 import { theme } from '../../theme';
 import { vaultTabCopy } from '../../copy/vaults';
 import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
 import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
@@ -37,6 +38,22 @@ async function setup(service: Partial<VaultsService>, nav = navMock()) {
   await act(() => undefined);
   return nav;
 }
+
+describe('OwnedVaultScreen capture', () => {
+  it('blocks screenshots while the owner actions are on screen', async () => {
+    const vault = fakeVault();
+    const view = await render(
+      <WalletProvider services={testServices({ vault })}>
+        <VaultsProvider service={fakeVaultsService({})}>
+          <OwnedVaultScreen vaultId="a" nav={navMock()} onBack={jest.fn()} />
+        </VaultsProvider>
+      </WalletProvider>,
+    );
+    expect(vault.calls).toContain('setScreenSecure:true');
+    await view.unmount();
+    expect(vault.calls).toContain('setScreenSecure:false');
+  });
+});
 
 const never = () => new Promise<never>(() => undefined);
 

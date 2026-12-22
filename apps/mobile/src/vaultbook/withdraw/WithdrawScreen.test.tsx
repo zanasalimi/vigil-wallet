@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 
 import { confirmHold } from '../../../test/fakes/hold';
 import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
 import { WalletProvider } from '../../wallet/context';
 import { setReduceMotion } from '../../motion/reduceMotion';
@@ -51,6 +52,26 @@ afterEach(() => {
 });
 
 describe('WithdrawScreen', () => {
+  it('blocks screenshots while the withdrawal is reviewed and signed', async () => {
+    const vault = fakeVault();
+    const view = await render(
+      <WalletProvider services={testServices({ vault })}>
+        <VaultsProvider service={fakeVaultsService({})}>
+          <WithdrawScreen
+            vaultId="aa"
+            ownAddress={to}
+            ownName="Main"
+            onReceive={jest.fn()}
+            onClose={jest.fn()}
+          />
+        </VaultsProvider>
+      </WalletProvider>,
+    );
+    expect(vault.calls).toContain('setScreenSecure:true');
+    await view.unmount();
+    expect(vault.calls).toContain('setScreenSecure:false');
+  });
+
   it('waits for the first read instead of claiming there is no guardian', async () => {
     const { ui } = setup({ snapshot: () => new Promise(() => undefined) });
     await render(ui);

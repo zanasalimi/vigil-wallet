@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
 import { walletIdOf } from '../../../test/fakes/wallets';
 import type { Wallet } from '../../../modules/signer';
 import { WalletProvider } from '../../wallet/context';
@@ -45,9 +46,9 @@ jest.mock('../../wallet/useWallets', () => ({
   useWallets: () => ({ state: mockWallets, refresh: () => undefined }),
 }));
 
-const mount = (bus: ReturnType<typeof createDappBus>) =>
+const mount = (bus: ReturnType<typeof createDappBus>, vault = fakeVault()) =>
   render(
-    <WalletProvider services={testServices()}>
+    <WalletProvider services={testServices({ vault })}>
       <DappPromptHost bus={bus} />
     </WalletProvider>,
   );
@@ -78,6 +79,16 @@ describe('dapp prompt host', () => {
   it('shows nothing while nothing is asked', async () => {
     await mount(createDappBus());
     expect(screen.queryByTestId('wc-connect-sheet')).toBeNull();
+  });
+
+  it('blocks screenshots while a connection is waiting for approval', async () => {
+    const vault = fakeVault();
+    const bus = createDappBus();
+    void bus.ui.reviewProposal(assessment, proposal);
+    const view = await mount(bus, vault);
+    expect(vault.calls).toContain('setScreenSecure:true');
+    await view.unmount();
+    expect(vault.calls).toContain('setScreenSecure:false');
   });
 
   it('connects with the only wallet that can sign, without asking', async () => {

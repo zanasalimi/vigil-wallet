@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 
 import { useSlowOp } from '../../components/useSlowOp';
+import { useSecureScreen } from '../../shell/useSecureScreen';
+import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { DelayHours, Prerequisites, SetupStep } from '../service';
 import { VaultSetupView, type VaultSetupStage } from './VaultSetupView';
@@ -16,6 +18,7 @@ export interface VaultSetupNav {
 /** Creates the vault in two named steps. Once sent it is never cancelled or sent again on its own. */
 export function VaultSetupScreen({ nav }: { nav: VaultSetupNav }) {
   const service = useVaultsService();
+  useSecureScreen(useWallet().vault);
   const { state } = useVaultsSnapshot();
   const [prerequisites, setPrerequisites] = useState<Prerequisites | null>(null);
   const [stage, setStage] = useState<VaultSetupStage>({ kind: 'form' });

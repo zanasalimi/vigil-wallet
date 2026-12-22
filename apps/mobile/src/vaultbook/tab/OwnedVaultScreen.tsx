@@ -11,6 +11,7 @@ import { displayVaultName } from '../../components/vaultName';
 import { vaultTabCopy } from '../../copy/vaults';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
+import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { useVaultsSnapshot } from '../context';
 import { useNowSeconds } from '../useNowSeconds';
@@ -28,6 +29,7 @@ export function OwnedVaultScreen({
   onBack: () => void;
 }) {
   const wallet = useWallet();
+  useSecureScreen(wallet.vault);
   const { state, reload } = useVaultsSnapshot();
   const now = useNowSeconds(wallet.nowMs);
   const snapshot = state.status === 'ready' ? state.snapshot : null;

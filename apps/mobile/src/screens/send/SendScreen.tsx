@@ -44,6 +44,7 @@ import type { WalletAccount } from '../../wallet/services';
 import { useWallets } from '../../wallet/useWallets';
 import { ownWalletsOf } from '../../send/ownWallets';
 import { Screen } from '../Screen';
+import { SecureScreen } from '../../shell/SecureScreen';
 import { AmountStep } from './AmountStep';
 import { ChecksStep, type ChecksSummary } from './ChecksStep';
 import { SuccessStep, type SuccessView } from './SuccessStep';
@@ -648,38 +649,41 @@ export function SendScreen({
             }}
           />
         ) : stage.step === 'checks' ? (
-          <ChecksStep
-            view={
-              stage.job.blockedReason !== null
-                ? { kind: 'blocked', reason: sendCopy.amount.blocked(stage.job.blockedReason) }
-                : stage.job.checks === null
-                  ? { kind: 'scanning' }
-                  : {
-                      kind: 'result',
-                      outcome: checkOutcome(stage.job.checks, stage.job.prepared.cautions),
-                    }
-            }
-            sources={sourceCount(checkDeps)}
-            summary={summaryOf(stage.job)}
-            cautions={stage.job.prepared.cautions}
-            signing={stage.job.signing}
-            error={stage.job.signError}
-            attempt={scanAttempt}
-            onSign={() => {
-              void sign(stage.job);
-            }}
-            onTimeout={() => {
-              scanTicket.current += 1;
-              setStage({
-                step: 'checks',
-                job: { ...stage.job, checks: { verdict: null, riskVerdicts: [] } },
-              });
-            }}
-            onKeepWaiting={() => {
-              setScanAttempt((n) => n + 1);
-            }}
-            onCancel={back}
-          />
+          <>
+            <SecureScreen />
+            <ChecksStep
+              view={
+                stage.job.blockedReason !== null
+                  ? { kind: 'blocked', reason: sendCopy.amount.blocked(stage.job.blockedReason) }
+                  : stage.job.checks === null
+                    ? { kind: 'scanning' }
+                    : {
+                        kind: 'result',
+                        outcome: checkOutcome(stage.job.checks, stage.job.prepared.cautions),
+                      }
+              }
+              sources={sourceCount(checkDeps)}
+              summary={summaryOf(stage.job)}
+              cautions={stage.job.prepared.cautions}
+              signing={stage.job.signing}
+              error={stage.job.signError}
+              attempt={scanAttempt}
+              onSign={() => {
+                void sign(stage.job);
+              }}
+              onTimeout={() => {
+                scanTicket.current += 1;
+                setStage({
+                  step: 'checks',
+                  job: { ...stage.job, checks: { verdict: null, riskVerdicts: [] } },
+                });
+              }}
+              onKeepWaiting={() => {
+                setScanAttempt((n) => n + 1);
+              }}
+              onCancel={back}
+            />
+          </>
         ) : (
           <SuccessStep
             view={stage.view}

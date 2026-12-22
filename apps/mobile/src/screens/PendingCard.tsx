@@ -20,6 +20,7 @@ import { fiatValueE18, formatFiat, formatTokenDetail, formatTokenList } from '..
 import { riseOut } from '../motion/rise';
 import { priceFor } from '../prices/prices';
 import type { ReplaceKind } from '../send/replace';
+import { SecureScreen } from '../shell/SecureScreen';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
 import { useWallet } from '../wallet/context';
@@ -140,6 +141,7 @@ export function PendingCard({ entry, offline, account, onOpen, onSent }: Pending
       style={styles.card}
       testID={`pending-card-${entry.id}`}
     >
+      {kind === null ? null : <SecureScreen />}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}. ${status}`}

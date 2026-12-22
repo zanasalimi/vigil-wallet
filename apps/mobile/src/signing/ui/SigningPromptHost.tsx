@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
+import { SecureScreen } from '../../shell/SecureScreen';
 import { LimitSheet } from './LimitSheet';
 import { ChangedSheet } from './NoticeSheets';
 import type { PromptBus } from './promptBus';
@@ -14,7 +15,12 @@ export function SigningPromptHost({ bus }: { bus: PromptBus }) {
   if (current === null) return null;
   switch (current.kind) {
     case 'limit':
-      return <LimitSheet question={current.question} onAnswer={current.answer} />;
+      return (
+        <>
+          <SecureScreen />
+          <LimitSheet question={current.question} onAnswer={current.answer} />
+        </>
+      );
     case 'changed':
       return <ChangedSheet onClose={current.answer} />;
   }

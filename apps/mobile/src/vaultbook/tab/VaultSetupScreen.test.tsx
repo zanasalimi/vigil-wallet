@@ -1,22 +1,35 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { testServices } from '../../../test/fakes/services';
+import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService } from '../../../test/fakes/vaultsService';
+import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
 import { VaultSetupScreen } from './VaultSetupScreen';
 
-async function setup(service: Partial<VaultsService> = {}) {
+async function setup(service: Partial<VaultsService> = {}, vault = fakeVault()) {
   const nav = { created: jest.fn(), backUp: jest.fn(), receive: jest.fn(), close: jest.fn() };
-  await render(
-    <VaultsProvider service={fakeVaultsService(service)}>
-      <VaultSetupScreen nav={nav} />
-    </VaultsProvider>,
+  const view = await render(
+    <WalletProvider services={testServices({ vault })}>
+      <VaultsProvider service={fakeVaultsService(service)}>
+        <VaultSetupScreen nav={nav} />
+      </VaultsProvider>
+    </WalletProvider>,
   );
   await act(() => undefined);
-  return nav;
+  return Object.assign(nav, { view });
 }
 
 describe('VaultSetupScreen', () => {
+  it('blocks screenshots while the vault is set up', async () => {
+    const vault = fakeVault();
+    const { view } = await setup({}, vault);
+    expect(vault.calls).toContain('setScreenSecure:true');
+    await view.unmount();
+    expect(vault.calls).toContain('setScreenSecure:false');
+  });
+
   it('creates the vault, shows the two steps, then moves on to pairing', async () => {
     const createVault = jest
       .fn()
