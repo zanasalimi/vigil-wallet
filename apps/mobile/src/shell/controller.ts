@@ -71,6 +71,12 @@ export interface Shell {
    * prompt that was dismissed, never brings the prompt back. A tap on the button always can.
    */
   claimAutoUnlock(): boolean;
+  /**
+   * False while the app is in the background. Auto-lock can lock the wallet as the app leaves, and
+   * the lock screen is built then; a system prompt opened from the background never reaches the
+   * person and can leave the unlock waiting on it for good, so the prompt waits for the return.
+   */
+  foreground: Store<boolean>;
   /** The native password field opened the wallet; `mustSetPassword` sends the person to the password step first. */
   opened(mustSetPassword: boolean): Promise<void>;
   /** The password step is done: loads the persona store. */
@@ -85,6 +91,7 @@ export interface Shell {
 export function createShell(deps: ShellDeps): Shell {
   const { vault } = deps;
   const phase = createStore<ShellPhase>({ kind: 'booting' });
+  const foreground = createStore(true);
   let stores: SessionStores | null = null;
   let leftAt: ClockReading | null = null;
   let systemTrip = false;
@@ -182,6 +189,7 @@ export function createShell(deps: ShellDeps): Shell {
 
   return {
     phase,
+    foreground,
     start() {
       autoUnlockSpent = false;
       try {
@@ -200,7 +208,7 @@ export function createShell(deps: ShellDeps): Shell {
       }
     },
     claimAutoUnlock() {
-      if (autoUnlockSpent) return false;
+      if (autoUnlockSpent || !foreground.get()) return false;
       autoUnlockSpent = true;
       return true;
     },
@@ -250,6 +258,7 @@ export function createShell(deps: ShellDeps): Shell {
       }
     },
     async appState(next) {
+      if (next !== 'inactive') foreground.set(next === 'active');
       const current = phase.get();
       if (current.kind !== 'unlocked') return;
       if (next === 'background') {

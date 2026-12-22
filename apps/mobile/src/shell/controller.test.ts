@@ -398,6 +398,40 @@ describe('store writes across a lock', () => {
   });
 });
 
+describe('the automatic biometric prompt and the app being away', () => {
+  async function lockedWhileAway() {
+    const parts = harness();
+    parts.shell.start();
+    await parts.shell.unlock();
+    const phase = parts.shell.phase.get();
+    if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+    phase.session.settings.set((value) => ({ ...value, autoLock: 'immediately' }));
+    await parts.shell.appState('background');
+    expect(kind(parts.shell)).toBe('locked');
+    return parts;
+  }
+
+  it('does not hand out the automatic prompt while the app is in the background', async () => {
+    const { shell } = await lockedWhileAway();
+    expect(shell.foreground.get()).toBe(false);
+    expect(shell.claimAutoUnlock()).toBe(false);
+    // Being refused must not use up the one claim the lock owns.
+    await shell.appState('active');
+    expect(shell.foreground.get()).toBe(true);
+    expect(shell.claimAutoUnlock()).toBe(true);
+    expect(shell.claimAutoUnlock()).toBe(false);
+  });
+
+  it('still lets a tap on the button open the prompt after the return', async () => {
+    const { shell, vault } = await lockedWhileAway();
+    await shell.appState('active');
+    vault.results.unlock = { status: 'cancelled' };
+    await shell.unlock();
+    await shell.unlock();
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(3);
+  });
+});
+
 describe('a biometric answer that races the password', () => {
   it('opens the wallet once when the prompt answers while the password is still opening', async () => {
     const { shell, vault, walletConnect } = harness();

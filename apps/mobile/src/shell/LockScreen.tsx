@@ -63,6 +63,7 @@ export function LockScreen({
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardVisible();
   const phase = useStore(shell.phase, (value) => value.kind);
+  const foreground = useStore(shell.foreground, (value) => value);
   const polled = useLockout(vault);
   const [localWait, setLocalWait] = useState<{ until: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -112,7 +113,8 @@ export function LockScreen({
     if (offerBiometrics && !lockedOut && phase === 'locked' && shell.claimAutoUnlock()) {
       void tryBiometrics();
     }
-  }, []);
+    // Runs again on the return from the background, where an auto-lock built this screen.
+  }, [foreground]);
 
   // The amber look is a flinch, not a state: the message below keeps saying what went wrong.
   useEffect(() => {

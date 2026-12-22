@@ -109,6 +109,36 @@ describe('S02 lock, default', () => {
     expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(2);
   });
 
+  it('waits for the app to come back before opening the prompt after an immediate auto-lock', async () => {
+    const vault = fakeVault({ stores: { A: document, B: document } });
+    const shell = createShell({
+      vault,
+      clock: () => ({ wallMs: Date.now(), monotonicMs: Date.now() }),
+      sleep: () => Promise.resolve(),
+      walletConnect: null,
+      onSaveError: jest.fn(),
+    });
+    shell.start();
+    await shell.unlock();
+    const phase = shell.phase.get();
+    if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+    phase.session.settings.set((value) => ({ ...value, autoLock: 'immediately' }));
+    vault.calls.length = 0;
+    vault.results.unlock = { status: 'cancelled' };
+    // The lock happens as the app goes to the background and the lock screen mounts there.
+    await shell.appState('background');
+    await render(<LockScreen shell={shell} vault={vault} />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(0);
+    await act(async () => {
+      await shell.appState('active');
+    });
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(1);
+    expect(screen.getByTestId('lock-biometric')).toBeOnTheScreen();
+  });
+
   it('opens the wallet when the native field says unlocked', async () => {
     const { vault } = await setup();
     await answer({ outcome: 'unlocked', mustSetPassword: false });
