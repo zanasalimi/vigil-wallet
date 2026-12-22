@@ -114,6 +114,7 @@ export const vaultTabCopy = {
     guardianQuiet: (age: string) => `Your guardian's phone hasn't checked in for ${age}.`,
     networkAndWait: (network: string, hours: number) =>
       `${network} · test network · money leaves after a ${String(hours)}-hour wait`,
+    deposit: 'Deposit',
     withdraw: 'Withdraw',
     move: 'Move to a new phone',
     queueTitle: 'Waiting to leave',

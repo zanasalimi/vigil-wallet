@@ -6,6 +6,8 @@ import type { OwnedDashboardProps } from './OwnedDashboard';
 
 export interface OwnedNav {
   withdraw: (id: string) => void;
+  /** Shows the vault's address, by its Safe address, so money can be sent to it. */
+  deposit: (safe: string) => void;
   replace: (id: string) => void;
   handover: (id: string) => void;
   addGuardian: (id: string, hours: number) => void;
@@ -14,13 +16,14 @@ export interface OwnedNav {
 
 /** What the owner's dashboard buttons do, shared by the tab and the vault's own screen. */
 export function useOwnedActions(
-  vault: { id: string; delayHours: number } | undefined,
+  vault: { id: string; delayHours: number; key: { safe: string } } | undefined,
   nav: OwnedNav,
   reload: () => void,
 ): {
   handlers: Pick<
     OwnedDashboardProps,
     | 'onWithdraw'
+    | 'onDeposit'
     | 'onReplace'
     | 'onMove'
     | 'onHandover'
@@ -43,6 +46,9 @@ export function useOwnedActions(
     handlers: {
       onWithdraw: () => {
         nav.withdraw(id);
+      },
+      onDeposit: () => {
+        if (vault !== undefined) nav.deposit(vault.key.safe);
       },
       onReplace: () => {
         nav.replace(id);

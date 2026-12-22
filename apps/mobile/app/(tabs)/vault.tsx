@@ -29,6 +29,9 @@ export default function VaultRoute() {
         withdraw: (vault) => {
           nav.open(withParams('/withdraw', { vault }));
         },
+        deposit: (vault) => {
+          nav.open(withParams('/receive', { vault }));
+        },
         replace: (vault) => {
           nav.open(withParams('/guardian', { vault }));
         },

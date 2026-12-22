@@ -22,6 +22,7 @@ jest.mock('react-native-safe-area-context', () => ({
 function navMock(): OwnedNav {
   return {
     withdraw: jest.fn(),
+    deposit: jest.fn(),
     replace: jest.fn(),
     handover: jest.fn(),
     addGuardian: jest.fn(),
@@ -213,6 +214,15 @@ describe('OwnedVaultScreen', () => {
     });
     await fireEvent.press(screen.getByText('Withdraw'));
     expect(nav.withdraw).toHaveBeenCalledWith('a');
+  });
+
+  it('shows the vault address to send funds to from the Deposit row', async () => {
+    const vault = vaultSummary({ id: 'a', name: 'Savings' });
+    const nav = await setup({
+      snapshot: () => Promise.resolve({ ok: true, value: snapshotOf({ owned: [vault] }) }),
+    });
+    await fireEvent.press(screen.getByText('Deposit'));
+    expect(nav.deposit).toHaveBeenCalledWith(vault.key.safe);
   });
 
   it('runs a due withdrawal through the service and reads the lists again', async () => {

@@ -38,6 +38,7 @@ export interface OwnedDashboardProps {
   busy: boolean;
   phase: SlowOpPhase;
   onWithdraw: () => void;
+  onDeposit: () => void;
   onReplace: () => void;
   onMove: () => void;
   onHandover: () => void;
@@ -100,6 +101,15 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
       ) : (
         <View style={styles.actions}>
           <SettingsGroup testID="vault-actions">
+            <Row
+              variant="setting"
+              surface="card"
+              control="chevron"
+              leading={glyph('receive')}
+              title={text.deposit}
+              onPress={props.onDeposit}
+              testID="vault-deposit"
+            />
             <Row
               variant="setting"
               surface="card"

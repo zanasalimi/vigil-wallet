@@ -22,6 +22,7 @@ async function setup(overrides: Partial<OwnedDashboardProps> = {}) {
     busy: false,
     phase: 'idle',
     onWithdraw: jest.fn(),
+    onDeposit: jest.fn(),
     onMove: jest.fn(),
     onReplace: jest.fn(),
     onHandover: jest.fn(),
@@ -103,6 +104,18 @@ describe('OwnedDashboard', () => {
     await setup();
     expect(screen.queryByText('Waiting to leave')).toBeNull();
     expect(screen.queryByText('No withdrawals waiting')).toBeNull();
+  });
+
+  it('opens the vault address from the Deposit row, listed first', async () => {
+    const { props } = await setup();
+    await fireEvent.press(screen.getByText('Deposit'));
+    expect(props.onDeposit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Deposit available when withdrawing is blocked', async () => {
+    const { props } = await setup({ vault: vaultSummary({ status: 'no-guardian' }) });
+    await fireEvent.press(screen.getByText('Deposit'));
+    expect(props.onDeposit).toHaveBeenCalledTimes(1);
   });
 
   it('starts a withdrawal from the Withdraw row', async () => {

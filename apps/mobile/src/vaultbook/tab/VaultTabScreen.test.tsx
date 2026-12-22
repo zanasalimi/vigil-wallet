@@ -18,6 +18,7 @@ function navMock(): VaultTabNav {
     guardAgain: jest.fn(),
     openNetworks: jest.fn(),
     withdraw: jest.fn(),
+    deposit: jest.fn(),
     replace: jest.fn(),
     handover: jest.fn(),
     addGuardian: jest.fn(),
