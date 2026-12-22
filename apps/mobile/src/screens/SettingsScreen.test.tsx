@@ -622,6 +622,24 @@ describe('SettingsScreen protection and backend', () => {
     expect(row).not.toHaveTextContent(settingsCopy.backendStatus.reachable, { exact: false });
   });
 
+  it('says Limited, not Working, while the server answers but the watcher is behind', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    services.backend.status.set({ available: true });
+    setProtectionSource(
+      createProtectionSource({
+        level: 'limited',
+        reasons: [{ reason: 'watcher_behind', chainId: 1 }],
+        notices: [],
+        checkedAtMs: 1,
+      }),
+    );
+    await mount({}, services);
+    const row = screen.getByTestId('settings-backend');
+    expect(row).toHaveTextContent(settingsCopy.backendStatus.limited, { exact: false });
+    expect(row).not.toHaveTextContent(settingsCopy.backendStatus.reachable, { exact: false });
+  });
+
   it('opens the protection page only when protection is limited', async () => {
     const services = testServices();
     jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });

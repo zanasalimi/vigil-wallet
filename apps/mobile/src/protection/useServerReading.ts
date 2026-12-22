@@ -13,6 +13,7 @@ export function useServerReading(): ServerReading {
   const impaired = status.reasons.some(
     (entry) =>
       entry.reason === 'simulation_unavailable' ||
+      entry.reason === 'watcher_behind' ||
       entry.reason === 'backend_unverified' ||
       entry.reason === 'backend_unreachable',
   );
