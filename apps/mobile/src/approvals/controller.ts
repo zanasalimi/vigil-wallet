@@ -134,6 +134,7 @@ interface ChainData {
   toBlock: bigint | null;
   headBlock: bigint;
   atMs: number | null;
+  sweptAtMs: number | null;
   riskComplete: boolean;
   status: ChainStatus;
   cached: boolean;
@@ -149,6 +150,7 @@ const maxConcurrentChains = 2;
 const backendDownAfter = 2;
 const maxPages = 200;
 export const scanDeadlineMs = 30_000;
+const sweepEveryMs = 7 * 86_400_000;
 
 /** One scan of one network: whether it may still write, how many pages it stored, and how to stop its timer. */
 interface ScanRun {
@@ -191,6 +193,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       toBlock: stored?.toBlock ?? null,
       headBlock: stored?.headBlock ?? 0n,
       atMs: stored?.atMs ?? null,
+      sweptAtMs: stored?.sweptAtMs ?? null,
       riskComplete: true,
       status: 'loading',
       cached: stored !== undefined,
@@ -277,6 +280,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       toBlock: entry.toBlock,
       headBlock: entry.headBlock,
       atMs: entry.atMs,
+      ...(entry.sweptAtMs === null ? {} : { sweptAtMs: entry.sweptAtMs }),
     };
     if (deps.store === false) return;
     deps.persona.set((persona) => ({
@@ -395,6 +399,16 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     }
     entry.headBlock = head;
     const previous = entry.toBlock === null ? null : allowancesOf(chain.id, entry.records);
+    // The server fills old history from block-explorer indexes, and one that lagged can leave a gap
+    // behind the cursor. Reading from the first block again now and then closes it; the rows already
+    // found stay on screen meanwhile.
+    if (
+      entry.toBlock !== null &&
+      (entry.sweptAtMs === null || deps.nowMs() - entry.sweptAtMs >= sweepEveryMs)
+    ) {
+      entry.toBlock = null;
+    }
+    if (entry.toBlock === null) entry.sweptAtMs = deps.nowMs();
 
     // What the chain says now comes first, so a grant revoked elsewhere never shows.
     if (entry.records.length > 0) {

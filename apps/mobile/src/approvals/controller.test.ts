@@ -485,6 +485,45 @@ describe('approvals controller', () => {
     expect(view(controller)?.status).toBe('offline');
   });
 
+  it('reads the whole history again once a week, keeping what it found meanwhile', async () => {
+    const first = build();
+    await first.controller.load();
+    const saved = first.persona.get();
+    const key = Object.keys(saved.approvals)[0] ?? '';
+    const snapshot = saved.approvals[key];
+    if (snapshot === undefined) throw new Error('no snapshot');
+    const at = (sweptAtMs: number): PersonaData => ({
+      ...saved,
+      approvals: { [key]: { ...snapshot, sweptAtMs } },
+    });
+    const recent = build({ persona: at(now - 86_400_000) });
+    await recent.controller.load();
+    expect(recent.queries[0]?.fromBlock).toBe(101n);
+
+    const due = build({
+      persona: at(now - 8 * 86_400_000),
+      pages: [Promise.resolve({ ok: false as const, reason: 'unavailable' as const })],
+    });
+    await due.controller.load();
+    expect(due.queries[0]?.fromBlock).toBe(0n);
+    expect(view(due.controller)?.rows).toHaveLength(1);
+  });
+
+  it('treats a stored history with no sweep time as due for one', async () => {
+    const first = build();
+    await first.controller.load();
+    const saved = first.persona.get();
+    const key = Object.keys(saved.approvals)[0] ?? '';
+    const snapshot = saved.approvals[key];
+    if (snapshot === undefined) throw new Error('no snapshot');
+    const older = { ...snapshot };
+    delete older.sweptAtMs;
+    const next = build({ persona: { ...saved, approvals: { [key]: older } } });
+    await next.controller.load();
+    expect(next.queries[0]?.fromBlock).toBe(0n);
+    expect(next.persona.get().approvals[key]?.sweptAtMs).toBe(now);
+  });
+
   it('makes risk older than a week read Not checked', async () => {
     const first = build();
     await first.controller.load();

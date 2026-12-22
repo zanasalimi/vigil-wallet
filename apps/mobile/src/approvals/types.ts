@@ -66,6 +66,8 @@ export interface ApprovalsSnapshot {
   headBlock: bigint;
   /** When the backend last answered, which is the age of the risk data. */
   atMs: number;
+  /** When the history was last read from the first block. Absent in snapshots stored before that was kept. */
+  sweptAtMs?: number;
 }
 
 export function recordKey(
