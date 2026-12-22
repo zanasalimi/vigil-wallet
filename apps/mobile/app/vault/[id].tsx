@@ -22,7 +22,7 @@ export default function OwnedVaultRoute() {
           nav.open(withParams('/withdraw', { vault }));
         },
         replace: (vault) => {
-          nav.open(withParams('/replace', { vault }));
+          nav.open(withParams('/guardian', { vault }));
         },
         handover: (vault) => {
           nav.open(withParams('/handover', { vault }));

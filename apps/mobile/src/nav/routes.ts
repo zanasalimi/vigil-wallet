@@ -28,7 +28,8 @@ export const routeParents: Readonly<Record<string, string | null>> = {
   '/reset': '/settings',
   '/pair': '/vault',
   '/withdraw': '/vault',
-  '/replace': '/vault',
+  '/guardian': '/vault',
+  '/replace': '/guardian',
   '/handover': '/vault',
   '/move-vault': '/vault',
   '/add-vault': '/vault',
@@ -64,6 +65,7 @@ const parameterRoutes: ReadonlySet<string> = new Set([
   '/token',
   '/alert',
   '/withdraw',
+  '/guardian',
   '/replace',
   '/wallet',
 ]);

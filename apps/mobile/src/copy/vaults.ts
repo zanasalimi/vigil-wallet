@@ -3,6 +3,9 @@
 /** What a screen calls a guardian whose phone only gave a hardware model. */
 export const yourGuardian = 'Your guardian';
 
+/** How a vault's wait reads, so the setup card and the dashboard never spell it two ways. */
+const waitWords = (hours: number): string => `${String(hours)} hours`;
+
 export const vaultTabCopy = {
   title: 'Vault',
   testMode: 'Test mode',
@@ -65,8 +68,8 @@ export const vaultTabCopy = {
     namePlaceholder: 'My vault',
     delayLabel: 'Waiting time',
     delayHint: 'A withdrawal waits this long, so your guardian can stop it.',
-    delay: (hours: number) => `${String(hours)} hours`,
-    delaySub: (hours: number) => `A withdrawal takes ${String(hours)} h`,
+    delay: waitWords,
+    delaySub: (hours: number) => `A withdrawal takes ${waitWords(hours)}`,
     prerequisites: 'Before you start',
     backedUp: 'Wallet backed up',
     backUpFirst: 'Back up first',
@@ -94,7 +97,7 @@ export const vaultTabCopy = {
     concept:
       "A vault holds your main funds. Withdrawals wait a while, so you can stop one you didn't start.",
     guardianRow: 'Guardian',
-    waitsShort: (hours: number) => `Waits ${String(hours)} hours`,
+    waitsShort: (hours: number) => `Waits ${waitWords(hours)}`,
     noGuardian: 'No guardian yet',
     addGuardian: 'Add a guardian',
     guardianQuiet: (age: string) => `Your guardian's phone hasn't checked in for ${age}.`,
@@ -104,7 +107,7 @@ export const vaultTabCopy = {
     move: 'Move to a new phone',
     queueTitle: 'Waiting to leave',
     waitRow: 'Wait before money leaves',
-    waitHours: (hours: number) => `${String(hours)} hours`,
+    waitHours: waitWords,
     heldTitle: 'Held in the vault',
     heldCoin: 'Ethereum',
     ready: (left: string) => `Ready in ${left}`,
@@ -164,6 +167,12 @@ export const vaultTabCopy = {
       mismatch: 'Check',
       changed: 'Check',
     },
+  },
+  guardian: {
+    title: 'Guardian',
+    explain: (name: string, hours: number) =>
+      `Lost ${name}'s phone, or want someone else? The new guardian takes over after the ${String(hours)}-hour wait, and ${name} can stop the change if it wasn't you.`,
+    choose: 'Choose a new guardian',
   },
   detail: {
     detailsTitle: 'Details',
