@@ -47,7 +47,7 @@ export function receiveAssets(chains: readonly SupportedChain[]): ReceiveAsset[]
 
 export function receiveNote(asset: ReceiveAsset): string {
   return asset.testnet
-    ? copy.receive.testNote(asset.symbol, asset.chainName)
+    ? copy.receive.testNote(asset.chainName)
     : copy.receive.mainNote(asset.chainName);
 }
 

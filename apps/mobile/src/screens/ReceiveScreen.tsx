@@ -229,7 +229,7 @@ export function ReceiveScreen({
               message={
                 asset === undefined
                   ? chain.viem.testnet === true
-                    ? copy.receive.testNote(chain.viem.nativeCurrency.symbol, chain.name)
+                    ? copy.receive.testNote(chain.name)
                     : copy.receive.mainNote(chain.name)
                   : receiveNote(asset)
               }

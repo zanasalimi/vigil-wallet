@@ -89,26 +89,24 @@ describe('AddressText alignment', () => {
 describe('AddressLine', () => {
   const full = '0x8F3a91C2d1e07Bb4c2a9F0e11D3c4e2B8F3a91C2';
 
-  it('shows the whole address as one line, with the first six and last four characters set apart', async () => {
+  it('shows the whole address as one string, with the first six and last four characters bold', async () => {
     await render(<AddressLine address={full} />);
     expect(screen.getByTestId('address-line-start')).toHaveTextContent('0x8F3a');
+    expect(screen.getByTestId('address-line-start')).toHaveStyle({ fontFamily: 'Geist-SemiBold' });
     expect(screen.getByTestId('address-line-end')).toHaveTextContent('91C2');
+    expect(screen.getByTestId('address-line-end')).toHaveStyle({ fontFamily: 'Geist-SemiBold' });
     expect(screen.getByTestId('address-line')).toHaveTextContent(full);
   });
 
-  it('wraps only between groups of four, so a large font never splits a group', async () => {
+  it('is a single text node, so it wraps wherever the line ends and no group is held together', async () => {
     await render(<AddressLine address={full} />);
-    expect(screen.getByTestId('address-line-row-0')).toHaveStyle({ flexWrap: 'wrap' });
-    expect(screen.getByTestId('address-line-start')).toHaveTextContent(/^0x[0-9a-fA-F]{4}$/);
-    expect(screen.getByTestId('address-line-end')).toHaveTextContent(/^[0-9a-fA-F]{4}$/);
+    expect(screen.queryAllByTestId(/^address-line-row-/)).toHaveLength(0);
+    expect(screen.getByTestId('address-line')).toHaveStyle({ textAlign: 'center' });
   });
 
-  it('splits the groups into two even lines so none sits alone', async () => {
+  it('sets the middle in the regular weight', async () => {
     await render(<AddressLine address={full} />);
-    const lines = screen.getAllByTestId(/^address-line-row-/);
-    expect(lines).toHaveLength(2);
-    expect(lines.map((line) => line.children.length)).toEqual([5, 5]);
-    expect(lines[0]).toHaveStyle({ flexWrap: 'wrap' });
+    expect(screen.getByTestId('address-line')).not.toHaveStyle({ fontFamily: 'Geist-SemiBold' });
   });
 
   it('is read out in groups of four, as the grouped address is', async () => {

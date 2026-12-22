@@ -61,11 +61,11 @@ describe('ReceiveScreen', () => {
     expect(remember).toHaveBeenCalledWith(testAccount.address);
   });
 
-  it('shows the code, the address in fours and which network to use', async () => {
+  it('shows the code, the address as one string and which network to use', async () => {
     await show(testServices());
     expect(screen.getByTestId('receive-qr')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for your address')).toBeOnTheScreen();
-    expect(screen.getByText('Same address on every network')).toBeOnTheScreen();
+    expect(screen.getByText('Works on every network')).toBeOnTheScreen();
     expect(screen.getByText(/Tell the sender to pick Sepolia\./)).toBeOnTheScreen();
     expect(screen.getByTestId('guardian-mark', { includeHiddenElements: true })).toBeOnTheScreen();
   });
@@ -173,8 +173,7 @@ describe('ReceiveScreen', () => {
 
   it('centres the address under the centred title', async () => {
     await show(testServices());
-    expect(screen.getByTestId('receive-address-row-0')).toHaveStyle({ justifyContent: 'center' });
-    expect(screen.getByTestId('receive-address')).toHaveStyle({ alignItems: 'center' });
+    expect(screen.getByTestId('receive-address')).toHaveStyle({ textAlign: 'center' });
   });
 
   it('copies the address and confirms it', async () => {

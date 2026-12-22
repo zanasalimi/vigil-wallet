@@ -107,9 +107,9 @@ export function AddressText({
 }
 
 /**
- * The whole address for a screen that only shows it, as Receive does. It wraps only between groups
- * of four, never inside one, so a large font cannot split a group over two lines. The first six and
- * last four characters are the ones a sender checks, so they are bolder than the rest.
+ * The whole address for a screen that only shows it, as Receive does: one string that wraps where
+ * the line ends, as the kit sets it. The first six and last four characters are the ones a sender
+ * checks, so they are bolder and brighter than the rest.
  */
 export function AddressLine({
   address,
@@ -118,43 +118,26 @@ export function AddressLine({
   address: string;
   testID?: string;
 }) {
-  const groups = chunkAddress(address);
-  const last = groups.length - 1;
-  // Two even lines: letting the row wrap on its own left the last group alone on a second line.
-  const split = Math.ceil(groups.length / 2);
+  const start = address.slice(0, edgeStart);
+  const middle = address.slice(edgeStart, -edgeEnd);
+  const end = address.slice(-edgeEnd);
   return (
-    <View
+    <AppText
       testID={testID}
+      variant="detail"
+      color="secondary"
       accessible
-      accessibilityLabel={`Address ${groups.join(' ')}`}
-      style={styles.lines}
+      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
+      style={styles.line}
     >
-      {[groups.slice(0, split), groups.slice(split)].map((line, row) => (
-        <View
-          key={row}
-          testID={`${testID}-row-${String(row)}`}
-          style={[styles.wrap, styles.centered]}
-        >
-          {line.map((group, index) => {
-            const at = row === 0 ? index : split + index;
-            const edge = at === 0 || at === last;
-            const name = at === 0 ? 'start' : at === last ? 'end' : undefined;
-            return (
-              <AppText
-                key={at}
-                testID={name === undefined ? undefined : `${testID}-${name}`}
-                variant="footnote"
-                color="secondary"
-                {...(edge ? { weight: '600' as const } : {})}
-                style={styles.mono}
-              >
-                {at === 0 ? `0x${group}` : group}
-              </AppText>
-            );
-          })}
-        </View>
-      ))}
-    </View>
+      <AppText testID={`${testID}-start`} variant="detail" color="primary" weight="600">
+        {start}
+      </AppText>
+      {middle}
+      <AppText testID={`${testID}-end`} variant="detail" color="primary" weight="600">
+        {end}
+      </AppText>
+    </AppText>
   );
 }
 
@@ -180,6 +163,10 @@ export function AddressDiff({ known, candidate }: AddressDiffProps) {
   );
 }
 
+// "0x" and the first four hex characters, and the last four: what a sender compares by eye.
+const edgeStart = 6;
+const edgeEnd = 4;
+
 const styles = StyleSheet.create({
   wrap: {
     columnGap: theme.space['2'],
@@ -187,8 +174,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     rowGap: theme.space['0.5'],
   },
-  lines: { alignItems: 'center', gap: theme.space['0.5'] },
   centered: { justifyContent: 'center' },
+  // The kit holds the address to 300 points so it wraps in two even-looking lines.
+  line: { textAlign: 'center', maxWidth: 300, alignSelf: 'center' },
   centeredText: { textAlign: 'center' },
   mono: { fontVariant: ['tabular-nums'] },
   marked: { textDecorationLine: 'underline' },

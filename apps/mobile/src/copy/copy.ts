@@ -48,11 +48,11 @@ export const copy = {
   },
   receive: {
     title: 'Receive',
-    worksEverywhereTitle: 'Same address on every network',
+    worksEverywhereTitle: 'Works on every network',
     mainNote: (network: string) =>
       `Tell the sender to pick ${network}. Funds sent on another network arrive there, not here.`,
-    testNote: (symbol: string, network: string) =>
-      `Tell the sender to pick ${network}. ${symbol} here is test money and only exists on ${network}.`,
+    testNote: (network: string) =>
+      `Tell the sender to pick ${network}. Tokens sent on another network still arrive, just there.`,
     copied: 'Address copied',
     copy: 'Copy',
     copiedLabel: 'Copied',
