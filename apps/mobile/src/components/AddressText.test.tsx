@@ -95,12 +95,18 @@ describe('AddressLine', () => {
     expect(screen.getByTestId('address-line-start')).toHaveStyle({ fontFamily: 'Geist-SemiBold' });
     expect(screen.getByTestId('address-line-end')).toHaveTextContent('91C2');
     expect(screen.getByTestId('address-line-end')).toHaveStyle({ fontFamily: 'Geist-SemiBold' });
-    expect(screen.getByTestId('address-line')).toHaveTextContent(full);
+    expect(screen.getByTestId('address-line')).toHaveTextContent(`${full.slice(0, 21)}\n${full.slice(21)}`, {
+      normalizeWhitespace: false,
+    });
   });
 
-  it('is a single text node, so it wraps wherever the line ends and no group is held together', async () => {
+  it('breaks into two equal halves, so no short orphan is left on the second line', async () => {
     await render(<AddressLine address={full} />);
-    expect(screen.queryAllByTestId(/^address-line-row-/)).toHaveLength(0);
+    const half = full.length / 2;
+    expect(screen.getByTestId('address-line')).toHaveTextContent(
+      `${full.slice(0, half)}\n${full.slice(half)}`,
+      { normalizeWhitespace: false },
+    );
     expect(screen.getByTestId('address-line')).toHaveStyle({ textAlign: 'center' });
   });
 

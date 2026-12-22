@@ -107,8 +107,8 @@ export function AddressText({
 }
 
 /**
- * The whole address for a screen that only shows it, as Receive does: one string that wraps where
- * the line ends, as the kit sets it. The first six and last four characters are the ones a sender
+ * The whole address for a screen that only shows it, as Receive does: one string broken into two
+ * equal halves, so no text size leaves a short orphan on the second line. The first six and last four characters are the ones a sender
  * checks, so they are bolder and brighter than the rest.
  */
 export function AddressLine({
@@ -118,8 +118,10 @@ export function AddressLine({
   address: string;
   testID?: string;
 }) {
+  const half = Math.ceil(address.length / 2);
   const start = address.slice(0, edgeStart);
-  const middle = address.slice(edgeStart, -edgeEnd);
+  const firstMiddle = address.slice(edgeStart, half);
+  const lastMiddle = address.slice(half, -edgeEnd);
   const end = address.slice(-edgeEnd);
   return (
     <AppText
@@ -133,7 +135,9 @@ export function AddressLine({
       <AppText testID={`${testID}-start`} variant="detail" color="primary" weight="600">
         {start}
       </AppText>
-      {middle}
+      {firstMiddle}
+      {'\n'}
+      {lastMiddle}
       <AppText testID={`${testID}-end`} variant="detail" color="primary" weight="600">
         {end}
       </AppText>
