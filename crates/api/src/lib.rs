@@ -12,6 +12,7 @@ pub mod error;
 mod flags;
 mod health;
 mod http;
+pub mod indexer;
 pub mod lookup;
 pub mod nonce;
 mod phishing;
@@ -76,6 +77,9 @@ pub struct Services {
     pub nonce_epoch: nonce::NonceEpoch,
     pub lookup: lookup::Lookup,
     pub scan: ScanSettings,
+    /// Where an owner's approval history is read from before the RPC scan takes over for the
+    /// recent blocks; `None` scans every block through the RPC.
+    pub indexer: Option<Arc<dyn indexer::LogIndexer>>,
 }
 
 /// How `POST /v1/approvals` reads logs.

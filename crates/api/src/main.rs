@@ -12,6 +12,7 @@ use tracing::level_filters::LevelFilter;
 use vigil_api::chain::{Chain, NoChain, RpcChain, RpcSettings};
 use vigil_api::config::{self, ConfigError, MigrateConfig, ServeConfig};
 use vigil_api::db::{self, DbError, SchemaError};
+use vigil_api::indexer::ExplorerIndexer;
 use vigil_api::lookup::{HttpSourcify, Lookup};
 use vigil_api::nonce::NonceEpoch;
 use vigil_api::phishing_import::{self, ImportError, Lists};
@@ -174,6 +175,10 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
                 Arc::new(HttpSourcify::new().map_err(|_| StartupError::Source)?),
                 TokenLists::embedded().map_err(|_| StartupError::Source)?,
             ),
+            indexer: Some(Arc::new(
+                ExplorerIndexer::new(config.etherscan_api_key.clone())
+                    .map_err(|_| StartupError::Source)?,
+            )),
             scan: ScanSettings {
                 chunk_blocks: config.log_chunk_blocks,
                 ..ScanSettings::default()

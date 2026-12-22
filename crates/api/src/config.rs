@@ -45,6 +45,9 @@ pub struct ServeConfig {
     pub sim_rpc_urls: Vec<(u64, Url)>,
     /// Without a key the API has no price source and answers price endpoints as unavailable.
     pub coingecko_api_key: Option<SecretString>,
+    /// Lets the approvals history come from Etherscan's log index on the chains its free plan
+    /// serves. Without it those chains are scanned through the RPC.
+    pub etherscan_api_key: Option<SecretString>,
     /// Leading zero bits every protected request must prove.
     pub pow_difficulty: u8,
     /// Blocks per `eth_getLogs` request of the approvals scan.
@@ -76,6 +79,7 @@ impl ServeConfig {
             rpc_urls: chain_urls(&lookup, "VIGIL_RPC_URLS")?,
             sim_rpc_urls: chain_urls(&lookup, "VIGIL_SIM_RPC_URLS")?,
             coingecko_api_key: api_key(&lookup, "COINGECKO_API_KEY")?,
+            etherscan_api_key: api_key(&lookup, "ETHERSCAN_API_KEY")?,
             pow_difficulty: pow_difficulty(&lookup)?,
             log_chunk_blocks: log_chunk_blocks(&lookup)?,
             log_level: log_level(&lookup)?,
@@ -365,6 +369,7 @@ mod tests {
             ("VIGIL_LOG_CHUNK_BLOCKS", "many"),
             ("ALCHEMY_API_KEY", "a/b"),
             ("COINGECKO_API_KEY", "key with space"),
+            ("ETHERSCAN_API_KEY", "a&apikey=b"),
         ] {
             assert_eq!(
                 serve(&with(name, value)).unwrap_err(),
@@ -377,15 +382,21 @@ mod tests {
     fn provider_keys_and_difficulty_are_optional_with_defaults() {
         let config = serve(&complete()).unwrap();
         assert!(config.alchemy_api_key.is_none() && config.coingecko_api_key.is_none());
+        assert!(config.etherscan_api_key.is_none());
         assert_eq!(config.pow_difficulty, 20);
 
         let mut vars = complete();
         vars.push(("ALCHEMY_API_KEY", "ak_1-2".to_owned()));
         vars.push(("COINGECKO_API_KEY", "  ".to_owned()));
+        vars.push(("ETHERSCAN_API_KEY", "es_Key-9".to_owned()));
         vars.push(("VIGIL_POW_DIFFICULTY", "24".to_owned()));
         let config = serve(&vars).unwrap();
         assert_eq!(config.alchemy_api_key.unwrap().expose_secret(), "ak_1-2");
         assert!(config.coingecko_api_key.is_none());
+        assert_eq!(
+            config.etherscan_api_key.unwrap().expose_secret(),
+            "es_Key-9"
+        );
         assert_eq!(config.pow_difficulty, 24);
     }
 
@@ -401,6 +412,14 @@ mod tests {
         let printed = format!("{config:?}");
         assert!(!printed.contains(PASSWORD));
         assert!(!printed.contains("vigil_api"));
+    }
+
+    #[test]
+    fn debug_output_hides_the_explorer_key() {
+        let mut vars = complete();
+        vars.push(("ETHERSCAN_API_KEY", "es_Key-9".to_owned()));
+        let printed = format!("{:?}", serve(&vars).unwrap());
+        assert!(!printed.contains("es_Key-9"));
     }
 
     #[test]

@@ -174,6 +174,7 @@ pub async fn state_with(backend: &Backend, setup: Setup) -> AppState {
         nonce_epoch,
         lookup: Lookup::new(setup.sourcify, TokenLists::embedded().unwrap()),
         scan: setup.scan,
+        indexer: None,
     };
     AppState::new(pool, redis, services)
 }
