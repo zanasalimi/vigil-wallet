@@ -3,11 +3,13 @@
 //! or what the answer is called: one option says what the request does, the others are
 //! pretexts a scam would use, and an honest "not sure".
 
-use alloy_primitives::{Address, U256};
+use alloy_primitives::{Address, U256, keccak256};
 
 use super::chain;
 use super::format;
-use super::types::{Asset, Intent, OperatorGrant, Pretext, SignError, SignRequest};
+use super::types::{
+    Asset, Intent, OperatorGrant, Pretext, SignError, SignRequest, VaultRef, VaultRole,
+};
 use crate::decode::{self, Call, DecodeContext, decode_calldata, transaction_fields};
 use crate::grants::is_broad_grant;
 use crate::reason::ReasonCode;
@@ -84,17 +86,145 @@ pub(crate) struct Derived {
 
 /// Reads the request the way the policy does. A plain send, swap, approval, permit or operator
 /// grant gets its own option; any other transaction or signature gets "Something else" with
-/// what it is. Vault requests are built by the core itself and get none.
-pub(crate) fn derive(request: &SignRequest, from: Address, now: u64) -> Option<Derived> {
-    derive_exact(request, from, now).or_else(|| something_else(request, from, now))
+/// what it is. A call to a vault this install holds is described by what it does to that vault,
+/// which only `vaults`, the core's own sealed list, can vouch for. Vault requests the core
+/// builds itself get none.
+pub(crate) fn derive(
+    request: &SignRequest,
+    from: Address,
+    now: u64,
+    vaults: &[VaultRef],
+) -> Option<Derived> {
+    derive_exact(request, from, now, vaults).or_else(|| something_else(request, from, now))
 }
 
-fn derive_exact(request: &SignRequest, from: Address, now: u64) -> Option<Derived> {
+fn derive_exact(
+    request: &SignRequest,
+    from: Address,
+    now: u64,
+    vaults: &[VaultRef],
+) -> Option<Derived> {
     match request {
-        SignRequest::Transaction { chain_id, tx, .. } => derive_transaction(*chain_id, tx),
+        SignRequest::Transaction { chain_id, tx, .. } => {
+            derive_vault_call(*chain_id, tx, from, vaults)
+                .or_else(|| derive_transaction(*chain_id, tx))
+        }
         SignRequest::TypedData { chain_id, json, .. } => derive_permit(*chain_id, json, from, now),
         _ => None,
     }
+}
+
+/// What a call to a vault of this install does, read from the exact bytes: queueing a withdrawal
+/// or other call in the owner's Delay, releasing or clearing the queue, and the guardian's
+/// cancel. Anything else, or a vault the list does not hold for this account, is `None`.
+fn derive_vault_call(
+    chain_id: u64,
+    tx: &[u8],
+    from: Address,
+    vaults: &[VaultRef],
+) -> Option<Derived> {
+    let fields = transaction_fields(tx).ok()?;
+    let to = fields.to?;
+    if !fields.value.is_zero() || fields.has_authorizations {
+        return None;
+    }
+    let vault = vaults
+        .iter()
+        .find(|v| v.chain_id == chain_id && [v.delay, v.canceller].contains(&to))?;
+    match vault.role {
+        VaultRole::Guardian
+            if vault.canceller == to && vault.guardian == from && is_cancel(&fields.data) =>
+        {
+            let waiting = fields.data.get(4..).map(U256::from_be_slice)?;
+            Some(vault_act(
+                format!("Stop the waiting withdrawals from the vault, up to number {waiting}"),
+                "stops the vault's waiting withdrawals".to_owned(),
+                "Stop waiting withdrawals".to_owned(),
+            ))
+        }
+        VaultRole::Owner if vault.delay == to => match decode_calldata(&fields.data) {
+            Call::ModuleExec {
+                to: item_to,
+                value,
+                data,
+                operation: 0,
+            } if ![vault.safe, vault.delay].contains(&item_to) => {
+                queued_item(chain_id, from, item_to, value, &data)
+            }
+            _ if has_selector(&fields.data, "skipExpired()") && fields.data.len() == 4 => {
+                Some(vault_act(
+                    "Clear the expired withdrawals from your vault".to_owned(),
+                    "clears the expired withdrawals from your vault".to_owned(),
+                    "Clear expired withdrawals".to_owned(),
+                ))
+            }
+            _ if has_selector(&fields.data, "executeNextTx(address,uint256,bytes,uint8)") => {
+                Some(vault_act(
+                    "Release the next waiting withdrawal from your vault".to_owned(),
+                    "releases the next waiting withdrawal from your vault".to_owned(),
+                    "Release the waiting withdrawal".to_owned(),
+                ))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The item an owner queues in the Delay: a plain coin or token transfer is a withdrawal; any
+/// other call is named for what it calls. The destination is always said unless it is the
+/// signer, because where the money lands is what the owner has to check.
+fn queued_item(
+    chain_id: u64,
+    from: Address,
+    item_to: Address,
+    value: U256,
+    data: &[u8],
+) -> Option<Derived> {
+    let (amount, recipient) = if data.is_empty() {
+        if value.is_zero() {
+            return None;
+        }
+        let symbol = chain::lookup(chain_id)?.native_symbol;
+        (format::units(value, NATIVE_DECIMALS, symbol)?, item_to)
+    } else if let (true, Call::Transfer { to, amount }) = (value.is_zero(), decode_calldata(data)) {
+        (token_amount(chain_id, item_to, amount), to)
+    } else {
+        let who = party(chain_id, item_to);
+        return Some(vault_act(
+            format!("Queue a call to {who} from your vault"),
+            format!("queues a call to {who} from your vault"),
+            format!("Queue a call to {who}"),
+        ));
+    };
+    let tail = if recipient == from {
+        String::new()
+    } else {
+        format!(" to {}", party(chain_id, recipient))
+    };
+    Some(vault_act(
+        format!("Withdraw {amount} from your vault{tail}"),
+        format!("withdraws {amount} from your vault{tail}"),
+        format!("{amount}{tail}"),
+    ))
+}
+
+fn vault_act(label: String, does: String, row: String) -> Derived {
+    Derived {
+        label,
+        does: format!("It {does}."),
+        row,
+        basis: Basis::Other { signs_in: false },
+    }
+}
+
+fn has_selector(data: &[u8], signature: &str) -> bool {
+    data.get(..4) == keccak256(signature).get(..4)
+}
+
+/// Exactly `cancel(uint256)`: the selector and one word.
+fn is_cancel(data: &[u8]) -> bool {
+    data.len() == 4 + 32 && has_selector(data, "cancel(uint256)")
 }
 
 fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
@@ -375,9 +505,10 @@ pub fn intent_options_with(
     request: &SignRequest,
     from: Address,
     now: u64,
+    vaults: &[VaultRef],
     fill: &mut dyn FnMut(&mut [u8]) -> Result<(), SignError>,
 ) -> Result<Option<IntentOptions>, SignError> {
-    let Some(derived) = derive(request, from, now) else {
+    let Some(derived) = derive(request, from, now, vaults) else {
         return Ok(None);
     };
     let mut chips = vec![IntentChip {
@@ -424,8 +555,9 @@ pub fn intent_options(
     request: &SignRequest,
     from: Address,
     now: u64,
+    vaults: &[VaultRef],
 ) -> Result<Option<IntentOptions>, SignError> {
-    intent_options_with(request, from, now, &mut |bytes| {
+    intent_options_with(request, from, now, vaults, &mut |bytes| {
         getrandom::fill(bytes).map_err(|_| SignError::Internal)
     })
 }
@@ -440,12 +572,13 @@ pub fn intent_for_choice(
     request: &SignRequest,
     from: Address,
     now: u64,
+    vaults: &[VaultRef],
     chip_id: &str,
 ) -> Result<Intent, SignError> {
     let refused = || SignError::Refused {
         reasons: vec![ReasonCode::MalformedInput],
     };
-    let derived = derive(request, from, now).ok_or_else(refused)?;
+    let derived = derive(request, from, now, vaults).ok_or_else(refused)?;
     match chip_id {
         ID_DERIVED => Ok(Intent::Derived),
         ID_NOT_SURE => Ok(Intent::NotSure),
@@ -465,10 +598,11 @@ pub(crate) fn intent_is_offered(
     request: &SignRequest,
     from: Address,
     now: u64,
+    vaults: &[VaultRef],
     intent: Option<&Intent>,
 ) -> bool {
     matches!(intent, Some(Intent::Derived | Intent::NotSure))
-        || derive(request, from, now).is_none()
+        || derive(request, from, now, vaults).is_none()
 }
 
 /// The card for an operator grant: who, over which collection and for how long. `None` unless

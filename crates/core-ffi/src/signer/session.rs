@@ -299,6 +299,7 @@ impl Session {
                 &inputs.request,
                 from,
                 policy::now()?,
+                &inputs.context.vaults,
                 &chip_id,
             )?;
             inputs.context.intent = Some(intent.clone());

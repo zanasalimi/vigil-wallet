@@ -12,8 +12,9 @@ mod policy_support;
 use alloy_primitives::{Address, U256, address, keccak256};
 use policy_support::{REQUEST_HASH, anchor, body_for, context, header, native_delta, verdict_with};
 use vigil_core::policy::{
-    ChainHead, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, Requester, SignContext,
-    SignError, SignRequest, Signer, VaultActionKind, VaultRef, VaultRole, Verdict, prepare,
+    ChainHead, ChipKind, PolicyOutcome, PrepareInputs, Prepared, ReasonCode, Requester,
+    SignContext, SignError, SignRequest, Signer, VaultActionKind, VaultRef, VaultRole, Verdict,
+    intent_for_choice, intent_options, prepare,
 };
 use vigil_core::vault::{
     AdminTicket, DelayItem, MAX_OWNED_VAULTS, MULTICALL3, MULTISEND_CALL_ONLY, MultiSendCall,
@@ -1279,4 +1280,242 @@ fn the_top_up_caution_is_a_core_caution() {
     assert_eq!(code.as_str(), "guardian_topup_over_cap");
     assert_eq!(code.level(), vigil_core::reason::Level::Caution);
     assert!(!code.raised_by_app());
+}
+
+fn queue_request(item_to: Address, value: u64, data: Vec<u8>) -> SignRequest {
+    let c = config();
+    let call = delay_queue_call(
+        &c,
+        &DelayItem {
+            to: item_to,
+            value: U256::from(value),
+            data,
+            operation: Operation::Call,
+        },
+    )
+    .unwrap();
+    owner_tx(c.delay, &call.data)
+}
+
+fn chips_for(request: &SignRequest, from: Address, vaults: &[VaultRef]) -> Vec<(ChipKind, String)> {
+    intent_options(request, from, NOW, vaults)
+        .unwrap()
+        .unwrap()
+        .chips
+        .into_iter()
+        .map(|chip| (chip.kind, chip.label))
+        .collect()
+}
+
+fn derived_label(request: &SignRequest, from: Address, vaults: &[VaultRef]) -> String {
+    chips_for(request, from, vaults)
+        .into_iter()
+        .find(|(kind, _)| *kind == ChipKind::Derived)
+        .unwrap()
+        .1
+}
+
+#[test]
+fn queueing_a_withdrawal_from_an_owned_vault_is_named_as_one() {
+    let vaults = held_vault().vaults;
+    let to_friend = derived_label(
+        &queue_request(FRIEND, 2_500_000_000_000_000, vec![]),
+        OWNER,
+        &vaults,
+    );
+    assert!(
+        to_friend.starts_with("Withdraw 0.0025 ETH from your vault to 0x90F7"),
+        "{to_friend}"
+    );
+    let to_self = derived_label(
+        &queue_request(OWNER, 2_500_000_000_000_000, vec![]),
+        OWNER,
+        &vaults,
+    );
+    assert_eq!(to_self, "Withdraw 0.0025 ETH from your vault");
+}
+
+#[test]
+fn a_queued_call_that_is_not_a_withdrawal_is_named_for_what_it_calls() {
+    let vaults = held_vault().vaults;
+    let label = derived_label(
+        &queue_request(FRIEND, 0, vec![0xde, 0xad, 0xbe, 0xef]),
+        OWNER,
+        &vaults,
+    );
+    assert!(label.starts_with("Queue a call to 0x90F7"), "{label}");
+    assert!(label.ends_with("from your vault"), "{label}");
+}
+
+#[test]
+fn a_vault_withdrawal_keeps_its_decoys_and_not_sure() {
+    let vaults = held_vault().vaults;
+    let chips = chips_for(&queue_request(FRIEND, 1, vec![]), OWNER, &vaults);
+    let count = |wanted| chips.iter().filter(|(kind, _)| *kind == wanted).count();
+    assert_eq!(
+        (
+            count(ChipKind::Derived),
+            count(ChipKind::Decoy),
+            count(ChipKind::NotSure)
+        ),
+        (1, 2, 1)
+    );
+    let request = queue_request(FRIEND, 1, vec![]);
+    assert!(intent_for_choice(&request, OWNER, NOW, &vaults, "decoy_validate").is_ok());
+}
+
+#[test]
+fn the_vault_wording_needs_the_core_to_hold_the_vault_for_this_account() {
+    let request = queue_request(FRIEND, 1, vec![]);
+    let plain = |vaults: &[VaultRef]| derived_label(&request, OWNER, vaults);
+    assert!(plain(&[]).starts_with("Something else: call "));
+    // The phone that guards the vault is not its owner.
+    assert!(plain(&guarded_vault().vaults).starts_with("Something else: call "));
+    let mut other_chain = held_vault().vaults;
+    other_chain[0].chain_id = 8_453;
+    assert!(plain(&other_chain).starts_with("Something else: call "));
+    // The Safe itself is not the Delay: a direct call there is no withdrawal.
+    let direct = owner_tx(config().safe, &queue_call(FRIEND));
+    assert!(
+        derived_label(&direct, OWNER, &held_vault().vaults).starts_with("Something else: call ")
+    );
+}
+
+#[test]
+fn a_queued_item_aimed_back_at_the_vault_is_no_withdrawal() {
+    let c = config();
+    let vaults = held_vault().vaults;
+    // The wallet's own builder refuses these, so the call is made by hand.
+    let mut data = sel("execTransactionFromModule(address,uint256,bytes,uint8)");
+    data.extend(word(c.safe));
+    data.extend([0u8; 32]);
+    data.extend(U256::from(128).to_be_bytes::<32>());
+    data.extend([0u8; 32]);
+    data.extend([0u8; 32]);
+    let label = derived_label(&owner_tx(c.delay, &data), OWNER, &vaults);
+    assert!(label.starts_with("Something else: call "), "{label}");
+}
+
+#[test]
+fn the_guardian_stop_and_the_delay_housekeeping_calls_are_named() {
+    let c = config();
+    let stop = guardian_tx(c.canceller, 0, &cancel_data(4));
+    assert_eq!(
+        derived_label(&stop, GUARDIAN, &guarded_vault().vaults),
+        "Stop the waiting withdrawals from the vault, up to number 4"
+    );
+    // Only the recorded guardian's own account stops anything.
+    assert!(derived_label(&stop, OWNER, &guarded_vault().vaults).starts_with("Something else"));
+    let skip = owner_tx(c.delay, &sel("skipExpired()"));
+    assert_eq!(
+        derived_label(&skip, OWNER, &held_vault().vaults),
+        "Clear the expired withdrawals from your vault"
+    );
+}
+
+fn simulation_with_risk(request: &SignRequest, reasons: &[&str]) -> Verdict {
+    let mut body = body_for(request, serde_json::json!([]));
+    body["from"] = serde_json::json!(OWNER.to_checksum(None));
+    body["risk_reasons"] = serde_json::json!(reasons);
+    verdict_with(&body, &header(84_532), REQUEST_HASH)
+}
+
+fn prepared_with(request: &SignRequest, context: &SignContext, verdicts: &[Verdict]) -> Prepared {
+    prepare(&PrepareInputs {
+        request,
+        verdicts,
+        context,
+        from: OWNER,
+        anchor: &anchor(),
+        now: NOW,
+    })
+    .unwrap()
+}
+
+const CONTRACT_CAUTIONS: [ReasonCode; 5] = [
+    ReasonCode::UnverifiedContract,
+    ReasonCode::EnvOpcodeOnValuePath,
+    ReasonCode::HackFlagCaution,
+    ReasonCode::ContractCall,
+    ReasonCode::RiskIncomplete,
+];
+
+#[test]
+fn an_owned_vaults_delay_does_not_raise_contract_cautions() {
+    let request = queue_request(FRIEND, 1, vec![]);
+    let noisy = simulation_with_risk(
+        &request,
+        &[
+            "unverified_contract",
+            "env_opcode_on_value_path",
+            "hack_flag_caution",
+        ],
+    );
+    let prepared = prepared_with(&request, &held_vault(), &[noisy]);
+    let shown = reasons(&prepared.outcome);
+    for code in CONTRACT_CAUTIONS {
+        assert!(!shown.contains(&code), "{code}: {shown:?}");
+    }
+    assert_eq!(
+        prepared.summary.vault.as_ref().unwrap().kind,
+        VaultActionKind::Queue
+    );
+}
+
+#[test]
+fn the_same_cautions_stay_where_the_core_cannot_prove_the_vault_is_the_users() {
+    let request = queue_request(FRIEND, 1, vec![]);
+    let noisy = simulation_with_risk(
+        &request,
+        &[
+            "unverified_contract",
+            "env_opcode_on_value_path",
+            "hack_flag_caution",
+        ],
+    );
+    for context in [context(), guarded_vault()] {
+        let shown =
+            reasons(&prepared_with(&request, &context, std::slice::from_ref(&noisy)).outcome);
+        for code in CONTRACT_CAUTIONS {
+            assert!(shown.contains(&code), "{code}: {shown:?}");
+        }
+    }
+    // A site asking for it is not the wallet's own queueing.
+    let site = SignContext {
+        requester: Requester::Dapp {
+            domain: "example.org".to_owned(),
+        },
+        ..held_vault()
+    };
+    let shown = reasons(&prepared_with(&request, &site, std::slice::from_ref(&noisy)).outcome);
+    assert!(shown.contains(&ReasonCode::ContractCall), "{shown:?}");
+}
+
+#[test]
+fn an_owned_queue_still_shows_red_findings_and_the_risk_of_what_it_pays() {
+    let request = queue_request(FRIEND, 1, vec![]);
+    let flagged = simulation_with_risk(&request, &["hack_flag_red", "unverified_contract"]);
+    let shown = reasons(&prepared_with(&request, &held_vault(), &[flagged]).outcome);
+    assert!(shown.contains(&ReasonCode::HackFlagRed), "{shown:?}");
+    assert!(
+        !shown.contains(&ReasonCode::UnverifiedContract),
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn the_summary_names_the_network_not_its_number() {
+    let request = queue_request(FRIEND, 1, vec![]);
+    let prepared = prepared_with(&request, &held_vault(), &[]);
+    let lines: Vec<&str> = prepared
+        .summary
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(lines.contains(&"Network: Base Sepolia"), "{lines:?}");
+    assert!(
+        !lines.iter().any(|l| l.contains("chain 84532")),
+        "{lines:?}"
+    );
 }

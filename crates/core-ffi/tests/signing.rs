@@ -1036,13 +1036,15 @@ fn a_picked_option_cannot_be_swapped_between_the_comparison_and_the_signature() 
     let request = send(1_000);
     let verdict = simulation_verdict(&request, address_of(&w.session), 1_000);
 
-    let chips = intent_options(request.clone(), from.clone())
+    let chips = intent_options(request.clone(), from.clone(), Vec::new())
         .unwrap()
         .unwrap()
         .chips;
     let id_of = |kind: ChipKind| chips.iter().find(|c| c.kind == kind).unwrap().id.clone();
     let picked = |id: &str| SignContext {
-        intent: Some(intent_for_choice(request.clone(), from.clone(), id.to_owned()).unwrap()),
+        intent: Some(
+            intent_for_choice(request.clone(), from.clone(), Vec::new(), id.to_owned()).unwrap(),
+        ),
         ..context()
     };
 
@@ -1086,7 +1088,7 @@ fn a_picked_option_cannot_be_swapped_between_the_comparison_and_the_signature() 
     );
     assert!(sign_as(picked(&id_of(ChipKind::Derived))).is_ok());
     assert!(
-        intent_for_choice(request, from, "decoy_made_up".to_owned()).is_err(),
+        intent_for_choice(request, from, Vec::new(), "decoy_made_up".to_owned()).is_err(),
         "an id the request was not offered"
     );
 }
@@ -1118,7 +1120,7 @@ fn a_picked_option_signs_for_a_second_derived_wallet_and_an_imported_key() {
         let request = send_from(entry.id, 1_000);
         let from: Address = entry.address.parse().unwrap();
         let verdict = simulation_verdict(&request, from, 1_000);
-        let chips = intent_options(request.clone(), entry.address.clone())
+        let chips = intent_options(request.clone(), entry.address.clone(), Vec::new())
             .unwrap()
             .unwrap()
             .chips;
@@ -1372,7 +1374,7 @@ fn a_something_else_pick_is_reported_as_described_and_never_as_compared() {
         chain_id: SEPOLIA,
         message: b"Sign in to Example".to_vec(),
     };
-    let chips = intent_options(request.clone(), from.clone())
+    let chips = intent_options(request.clone(), from.clone(), Vec::new())
         .unwrap()
         .unwrap()
         .chips;

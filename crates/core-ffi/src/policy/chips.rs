@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vigil_core::policy as core;
 
-use super::request::{Intent, SignRequest};
+use super::request::{Intent, SignRequest, VaultRef};
 #[cfg(feature = "signer")]
 use super::summary::PolicyOutcome;
 use super::summary::{IntentResult, Prepared};
@@ -85,10 +85,16 @@ pub(crate) fn now() -> Result<u64, SignError> {
 pub fn intent_options(
     request: SignRequest,
     from: String,
+    vaults: Vec<VaultRef>,
 ) -> Result<Option<IntentOptions>, SignError> {
     guarded(|| {
         let request: core::SignRequest = request.to_core(PREVIEW_SIGNER)?;
-        let options = core::intent_options(&request, parse_address(&from)?, now()?)?;
+        let options = core::intent_options(
+            &request,
+            parse_address(&from)?,
+            now()?,
+            &core_vaults(&vaults)?,
+        )?;
         Ok(options.map(|options| IntentOptions {
             does: options.does,
             row: options.row,
@@ -110,12 +116,26 @@ pub fn intent_options(
 pub fn intent_for_choice(
     request: SignRequest,
     from: String,
+    vaults: Vec<VaultRef>,
     chip_id: String,
 ) -> Result<Intent, SignError> {
     guarded(|| {
         let request: core::SignRequest = request.to_core(PREVIEW_SIGNER)?;
-        Ok(core::intent_for_choice(&request, parse_address(&from)?, now()?, &chip_id)?.into())
+        Ok(core::intent_for_choice(
+            &request,
+            parse_address(&from)?,
+            now()?,
+            &core_vaults(&vaults)?,
+            &chip_id,
+        )?
+        .into())
     })
+}
+
+/// The install's own vault list, which is what lets the core call a request a withdrawal from
+/// "your vault" instead of a call to an unknown contract.
+fn core_vaults(vaults: &[VaultRef]) -> Result<Vec<core::VaultRef>, SignError> {
+    vaults.iter().map(core::VaultRef::try_from).collect()
 }
 
 /// The result of picking `chip_id`: the same policy as `prepare`, with the pick as the intent.

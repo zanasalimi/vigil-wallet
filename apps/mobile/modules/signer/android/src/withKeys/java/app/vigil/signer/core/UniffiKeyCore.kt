@@ -443,7 +443,7 @@ class UniffiKeyCore : KeyCore {
       guardSign {
         val request = input.request(::minted)
         try {
-          uniffi.vigil_core_ffi.intentOptions(request, from)?.let { options ->
+          uniffi.vigil_core_ffi.intentOptions(request, from, input.vaults.map { it.toFfi() })?.let { options ->
             IntentOptions(
               chips = options.chips.map {
                 IntentChip(

@@ -124,6 +124,16 @@ const GENEROUS_GRANTS: [ReasonCode; 3] = [
     ReasonCode::ApprovalForAll,
 ];
 
+/// What the risk engine says about the quality of a contract's own code. For the Delay of a
+/// vault this install owns the core has pinned that code by hash, which is a stronger check
+/// than any of these, so they are not shown for it.
+const CONTRACT_QUALITY: [ReasonCode; 4] = [
+    ReasonCode::UnverifiedContract,
+    ReasonCode::EnvOpcodeOnValuePath,
+    ReasonCode::HackFlagCaution,
+    ReasonCode::UpgradeableContract,
+];
+
 /// What the risk engine says about a spender it cannot vouch for.
 const UNESTABLISHED_SPENDER: [ReasonCode; 3] = [
     ReasonCode::SpenderUnknown,
@@ -221,6 +231,9 @@ struct Builder<'a> {
     /// collection is all there is to check the payment against.
     bid_collections: Vec<Address>,
     vault: Option<VaultSummary>,
+    /// The call queues an item in the Delay of a vault this install owns, so the contract it
+    /// reaches is one the core pinned and not a stranger's.
+    owned_queue_target: bool,
     operator_grant: Option<OperatorGrant>,
     /// A core-minted ticket covers this exact Safe transaction.
     ticketed: bool,
@@ -260,6 +273,7 @@ impl<'a> Builder<'a> {
             swap_recipients: Vec::new(),
             bid_collections: Vec::new(),
             vault: None,
+            owned_queue_target: false,
             operator_grant: None,
             ticketed: false,
         }
@@ -407,6 +421,7 @@ impl<'a> Builder<'a> {
         let Ok(fields) = fields else {
             return Ok(());
         };
+        self.owned_queue_target = self.owned_queue(&fields);
         let send = match stop {
             Some(nonce) => {
                 self.info(format!(
@@ -419,6 +434,9 @@ impl<'a> Builder<'a> {
         };
         self.transaction = Some(self.transaction_summary(&fields, &send));
         match send {
+            // The Delay of a vault this install owns only records what it is asked to queue, so
+            // "this calls a contract" says nothing the vault line does not say better.
+            Send::Contract if self.owned_queue_target => {}
             Send::Contract => {
                 self.reasons.add(ReasonCode::ContractCall);
             }
@@ -875,6 +893,26 @@ impl<'a> Builder<'a> {
         fields.data.get(4..).map(U256::from_be_slice)
     }
 
+    /// The wallet's own queueing of an item in the Delay of a vault this install owns: the
+    /// exact shape `vault_contact` accepts without a reason. It rests on the sealed vault
+    /// list in the context and on the bytes, never on anything the requester says.
+    fn owned_queue(&self, fields: &TransactionFields) -> bool {
+        let Some(to) = fields.to else { return false };
+        self.inputs.context.requester == Requester::Wallet
+            && fields.value.is_zero()
+            && !fields.has_authorizations
+            && self.inputs.context.vaults.iter().any(|v| {
+                v.role == VaultRole::Owner
+                    && v.chain_id == fields.chain_id
+                    && v.delay == to
+                    && matches!(
+                        decode_calldata(&fields.data),
+                        Call::ModuleExec { to: item_to, operation: 0, .. }
+                            if item_to != v.safe && item_to != v.delay
+                    )
+            })
+    }
+
     fn creates_vault(&self) -> bool {
         self.vault
             .as_ref()
@@ -1111,7 +1149,9 @@ impl<'a> Builder<'a> {
         // derived from code it pins; the simulation's changes are still checked.
         if !self.stop {
             for reason in self.inputs.risk {
-                self.reasons.add(*reason);
+                if !(self.owned_queue_target && CONTRACT_QUALITY.contains(reason)) {
+                    self.reasons.add(*reason);
+                }
             }
         }
         self.address_risk();
@@ -1162,7 +1202,9 @@ impl<'a> Builder<'a> {
             Some(_) if self.stop => {}
             Some(verdict) => {
                 for reason in &verdict.reasons {
-                    self.reasons.add(*reason);
+                    if !(self.owned_queue_target && CONTRACT_QUALITY.contains(reason)) {
+                        self.reasons.add(*reason);
+                    }
                 }
             }
             // The contract that receives a signature or a call is the one that acts on it, and the
@@ -1170,7 +1212,11 @@ impl<'a> Builder<'a> {
             // A vault creation is built by the core from the owner's own plan and names only
             // contracts the core pins, so there is no verdict to ask for. Nor is there for a
             // stop, whose canceller was checked when the vault was paired.
-            None if target.is_some() && !self.creates_vault() && !self.stop => {
+            None if target.is_some()
+                && !self.creates_vault()
+                && !self.stop
+                && !self.owned_queue_target =>
+            {
                 self.reasons.add(ReasonCode::RiskIncomplete);
             }
             None => {}
@@ -1272,7 +1318,14 @@ impl<'a> Builder<'a> {
             return;
         };
         let basis = (intent == Intent::Derived)
-            .then(|| chips::derive(self.inputs.request, self.inputs.from, self.inputs.now))
+            .then(|| {
+                chips::derive(
+                    self.inputs.request,
+                    self.inputs.from,
+                    self.inputs.now,
+                    &self.inputs.context.vaults,
+                )
+            })
             .flatten()
             .map(|derived| derived.basis);
         let difference = match &intent {

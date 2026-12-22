@@ -42,7 +42,7 @@ fn eip1559(chain: u64, to: Option<Address>, value: u64, data: &[u8]) -> Vec<u8> 
 fn eip155_spec_example_decodes() {
     let summary = decode_transaction(&ctx(1), &hex_fixture("eip155_spec_example.hex")).unwrap();
     let text = texts(&summary);
-    assert!(text.contains("chain 1"));
+    assert!(text.contains("Network: Ethereum"));
     assert!(text.contains("Sends 1 ETH to"));
     assert!(text.contains(&address!("3535353535353535353535353535353535353535").to_string()));
     assert!(text.contains("21000"));

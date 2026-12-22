@@ -502,7 +502,11 @@ private final class AdapterSession: CoreSession {
 
   func intentOptions(_ input: SignInput, from: String) throws -> IntentOptions? {
     do {
-      guard let options = try CoreFfi.intentOptions(request: try mapRequest(input, replacement: minted), from: from) else {
+      guard let options = try CoreFfi.intentOptions(
+        request: try mapRequest(input, replacement: minted), from: from,
+        vaults: input.vaults.map { CoreFfi.VaultRef(
+          role: ffiRole($0.role), chainId: $0.chainId, safe: $0.safe, delay: $0.delay, canceller: $0.canceller,
+          guardian: $0.guardian, owner: $0.owner) }) else {
         return nil
       }
       let chips = options.chips.map { chip -> IntentChip in

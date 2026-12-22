@@ -31,7 +31,13 @@ impl ConfirmGate for PolicyGate<'_> {
     ) -> Result<[u8; 32], SignError> {
         // Defence in depth: the sheet already marks any other pick as a mismatch, but a
         // request that is offered options is signed only once one of the core's own is picked.
-        if !chips::intent_is_offered(request, signer, self.now, self.context.intent.as_ref()) {
+        if !chips::intent_is_offered(
+            request,
+            signer,
+            self.now,
+            &self.context.vaults,
+            self.context.intent.as_ref(),
+        ) {
             return Err(SignError::Refused {
                 reasons: vec![ReasonCode::MalformedInput],
             });

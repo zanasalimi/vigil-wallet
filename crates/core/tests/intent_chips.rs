@@ -24,7 +24,10 @@ const PERMIT2: Address = address!("000000000022D473030F116dDEE9F6B43aC78BA3");
 const COLLECTION: Address = address!("BC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
 
 fn options(request: &SignRequest) -> Vec<IntentChip> {
-    intent_options(request, ALICE, NOW).unwrap().unwrap().chips
+    intent_options(request, ALICE, NOW, &[])
+        .unwrap()
+        .unwrap()
+        .chips
 }
 
 fn ids(chips: &[IntentChip]) -> Vec<&str> {
@@ -120,7 +123,7 @@ fn swap(recipient: Address, min_out: u64) -> SignRequest {
 
 fn with_pick(request: &SignRequest, id: &str) -> SignContext {
     let mut ctx = context();
-    ctx.intent = Some(intent_for_choice(request, ALICE, NOW, id).unwrap());
+    ctx.intent = Some(intent_for_choice(request, ALICE, NOW, &[], id).unwrap());
     ctx
 }
 
@@ -307,7 +310,7 @@ fn a_sign_in_message_never_offers_the_sign_in_decoy() {
             .iter()
             .all(|chip| chip.id != "decoy_sign_in" && chip.label != "Sign in or verify wallet")
     );
-    assert!(intent_for_choice(&request, ALICE, NOW, "decoy_sign_in").is_err());
+    assert!(intent_for_choice(&request, ALICE, NOW, &[], "decoy_sign_in").is_err());
     // The honest answer works, and the wrong ones still block.
     let p = status(&request, &[], "derived");
     assert_eq!(p.summary.intent_status, Some(IntentResult::Described));
@@ -360,14 +363,14 @@ fn a_choice_the_request_was_not_offered_is_refused() {
     ] {
         assert!(
             matches!(
-                intent_for_choice(&grant, ALICE, NOW, id),
+                intent_for_choice(&grant, ALICE, NOW, &[], id),
                 Err(SignError::Refused { .. })
             ),
             "{id:?}"
         );
     }
     assert_eq!(
-        intent_for_choice(&grant, ALICE, NOW, "decoy_sign_in").unwrap(),
+        intent_for_choice(&grant, ALICE, NOW, &[], "decoy_sign_in").unwrap(),
         Intent::Decoy(Pretext::SignIn)
     );
 }
@@ -378,7 +381,7 @@ fn order_with(
     request: &SignRequest,
     fill: &mut dyn FnMut(&mut [u8]) -> Result<(), SignError>,
 ) -> Vec<String> {
-    intent_options_with(request, ALICE, NOW, fill)
+    intent_options_with(request, ALICE, NOW, &[], fill)
         .unwrap()
         .unwrap()
         .chips
@@ -415,7 +418,7 @@ fn the_order_comes_from_the_injected_random_source() {
 #[test]
 fn a_failing_random_source_gives_no_options_rather_than_an_unshuffled_list() {
     let request = approve_to(BOB, U256::from(5u8));
-    let result = intent_options_with(&request, ALICE, NOW, &mut |_| Err(SignError::Internal));
+    let result = intent_options_with(&request, ALICE, NOW, &[], &mut |_| Err(SignError::Internal));
     assert_eq!(result, Err(SignError::Internal));
 }
 
@@ -598,7 +601,7 @@ fn a_spender_from_the_verified_registry_is_named_on_its_own_chain_only() {
 }
 
 fn does_and_row(request: &SignRequest) -> (String, String) {
-    let options = intent_options(request, ALICE, NOW).unwrap().unwrap();
+    let options = intent_options(request, ALICE, NOW, &[]).unwrap().unwrap();
     (options.does, options.row)
 }
 
@@ -788,7 +791,7 @@ fn a_transaction_is_never_offered_the_airdrop_pretext() {
                 .iter()
                 .all(|chip| chip.id != "decoy_claim" && chip.label != "Claim an airdrop")
         );
-        assert!(intent_for_choice(&request, ALICE, NOW, "decoy_claim").is_err());
+        assert!(intent_for_choice(&request, ALICE, NOW, &[], "decoy_claim").is_err());
     }
 }
 
