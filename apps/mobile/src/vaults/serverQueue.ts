@@ -143,7 +143,8 @@ export interface VaultQueueQuery {
 }
 
 export type VaultQueueResult =
-  { ok: true; page: ServerQueue } | { ok: false; reason: 'offline' | 'unavailable' | 'rate-limited' };
+  | { ok: true; page: ServerQueue }
+  | { ok: false; reason: 'offline' | 'unavailable' | 'rate-limited' };
 
 /**
  * One page of `POST /v1/vaults/queue`. The vault travels in the body, never in a URL. The

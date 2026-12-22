@@ -122,7 +122,9 @@ export function NetworkSettingsScreen({
           <Banner
             variant="limited-protection"
             title={networksCopy.limitedTitle}
-            message={networksCopy.limitedBody}
+            message={
+              server === 'limited' ? networksCopy.limitedChecksBody : networksCopy.limitedBody
+            }
           />
         ) : null}
         <SettingsGroup>

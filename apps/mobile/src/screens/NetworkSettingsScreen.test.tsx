@@ -157,7 +157,8 @@ describe('NetworkSettingsScreen server', () => {
       color: theme.color.status.warning,
     });
     expect(screen.getByText(networksCopy.limitedTitle)).toBeOnTheScreen();
-    expect(screen.getByText(networksCopy.limitedBody)).toBeOnTheScreen();
+    expect(screen.getByText(networksCopy.limitedChecksBody)).toBeOnTheScreen();
+    expect(screen.queryByText(networksCopy.limitedBody)).toBeNull();
   });
 
   it('reads the same words as Settings for the same server state', async () => {

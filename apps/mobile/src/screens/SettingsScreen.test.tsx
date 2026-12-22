@@ -576,6 +576,28 @@ describe('SettingsScreen protection and backend', () => {
     expect(status).toHaveTextContent(settingsCopy.protectionSubtitle.watcher, { exact: false });
   });
 
+  it('says checks are unreliable, not that the server is silent, while it answers but cannot simulate', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    services.backend.status.set({ available: true });
+    setProtectionSource(
+      createProtectionSource({
+        level: 'limited',
+        reasons: [
+          { reason: 'simulation_unavailable', chainId: null },
+          { reason: 'watcher_behind', chainId: null },
+        ],
+        notices: [],
+        checkedAtMs: 1,
+      }),
+    );
+    await mount({}, services);
+    const status = screen.getByTestId('settings-protection');
+    expect(status).toHaveTextContent(settingsCopy.protectionSubtitle.checks, { exact: false });
+    expect(status).not.toHaveTextContent("isn't answering", { exact: false });
+    expect(status).not.toHaveTextContent('still work', { exact: false });
+  });
+
   it('says Protected again once the core reports it', async () => {
     const services = testServices();
     jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });

@@ -90,9 +90,11 @@ export function SettingsScreen({
   const protectedNow = serverFine && !coreLimited;
   const limitedWords = !serverFine
     ? settingsCopy.protectionSubtitle.limited
-    : status.reasons.some((entry) => entry.reason === 'watcher_behind')
-      ? settingsCopy.protectionSubtitle.watcher
-      : settingsCopy.protectionSubtitle.other;
+    : serverReading === 'limited'
+      ? settingsCopy.protectionSubtitle.checks
+      : status.reasons.some((entry) => entry.reason === 'watcher_behind')
+        ? settingsCopy.protectionSubtitle.watcher
+        : settingsCopy.protectionSubtitle.other;
   const { value: backupValue, tone: backupTone } = useBackupValue();
   const guarding = useStore(wallet.book.store, (state) => guardsAVault(state.book));
   const book = useStore(wallet.book.store, (state) => state.book);

@@ -45,6 +45,7 @@ export const settingsCopy = {
   protectionSubtitle: {
     safe: 'Every transaction is checked before you sign',
     limited: "Vigil's server isn't answering. Checks before signing are off.",
+    checks: "Transaction checks aren't reliable right now. Risky actions ask for extra care.",
     watcher: 'Alerts may be late. Checks before signing still work.',
     other: "Vigil can't confirm everything right now. Open for the reason.",
   },
@@ -213,6 +214,8 @@ export const networksCopy = {
   serverChecking: 'Checking...',
   serverOffline: 'Offline',
   limitedTitle: 'Limited protection',
+  limitedChecksBody:
+    "The server is answering, but transaction checks aren't reliable right now. Risky actions ask for extra care. Sends to people you know still work.",
   limitedBody:
     "The server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
 } as const;
