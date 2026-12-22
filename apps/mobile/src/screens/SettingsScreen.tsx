@@ -430,7 +430,7 @@ function useBackupValue(): { value: string; tone: 'positive' | 'warning' | 'defa
   const guardianWords = useStore(persona, (data) => data.guardianWords);
   const guarding = useStore(book.store, (state) => guardsAVault(state.book));
   const { state: wallets } = useWallets();
-  if (!isBackedUp(backup)) return { value: settingsCopy.backupValue.missing, tone: 'default' };
+  if (!isBackedUp(backup)) return { value: settingsCopy.backupValue.missing, tone: 'warning' };
   const gaps = backupGaps(backup, {
     fileStale: wallets.status === 'ready' && wallets.backupStale,
     guarding,

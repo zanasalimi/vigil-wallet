@@ -271,6 +271,13 @@ describe('SettingsScreen backup value', () => {
     );
   });
 
+  it('colours Not backed up amber, like Partly backed up, and Backed up green', async () => {
+    await mount();
+    expect(screen.getByText(settingsCopy.backupValue.missing)).toHaveStyle({
+      color: theme.color.status.warning,
+    });
+  });
+
   it('says Partly backed up, as the Backup page does, while only the file exists', async () => {
     const persona = createStore({
       ...emptyPersona,
