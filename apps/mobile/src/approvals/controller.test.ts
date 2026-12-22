@@ -743,6 +743,87 @@ describe('scan report', () => {
     expect(seen[1]).not.toBeNull();
   });
 
+  const other = '0x00000000000000000000000000000000000000a1';
+  const unavailable = () => Promise.resolve({ ok: false as const, reason: 'unavailable' as const });
+
+  async function savedWithoutSweep() {
+    const first = build();
+    await first.controller.load();
+    const saved = first.persona.get();
+    const key = Object.keys(saved.approvals)[0] ?? '';
+    const snapshot = saved.approvals[key];
+    if (snapshot === undefined) throw new Error('no snapshot');
+    const older = { ...snapshot };
+    delete older.sweptAtMs;
+    return { ...saved, approvals: { [key]: older } };
+  }
+
+  const spenders = (list: readonly { spender: string }[] | null) =>
+    list?.map((entry) => entry.spender.toLowerCase()) ?? null;
+
+  it('still alerts on a new grant after a weekly read from the start failed', async () => {
+    const seen: { previous: string[] | null; current: string[] }[] = [];
+    const { controller } = build({
+      persona: await savedWithoutSweep(),
+      allowances: { [router.toLowerCase()]: 5_000_000n, [other]: 1n },
+      pages: [
+        unavailable(),
+        Promise.resolve({
+          ok: true as const,
+          page: page({ toBlock: 150n, approvals: [record({ spender: other, blockNumber: 120n })] }),
+        }),
+      ],
+      onScanned: (_chain, previous, current) => {
+        seen.push({ previous: spenders(previous), current: spenders(current) ?? [] });
+      },
+    });
+    await controller.load();
+    await controller.retry(chain.id);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.previous).toEqual([router.toLowerCase()]);
+    expect(seen[0]?.current).toContain(other);
+  });
+
+  it('alerts on what an interrupted read from the start found, once a later scan completes', async () => {
+    const seen: (string[] | null)[] = [];
+    const { controller } = build({
+      persona: await savedWithoutSweep(),
+      allowances: { [router.toLowerCase()]: 5_000_000n, [other]: 1n },
+      pages: [
+        Promise.resolve({
+          ok: true as const,
+          page: page({
+            toBlock: 50n,
+            hasMore: true,
+            approvals: [record({ spender: other, blockNumber: 40n })],
+          }),
+        }),
+        unavailable(),
+        Promise.resolve({ ok: true as const, page: page({ toBlock: 150n, approvals: [] }) }),
+      ],
+      onScanned: (_chain, previous) => {
+        seen.push(spenders(previous));
+      },
+    });
+    await controller.load();
+    await controller.retry(chain.id);
+    expect(seen).toEqual([[router.toLowerCase()]]);
+  });
+
+  it('keeps the saved cursor when a read from the start stops early', async () => {
+    const { controller, persona } = build({
+      persona: await savedWithoutSweep(),
+      pages: [
+        Promise.resolve({ ok: true as const, page: page({ toBlock: 50n, hasMore: true }) }),
+        unavailable(),
+      ],
+    });
+    await controller.load();
+    const stored = Object.values(persona.get().approvals)[0];
+    expect(stored?.toBlock).toBe(100n);
+    expect(stored?.sweptAtMs).toBeUndefined();
+  });
+
   it('reports only the token allowances, with their amounts', async () => {
     const reports: { token: string; amount: bigint }[][] = [];
     const { controller } = build({

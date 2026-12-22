@@ -68,6 +68,11 @@ export interface ApprovalsSnapshot {
   atMs: number;
   /** When the history was last read from the first block. Absent in snapshots stored before that was kept. */
   sweptAtMs?: number;
+  /**
+   * The last block of the last scan that ran to the end. Allowances granted at or below it were
+   * already compared for alerts; absent in older snapshots, where `toBlock` stands in.
+   */
+  settledThrough?: bigint;
 }
 
 export function recordKey(

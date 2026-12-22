@@ -135,6 +135,9 @@ interface ChainData {
   headBlock: bigint;
   atMs: number | null;
   sweptAtMs: number | null;
+  settledThrough: bigint | null;
+  /** The allowances the last completed scan reported, which the next one is compared with for alerts. */
+  baseline: ScannedAllowance[] | null;
   riskComplete: boolean;
   status: ChainStatus;
   cached: boolean;
@@ -186,6 +189,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     const existing = data.get(chainId);
     if (existing !== undefined) return existing;
     const stored = deps.persona.get().approvals[snapshotKey(chainId)];
+    const settledThrough = stored?.settledThrough ?? stored?.toBlock ?? null;
     const created: ChainData = {
       records: stored?.records ?? [],
       confirmations: new Map(),
@@ -194,6 +198,15 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       headBlock: stored?.headBlock ?? 0n,
       atMs: stored?.atMs ?? null,
       sweptAtMs: stored?.sweptAtMs ?? null,
+      settledThrough,
+      // Rows a scan stored without finishing were never compared, so they are not part of it.
+      baseline:
+        settledThrough === null
+          ? null
+          : allowancesOf(
+              chainId,
+              (stored?.records ?? []).filter((record) => record.blockNumber <= settledThrough),
+            ),
       riskComplete: true,
       status: 'loading',
       cached: stored !== undefined,
@@ -281,6 +294,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       headBlock: entry.headBlock,
       atMs: entry.atMs,
       ...(entry.sweptAtMs === null ? {} : { sweptAtMs: entry.sweptAtMs }),
+      ...(entry.settledThrough === null ? {} : { settledThrough: entry.settledThrough }),
     };
     if (deps.store === false) return;
     deps.persona.set((persona) => ({
@@ -398,17 +412,16 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       return;
     }
     entry.headBlock = head;
-    const previous = entry.toBlock === null ? null : allowancesOf(chain.id, entry.records);
+    const previous = entry.baseline;
     // The server fills old history from block-explorer indexes, and one that lagged can leave a gap
-    // behind the cursor. Reading from the first block again now and then closes it; the rows already
-    // found stay on screen meanwhile.
-    if (
+    // behind the cursor. Reading from the first block again now and then closes it. The read keeps
+    // its own place, so the saved cursor and the rows already found stay as they are if it stops.
+    let cursor =
       entry.toBlock !== null &&
       (entry.sweptAtMs === null || deps.nowMs() - entry.sweptAtMs >= sweepEveryMs)
-    ) {
-      entry.toBlock = null;
-    }
-    if (entry.toBlock === null) entry.sweptAtMs = deps.nowMs();
+        ? null
+        : entry.toBlock;
+    const fromStart = cursor === null;
 
     // What the chain says now comes first, so a grant revoked elsewhere never shows.
     if (entry.records.length > 0) {
@@ -419,8 +432,8 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     }
 
     for (let pages = 0; pages < maxPages; pages += 1) {
-      const from = entry.toBlock === null ? 0n : entry.toBlock + 1n;
-      if (entry.toBlock !== null && from > head && pages === 0) {
+      const from = cursor === null ? 0n : cursor + 1n;
+      if (cursor !== null && from > head && pages === 0) {
         entry.status = 'ready';
         break;
       }
@@ -446,8 +459,9 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       merge({ target: entry, incoming: page.approvals, risk: page.risk });
       // One incomplete page leaves the whole scan incomplete; a later page cannot undo it.
       entry.riskComplete = entry.riskComplete && page.riskComplete;
-      const progressed = entry.toBlock === null || page.toBlock > entry.toBlock;
-      entry.toBlock = page.toBlock;
+      const progressed = cursor === null || page.toBlock > cursor;
+      cursor = page.toBlock;
+      if (entry.toBlock === null || page.toBlock > entry.toBlock) entry.toBlock = page.toBlock;
       entry.headBlock = page.headBlock;
       entry.atMs = deps.nowMs();
       entry.cached = false;
@@ -458,7 +472,12 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       if (!page.hasMore || !progressed) break;
     }
     if (entry.status === 'ready') {
-      deps.onScanned?.(chain.id, previous, allowancesOf(chain.id, entry.records));
+      const current = allowancesOf(chain.id, entry.records);
+      deps.onScanned?.(chain.id, previous, current);
+      entry.baseline = current;
+      entry.settledThrough = entry.toBlock;
+      if (fromStart) entry.sweptAtMs = deps.nowMs();
+      persist(chain.id);
     }
     publish();
   }
