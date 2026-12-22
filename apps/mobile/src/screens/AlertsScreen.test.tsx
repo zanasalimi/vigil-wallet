@@ -351,6 +351,38 @@ describe('AlertsScreen card actions', () => {
     });
   });
 
+  it('names the vault from the last good read when the newest read failed', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    const changed: AlertDraft = {
+      ...hacked,
+      key: 'vault_config_changed|x',
+      kind: 'vault_config_changed',
+      role: 'vault',
+      facts: {},
+    };
+    seed(services, (data, now) => applyDrafts(data, [changed], now).data);
+    withApprovals(services, []);
+    jest.mocked(useVaultsSnapshot).mockReturnValue({
+      reload: jest.fn(),
+      state: {
+        status: 'error',
+        reason: 'unavailable',
+        last: {
+          owned: [{ key: { chainId: 1n, safe: changed.address }, name: 'Savings', queue: [] }],
+          guarded: [],
+          network: { name: 'Ethereum', test: false, symbol: 'ETH', decimals: 18 },
+        },
+      } as unknown as ReturnType<typeof useVaultsSnapshot>['state'],
+    });
+    await show(services);
+    expect(screen.getByText(/Savings on Ethereum/)).toBeOnTheScreen();
+    jest.mocked(useVaultsSnapshot).mockReturnValue({
+      reload: jest.fn(),
+      state: { status: 'loading' },
+    });
+  });
+
   it('shows Cancel from guardian on a queued withdrawal and signs nothing', async () => {
     const services = testServices();
     services.alerts.install.set((value) => ({ ...value, cursor: '1' }));

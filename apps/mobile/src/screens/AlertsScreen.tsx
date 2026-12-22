@@ -211,6 +211,14 @@ export function AlertsScreen({
 
   const { state: vaultState } = useVaultsSnapshot();
   const vaults = vaultState.status === 'ready' ? vaultState.snapshot : null;
+  // A vault's name does not go stale, so a failed newest read still names it from the last good
+  // one. Unlock times do, so they keep waiting for a fresh read.
+  const namedVaults =
+    vaultState.status === 'ready'
+      ? vaultState.snapshot
+      : vaultState.status === 'error'
+        ? vaultState.last
+        : null;
   const atRisk = useAtRisk(
     account,
     open,
@@ -513,7 +521,7 @@ export function AlertsScreen({
               }
               place={
                 item.alert.role === 'vault' && item.alert.kind !== 'vault_withdrawal_queued'
-                  ? vaultPlace(item.alert, vaults)
+                  ? vaultPlace(item.alert, namedVaults)
                   : null
               }
               action={actionFor(item.alert)}
