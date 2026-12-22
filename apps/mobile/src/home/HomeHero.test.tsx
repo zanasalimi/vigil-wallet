@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react-native';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 
 import { theme } from '../theme';
 import { homeCopy } from '../copy/home';
@@ -56,11 +56,8 @@ describe('HomeHero', () => {
         pill={pill}
       />,
     );
-    const slot = StyleSheet.flatten(screen.getByTestId('test-mode-slot').props.style as never);
-    expect(slot).toMatchObject({ flexShrink: 0 });
-    expect(StyleSheet.flatten(screen.getByTestId('home-meta').props.style as never)).toMatchObject({
-      flexWrap: 'wrap',
-    });
+    expect(screen.getByTestId('test-mode-slot')).toHaveStyle({ flexShrink: 0 });
+    expect(screen.getByTestId('home-meta')).toHaveStyle({ flexWrap: 'wrap' });
   });
 
   it('keeps the space between the figures and the unit and sets the unit small', async () => {

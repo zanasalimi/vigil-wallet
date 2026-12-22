@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
 
 import { AppText } from './AppText';
 import { Disclosure } from './Disclosure';
@@ -34,7 +33,7 @@ describe('Disclosure', () => {
     await fireEvent(clip.children[0] as never, 'layout', {
       nativeEvent: { layout: { height: 24, width: 100, x: 0, y: 0 } },
     });
-    expect(StyleSheet.flatten(clip.props.style as never)).toHaveProperty('height');
+    expect(clip).toHaveStyle({ height: 'auto' });
   });
 
   it('opens and closes with a selection tick, and speaks the new state', async () => {
