@@ -48,24 +48,44 @@ async function firstBlockWithCode(reader: ChainReader, address: Address): Promis
 }
 
 /**
- * The block a contract first has code in, found by bisecting `eth_getCode` on each source.
- * It only decides where a log scan starts, so when the two disagree the earlier answer wins:
- * starting too early costs time. A source that cannot tell, because it has pruned the state
- * before the contract or fails, is left out and the other one decides. A start that is too
- * late cannot hide a withdrawal: every waiting item must be found against the Delay's own
- * counters, or the queue is not shown at all.
+ * Whether `reader` has code at `block` and none just before it: true agrees, false has code
+ * earlier and must be searched, null cannot tell (pruned or failing) and is left out.
+ */
+async function confirms(
+  reader: ChainReader,
+  address: Address,
+  block: bigint,
+): Promise<boolean | null> {
+  const has = (at: bigint): Promise<boolean | null> =>
+    reader.codeAt(address, at).then(
+      (code) => code !== '0x',
+      () => null,
+    );
+  const [atBlock, before] = await Promise.all([has(block), block === 0n ? false : has(block - 1n)]);
+  if (atBlock === null || before === null) return null;
+  // No code at the block means this source sees the contract later, so the earlier answer stands.
+  return !before;
+}
+
+/**
+ * The block a contract first has code in, found by bisecting `eth_getCode` on the first source
+ * and confirming the answer on the second with two reads, which is half the requests of
+ * bisecting both. It only decides where a log scan starts, so when the two disagree the earlier
+ * answer wins: starting too early costs time. A source that cannot tell, because it has pruned
+ * the state before the contract or fails, is left out and the other one decides. A start that
+ * is too late cannot hide a withdrawal: every waiting item must be found against the Delay's
+ * own counters, or the queue is not shown at all.
  * With no answer from either the result is null and the caller scans from the start.
  */
 export async function findCreationBlock(
   pair: ReaderPair,
   address: Address,
 ): Promise<bigint | null> {
-  const answers = await Promise.all(
-    pair.map((reader) => firstBlockWithCode(reader, address).catch(() => null)),
-  );
-  return answers.reduce<bigint | null>(
-    (earliest, block) =>
-      block === null ? earliest : earliest === null || block < earliest ? block : earliest,
-    null,
-  );
+  const [primary, other] = pair;
+  const first = await firstBlockWithCode(primary, address).catch(() => null);
+  if (first === null) return firstBlockWithCode(other, address).catch(() => null);
+  const agreement = await confirms(other, address, first);
+  if (agreement !== false) return first;
+  const second = await firstBlockWithCode(other, address).catch(() => null);
+  return second === null || first < second ? first : second;
 }
