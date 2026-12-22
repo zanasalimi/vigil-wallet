@@ -1,5 +1,9 @@
 import { alertsCopy } from '../copy/alerts';
+import type { PairingBook } from '../../modules/signer';
+import { chainById } from '../chains/chains';
 import { formatTokenList } from '../money/amount';
+import { summarizeBook } from '../vaultbook/mapBook';
+import { toBookView } from '../vaultbook/signerBook';
 import type { VaultsSnapshot } from '../vaultbook/types';
 import type { Alert } from './types';
 
@@ -45,4 +49,23 @@ export function vaultPlace(
       vault.key.safe.toLowerCase() === alert.address.toLowerCase(),
   );
   return found === undefined ? null : alertsCopy.vault.place(found.name, snapshot.network.name);
+}
+
+/**
+ * The same words from the pairing book kept on the phone. Reading the chain can take many seconds
+ * after launch, and a vault's name is in the book from the first frame.
+ */
+export function vaultPlaceFromBook(
+  alert: Pick<Alert, 'chainId' | 'address'>,
+  book: PairingBook,
+): string | null {
+  const lists = summarizeBook(toBookView(book), new Map());
+  const found = [...lists.owned, ...lists.guarded].find(
+    (vault) =>
+      vault.key.chainId === BigInt(alert.chainId) &&
+      vault.key.safe.toLowerCase() === alert.address.toLowerCase(),
+  );
+  return found === undefined
+    ? null
+    : alertsCopy.vault.place(found.name, chainById(alert.chainId).name);
 }

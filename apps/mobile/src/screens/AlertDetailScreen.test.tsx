@@ -8,6 +8,7 @@ import { emptyAlerts, type AlertDraft } from '../alerts/types';
 import { alertsController } from '../alerts/useAlerts';
 import type { ApprovalRow } from '../approvals/rows';
 import { approvalsController } from '../approvals/useApprovals';
+import { ownerBook, safeA } from '../../test/fakes/adapter';
 import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
 import { fakeReader } from '../../test/fakes/reader';
@@ -316,6 +317,39 @@ describe('AlertDetailScreen, revoke fee', () => {
     expect(
       await screen.findByText(alertsCopy.detail.hackedBody('An app', 'USDC', null)),
     ).toBeOnTheScreen();
+  });
+});
+
+describe('AlertDetailScreen, vault alerts', () => {
+  const vaultAlert = () =>
+    setup({
+      key: `vault_config_changed|84532|${safeA}|`,
+      kind: 'vault_config_changed',
+      chainId: 84532,
+      address: safeA,
+      role: 'vault',
+      level: 'caution',
+      facts: {},
+    });
+
+  it('names the vault under the title from the saved book, before any chain read', async () => {
+    const { services, alert } = vaultAlert();
+    services.book.store.set({ status: 'ok', book: ownerBook });
+    await show(services, alert.key);
+    expect(screen.getByTestId('alert-when')).toHaveTextContent(/^Savings on Base Sepolia · /);
+  });
+
+  it('says what kind of alert it is in words, and calls the address a vault address', async () => {
+    const { services, alert } = vaultAlert();
+    await show(services, alert.key);
+    await fireEvent.press(screen.getByTestId('alert-details'));
+    const technical = within(screen.getByTestId('alert-technical'));
+    expect(
+      technical.getByText(alertsCopy.detail.technical.kinds.vault_config_changed),
+    ).toBeOnTheScreen();
+    expect(technical.queryByText('vault_config_changed')).toBeNull();
+    expect(technical.getByText(alertsCopy.detail.technical.vault)).toBeOnTheScreen();
+    expect(technical.queryByText(alertsCopy.detail.technical.app)).toBeNull();
   });
 });
 

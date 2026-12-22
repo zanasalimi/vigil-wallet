@@ -1,6 +1,8 @@
 // The alert center, the hack alert and the notification prompts, keyed by the ids of the
 // product spec. Names and amounts come from the caller: the feed never supplies text.
 
+import type { AlertKind } from '../alerts/types';
+
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const alertsCopy = {
@@ -145,7 +147,16 @@ export const alertsCopy = {
       network: 'Network',
       token: 'Token address',
       app: 'App address',
+      vault: 'Vault address',
       kind: 'Alert type',
+      kinds: {
+        contract_hacked: 'Contract hacked',
+        contract_upgraded: 'Contract upgraded',
+        contract_owner_changed: 'Contract owner changed',
+        vault_withdrawal_queued: 'Withdrawal queued',
+        vault_config_changed: 'Vault settings changed',
+        unlimited_approval: 'Unlimited approval',
+      } satisfies Record<AlertKind, string>,
     },
   },
   atRisk: 'At risk',

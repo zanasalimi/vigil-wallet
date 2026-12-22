@@ -9,7 +9,7 @@ import { nameOf, presentAlert, victimsOf } from '../alerts/present';
 import { atRiskFiat } from '../alerts/atRiskFiat';
 import { revokeFeeText } from '../alerts/revokeFee';
 import { revokeLink } from '../alerts/revokeLink';
-import { queuedWithdrawalBody } from '../alerts/vaultQueued';
+import { queuedWithdrawalBody, vaultPlace, vaultPlaceFromBook } from '../alerts/vaultQueued';
 import { useVaultsSnapshot } from '../vaultbook/context';
 import { headline, orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { openAlerts } from '../alerts/state';
@@ -177,6 +177,13 @@ export function AlertDetailScreen({
 
   const prices = useStore(wallet.prices, (value) => value);
   const { state: vaultState } = useVaultsSnapshot();
+  const book = useStore(wallet.book.store, (value) => value.book);
+  const vaultNames =
+    vaultState.status === 'ready'
+      ? vaultState.snapshot
+      : vaultState.status === 'error'
+        ? vaultState.last
+        : null;
   const [revokeFee, setRevokeFee] = useState<string | null>(null);
   const revocable = alert?.role === 'spender' ? alert.state === 'open' : false;
   useEffect(() => {
@@ -303,6 +310,10 @@ export function AlertDetailScreen({
   };
 
   const networkName = chainById(alert.chainId).name;
+  const place =
+    alert.role === 'vault'
+      ? (vaultPlace(alert, vaultNames) ?? vaultPlaceFromBook(alert, book))
+      : null;
   const nativeSymbol = nativeInfo(chainById(alert.chainId)).symbol;
   const noGas = notice?.kind === 'short-of-fee';
   const offlineNotice = offline || notice?.kind === 'revoke-offline';
@@ -350,7 +361,9 @@ export function AlertDetailScreen({
             {removed ? alertsCopy.detail.safeTitle : title}
           </MorphText>
           <AppText variant="footnote" color="secondary" testID="alert-when">
-            {`${formatUpdated(alert.lastSeenMs, now)} · ${networkName}`}
+            {place === null
+              ? `${formatUpdated(alert.lastSeenMs, now)} · ${networkName}`
+              : `${place} · ${formatUpdated(alert.lastSeenMs, now)}`}
           </AppText>
         </Animated.View>
 
@@ -607,7 +620,13 @@ export function AlertDetailScreen({
           <View style={styles.technical} testID="alert-technical">
             <SectionHeader title={alertsCopy.detail.technical.network} />
             <AppText variant="body">{chainById(alert.chainId).name}</AppText>
-            <SectionHeader title={alertsCopy.detail.technical.app} />
+            <SectionHeader
+              title={
+                alert.role === 'vault'
+                  ? alertsCopy.detail.technical.vault
+                  : alertsCopy.detail.technical.app
+              }
+            />
             <AppText variant="body" selectable>
               {alert.address}
             </AppText>
@@ -620,7 +639,7 @@ export function AlertDetailScreen({
               </>
             )}
             <SectionHeader title={alertsCopy.detail.technical.kind} />
-            <AppText variant="body">{alert.kind}</AppText>
+            <AppText variant="body">{alertsCopy.detail.technical.kinds[alert.kind]}</AppText>
           </View>
         ) : null}
       </ScrollView>

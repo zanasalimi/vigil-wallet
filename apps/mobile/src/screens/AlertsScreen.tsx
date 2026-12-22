@@ -8,7 +8,7 @@ import { segmentEnter } from '../alerts/enter';
 import { suggestLimit } from '../alerts/limitSuggestion';
 import { nameOf, presentAlert, type AtRisk } from '../alerts/present';
 import { useAtRisk } from '../alerts/useAtRisk';
-import { queuedWithdrawalBody, vaultPlace } from '../alerts/vaultQueued';
+import { queuedWithdrawalBody, vaultPlace, vaultPlaceFromBook } from '../alerts/vaultQueued';
 import { useVaultsSnapshot } from '../vaultbook/context';
 import { orderByExposure, rowsForAlert } from '../alerts/revokePlan';
 import { groupVaultChanges, handledAlerts, openAlerts } from '../alerts/state';
@@ -219,6 +219,7 @@ export function AlertsScreen({
       : vaultState.status === 'error'
         ? vaultState.last
         : null;
+  const book = useStore(wallet.book.store, (value) => value.book);
   const atRisk = useAtRisk(
     account,
     open,
@@ -519,7 +520,7 @@ export function AlertsScreen({
               }
               place={
                 item.alert.role === 'vault' && item.alert.kind !== 'vault_withdrawal_queued'
-                  ? vaultPlace(item.alert, namedVaults)
+                  ? (vaultPlace(item.alert, namedVaults) ?? vaultPlaceFromBook(item.alert, book))
                   : null
               }
               action={actionFor(item.alert)}

@@ -13,6 +13,7 @@ import { componentCopy } from '../copy/components';
 import type { NotificationPermission, NotificationsPort } from '../push/port';
 import { createProtectionSource, setProtectionSource } from '../protection/source';
 import type { ProtectionStatus } from '../protection/status';
+import { ownerBook, safeA } from '../../test/fakes/adapter';
 import { testAccount, testServices } from '../../test/fakes/services';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -349,6 +350,25 @@ describe('AlertsScreen card actions', () => {
       reload: jest.fn(),
       state: { status: 'loading' },
     });
+  });
+
+  it('names the vault from the saved book while the first read is still running', async () => {
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
+    services.book.store.set({ status: 'ok', book: ownerBook });
+    const changed: AlertDraft = {
+      ...hacked,
+      key: 'vault_config_changed|x',
+      kind: 'vault_config_changed',
+      role: 'vault',
+      chainId: 84532,
+      address: safeA,
+      facts: {},
+    };
+    seed(services, (data, now) => applyDrafts(data, [changed], now).data);
+    withApprovals(services, []);
+    await show(services);
+    expect(screen.getByText(/Savings on Base Sepolia/)).toBeOnTheScreen();
   });
 
   it('names the vault from the last good read when the newest read failed', async () => {

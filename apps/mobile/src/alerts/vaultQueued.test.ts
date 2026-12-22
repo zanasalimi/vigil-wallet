@@ -1,5 +1,6 @@
+import { bookOf, ownerBook, pairingOf, safeA, vaultOf } from '../../test/fakes/adapter';
 import type { VaultSummary, VaultsSnapshot } from '../vaultbook/types';
-import { queuedWithdrawalBody, vaultPlace } from './vaultQueued';
+import { queuedWithdrawalBody, vaultPlace, vaultPlaceFromBook } from './vaultQueued';
 
 const safe = '0x52908400098527886E0F7030069857D2E4169EE7';
 const now = 1_000_000;
@@ -59,5 +60,33 @@ describe('vaultPlace', () => {
   it('is null when the vault is not in the snapshot', () => {
     expect(vaultPlace(alert, null)).toBeNull();
     expect(vaultPlace({ ...alert, address: '0x1' }, snapshot(now))).toBeNull();
+  });
+});
+
+describe('vaultPlaceFromBook', () => {
+  const inBook = { chainId: 84532, address: safeA };
+
+  it('names the vault from the saved book, before any chain read has finished', () => {
+    expect(vaultPlaceFromBook(inBook, ownerBook)).toBe('Savings on Base Sepolia');
+  });
+
+  it('matches the address whatever its case', () => {
+    expect(
+      vaultPlaceFromBook(
+        { ...inBook, address: safeA.toUpperCase().replace('0X', '0x') },
+        ownerBook,
+      ),
+    ).toBe('Savings on Base Sepolia');
+  });
+
+  it('falls back to a plain name when the owner never named the vault', () => {
+    const unnamed = bookOf([pairingOf({ ownerName: '' })], [vaultOf()]);
+    expect(vaultPlaceFromBook(inBook, unnamed)).toBe('My vault on Base Sepolia');
+  });
+
+  it('is null for a vault the book does not hold or an empty book', () => {
+    expect(vaultPlaceFromBook({ ...inBook, address: '0x1' }, ownerBook)).toBeNull();
+    expect(vaultPlaceFromBook({ ...inBook, chainId: 1 }, ownerBook)).toBeNull();
+    expect(vaultPlaceFromBook(inBook, bookOf())).toBeNull();
   });
 });
