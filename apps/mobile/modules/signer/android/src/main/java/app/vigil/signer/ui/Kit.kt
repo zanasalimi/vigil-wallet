@@ -253,7 +253,7 @@ internal class LiveChip(context: Context, label: String, pattern: DotPattern) : 
     minimumHeight = context.dp(LIVE_HEIGHT)
     setPadding(context.dp(Space.S2), 0, context.dp(Space.S3_5), 0)
     addView(dots, LayoutParams(context.dp(LIVE_DOT_SIZE), context.dp(LIVE_DOT_SIZE)))
-    addView(this.label.spaced(start = Space.S2), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    addView(this.label.apply { layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) }.spaced(start = Space.S2))
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     contentDescription = label
     accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE

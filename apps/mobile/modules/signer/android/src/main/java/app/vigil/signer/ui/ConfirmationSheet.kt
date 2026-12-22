@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -366,7 +365,7 @@ internal class ConfirmationSheet(
         }
       }
       addView(fav, LinearLayout.LayoutParams(context.dp(FAV_SIZE), context.dp(FAV_SIZE)))
-      addView(name.spaced(start = Space.S2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(name.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }.spaced(start = Space.S2))
       if (verified) {
         addView(GlyphView(context, Glyph.CheckCircle, Palette.safe, CHECK_ICON).spaced(start = Space.S2))
       }
@@ -407,8 +406,7 @@ internal class ConfirmationSheet(
           asHeading()
           accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
           testId("sign-badge")
-        }.spaced(start = Space.S2_5),
-        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }.spaced(start = Space.S2_5),
       )
     }
 
@@ -417,7 +415,7 @@ internal class ConfirmationSheet(
     warningSlot.removeAllViews()
     val rows = SheetFacts.warnings(model, blocked = outcome == OutcomeKind.Blocked, overlay = controller.overlayDetected, deviceWarning = IntegrityCache.warns)
     val shown = if (warningsExpanded) rows else rows.take(MAX_PINNED)
-    shown.forEach { warningSlot.addView(warning(it).spaced(bottom = Space.S2)) }
+    shown.forEach { warningSlot.addView(warning(it).spaced(bottom = Space.S3_5)) }
     val hidden = rows.size - shown.size
     if (hidden > 0) {
       warningSlot.addView(
@@ -634,58 +632,40 @@ internal class ConfirmationSheet(
       contentDescription = "$label, $value"
     }
 
-  /** The kit's question, with the core's answers as chips in the order the core gave them. */
+  /**
+   * The question, with the core's answers as full-width secondary buttons in the order the core
+   * gave them. Every answer looks the same until one is picked, so the look never gives the true
+   * one away.
+   */
   private fun chipsSection(question: IntentOptions): View =
     LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      addView(context.text(Copy.INTENT_ASK, SECTION_TITLE_SP, bold = true).asHeading().spaced(bottom = Space.S2))
-      // The chip is drawn 38 high inside a full touch target, so the row gap is trimmed to keep the kit's 8 between chips.
-      val inset = (Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2
-      val flow = FlowLayout(context, context.dp(Space.S2), context.dp(Space.S2 - 2 * inset))
+      addView(context.text(Copy.INTENT_ASK, SECTION_TITLE_SP, bold = true).asHeading().spaced(bottom = Space.S1))
       question.chips.forEach { chip ->
         val view = chipView(chip)
         chipViews[chip.id] = view
-        flow.addView(view)
+        addView(view.spaced(top = Space.S2))
       }
-      addView(flow)
     }
 
   private fun chipView(chip: IntentChip): TextView =
-    context.text(chip.label, CHIP_TEXT_SP, Palette.textSecondary, bold = true, gravity = Gravity.CENTER).apply {
-      minHeight = context.dp(Sizes.TOUCH_MIN)
-      // A long label wraps inside the pill, which then grows past the kit's 38.
-      val rest = context.dp((Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2 + Space.S1_5)
-      setPadding(context.dp(Space.S3_5), rest, context.dp(Space.S3_5), rest)
-      gravity = Gravity.CENTER_VERTICAL or Gravity.START
-      isClickable = true
-      isFocusable = true
-      asButton()
-      pressable()
-      setOnClickListener { events.trySend(SheetEvent.Pick(chip.id)) }
+    context.pillButton(chip.label, ButtonKind.Secondary, ButtonSize.Medium) {
+      events.trySend(SheetEvent.Pick(chip.id))
+    }.apply {
+      // A long answer wraps to a second line inside the pill instead of touching its edge.
+      setPadding(paddingStart, context.dp(Space.S2), paddingEnd, context.dp(Space.S2))
       testId("intent-chip-${chip.id}")
       styleChip(this, ChipLook.Rest)
     }
 
   private enum class ChipLook { Rest, Selected, Refused }
 
-  /** The kit's resting chip is the raised surface; the chosen one is white with dark text; a refused decoy is grey and struck through. */
+  /** An open answer is the kit's secondary button; the chosen one turns primary; a refused decoy is dimmed and struck through. */
   private fun styleChip(view: TextView, look: ChipLook) {
-    val inset = context.dp((Sizes.TOUCH_MIN - CHIP_VISUAL_HEIGHT) / 2)
-    view.setTextColor(
-      when (look) {
-        ChipLook.Rest -> Palette.textSecondary
-        ChipLook.Selected -> Palette.onPrimary
-        ChipLook.Refused -> Palette.textDisabled
-      },
-    )
+    val kind = if (look == ChipLook.Selected) ButtonKind.Primary else ButtonKind.Secondary
+    view.setTextColor(if (look == ChipLook.Refused) Palette.textDisabled else kind.ink())
     view.paintFlags = if (look == ChipLook.Refused) view.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else view.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
-    view.background = InsetDrawable(
-      context.roundedBackground(if (look == ChipLook.Selected) Palette.actionPrimary else Palette.surface1, Radius.FULL),
-      0,
-      inset,
-      0,
-      inset,
-    )
+    view.background = context.roundedBackground(kind.fill(), Radius.FULL)
   }
 
   /** The core is comparing a pick: the chips wait, so a second tap cannot race the first. */
@@ -969,8 +949,6 @@ internal class ConfirmationSheet(
     const val HALF_TURN = 180f
     const val BOTTOM_PADDING = 30
     const val DIMMED = 0.45f
-    const val CHIP_VISUAL_HEIGHT = 38
-    const val CHIP_TEXT_SP = 14f
     const val NOTE_SP = 14f
     const val NOTE_LINE_HEIGHT = 1.45f
     const val NOTE_ICON = 16

@@ -176,7 +176,7 @@ internal class ImportKeyWindow(host: Activity, rules: SecretRules) : SecureDialo
       gravity = Gravity.CENTER_VERTICAL
       visibility = View.GONE
       addView(GlyphView(context, Glyph.Alert, Palette.danger, Sizes.ICON_SM).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
-      addView(context.text("", Typography.footnote.size, Palette.danger).paragraph().spaced(start = Space.S1_5), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(context.text("", Typography.footnote.size, Palette.danger).paragraph().apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }.spaced(start = Space.S1_5))
     }
 
   private fun pasteRow(): View =

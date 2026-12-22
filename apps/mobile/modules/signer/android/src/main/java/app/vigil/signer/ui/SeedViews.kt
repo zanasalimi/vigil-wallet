@@ -142,7 +142,7 @@ internal class SeedReveal(
       minimumHeight = context.dp(CELL_HEIGHT)
       setPadding(context.dp(Space.S3), 0, context.dp(Space.S3), 0)
       addView(index, LinearLayout.LayoutParams(context.dp(INDEX_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT))
-      addView(word.spaced(start = Space.S2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+      addView(word.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }.spaced(start = Space.S2))
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
       word.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
       isFocusable = true
