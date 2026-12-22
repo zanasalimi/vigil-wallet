@@ -163,18 +163,15 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
   }
   const { call } = draft;
 
-  const nativeToPlain = draft.nativeToPlainAddress;
-  let estimate = 0n;
-  if (!nativeToPlain) {
-    try {
-      estimate = await pair[0].estimateGas({ from: draft.from, ...call });
-    } catch (error) {
-      // Only the node's own verdict on the call is a refusal; a timeout or a limit is not.
-      if (!refusedByChain(error)) return unreachable;
-      return { ok: false, reason: { kind: 'would-fail', reason: revertReason(error) } };
-    }
+  let estimate: bigint;
+  try {
+    estimate = await pair[0].estimateGas({ from: draft.from, ...call });
+  } catch (error) {
+    // Only the node's own verdict on the call is a refusal; a timeout or a limit is not.
+    if (!refusedByChain(error)) return unreachable;
+    return { ok: false, reason: { kind: 'would-fail', reason: revertReason(error) } };
   }
-  const gasLimit = gasLimitFor({ nativeToPlainAddress: nativeToPlain, estimate });
+  const gasLimit = gasLimitFor({ nativeToPlainAddress: draft.nativeToPlainAddress, estimate });
 
   const unsigned = buildUnsignedTransaction({
     chainId: draft.chain.id,

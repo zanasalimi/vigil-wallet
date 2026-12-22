@@ -14,8 +14,14 @@ describe('fee rules', () => {
     expect(maxFeePerGas(10n, 3n)).toBe(23n);
   });
 
-  it('uses 21,000 gas for a native send to a plain address', () => {
-    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 99_999n })).toBe(21_000n);
+  it('uses the estimate unchanged for a native send to a plain address', () => {
+    // A transfer that creates a new account costs more than 21,000 on networks that charge for state.
+    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 207_391n })).toBe(207_391n);
+    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 21_000n })).toBe(21_000n);
+  });
+
+  it('never goes below 21,000 for a native send to a plain address', () => {
+    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 0n })).toBe(21_000n);
   });
 
   it('adds 20 percent to an estimate, rounded up', () => {

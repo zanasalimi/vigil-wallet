@@ -47,9 +47,11 @@ function draft(overrides: Partial<SendDraft> = {}): SendDraft {
   };
 }
 
+const plain = () => node('a', { estimateGas: () => Promise.resolve(21_000n) });
+
 describe('prepareSend', () => {
   it('reads the nonce from the chain and builds an EIP-1559 transaction', async () => {
-    const result = await prepareSend(accessOf(node('a'), node('b')), draft());
+    const result = await prepareSend(accessOf(plain(), node('b')), draft());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.prepared).toMatchObject({
@@ -66,6 +68,14 @@ describe('prepareSend', () => {
       nonce: 41,
       chainId: 11155111,
     });
+  });
+
+  it('asks the node for the gas of a native send, which is more when it creates an account', async () => {
+    const result = await prepareSend(
+      accessOf(node('a', { estimateGas: () => Promise.resolve(207_391n) }), node('b')),
+      draft(),
+    );
+    expect(result.ok && result.prepared.gasLimit).toBe(207_391n);
   });
 
   it('estimates gas with a 20 percent margin for a token transfer', async () => {
@@ -86,7 +96,7 @@ describe('prepareSend', () => {
 
   it('adds the buffered layer-one fee on an OP-stack chain', async () => {
     const result = await prepareSend(
-      accessOf(node('a'), node('b')),
+      accessOf(plain(), node('b')),
       draft({ chain: chainById(84532) }),
     );
     expect(result.ok && result.prepared).toMatchObject({

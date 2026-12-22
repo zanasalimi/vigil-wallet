@@ -43,7 +43,10 @@ export function useFeeEstimate(
         setEstimate({ kind: 'down' });
         return;
       }
-      const gas = gasLimitFor({ nativeToPlainAddress: isNative, estimate: tokenTransferGas });
+      const gas = gasLimitFor({
+        nativeToPlainAddress: isNative,
+        estimate: isNative ? 0n : tokenTransferGas,
+      });
       setEstimate({
         kind: 'ready',
         maxFee: gas * maxFeePerGas(fees.value.baseFee, fees.value.priorityFee),
