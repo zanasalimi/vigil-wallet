@@ -490,8 +490,6 @@ export function AlertsScreen({
     >
       <ScreenList
         testID="alerts-list"
-        // Android detaches rows it thinks are off screen and can lose a line that wraps in later.
-        removeClippedSubviews={false}
         data={entries}
         keyExtractor={(entry) =>
           entry.kind === 'header'

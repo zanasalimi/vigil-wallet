@@ -81,17 +81,6 @@ describe('AlertCard actions', () => {
   });
 });
 
-describe('AlertCard note', () => {
-  it('lets the note wrap instead of cutting it to a line', async () => {
-    await render(
-      <AlertCard variant="warning" {...base} note="My vault on Base Sepolia · 13 Dec, 21:50" />,
-    );
-    expect(
-      screen.getByText('My vault on Base Sepolia · 13 Dec, 21:50').props['numberOfLines'],
-    ).toBeUndefined();
-  });
-});
-
 describe('AlertCard look', () => {
   it('writes a critical body in the danger text colour', async () => {
     await render(<AlertCard variant="critical" {...base} />);

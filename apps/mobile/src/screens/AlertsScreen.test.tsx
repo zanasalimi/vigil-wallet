@@ -581,14 +581,6 @@ describe('AlertsScreen list', () => {
     expect(screen.getAllByText(alertsCopy.vault.configTitle)).toHaveLength(1);
   });
 
-  it('keeps every card attached, so a meta line that wraps at large text is never clipped away', async () => {
-    const services = testServices();
-    services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
-    seed(services, (data, now) => applyDrafts(data, [hacked], now).data);
-    await show(services);
-    expect(screen.getByTestId('alerts-list').props['removeClippedSubviews']).toBe(false);
-  });
-
   it('opens the alert from a tap anywhere on its card', async () => {
     const services = testServices();
     services.alerts.install.set((value) => ({ ...value, cursor: '1' }));
