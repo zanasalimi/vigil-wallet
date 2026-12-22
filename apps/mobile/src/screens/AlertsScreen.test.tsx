@@ -11,6 +11,7 @@ import { copy } from '../copy/copy';
 import { prePromptCopy } from '../copy/approvals';
 import { componentCopy } from '../copy/components';
 import type { NotificationPermission, NotificationsPort } from '../push/port';
+import { protectionCopy } from '../copy/protection';
 import { createProtectionSource, setProtectionSource } from '../protection/source';
 import type { ProtectionStatus } from '../protection/status';
 import { ownerBook, safeA } from '../../test/fakes/adapter';
@@ -145,7 +146,7 @@ describe('AlertsScreen header', () => {
 
   it('says Checking until the core has said otherwise, never Protected', async () => {
     await show(testServices());
-    expect(screen.getByText('Checking...')).toBeOnTheScreen();
+    expect(screen.getAllByText('Checking...').length).toBeGreaterThan(0);
     expect(screen.queryByText('Protected')).toBeNull();
   });
 
@@ -522,10 +523,32 @@ describe('AlertsScreen header and segments', () => {
   });
 
   it('reads All clear when nothing is open', async () => {
+    setProtectionSource(createProtectionSource(status({})));
     const services = testServices();
     services.alerts.install.set((value) => ({ ...value, cursor: '0' }));
     await show(services);
     expect(screen.getByTestId('alerts-pill')).toHaveTextContent(alertsCopy.pill.clear);
+  });
+
+  it.each([
+    ['limited', protectionCopy.pill.limited],
+    ['offline', protectionCopy.pill.offline],
+    ['checking', protectionCopy.pill.checking],
+  ] as const)('never reads All clear while protection is %s', async (level, words) => {
+    setProtectionSource(
+      createProtectionSource(
+        status({
+          level,
+          reasons: level === 'limited' ? [{ reason: 'watcher_behind', chainId: null }] : [],
+        }),
+      ),
+    );
+    const services = testServices();
+    services.alerts.install.set((value) => ({ ...value, cursor: '0' }));
+    await show(services);
+    const pill = screen.getByTestId('alerts-pill');
+    expect(pill).toHaveTextContent(words);
+    expect(pill).not.toHaveTextContent(alertsCopy.pill.clear);
   });
 
   it('opens Settings from the gear', async () => {

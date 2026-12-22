@@ -41,6 +41,7 @@ import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
 import { chainById } from '../chains/chains';
 import { protectionBanner } from '../protection/banner';
+import { ProtectionPill } from '../protection/ProtectionPill';
 import { networkNameOf } from '../protection/networkName';
 import { WatchLine } from '../protection/WatchLine';
 import { useProtectionStatus } from '../protection/source';
@@ -470,15 +471,19 @@ export function AlertsScreen({
       {...(failedFirst || loading
         ? {}
         : {
-            barCentre: (
-              <GuardPill
-                tone={open.length === 0 ? 'safe' : 'danger'}
-                label={
-                  open.length === 0 ? alertsCopy.pill.clear : alertsCopy.pill.needsYou(open.length)
-                }
-                testID="alerts-pill"
-              />
-            ),
+            barCentre:
+              open.length > 0 ? (
+                <GuardPill
+                  tone="danger"
+                  label={alertsCopy.pill.needsYou(open.length)}
+                  testID="alerts-pill"
+                />
+              ) : status.level === 'protected' ? (
+                <GuardPill tone="safe" label={alertsCopy.pill.clear} testID="alerts-pill" />
+              ) : (
+                // Nothing open is not "all clear" while protection is limited, offline or unchecked.
+                <ProtectionPill level={status.level} testID="alerts-pill" />
+              ),
           })}
       trailing={
         <IconButton
