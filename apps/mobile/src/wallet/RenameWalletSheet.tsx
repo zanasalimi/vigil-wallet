@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 
 import type { Wallet } from '../../modules/signer';
 import { AppText } from '../components/AppText';
@@ -52,6 +52,8 @@ export function RenameWalletSheet({
 
   async function save() {
     if (checked === null || running) return;
+    // The sheet closes on success, and a keyboard left open would stay over the screen behind it.
+    Keyboard.dismiss();
     setRunning(true);
     setError(null);
     try {

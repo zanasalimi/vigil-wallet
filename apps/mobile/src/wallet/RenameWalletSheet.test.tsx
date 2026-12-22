@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 
 import type { CheckWalletNameResult, RenameWalletResult, Wallet } from '../../modules/signer';
 import { walletIdOf } from '../../test/fakes/wallets';
@@ -55,6 +56,16 @@ afterEach(() => {
 });
 
 describe('RenameWalletSheet', () => {
+  it('closes the keyboard when the name is saved', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    await show();
+    await fireEvent.changeText(screen.getByTestId('wallet-name'), 'Rainy day');
+    await pause();
+    await fireEvent.press(screen.getByTestId('rename-save'));
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
+  });
+
   it('starts on the current name with Save off and says why', async () => {
     await show();
     expect(screen.getByDisplayValue('Savings')).toBeOnTheScreen();
