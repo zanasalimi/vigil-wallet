@@ -56,12 +56,13 @@ export const supportedChains: readonly SupportedChain[] = [
     feeModel: 'op-stack',
     blocksPerDay: 43200,
     blockTimeSecs: 2,
-    // The first two serve log ranges of 10,000 blocks, which the vault history reads need; the
-    // network's own endpoint stops at 200 and is kept for the other reads.
+    // The first serves log ranges of 10,000 blocks, which the vault history reads need; the
+    // others stop far lower but hold up under the vault list's burst of reads, which the free
+    // gateways that serve long ranges turn away.
     rpcUrls: [
       'https://base-sepolia-rpc.publicnode.com',
-      'https://base-sepolia.gateway.tenderly.co',
       'https://sepolia.base.org',
+      'https://base-sepolia-public.nodies.app',
     ],
   },
   {
