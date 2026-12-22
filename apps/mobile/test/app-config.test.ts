@@ -67,6 +67,16 @@ describe('permissions', () => {
     ]);
   });
 
+  it('does not let the image picker plugin remove the camera permission the scanner needs', () => {
+    const plugins = (appJson.expo['plugins'] ?? []) as unknown[];
+    const picker = plugins.find(
+      (entry) => Array.isArray(entry) && entry[0] === 'expo-image-picker',
+    ) as [string, Record<string, unknown>];
+    expect(picker[1]['cameraPermission']).not.toBe(false);
+    const android = appJson.expo['android'] as { blockedPermissions?: string[] };
+    expect(android.blockedPermissions ?? []).not.toContain('android.permission.CAMERA');
+  });
+
   it('blocks the overlay and storage permissions that dev tooling adds to test builds', () => {
     const android = appJson.expo['android'] as { blockedPermissions?: string[] };
     expect(android.blockedPermissions).toEqual(

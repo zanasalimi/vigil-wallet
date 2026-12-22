@@ -281,6 +281,12 @@ export function ScannerScreen({
     </View>
   );
 
+  const closeOnly = (
+    <View style={[styles.bar, { paddingTop: top + theme.space['1.5'] }]}>
+      <GlassIconButton icon="close" label={scanCopy.close} onPress={onBack} testID="scan-close" />
+    </View>
+  );
+
   if (pasting) {
     // The generic line covers text that is no code at all; a code with a specific problem says so.
     const specific =
@@ -379,7 +385,9 @@ export function ScannerScreen({
             </View>
           </View>
         ) : null}
-        {ready ? null : bar}
+        {/* The kit's explanation pages carry no bar, but a page with only two ways forward would
+            trap the user who wants out; the back control stays in the corner. */}
+        {ready ? closeOnly : bar}
       </View>
     );
   }

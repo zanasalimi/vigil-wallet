@@ -95,6 +95,15 @@ describe('ScannerScreen', () => {
       expect(screen.getByPlaceholderText('Address, name or code')).toBeOnTheScreen();
     });
 
+    it.each(['undetermined', 'denied-can-ask', 'denied-blocked'] as const)(
+      'keeps a Close control on the %s page so the page is never a dead end',
+      async (permission) => {
+        const { props } = await show(permission);
+        await fireEvent.press(screen.getByTestId('scan-close'));
+        expect(props.onBack).toHaveBeenCalledTimes(1);
+      },
+    );
+
     it('asks again after a first refusal the system still allows asking about', async () => {
       const { props } = await show('denied-can-ask');
       await fireEvent.press(screen.getByText('Continue'));

@@ -41,7 +41,7 @@
         "expo-image-picker",
         {
           "photosPermission": false,
-          "cameraPermission": false,
+          "cameraPermission": "Vigil uses the camera to scan addresses and payment codes.",
           "microphonePermission": false
         }
       ],
