@@ -9,7 +9,7 @@ import {
   type Hex,
 } from 'viem';
 
-import { multicall3 } from '../approvals/confirm';
+import { multicall3 } from '../rpc/multicall';
 import type { ChainReader } from '../rpc/reader';
 import { kitGrants, kitHead, kitHoldings, tokenFacts } from './kitScenario';
 

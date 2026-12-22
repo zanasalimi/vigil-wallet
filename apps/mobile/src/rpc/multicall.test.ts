@@ -1,7 +1,7 @@
-import { encodeFunctionResult } from 'viem';
+import { decodeFunctionData, encodeFunctionResult } from 'viem';
 
-import { fakeReader } from '../../test/fakes/reader';
-import { multicallAbi, readTogether } from './multicall';
+import { fakeReader, multicallAbi } from '../../test/fakes/reader';
+import { readTogether } from './multicall';
 
 const target = '0x2222222222222222222222222222222222222222' as const;
 const reply = (results: { success: boolean; returnData: `0x${string}` }[]) =>
@@ -35,5 +35,47 @@ describe('readTogether', () => {
   it('fails when the answer holds a different number of results', async () => {
     const reader = fakeReader('a', { call: () => Promise.resolve(reply([])) });
     await expect(readTogether(reader, [{ to: target, data: '0xaa' }])).rejects.toThrow();
+  });
+
+  describe('with allowFailure', () => {
+    it('returns each call result, including the ones that reverted', async () => {
+      const reader = fakeReader('a', {
+        call: () =>
+          Promise.resolve(
+            reply([
+              { success: true, returnData: '0x01' },
+              { success: false, returnData: '0x' },
+            ]),
+          ),
+      });
+      const calls = [
+        { to: target, data: '0xaa' as const },
+        { to: target, data: '0xbb' as const },
+      ];
+      expect(await readTogether(reader, calls, { allowFailure: true })).toEqual([
+        { success: true, returnData: '0x01' },
+        { success: false, returnData: '0x' },
+      ]);
+    });
+
+    it('asks Multicall3 to let each call fail on its own', async () => {
+      let sent = '';
+      const reader = fakeReader('a', {
+        call: (_to, data) => {
+          sent = data;
+          return Promise.resolve(reply([{ success: true, returnData: '0x01' }]));
+        },
+      });
+      await readTogether(reader, [{ to: target, data: '0xaa' }], { allowFailure: true });
+      const decoded = decodeFunctionData({ abi: multicallAbi, data: sent as `0x${string}` });
+      expect(decoded.args[0]).toMatchObject([{ allowFailure: true }]);
+    });
+
+    it('still fails when the answer holds a different number of results', async () => {
+      const reader = fakeReader('a', { call: () => Promise.resolve(reply([])) });
+      await expect(
+        readTogether(reader, [{ to: target, data: '0xaa' }], { allowFailure: true }),
+      ).rejects.toThrow();
+    });
   });
 });

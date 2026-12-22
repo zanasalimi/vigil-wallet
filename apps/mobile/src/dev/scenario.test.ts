@@ -2,7 +2,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi, type Address } from
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { multicall3 } from '../approvals/confirm';
+import { multicall3 } from '../rpc/multicall';
 import { chainById } from '../chains/chains';
 import { testServices } from '../../test/fakes/services';
 import { kitScenarioOn } from './scenarioState';

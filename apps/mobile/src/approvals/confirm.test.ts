@@ -9,7 +9,8 @@ import {
 } from 'viem';
 
 import { fakeReader } from '../../test/fakes/reader';
-import { confirmApprovals, multicall3, permit2 } from './confirm';
+import { multicall3 } from '../rpc/multicall';
+import { confirmApprovals, permit2 } from './confirm';
 import type { ApprovalRecord } from './types';
 
 const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';

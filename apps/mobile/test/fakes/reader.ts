@@ -1,7 +1,12 @@
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, parseAbi } from 'viem';
 
-import { multicall3, multicallAbi } from '../../src/rpc/multicall';
+import { multicall3 } from '../../src/rpc/multicall';
 import type { ChainReader } from '../../src/rpc/reader';
+
+/** Kept apart from the app's own copy so a test decodes what the app encodes with an independent ABI. */
+export const multicallAbi = parseAbi([
+  'function aggregate3((address target, bool allowFailure, bytes callData)[] calls) returns ((bool success, bytes returnData)[])',
+]);
 
 const unreachable = (name: string) => () => Promise.reject(new Error(`${name} not stubbed`));
 
@@ -47,7 +52,6 @@ export function answerBatches(
   return async (to, data) => {
     if (to.toLowerCase() !== multicall3.toLowerCase()) return single(to, data);
     const decoded = decodeFunctionData({ abi: multicallAbi, data });
-    if (decoded.functionName !== 'aggregate3') throw new Error('unexpected multicall');
     const clock = encodeAbiParameters([{ type: 'uint256' }], [timestamp()]);
     const results = await Promise.all(
       decoded.args[0].map(async (call) => ({
