@@ -278,6 +278,8 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
 
   override fun passwordSettable(password: ByteArray) = settable(String(password))
 
+  override fun passwordScore(password: ByteArray): Int = error("unused")
+
   override fun normalisePassword(text: String): ByteArray = text.toByteArray()
 
   override val book: BookCore get() = error("unused")

@@ -166,6 +166,13 @@ class UniffiKeyCore : KeyCore {
       false
     }
 
+  override fun passwordScore(password: ByteArray): Int =
+    try {
+      uniffi.vigil_core_ffi.passwordRules(password).score.toInt()
+    } catch (_: KeyException) {
+      0
+    }
+
   override val book: BookCore = UniffiBookCore
 
   override val attempts: AttemptCore = UniffiAttemptCore

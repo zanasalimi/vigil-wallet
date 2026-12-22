@@ -70,6 +70,9 @@ internal interface SecretRules {
 
   /** The core's answer to whether these bytes may be set as a new password. */
   fun settable(password: ByteArray): Boolean
+
+  /** The core's zxcvbn score of these bytes, 0 to 4, for the strength meter. */
+  fun score(password: ByteArray): Int
 }
 
 /**
@@ -606,17 +609,16 @@ internal class SecretField(
     if (editable != null) TextUtils.getChars(editable, 0, length, chars, 0)
     try {
       val count = PasswordRules.characters(chars, length)
-      val settable = PasswordRules.lengthInRange(count) && settableNow(chars)
-      showRules(PasswordRules.check(chars, length, settable))
+      showRules(if (PasswordRules.lengthInRange(count)) assessNow(chars, length) else PasswordRules.check(chars, length, false, 0))
     } finally {
       chars.fill('\u0000')
     }
   }
 
-  private fun settableNow(chars: CharArray): Boolean {
-    val bytes = rules.normalise(String(chars)) ?: return false
+  private fun assessNow(chars: CharArray, length: Int): PasswordCheck {
+    val bytes = rules.normalise(String(chars)) ?: return PasswordRules.check(chars, length, false, 0)
     return try {
-      rules.settable(bytes)
+      PasswordRules.check(chars, length, rules.settable(bytes), rules.score(bytes))
     } finally {
       bytes.fill(0)
     }

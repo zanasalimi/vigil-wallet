@@ -619,6 +619,8 @@ class SignerController(
 
   override fun settable(password: ByteArray): Boolean = runCatching { core.passwordSettable(password) }.getOrDefault(false)
 
+  override fun score(password: ByteArray): Int = runCatching { core.passwordScore(password) }.getOrDefault(0)
+
   /** Carries out what the field's purpose says with [secret], which is wiped here whatever happens. */
   override suspend fun submitSecret(purpose: SecretPurpose, secret: ByteArray): SecretOutcome =
     flow.withLock {

@@ -53,6 +53,9 @@ interface KeyCore : WakeCore {
    */
   fun passwordSettable(password: ByteArray): Boolean
 
+  /** How hard [password] is to guess, the zxcvbn score from 0 to 4; 0 when the core refuses it. */
+  fun passwordScore(password: ByteArray): Int
+
   /** Whether the core accepts [passphrase] for a backup: long enough and not easy to guess. */
   fun passphraseAcceptable(passphrase: ByteArray): Boolean
 

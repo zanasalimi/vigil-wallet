@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PasswordRulesTest {
-  private fun check(text: String, settable: Boolean = true) = PasswordRules.check(text.toCharArray(), text.length, settable)
+  private fun check(text: String, settable: Boolean = true, score: Int = 4) =
+    PasswordRules.check(text.toCharArray(), text.length, settable, score)
 
   @Test
   fun `characters are counted as code points, not UTF-16 units`() {
@@ -48,17 +49,15 @@ class PasswordRulesTest {
   }
 
   @Test
-  fun `accepted passwords are weak, okay or strong by how hard they are to guess`() {
-    assertEquals(PasswordStrength.Weak, check("abcdefghij").strength)
-    assertEquals(PasswordStrength.Okay, check("abcdefghijkl").strength)
-    assertEquals(PasswordStrength.Okay, check("abcde12345").strength)
-    assertEquals(PasswordStrength.Strong, check("abcdefghijklmno").strength)
-    assertEquals(PasswordStrength.Strong, check("Abcdef123456").strength)
+  fun `accepted passwords are weak, okay or strong by the core's score`() {
+    assertEquals(PasswordStrength.Weak, check("password1234x", score = 0).strength)
+    assertEquals(PasswordStrength.Weak, check("abcdefghijklmno", score = 2).strength)
+    assertEquals(PasswordStrength.Okay, check("abcdefghijklmno", score = 3).strength)
+    assertEquals(PasswordStrength.Strong, check("abcdefghijklmno", score = 4).strength)
   }
 
   @Test
-  fun `letters outside ASCII count as a wide alphabet`() {
-    assertEquals(PasswordStrength.Okay, check("رمزعبورمنن").strength)
-    assertEquals(PasswordStrength.Strong, check("رمزعبورمنخیلی").strength)
+  fun `a refused password reads weak whatever its score`() {
+    assertEquals(PasswordStrength.Weak, check("aaaaaaaaaaaa", settable = false, score = 4).strength)
   }
 }
