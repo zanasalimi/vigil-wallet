@@ -23,7 +23,7 @@ export const approvalsCopy = {
   },
   partialEmpty: {
     title: 'Nothing found on the networks checked',
-    body: "Vigil couldn't check the others yet, so this isn't an all clear. Try again.",
+    body: "Vigil couldn't check the others yet, so this isn't an all clear.",
   },
   filter: { label: 'Filter by network', title: 'Show approvals on' },
   empty: {

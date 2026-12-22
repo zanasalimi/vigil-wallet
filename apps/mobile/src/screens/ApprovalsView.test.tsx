@@ -479,6 +479,12 @@ describe('ApprovalsView with a network that could not be checked', () => {
     expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
   });
 
+  it('offers one way to try again, on the banner, not a second one in the empty body', async () => {
+    await render(<ApprovalsView {...props(unchecked())} />);
+    expect(screen.getAllByText('Try again')).toHaveLength(1);
+    expect(screen.getByText(approvalsCopy.partialEmpty.body)).not.toHaveTextContent(/try again/i);
+  });
+
   it('does not show the partial empty state when there are approvals to list', async () => {
     await render(<ApprovalsView {...props([chain({ rows: [row()] }), ...unchecked().slice(1)])} />);
     expect(screen.queryByTestId('approvals-partial-empty')).toBeNull();
