@@ -39,10 +39,12 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
     attempt,
   });
 
+  // The hard error is for a read that failed. One that is only slow keeps its place and says so:
+  // the budget running out is no answer from the chain, and the list replaces the words on arrival.
   const stage =
     state.status === 'ready'
       ? ({ kind: 'ready', snapshot: state.snapshot } as const)
-      : state.status === 'error' || phase === 'timeout'
+      : state.status === 'error'
         ? ({ kind: 'error' } as const)
         : ({ kind: 'loading' } as const);
 
@@ -50,7 +52,7 @@ export function VaultTabScreen({ nav }: { nav: VaultTabNav }) {
     <>
       <VaultTabView
         stage={stage}
-        phase={phase}
+        phase={phase === 'timeout' ? 'stuck' : phase}
         segment={segment}
         ios={Platform.OS === 'ios'}
         now={now}
