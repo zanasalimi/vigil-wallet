@@ -103,11 +103,17 @@ describe('WalletMenu', () => {
   });
 
   it('says it is still looking for wallets inside the menu, never on Home', async () => {
-    await render(<WalletMenu {...setup({ discovering: true })} />);
+    await render(<WalletMenu {...setup({ discovering: true, wallets: [main] })} />);
     const words = `${walletCopy.notices.discovery.title}. ${walletCopy.notices.discovery.body}`;
     expect(screen.queryByText(words)).toBeNull();
     await open();
     expect(screen.getByText(words)).toBeOnTheScreen();
+  });
+
+  it('stops saying it is looking once other wallets are listed', async () => {
+    await render(<WalletMenu {...setup({ discovering: true })} />);
+    await open();
+    expect(screen.queryByText(/Looking for your other wallets/)).toBeNull();
   });
 
   it('stays quiet about discovery once it has finished', async () => {

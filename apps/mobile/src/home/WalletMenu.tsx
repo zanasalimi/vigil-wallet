@@ -134,7 +134,8 @@ export function WalletMenu({
         action={{ label: walletCopy.menu.addOrImport, hint: walletCopy.menu.addOrImportHint }}
         {...(explaining
           ? { explainer: walletCopy.menu.explainer }
-          : discovering
+          : // Once a second wallet is listed the search has found what it was looking for.
+            discovering && wallets.length <= 1
             ? {
                 explainer: `${walletCopy.notices.discovery.title}. ${walletCopy.notices.discovery.body}`,
               }
