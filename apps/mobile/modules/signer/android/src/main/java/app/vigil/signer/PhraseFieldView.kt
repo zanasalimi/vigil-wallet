@@ -154,6 +154,11 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
       addView(keyboardWarning.spaced(top = Space.S3))
     }
     addView(column, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    // The column also grows without a new word: chips wrapping, a notice, the keyboard warning.
+    // The page is told after every layout so the bottom rows are never cut off.
+    column.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+      if (bottom - top != oldBottom - oldTop) post { emit() }
+    }
     source.attachPhrase(this)
     refresh()
   }
