@@ -55,6 +55,8 @@ export interface CellStyle {
   color?: TextColor;
   /** Size, line height or tracking the variant does not give, as the balance's small symbol needs. */
   style?: TextStyle;
+  /** Pins the cell to the top of the line instead of the shared baseline, as a leading currency sign. */
+  top?: boolean;
 }
 
 // The kit's CSS ease-out, which the colour fade uses.
@@ -164,6 +166,7 @@ function Fixed({
   style,
   tracking,
   grow,
+  top,
   direction,
 }: {
   grow: boolean;
@@ -173,13 +176,14 @@ function Fixed({
   color: TextColor;
   style: TextStyle | undefined;
   tracking: number;
+  top: boolean;
 }) {
   const base = [useTextStyle(variant, color), style, { marginRight: tracking }];
   return (
     <Animated.View
       {...(grow ? { entering: growIn(direction) } : {})}
       exiting={shrinkOut}
-      style={styles.cell}
+      style={top ? [styles.cell, styles.top] : styles.cell}
     >
       <Animated.Text style={base}>{char}</Animated.Text>
     </Animated.View>
@@ -280,6 +284,7 @@ export function Odometer({
               color={cellColor}
               style={custom?.style}
               tracking={tracking}
+              top={custom?.top === true}
               grow={!first && cell.previous === null}
               direction={direction}
             />
@@ -296,7 +301,8 @@ export function Odometer({
 }
 
 const styles = StyleSheet.create({
-  row: { alignItems: 'flex-start', flexDirection: 'row' },
+  row: { alignItems: 'baseline', flexDirection: 'row' },
+  top: { alignSelf: 'flex-start' },
   cell: { overflow: 'hidden' },
   sizer: { opacity: 0 },
   window: { bottom: 0, left: 0, overflow: 'hidden', position: 'absolute', right: 0, top: 0 },

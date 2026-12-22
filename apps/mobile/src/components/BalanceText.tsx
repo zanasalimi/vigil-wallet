@@ -21,7 +21,8 @@ export interface BalanceTextProps {
 const size = theme.typography['display-lg'].fontSize;
 
 // The kit sets the tracking and the line box in em of the balance, and the symbol at 62 percent of
-// it, pinned to the top of the line.
+// it. A leading sign is pinned to the top of the line; a unit after the figures sits on their
+// baseline, where a raised one would read as an exponent.
 const tracking = balanceTracking * size;
 const figures: TextStyle = { letterSpacing: 0, lineHeight: balanceLine * size };
 const symbol: TextStyle = {
@@ -32,7 +33,7 @@ const symbol: TextStyle = {
 
 function cellStyleFor(char: string, index: number, text: string): CellStyle {
   const { symbol: lead } = splitBalance(text);
-  if (index < lead.length) return { color: 'tertiary', style: symbol };
+  if (index < lead.length) return { color: 'tertiary', style: symbol, top: true };
   // A unit after the figures (ETH) is small and quiet like the currency sign, set off by one space.
   if (/\p{L}/u.test(char)) return { color: 'tertiary', style: symbol };
   const point = text.indexOf('.');
