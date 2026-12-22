@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
+import { activityCopy } from '../copy/activity';
 import { recordApproval, recordSend, type ApprovalEvent, type SentRecord } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -443,6 +444,21 @@ describe('HistoryScreen', () => {
       expect(screen.getByText('0.0000002 ETH')).toBeOnTheScreen();
       expect(screen.getByText('0.1 ETH')).toBeOnTheScreen();
       expect(screen.queryByText('ETH')).toBeNull();
+    });
+
+    it('keeps the amount of a token with no name on one line, naming the token under it', async () => {
+      const { wallet } = build(false);
+      wallet.persona.set((data) =>
+        recordSend(data, {
+          ...pending(wallet.nowMs()),
+          status: 'confirmed',
+          symbol: activityCopy.unknownToken,
+        }),
+      );
+      await show(wallet);
+      expect(screen.getByText('−0.1')).toBeOnTheScreen();
+      expect(screen.getByText(activityCopy.unknownToken)).toBeOnTheScreen();
+      expect(screen.queryByText(`−0.1 ${activityCopy.unknownToken}`)).toBeNull();
     });
 
     it('copies the hash from the details sheet', async () => {

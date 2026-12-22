@@ -162,10 +162,7 @@ export const ActivityRow = memo(function ActivityRow({
                   ? {}
                   : { subValue: activityCopy.feeLine(feeFiat ?? feeText(entry)) }),
               }
-            : {
-                value: `${sign}${formatTokenList(entry.amount, entry.decimals)} ${entry.symbol}`,
-                ...(fiat === null ? {} : { subValue: fiat }),
-              })}
+            : amountValue(entry, sign, fiat))}
         {...(entry.status === 'confirmed' || blocked
           ? { spokenContext: blocked ? activityCopy.approval.blocked : statusText.confirmed }
           : { badge: { label: statusText[entry.status], variant: statusBadge[entry.status] } })}
@@ -359,3 +356,19 @@ const styles = StyleSheet.create({
     paddingBottom: theme.space['2'],
   },
 });
+
+/**
+ * A token that never named itself has no short symbol, so its words go on the line under a bare
+ * amount instead of wrapping the amount across the column.
+ */
+function amountValue(
+  entry: HistoryEntry,
+  sign: string,
+  fiat: string | null,
+): { value: string; subValue?: string } {
+  const amount = `${sign}${formatTokenList(entry.amount, entry.decimals)}`;
+  if (entry.symbol === activityCopy.unknownToken) {
+    return { value: amount, subValue: fiat ?? entry.symbol };
+  }
+  return { value: `${amount} ${entry.symbol}`, ...(fiat === null ? {} : { subValue: fiat }) };
+}
