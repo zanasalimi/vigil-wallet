@@ -37,7 +37,29 @@ impl Default for RetryPolicy {
 }
 
 /// Retries transient failures with doubling delay. Other errors return at once.
-pub async fn with_retry<T, F, Fut>(policy: RetryPolicy, mut call: F) -> Result<T, SourceError>
+pub async fn with_retry<T, F, Fut>(policy: RetryPolicy, call: F) -> Result<T, SourceError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, SourceError>>,
+{
+    retry(policy, true, call).await
+}
+
+/// Like `with_retry`, but a timeout is final. The caller asks for a smaller span instead:
+/// repeating a span the provider is too slow for only waits out the timeout again.
+pub async fn with_range_retry<T, F, Fut>(policy: RetryPolicy, call: F) -> Result<T, SourceError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, SourceError>>,
+{
+    retry(policy, false, call).await
+}
+
+async fn retry<T, F, Fut>(
+    policy: RetryPolicy,
+    retry_timeouts: bool,
+    mut call: F,
+) -> Result<T, SourceError>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, SourceError>>,
@@ -52,6 +74,7 @@ where
         };
         match outcome {
             Ok(value) => return Ok(value),
+            Err(SourceError::Timeout) if !retry_timeouts => return Err(SourceError::Timeout),
             Err(e) if e.is_transient() => last = e,
             Err(e) => return Err(e),
         }
@@ -215,7 +238,7 @@ impl ChainSource for AlloyChainSource {
         if !query.addresses.is_empty() {
             filter = filter.address(query.addresses.clone());
         }
-        let logs: Vec<Log> = with_retry(self.policy, || async {
+        let logs: Vec<Log> = with_range_retry(self.policy, || async {
             client
                 .request("eth_getLogs", (&filter,))
                 .await
@@ -432,6 +455,27 @@ mod tests {
 
         let calls = AtomicU32::new(0);
         let result: Result<u64, _> = with_retry(RetryPolicy::default(), || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(SourceError::Transport)
+        })
+        .await;
+        assert_eq!(result, Err(SourceError::Transport));
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_range_call_that_times_out_is_not_repeated() {
+        let calls = AtomicU32::new(0);
+        let result: Result<u64, _> = with_range_retry(RetryPolicy::default(), || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            std::future::pending().await
+        })
+        .await;
+        assert_eq!(result, Err(SourceError::Timeout));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let calls = AtomicU32::new(0);
+        let result: Result<u64, _> = with_range_retry(RetryPolicy::default(), || async {
             calls.fetch_add(1, Ordering::SeqCst);
             Err(SourceError::Transport)
         })
