@@ -18,7 +18,7 @@ import type { HistoryEntry, HistoryFilter } from '../history/build';
 import type { ActivityItem } from '../history/rows';
 import { entrySubtitle, entryTitle, flattenActivity, pendingSeconds } from '../history/rows';
 import { chainById, nativeInfo } from '../chains/chains';
-import { formatTokenDetail, formatTokenList, minus } from '../money/amount';
+import { formatFeeCeiling, formatTokenList, minus } from '../money/amount';
 import type { ApprovalEvent } from '../store/persona';
 import { theme } from '../theme';
 import type { WalletAccount } from '../wallet/services';
@@ -89,7 +89,7 @@ export interface ActivityRowProps {
 /** What the transaction cost the sender, in the network's own coin. */
 export function feeText(entry: HistoryEntry): string {
   const symbol = nativeInfo(chainById(entry.chainId)).symbol;
-  return `${formatTokenDetail(entry.feePaid ?? 0n, 18)} ${symbol}`;
+  return `${formatFeeCeiling(entry.feePaid ?? 0n, 18)} ${symbol}`;
 }
 
 /** The two right-hand lines of an approval an app asked for, as the design words them. */

@@ -89,7 +89,9 @@ export function ActivityDetailSheet({ entry, fiat, nowMs, onDismiss }: ActivityD
               </Line>
             ) : (
               <Line label={activityCopy.detail.value}>
-                <AppText variant="row-title">{fiat ?? entry.symbol}</AppText>
+                <AppText variant="row-title">
+                  {fiat ?? `${formatTokenDetail(entry.amount, entry.decimals)} ${entry.symbol}`}
+                </AppText>
               </Line>
             )}
             <Line label={activityCopy.detail.network}>
