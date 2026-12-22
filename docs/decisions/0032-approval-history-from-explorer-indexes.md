@@ -50,8 +50,9 @@ Block explorers index logs by topic and answer "every `Approval` with this owner
   four requests use the explorers at once; the rest take the RPC path. A rate limit is retried
   a bounded number of times where it is per second (Etherscan); a keyless Blockscout allowed
   about ten calls per window of many minutes when measured, so it is not retried. A chain whose
-  explorer rate limits or refuses, which includes a spent daily allowance, is skipped for five
-  minutes. The explorer gets five seconds for a whole read and the RPC scan after it always
+  explorer rate limits or refuses the key, which includes a spent daily allowance, is skipped
+  for five minutes; an error about one query, such as a timeout for a very active owner, only
+  sends that read to the RPC. The explorer gets five seconds for a whole read and the RPC scan after it always
   gets its own time, at least two seconds, so a slow explorer cannot leave the fallback none.
   A single call may take five seconds: a cold page of a busy owner took that long from
   Blockscout when measured, a warm one about two. A read stops with a failure when it holds more
@@ -67,19 +68,24 @@ Block explorers index logs by topic and answer "every `Approval` with this owner
 - An explorer can leave a log out, so a grant can be missing from the list. This is the trust
   an RPC already has: a wrong or missing row, never a loss of funds, because the app reads each
   allowance on-chain before it shows it and the server cannot move funds. The app also rescans
-  from the start from time to time, so a grant a malicious explorer hid is found at the next full
-  rescan, not never.
+  from block 0 weekly, but that is a deep range and goes through the same explorer, so a
+  malicious explorer can hide an old grant indefinitely. The rescan only recovers gaps left by a
+  lagging, honest explorer, and on-chain allowance reads cover only grants already known.
 - A lagging explorer is handled by the height check. The margin below the head covers the
   distance between the newest indexed block and the logs being readable, and reorganisations.
   It is about ten minutes at each chain's real block rate: 50 blocks on Ethereum and Sepolia,
   300 on Base, OP, Polygon and their test networks, 2,400 on Arbitrum, whose blocks come about
-  four times a second. The RPC tail is a few chunks on every chain.
+  four times a second. The RPC tail is a few chunks on every chain. Blockscout's block number
+  is the highest block it has indexed, not proof that the range below it is complete: an
+  explorer still catching up can have gaps beneath that height.
 - The explorer sees every owner address the server scans and when, attributable to Vigil's
   Etherscan account; it does not see the user's IP. Logs name the chain and the reason for a
   fallback, never an address or URL.
 - Etherscan's free plan has a daily cap, and a keyless Blockscout a small window. When one is
   spent every call is refused, the chain is skipped for a while and scans take the RPC path,
-  slow but correct. A Blockscout key would raise the window and is a possible later change.
+  slow but correct. Keyless Blockscout allows about ten calls per 22 minutes and a deep read
+  needs at least five, so Base and OP mostly run on the RPC path; a Blockscout key is the
+  remedy.
 - Another third party now sees query patterns, in addition to Alchemy.
 
 ## Alternatives considered
