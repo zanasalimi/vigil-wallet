@@ -102,6 +102,7 @@ import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.logic.LockedOutException
 import app.vigil.signer.logic.ConfirmResult
 import app.vigil.signer.logic.OwnPromptMarker
+import app.vigil.signer.logic.PresenceRepair
 import app.vigil.signer.logic.SecretOutcome
 import app.vigil.signer.logic.SecretPurpose
 import app.vigil.signer.logic.SecretStage
@@ -2222,40 +2223,37 @@ class SignerController(
             } else {
               null
             }
-            val signed = try {
-              withContext(Dispatchers.Default) { open.sign(input, signingList(), prepared.confirmDigest, confirmation, keys) }
-            } catch (failure: SignFailure) {
-              repairWith?.wipe()
-              when (failure.code) {
-                SignFailureCode.ConfirmationInvalid -> {
-                  // A wrong password and a changed sheet look alike to the caller; only a changed sheet needs a new check.
-                  if (confirmation is Confirmation.Password && sameSheet(open, input, prepared.confirmDigest)) {
+            try {
+              val signed = try {
+                withContext(Dispatchers.Default) { open.sign(input, signingList(), prepared.confirmDigest, confirmation, keys) }
+              } catch (failure: SignFailure) {
+                when (failure.code) {
+                  SignFailureCode.ConfirmationInvalid -> {
+                    // A wrong password and a changed sheet look alike to the caller; only a changed sheet needs a new check.
+                    if (confirmation is Confirmation.Password && sameSheet(open, input, prepared.confirmDigest)) {
+                      onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
+                      continue
+                    }
+                    return SignOutcome.Stale
+                  }
+                  SignFailureCode.Refused, SignFailureCode.Blocked -> return SignOutcome.Blocked(failure.reasons)
+                  else -> {
                     onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
                     continue
                   }
-                  return SignOutcome.Stale
                 }
-                SignFailureCode.Refused, SignFailureCode.Blocked -> return SignOutcome.Blocked(failure.reasons)
-                else -> {
-                  onMain { sheet.signingFailed(signFailureMessage(failure.code, confirmation)) }
-                  continue
-                }
-              }
-            } finally {
-              (confirmation as? Confirmation.Password)?.password?.wipe()
-            }
-            if (confirmation is Confirmation.Password) counter.passwordSucceeded()
-            if (repairWith != null) {
-              try {
-                withContext(Dispatchers.Default) { restorePresenceKey(open, repairWith) }
               } finally {
-                repairWith.wipe()
+                (confirmation as? Confirmation.Password)?.password?.wipe()
               }
+              if (confirmation is Confirmation.Password) counter.passwordSucceeded()
+              if (repairWith != null) withContext(Dispatchers.Default) { restorePresenceKey(open, repairWith) }
+              onMain { sheet.signed() }
+              // The replacement was built once for this attempt; the app must use that one, never build its own.
+              val replacement = (input.vault as? VaultRequest.ReplaceGuardian)?.let { open.replacement(input.chainId, it) }
+              return SignOutcome.Signed(signed, replacement)
+            } finally {
+              repairWith?.wipe()
             }
-            onMain { sheet.signed() }
-            // The replacement was built once for this attempt; the app must use that one, never build its own.
-            val replacement = (input.vault as? VaultRequest.ReplaceGuardian)?.let { open.replacement(input.chainId, it) }
-            return SignOutcome.Signed(signed, replacement)
           }
         }
       }
@@ -2329,13 +2327,18 @@ class SignerController(
           else -> null
         }
       }
-      // A key that is listed but cannot be used is the same as a missing one.
-      return passwordConfirmation(body = Copy.PASSWORD_SIGN_REPAIR_BODY)
+      // A key that is listed but cannot be used is the same as a missing one. It is dropped so the repair after
+      // the password signature sees a missing key and makes a working one.
+      try {
+        keys.deletePresenceKey(open.slot())
+      } catch (failure: Exception) {
+        if (BuildConfig.DEBUG) Log.w(LOG_TAG, "unusable presence key not removed: ${failure.javaClass.simpleName}")
+      }
+      return passwordConfirmation(body = Copy.PASSWORD_SIGN_CONFIRM_BODY)
     }
     return passwordConfirmation(
       body = when (route) {
-        ConfirmRoute.PasswordRepair, ConfirmRoute.Prompt -> Copy.PASSWORD_SIGN_REPAIR_BODY
-        ConfirmRoute.PasswordNoPrompt -> Copy.PASSWORD_SIGN_NO_PROMPT_BODY
+        ConfirmRoute.PasswordRepair, ConfirmRoute.PasswordNoPrompt, ConfirmRoute.Prompt -> Copy.PASSWORD_SIGN_CONFIRM_BODY
         ConfirmRoute.PasswordNoScreenLock -> Copy.PASSWORD_SIGN_BODY
       },
     )
@@ -2349,14 +2352,12 @@ class SignerController(
   private fun restorePresenceKey(open: CoreSession, password: ByteArray) {
     if (!keys.hasScreenLock) return
     val slot = open.slot()
-    val publicKey = keys.createPresenceKey(slot)
-    val outcome = try {
-      flows.replacePresence(open, password, publicKey, keys)
-    } catch (failure: Exception) {
-      if (BuildConfig.DEBUG) Log.w(LOG_TAG, "presence key repair failed: ${failure.javaClass.simpleName}")
-      SecretOutcome.Failed
-    }
-    if (outcome != SecretOutcome.Done) keys.deletePresenceKey(slot)
+    val sealed = PresenceRepair.attempt(
+      create = { keys.createPresenceKey(slot) },
+      seal = { publicKey -> flows.replacePresence(open, password, publicKey, keys) },
+      discard = { keys.deletePresenceKey(slot) },
+    )
+    if (!sealed && BuildConfig.DEBUG) Log.w(LOG_TAG, "presence key repair did not complete")
   }
 
   private fun needsPresenceRepair(open: CoreSession): Boolean =
