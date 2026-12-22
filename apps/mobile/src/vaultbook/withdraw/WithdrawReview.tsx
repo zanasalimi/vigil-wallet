@@ -187,6 +187,7 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                 <Row
                   variant="transaction"
                   dense
+                  oneLine
                   title={text.fee}
                   subtitle={testnet ? text.feeNoteTest(symbol) : text.feeNote(symbol)}
                   leading={<GasMark />}

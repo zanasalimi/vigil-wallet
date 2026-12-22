@@ -245,6 +245,7 @@ export function SuccessStep({
         <Row
           variant="transaction"
           dense
+          oneLine
           title={sendCopy.sent.fee}
           leading={
             <View style={styles.plate}>
