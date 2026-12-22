@@ -24,6 +24,47 @@ use vigil_watcher::wake::WakeSink;
 
 struct Quiet;
 
+#[derive(Clone, Default)]
+struct Counting(Arc<AtomicUsize>);
+
+impl WakeSink for Counting {
+    async fn wake(&self) -> Result<(), WakeError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// A store whose cursor write takes longer than a tick may last.
+#[derive(Clone)]
+struct SlowCursor(Shared, Duration);
+
+impl FlagStore for SlowCursor {
+    async fn append_flags(
+        &self,
+        flags: Vec<NewFlag>,
+        published_at: u64,
+    ) -> Result<Vec<Flag>, StoreError> {
+        self.0.append_flags(flags, published_at).await
+    }
+    async fn flags_since(&self, since: u64, limit: usize) -> Result<Vec<Flag>, StoreError> {
+        self.0.flags_since(since, limit).await
+    }
+    async fn cursor(&self, chain_id: ChainId) -> Result<Option<Cursor>, StoreError> {
+        self.0.cursor(chain_id).await
+    }
+    async fn save_cursor(&self, chain_id: ChainId, cursor: Cursor) -> Result<(), StoreError> {
+        tokio::time::sleep(self.1).await;
+        self.0.save_cursor(chain_id, cursor).await
+    }
+    async fn active_vaults(
+        &self,
+        chain_id: ChainId,
+        now: u64,
+    ) -> Result<Vec<VaultWatch>, StoreError> {
+        self.0.active_vaults(chain_id, now).await
+    }
+}
+
 impl WakeSink for Quiet {
     async fn wake(&self) -> Result<(), WakeError> {
         Ok(())
@@ -74,6 +115,8 @@ struct Script {
     logs_latency: Duration,
     /// `storage_at` fails with a timeout.
     storage_times_out: bool,
+    /// The first `chain_head` call on these chains panics.
+    panics_once: HashSet<ChainId>,
 }
 
 #[derive(Clone)]
@@ -113,7 +156,16 @@ impl Scripted {
 
 impl ChainSource for Scripted {
     async fn chain_head(&self, chain_id: ChainId) -> Result<u64, SourceError> {
-        *self.heads.lock().unwrap().entry(chain_id).or_default() += 1;
+        let calls = {
+            let mut heads = self.heads.lock().unwrap();
+            let calls = heads.entry(chain_id).or_default();
+            *calls += 1;
+            *calls
+        };
+        assert!(
+            !(calls == 1 && self.script.panics_once.contains(&chain_id)),
+            "scripted panic"
+        );
         if self.script.hung.contains(&chain_id) {
             std::future::pending::<()>().await;
         }
@@ -371,4 +423,41 @@ async fn a_provider_that_times_out_on_reads_costs_one_try_per_chunk() {
     w.tick(1, 1).await.unwrap();
 
     assert_eq!(source.storage_reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn flags_that_were_stored_wake_the_app_even_when_the_cursor_write_is_slow() {
+    let mut c = chain(1, 1_100);
+    c.logs = vec![upgraded(5)];
+    let source = Scripted::new(vec![c], Script::default());
+    let shared = Shared::default();
+    let store = SlowCursor(shared.clone(), Duration::from_secs(500));
+    let wake = Counting::default();
+    let cfg = config(vec![chain_config(1, 500, 1_000)]);
+    let watcher = Watcher::new(&cfg, source, store, wake.clone()).unwrap();
+    watcher
+        .run(tokio::time::sleep(Duration::from_secs(150)))
+        .await;
+
+    assert_eq!(shared.flags_since(0, 10).await.unwrap().len(), 1);
+    assert_eq!(wake.0.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chain_whose_task_panics_is_watched_again() {
+    let source = Scripted::new(
+        vec![chain(1, 5_000)],
+        Script {
+            panics_once: HashSet::from([1]),
+            ..Script::default()
+        },
+    );
+    let store = Shared::default();
+    let cfg = config(vec![chain_config(1, 500, 1_000)]);
+    let watcher = Watcher::new(&cfg, source, store.clone(), Quiet).unwrap();
+    watcher
+        .run(tokio::time::sleep(Duration::from_secs(120)))
+        .await;
+
+    assert_eq!(store.cursor(1).await.unwrap().unwrap().block_number, 4_997);
 }

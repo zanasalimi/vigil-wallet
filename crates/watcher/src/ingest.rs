@@ -3,6 +3,11 @@
 //!
 //! Crash safety comes from ordering: flags are appended before the cursor moves, and the
 //! store deduplicates, so a restart re-reads at most one tick of blocks and adds nothing twice.
+//!
+//! A tick has two phases. Reading is bounded by a deadline and may be cancelled at any point
+//! without losing anything, because it only changes in-memory state that is rebuilt by reading
+//! again. Committing (append, in-memory bookkeeping, cursor) is never cancelled: a cancel
+//! between the append and the cursor would drop the flags that need a wake.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -11,11 +16,11 @@ use std::time::{Duration, Instant};
 use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::SolEvent;
 use tokio::sync::mpsc;
-use tokio::task::JoinSet;
+use tokio::task::{self, JoinSet};
 use tracing::{info, warn};
 
 use crate::burst::{BurstDetector, Candidate, TransferObservation, verify};
-use crate::config::{ChainConfig, WatcherConfig};
+use crate::config::{BurstSettings, ChainConfig, WatcherConfig};
 use crate::error::{ConfigError, SourceError, WatcherError};
 use crate::events::{
     ExecutionFromModuleSuccess, GlobalEvent, IMPLEMENTATION_SLOT, Lookups, TransactionAdded,
@@ -80,6 +85,7 @@ pub struct Watcher<S, T, W> {
     store: Arc<T>,
     wake: W,
     chains: HashMap<ChainId, ChainState>,
+    burst: BurstSettings,
     hacked_list: Option<std::path::PathBuf>,
     coalescer: WakeCoalescer,
     vault_wakes: VaultWakeCap,
@@ -88,29 +94,33 @@ pub struct Watcher<S, T, W> {
     tick_deadline: Duration,
 }
 
+impl ChainState {
+    fn new(config: &ChainConfig, burst: &BurstSettings) -> Result<Self, ConfigError> {
+        Ok(Self {
+            config: config.clone(),
+            detector: BurstDetector::new(burst.for_chain(config.block_time_secs))?,
+            pending: VecDeque::new(),
+            limit: config.max_log_range,
+            chunk: config.max_log_range,
+            warmed: false,
+            expiry_checked: HashSet::new(),
+        })
+    }
+}
+
 impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
     pub fn new(config: &WatcherConfig, source: S, store: T, wake: W) -> Result<Self, ConfigError> {
         config.validate()?;
         let mut chains = HashMap::new();
         for chain in &config.chains {
-            chains.insert(
-                chain.chain_id,
-                ChainState {
-                    config: chain.clone(),
-                    detector: BurstDetector::new(config.burst.for_chain(chain.block_time_secs))?,
-                    pending: VecDeque::new(),
-                    limit: chain.max_log_range,
-                    chunk: chain.max_log_range,
-                    warmed: false,
-                    expiry_checked: HashSet::new(),
-                },
-            );
+            chains.insert(chain.chain_id, ChainState::new(chain, &config.burst)?);
         }
         Ok(Self {
             source: Arc::new(source),
             store: Arc::new(store),
             wake,
             chains,
+            burst: config.burst.clone(),
             hacked_list: config.hacked_list_path.clone(),
             coalescer: WakeCoalescer::new(config.wake_interval()),
             vault_wakes: VaultWakeCap::default(),
@@ -148,17 +158,24 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             .chains
             .get_mut(&chain_id)
             .ok_or(WatcherError::UnknownChain(chain_id))?;
-        let (report, inserted) = scan_chain(
+        let mut stored = Vec::new();
+        let result = scan_chain(
             &*self.source,
             &*self.store,
             state,
             chain_id,
             now,
-            self.scan_budget,
+            ChainPacing {
+                poll_interval: self.poll_interval,
+                scan_budget: self.scan_budget,
+                tick_deadline: self.tick_deadline,
+            },
+            |inserted| stored.extend_from_slice(inserted),
         )
-        .await?;
-        self.admit_wakes(&inserted, now);
-        Ok(report)
+        .await;
+        // Stored flags are announced even when a later step of the tick failed.
+        self.admit_wakes(&stored, now);
+        result
     }
 
     fn admit_wakes(&mut self, inserted: &[Flag], now: u64) {
@@ -244,23 +261,27 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
         S: 'static,
         T: 'static,
     {
-        let (flags_tx, mut flags_rx) = mpsc::unbounded_channel::<(Vec<Flag>, u64)>();
+        let (flags_tx, mut flags_rx) = mpsc::unbounded_channel::<Vec<Flag>>();
+        let pacing = ChainPacing {
+            poll_interval: self.poll_interval,
+            scan_budget: self.scan_budget,
+            tick_deadline: self.tick_deadline,
+        };
         let mut workers = JoinSet::new();
+        let mut running: HashMap<task::Id, ChainConfig> = HashMap::new();
+        let mut restarts: HashMap<ChainId, u32> = HashMap::new();
         for (chain_id, state) in std::mem::take(&mut self.chains) {
-            workers.spawn(watch_chain(
+            let config = state.config.clone();
+            let handle = workers.spawn(watch_chain(
                 Arc::clone(&self.source),
                 Arc::clone(&self.store),
                 state,
                 chain_id,
-                ChainPacing {
-                    poll_interval: self.poll_interval,
-                    scan_budget: self.scan_budget,
-                    tick_deadline: self.tick_deadline,
-                },
+                pacing,
                 flags_tx.clone(),
             ));
+            running.insert(handle.id(), config);
         }
-        drop(flags_tx);
 
         tokio::pin!(shutdown);
         loop {
@@ -280,9 +301,38 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             loop {
                 tokio::select! {
                     () = &mut shutdown => return,
-                    Some((inserted, at)) = flags_rx.recv() => {
-                        self.admit_wakes(&inserted, at);
+                    Some(inserted) = flags_rx.recv() => {
+                        // Stamped on receipt: the per-chain wake queues must stay in time
+                        // order, and `release_deferred_wakes` writes the current time too.
+                        self.admit_wakes(&inserted, unix_now());
                         self.deliver_wake(Instant::now()).await;
+                    }
+                    Some(ended) = workers.join_next_with_id() => {
+                        // A task only ends by itself when it panicked; without it the chain
+                        // would silently stop being watched.
+                        let Err(error) = ended else {
+                            continue;
+                        };
+                        let Some(config) = running.remove(&error.id()) else {
+                            continue;
+                        };
+                        let chain_id = config.chain_id;
+                        warn!(chain_id, panicked = error.is_panic(), "chain task stopped, restarting");
+                        let failures = restarts.entry(chain_id).or_default();
+                        *failures = failures.saturating_add(1);
+                        let delay = backoff(pacing.poll_interval, *failures);
+                        match ChainState::new(&config, &self.burst) {
+                            Ok(state) => {
+                                let (source, store) = (Arc::clone(&self.source), Arc::clone(&self.store));
+                                let flags = flags_tx.clone();
+                                let handle = workers.spawn(async move {
+                                    tokio::time::sleep(delay).await;
+                                    watch_chain(source, store, state, chain_id, pacing, flags).await;
+                                });
+                                running.insert(handle.id(), config);
+                            }
+                            Err(e) => warn!(chain_id, error = %e, "chain cannot be restarted"),
+                        }
                     }
                     () = &mut pause => break,
                 }
@@ -306,43 +356,38 @@ async fn watch_chain<S: ChainSource, T: FlagStore>(
     mut state: ChainState,
     chain_id: ChainId,
     pacing: ChainPacing,
-    flags: mpsc::UnboundedSender<(Vec<Flag>, u64)>,
+    flags: mpsc::UnboundedSender<Vec<Flag>>,
 ) {
     let mut failures: u32 = 0;
     loop {
-        let now = unix_now();
-        let outcome = tokio::time::timeout(
-            pacing.tick_deadline,
-            scan_chain(
-                &*source,
-                &*store,
-                &mut state,
-                chain_id,
-                now,
-                pacing.scan_budget,
-            ),
+        let outcome = scan_chain(
+            &*source,
+            &*store,
+            &mut state,
+            chain_id,
+            unix_now(),
+            pacing,
+            |inserted| {
+                // The receiver only goes away when the watcher is shutting down.
+                let _ = flags.send(inserted.to_vec());
+            },
         )
         .await;
+        if flags.is_closed() {
+            return;
+        }
         let pause = match outcome {
-            Ok(Ok((report, inserted))) => {
+            Ok(report) => {
                 failures = 0;
-                if !inserted.is_empty() && flags.send((inserted, now)).is_err() {
-                    return;
-                }
                 if report.caught_up {
                     pacing.poll_interval
                 } else {
                     Duration::ZERO
                 }
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 failures = failures.saturating_add(1);
                 warn!(chain_id, error = %e, "tick failed");
-                backoff(pacing.poll_interval, failures)
-            }
-            Err(_) => {
-                failures = failures.saturating_add(1);
-                warn!(chain_id, "tick timed out");
                 backoff(pacing.poll_interval, failures)
             }
         };
@@ -356,14 +401,88 @@ fn backoff(poll_interval: Duration, failures: u32) -> Duration {
         .min(MAX_BACKOFF)
 }
 
+/// One tick: read under the deadline, then commit without one. `on_stored` receives the flags
+/// the store accepted as soon as they are stored, so a failure of the cursor write cannot hide
+/// them from the wake: a retry would find them already stored and report nothing new.
 async fn scan_chain<S: ChainSource, T: FlagStore>(
     source: &S,
     store: &T,
     state: &mut ChainState,
     chain_id: ChainId,
     now: u64,
+    pacing: ChainPacing,
+    on_stored: impl FnOnce(&[Flag]),
+) -> Result<TickReport, WatcherError> {
+    let read = tokio::time::timeout(
+        pacing.tick_deadline,
+        read_range(source, store, state, chain_id, now, pacing.scan_budget),
+    )
+    .await
+    .map_err(|_| SourceError::Timeout)??;
+    let scan = match read {
+        Read::CaughtUp(report) => return Ok(report),
+        Read::Scanned(scan) => scan,
+    };
+
+    let inserted = store.append_flags(scan.flags, now).await?;
+    // Only now are these flags stored, so only now may the detector and the queue forget them.
+    for (caller, victims) in scan.verified.published {
+        state.detector.record_published(caller, victims);
+    }
+    state.pending.drain(..scan.verified.processed);
+    state.expiry_checked.extend(scan.checked_expiry);
+    on_stored(&inserted);
+    store
+        .save_cursor(
+            chain_id,
+            Cursor {
+                block_number: scan.to,
+                block_hash: scan.block_hash,
+            },
+        )
+        .await?;
+
+    info!(
+        chain_id,
+        from = scan.from,
+        to = scan.to,
+        new_flags = inserted.len(),
+        "scanned blocks"
+    );
+    Ok(TickReport {
+        from_block: scan.from,
+        to_block: scan.to,
+        new_flags: inserted.len(),
+        caught_up: scan.caught_up,
+    })
+}
+
+enum Read {
+    CaughtUp(TickReport),
+    Scanned(Scan),
+}
+
+/// What a read produced and the commit has yet to store.
+struct Scan {
+    from: u64,
+    to: u64,
+    /// Hash of block `to`, read before its logs so that a reorg during the read leaves a hash
+    /// that no longer matches and the next tick rescans.
+    block_hash: B256,
+    caught_up: bool,
+    flags: Vec<NewFlag>,
+    verified: Verified,
+    checked_expiry: Vec<Address>,
+}
+
+async fn read_range<S: ChainSource, T: FlagStore>(
+    source: &S,
+    store: &T,
+    state: &mut ChainState,
+    chain_id: ChainId,
+    now: u64,
     scan_budget: Duration,
-) -> Result<(TickReport, Vec<Flag>), WatcherError> {
+) -> Result<Read, WatcherError> {
     let confirmations = state.config.confirmations;
 
     let head = source.chain_head(chain_id).await?;
@@ -389,15 +508,12 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
         None => state.config.start_block.unwrap_or(safe_head),
     };
     if resume > safe_head {
-        return Ok((
-            TickReport {
-                from_block: resume,
-                to_block: safe_head,
-                new_flags: 0,
-                caught_up: true,
-            },
-            Vec::new(),
-        ));
+        return Ok(Read::CaughtUp(TickReport {
+            from_block: resume,
+            to_block: safe_head,
+            new_flags: 0,
+            caught_up: true,
+        }));
     }
     let target = safe_head.min(resume.saturating_add(state.config.max_blocks_per_tick - 1));
     let scan_from = if state.warmed {
@@ -425,23 +541,27 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
     let mut implementation_reads = 0;
     // The last block whose chunk was fully read and decoded. The cursor only ever moves to
     // such a block, so a chunk that fails later in the tick costs only itself.
-    let mut done_to: Option<u64> = None;
+    let mut done: Option<(u64, B256)> = None;
     let mut failure = None;
     let mut start = scan_from;
     while start <= target {
-        if done_to.is_some_and(|done| done >= resume) && started.elapsed() >= scan_budget {
+        if done.is_some_and(|(block, _)| block >= resume) && started.elapsed() >= scan_budget {
             break;
         }
         let end = target.min(start.saturating_add(state.chunk - 1));
         let read = async {
+            let hash = source
+                .block_hash(chain_id, end)
+                .await?
+                .ok_or(SourceError::Malformed)?;
             let logs = scan_chunk(source, chain_id, start, end, &watched).await?;
             let lookups =
                 prefetch(source, chain_id, &index, &logs, &mut implementation_reads).await?;
-            Ok::<_, SourceError>((logs, lookups))
+            Ok::<_, SourceError>((hash, logs, lookups))
         }
         .await;
         match read {
-            Ok((logs, lookups)) => {
+            Ok((hash, logs, lookups)) => {
                 let candidates = process_logs(
                     chain_id,
                     &index,
@@ -461,7 +581,7 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
                 while state.pending.len() > MAX_PENDING_CANDIDATES {
                     state.pending.pop_front();
                 }
-                done_to = Some(end);
+                done = Some((end, hash));
                 start = end.saturating_add(1);
             }
             Err(SourceError::RangeTooLarge) if state.chunk > 1 => {
@@ -479,8 +599,8 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
             }
         }
     }
-    let to = match done_to {
-        Some(done) if done >= resume => done,
+    let (to, block_hash) = match done {
+        Some((block, hash)) if block >= resume => (block, hash),
         _ => return Err(failure.unwrap_or(SourceError::Malformed).into()),
     };
     if failure.is_none() {
@@ -489,51 +609,27 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
     state.warmed = true;
 
     // Candidates stay queued when the provider is down, so a failed read only defers them.
-    if let Err(e) = verify_pending(
+    let verified = verify_pending(
         source,
         chain_id,
-        &mut state.detector,
-        &mut state.pending,
+        &state.detector,
+        &state.pending,
         state.chunk,
         &mut flags,
     )
-    .await
-    {
-        warn!(chain_id, error = %e, "burst verification deferred");
-    }
-    flags.extend(check_expiry(source, chain_id, &vaults, &mut state.expiry_checked, to).await);
+    .await;
+    let expiry = check_expiry(source, chain_id, &vaults, &state.expiry_checked, to).await;
+    flags.extend(expiry.flags);
 
-    let inserted = store.append_flags(flags, now).await?;
-    let block_hash = source
-        .block_hash(chain_id, to)
-        .await?
-        .ok_or(WatcherError::Source(SourceError::Malformed))?;
-    store
-        .save_cursor(
-            chain_id,
-            Cursor {
-                block_number: to,
-                block_hash,
-            },
-        )
-        .await?;
-
-    info!(
-        chain_id,
-        from = resume,
+    Ok(Read::Scanned(Scan {
+        from: resume,
         to,
-        new_flags = inserted.len(),
-        "scanned blocks"
-    );
-    Ok((
-        TickReport {
-            from_block: resume,
-            to_block: to,
-            new_flags: inserted.len(),
-            caught_up: to == safe_head,
-        },
-        inserted,
-    ))
+        block_hash,
+        caught_up: to == safe_head,
+        flags,
+        verified,
+        checked_expiry: expiry.checked,
+    }))
 }
 
 fn unix_now() -> u64 {
@@ -709,26 +805,35 @@ fn process_logs(
         .collect()
 }
 
+/// What a verification pass decided, to be applied once its flags are stored.
+#[derive(Default)]
+struct Verified {
+    /// Candidates from the front of the queue that were answered and can leave it.
+    processed: usize,
+    /// Burst flags that were produced, for the detector's republish rule.
+    published: Vec<(Address, u32)>,
+}
+
 /// Reads the window of up to `MAX_VERIFICATIONS_PER_TICK` candidate tokens and adds the
 /// ones that are real drains to `flags`. A candidate that cannot be read because the provider
 /// is down stays queued for the next tick, and the flags found before it are kept.
+///
+/// Nothing is removed from the queue or recorded in the detector here: the read may still be
+/// cancelled, and a candidate or a published mark must not outlive a flag that was never stored.
 async fn verify_pending<S: ChainSource>(
     source: &S,
     chain_id: ChainId,
-    detector: &mut BurstDetector,
-    pending: &mut VecDeque<Candidate>,
+    detector: &BurstDetector,
+    pending: &VecDeque<Candidate>,
     max_log_range: u64,
     flags: &mut Vec<NewFlag>,
-) -> Result<(), SourceError> {
-    for _ in 0..MAX_VERIFICATIONS_PER_TICK {
-        let Some(candidate) = pending.pop_front() else {
-            break;
-        };
-        let config = *detector.config();
+) -> Verified {
+    let mut done = Verified::default();
+    for candidate in pending.iter().take(MAX_VERIFICATIONS_PER_TICK) {
         let verdict = match verify(
             source,
             chain_id,
-            &config,
+            detector.config(),
             candidate.token,
             candidate.block_number,
             max_log_range,
@@ -737,17 +842,23 @@ async fn verify_pending<S: ChainSource>(
         {
             Ok(verdict) => verdict,
             Err(e) => {
-                pending.push_front(candidate);
-                return Err(e);
+                warn!(chain_id, error = %e, "burst verification deferred");
+                return done;
             }
         };
+        done.processed += 1;
         let Some(verdict) = verdict else {
             continue;
         };
-        if !detector.should_publish(verdict.caller, verdict.facts.victims) {
+        // Two candidates of one caller in the same tick follow the same doubling rule, as if
+        // the first had been recorded already.
+        let repeats = done.published.iter().any(|(caller, victims)| {
+            *caller == verdict.caller && verdict.facts.victims < victims.saturating_mul(2)
+        });
+        if repeats || !detector.should_publish(verdict.caller, verdict.facts.victims) {
             continue;
         }
-        detector.record_published(verdict.caller, verdict.facts.victims);
+        done.published.push((verdict.caller, verdict.facts.victims));
         flags.push(NewFlag::new(
             chain_id,
             verdict.caller,
@@ -757,7 +868,13 @@ async fn verify_pending<S: ChainSource>(
             FlagFacts::TransferBurst(verdict.facts),
         ));
     }
-    Ok(())
+    done
+}
+
+struct Expiry {
+    flags: Vec<NewFlag>,
+    /// Delay modules that were answered; remembered once their flags are stored.
+    checked: Vec<Address>,
 }
 
 /// A Delay module deployed with `txExpiration = 0` emits nothing we will ever scan, so read it.
@@ -765,10 +882,13 @@ async fn check_expiry<S: ChainSource>(
     source: &S,
     chain_id: ChainId,
     vaults: &[VaultWatch],
-    checked: &mut HashSet<Address>,
+    checked: &HashSet<Address>,
     block_number: u64,
-) -> Vec<NewFlag> {
-    let mut flags = Vec::new();
+) -> Expiry {
+    let mut expiry = Expiry {
+        flags: Vec::new(),
+        checked: Vec::new(),
+    };
     for vault in vaults {
         if checked.contains(&vault.delay_module) {
             continue;
@@ -778,9 +898,9 @@ async fn check_expiry<S: ChainSource>(
             .await
         {
             Ok(ret) => {
-                checked.insert(vault.delay_module);
+                expiry.checked.push(vault.delay_module);
                 if decode_expiration(&ret).is_some_and(|v| v.is_zero()) {
-                    flags.push(NewFlag::new(
+                    expiry.flags.push(NewFlag::new(
                         chain_id,
                         vault.safe,
                         block_number,
@@ -795,9 +915,9 @@ async fn check_expiry<S: ChainSource>(
             Err(e) if e.is_transient() => warn!(chain_id, "expiry check deferred"),
             Err(_) => {
                 // Not a Delay module, or one that refuses the call; nothing to learn.
-                checked.insert(vault.delay_module);
+                expiry.checked.push(vault.delay_module);
             }
         }
     }
-    flags
+    expiry
 }

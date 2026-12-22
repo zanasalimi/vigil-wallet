@@ -5,7 +5,7 @@
 )]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, Bytes, U256, address};
@@ -903,4 +903,197 @@ async fn a_cancel_through_another_module_is_flagged_from_the_delay_counter() {
     assert_eq!(change.change, VaultChange::DelayNonceSet);
     assert_eq!(change.value.as_deref(), Some("5"));
     assert_eq!(flags[0].flag.block_number, 960);
+}
+
+type Hook = Box<dyn Fn(&FixtureSource, &LogQuery) + Send + Sync>;
+
+/// A source that lets a test change the chain, or stall one kind of read, while a tick runs.
+struct Tamper {
+    inner: FixtureSource,
+    on_logs: Hook,
+    /// Reads of the window of this token never answer while the flag is set.
+    stall_token_reads: Arc<AtomicBool>,
+}
+
+impl Tamper {
+    fn new(inner: FixtureSource) -> Self {
+        Self {
+            inner,
+            on_logs: Box::new(|_, _| {}),
+            stall_token_reads: Arc::default(),
+        }
+    }
+}
+
+impl ChainSource for Tamper {
+    async fn chain_head(&self, c: ChainId) -> Result<u64, SourceError> {
+        self.inner.chain_head(c).await
+    }
+    async fn block_hash(&self, c: ChainId, n: u64) -> Result<Option<B256>, SourceError> {
+        self.inner.block_hash(c, n).await
+    }
+    async fn logs(&self, c: ChainId, q: &LogQuery) -> Result<Vec<RawLog>, SourceError> {
+        if self.stall_token_reads.load(Ordering::SeqCst) && q.addresses == [TOKEN] {
+            std::future::pending::<()>().await;
+        }
+        let logs = self.inner.logs(c, q).await;
+        (self.on_logs)(&self.inner, q);
+        logs
+    }
+    async fn call(&self, c: ChainId, to: Address, data: Bytes) -> Result<Bytes, SourceError> {
+        self.inner.call(c, to, data).await
+    }
+    async fn call_at(
+        &self,
+        c: ChainId,
+        to: Address,
+        data: Bytes,
+        block: u64,
+    ) -> Result<Bytes, SourceError> {
+        self.inner.call_at(c, to, data, block).await
+    }
+    async fn storage_at(
+        &self,
+        c: ChainId,
+        a: Address,
+        slot: B256,
+        block: u64,
+    ) -> Result<B256, SourceError> {
+        self.inner.storage_at(c, a, slot, block).await
+    }
+    async fn block_timestamp(&self, c: ChainId, n: u64) -> Result<Option<u64>, SourceError> {
+        self.inner.block_timestamp(c, n).await
+    }
+    async fn transaction(&self, c: ChainId, h: B256) -> Result<Option<TxInfo>, SourceError> {
+        self.inner.transaction(c, h).await
+    }
+}
+
+/// A store whose next appends fail.
+#[derive(Default)]
+struct Flaky {
+    inner: MemoryStore,
+    failing_appends: AtomicUsize,
+}
+
+impl FlagStore for Flaky {
+    async fn append_flags(
+        &self,
+        flags: Vec<vigil_watcher::types::NewFlag>,
+        published_at: u64,
+    ) -> Result<Vec<Flag>, vigil_watcher::error::StoreError> {
+        if self
+            .failing_appends
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Err(vigil_watcher::error::StoreError::Unavailable);
+        }
+        self.inner.append_flags(flags, published_at).await
+    }
+    async fn flags_since(
+        &self,
+        since: u64,
+        limit: usize,
+    ) -> Result<Vec<Flag>, vigil_watcher::error::StoreError> {
+        self.inner.flags_since(since, limit).await
+    }
+    async fn cursor(
+        &self,
+        chain_id: ChainId,
+    ) -> Result<Option<vigil_watcher::types::Cursor>, vigil_watcher::error::StoreError> {
+        self.inner.cursor(chain_id).await
+    }
+    async fn save_cursor(
+        &self,
+        chain_id: ChainId,
+        cursor: vigil_watcher::types::Cursor,
+    ) -> Result<(), vigil_watcher::error::StoreError> {
+        self.inner.save_cursor(chain_id, cursor).await
+    }
+    async fn active_vaults(
+        &self,
+        chain_id: ChainId,
+        now: u64,
+    ) -> Result<Vec<VaultWatch>, vigil_watcher::error::StoreError> {
+        self.inner.active_vaults(chain_id, now).await
+    }
+}
+
+fn drained_five() -> FixtureSource {
+    let source = drain_chain();
+    source.set_head(1, 942);
+    for i in 1..=5u8 {
+        drain_owner(&source, i, 920 + u64::from(i), 2 * WHOLE_TOKEN);
+    }
+    source
+}
+
+#[tokio::test]
+async fn a_burst_whose_flag_was_not_stored_is_published_by_the_next_tick() {
+    let store = Flaky::default();
+    store.failing_appends.store(1, Ordering::SeqCst);
+    let mut w = Watcher::new(
+        &config(12, 100),
+        Tamper::new(drained_five()),
+        store,
+        CountingWake::default(),
+    )
+    .unwrap();
+    assert!(w.tick(1, 1).await.is_err());
+    w.tick(1, 2).await.unwrap();
+
+    let flags = w.store().flags_since(0, 100).await.unwrap();
+    assert_eq!(burst_flags(&flags).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_candidate_survives_a_tick_that_runs_out_of_time_while_reading_it() {
+    let tamper = Tamper::new(drained_five());
+    let stall = Arc::clone(&tamper.stall_token_reads);
+    let mut w = Watcher::new(
+        &config(12, 100),
+        tamper,
+        MemoryStore::new(),
+        CountingWake::default(),
+    )
+    .unwrap()
+    .with_tick_limits(Duration::from_secs(20), Duration::from_secs(5));
+
+    stall.store(true, Ordering::SeqCst);
+    assert!(w.tick(1, 1).await.is_err());
+    assert!(burst_flags(&all_tamper_flags(&w).await).is_empty());
+
+    stall.store(false, Ordering::SeqCst);
+    w.tick(1, 2).await.unwrap();
+    assert_eq!(burst_flags(&all_tamper_flags(&w).await).len(), 1);
+}
+
+async fn all_tamper_flags(w: &Watcher<Tamper, MemoryStore, CountingWake>) -> Vec<Flag> {
+    w.store().flags_since(0, 1000).await.unwrap()
+}
+
+#[tokio::test]
+async fn the_saved_block_hash_is_the_one_read_before_the_logs() {
+    // A reorg between the logs and the hash read must not tie the new chain's hash to logs of
+    // the old one: the stored hash is then stale, and the next tick rescans.
+    let source = FixtureSource::from_json(GLOBAL).unwrap();
+    let mut tamper = Tamper::new(source);
+    tamper.on_logs = Box::new(|chain, query| {
+        if query.to_block == 988 {
+            chain.set_block_hash(1, 988, B256::repeat_byte(0xEE));
+        }
+    });
+    let mut w = Watcher::new(
+        &config(12, 100),
+        tamper,
+        MemoryStore::new(),
+        CountingWake::default(),
+    )
+    .unwrap();
+    w.tick(1, 1).await.unwrap();
+
+    let saved = w.store().cursor(1).await.unwrap().unwrap();
+    assert_eq!(saved.block_number, 988);
+    assert_eq!(saved.block_hash, derived_block_hash(1, 988));
 }
