@@ -53,6 +53,8 @@ export const backupCopy = {
     row: 'Guardian words on paper',
     done: 'Backed up',
     missing: 'Not backed up',
+    // This phone guards no vault, so the banner above does not count these words as a gap either.
+    notNeeded: 'Not needed yet',
     ok: (when: string) => `Paper only, never in the file · written down ${when}`,
     needed: (names: string) => `Paper only. If this phone is lost, ${names} need a new guardian`,
     notYet: 'Paper only, never in the file · not written down yet',

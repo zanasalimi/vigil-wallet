@@ -245,7 +245,9 @@ export function BackupScreen({
             badge={
               guardianDone
                 ? { label: backupCopy.guardian.done, variant: 'safe' }
-                : { label: backupCopy.guardian.missing, variant: guarding ? 'warning' : 'neutral' }
+                : guarding
+                  ? { label: backupCopy.guardian.missing, variant: 'warning' }
+                  : { label: backupCopy.guardian.notNeeded, variant: 'neutral' }
             }
             onPress={onShowGuardianWords}
             testID="backup-guardian-show"

@@ -214,6 +214,19 @@ describe('BackupScreen guardian words', () => {
     expect(screen.getByText(backupCopy.guardian.row)).toBeOnTheScreen();
   });
 
+  it('does not call the guardian words "not backed up" while the hero asks for nothing about them', async () => {
+    await mount({});
+    const row = within(screen.getByTestId('backup-guardian-show'));
+    expect(row.getByText(backupCopy.guardian.notNeeded)).toBeOnTheScreen();
+    expect(row.queryByText(backupCopy.guardian.missing)).toBeNull();
+  });
+
+  it('flags the guardian words as missing once this phone guards a vault', async () => {
+    await mount({}, fakeVault({ book: guardianBook }));
+    const row = within(screen.getByTestId('backup-guardian-show'));
+    expect(row.getByText(backupCopy.guardian.missing)).toBeOnTheScreen();
+  });
+
   it('names the people who need a new guardian when this phone guards their vaults', async () => {
     await mount({}, fakeVault({ book: guardianBook }));
     expect(
