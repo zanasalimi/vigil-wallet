@@ -15,7 +15,8 @@
 //! Explorers are slow and strict, and a keyless Blockscout allows only a handful of calls per
 //! window, so the indexer protects itself and its callers: one gate per provider spaces the
 //! calls without reserving time past the caller's deadline, a few callers at most are served at
-//! once, and a chain whose explorer refuses or rate limits is skipped for a few minutes.
+//! once while the rest wait for a turn until their own deadline, and a chain whose explorer
+//! refuses or rate limits is skipped for a few minutes.
 //!
 //! The API key is a secret: it appears in the request URL only, errors carry no text from the
 //! HTTP stack, and nothing here logs a URL.
@@ -31,7 +32,7 @@ use alloy_transport_http::reqwest::{Client, StatusCode, redirect};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, Semaphore, SemaphorePermit};
 use tokio::time::{Instant, timeout_at};
 use url::Url;
 
@@ -335,6 +336,16 @@ impl ExplorerIndexer {
         }
     }
 
+    /// A place among the callers served at once. One app opening fans out a scan per network and
+    /// wallet, so a caller waits for a free place rather than leaving at once, but never past
+    /// what it will wait for anyway.
+    async fn turn(&self, deadline: Instant) -> Result<SemaphorePermit<'_>, IndexerError> {
+        match tokio::time::timeout_at(deadline, self.callers.acquire()).await {
+            Ok(Ok(permit)) => Ok(permit),
+            _ => Err(IndexerError::Unavailable),
+        }
+    }
+
     /// The endpoint to use now: the chain has one and has not just been refused.
     fn usable(&self, chain_id: u64) -> Result<Endpoint, IndexerError> {
         let endpoint = self
@@ -527,10 +538,7 @@ impl LogIndexer for ExplorerIndexer {
     ) -> BoxFuture<'_, Result<u64, IndexerError>> {
         Box::pin(async move {
             let endpoint = self.usable(chain_id)?;
-            let _permit = self
-                .callers
-                .try_acquire()
-                .map_err(|_| IndexerError::Unavailable)?;
+            let _permit = self.turn(deadline).await?;
             self.fetch(
                 endpoint,
                 chain_id,
@@ -550,10 +558,7 @@ impl LogIndexer for ExplorerIndexer {
     ) -> BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>> {
         Box::pin(async move {
             let endpoint = self.usable(chain_id)?;
-            let _permit = self
-                .callers
-                .try_acquire()
-                .map_err(|_| IndexerError::Unavailable)?;
+            let _permit = self.turn(limits.deadline).await?;
             let found_total = AtomicUsize::new(0);
             let mut jobs: Vec<BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>>> = Vec::new();
             for filter in filters {
@@ -1253,7 +1258,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn callers_past_the_cap_are_turned_away_at_once() {
+    async fn callers_past_the_cap_wait_their_turn_until_their_deadline() {
         let explorer = Arc::new(ExplorerIndexer::with_transport(Arc::new(Stalled), None));
         let mut busy = Vec::new();
         for _ in 0..MAX_CONCURRENT_CALLERS {
@@ -1269,17 +1274,19 @@ mod tests {
             }));
         }
         tokio::task::yield_now().await;
+        let started = Instant::now();
         let error = explorer
             .logs(
                 84_532,
                 vec![filter(0, 9)],
-                limits(Duration::from_secs(60), 10),
+                limits(Duration::from_secs(2), 10),
             )
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Unavailable);
+        assert!(started.elapsed() >= Duration::from_secs(2));
         let error = explorer
-            .indexed_height(84_532, Instant::now() + Duration::from_secs(60))
+            .indexed_height(84_532, Instant::now() + Duration::from_secs(1))
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Unavailable);
