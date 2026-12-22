@@ -301,6 +301,33 @@ describe('ApprovalsView empty, loading and error', () => {
     expect(screen.getByText(approvalsCopy.pill.watchingNone)).toBeOnTheScreen();
   });
 
+  it('says no approval is unlimited, not "No approvals yet", when that filter has nothing and neither does the wallet', async () => {
+    await render(<ApprovalsView {...props([chain()])} />);
+    await fireEvent.press(screen.getByText('Unlimited'));
+    expect(screen.getByText(approvalsCopy.filterEmpty.unlimited.title)).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
+  });
+
+  it('says the phone is offline, not only that networks were not checked', async () => {
+    await render(
+      <ApprovalsView
+        {...props([
+          chain({ rows: [row()] }),
+          chain({
+            chainId: 1,
+            name: 'Ethereum',
+            status: 'offline',
+            updatedAtMs: null,
+            cached: false,
+          }),
+        ])}
+      />,
+    );
+    expect(screen.getByText(approvalsCopy.partialOffline.title)).toBeOnTheScreen();
+    expect(screen.getByText(approvalsCopy.partialOffline.body('Ethereum'))).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.partial.title)).toBeNull();
+  });
+
   it('shows skeletons, then Getting your approvals at 2 s and Try again at 10 s', async () => {
     jest.useFakeTimers();
     const onRetry = jest.fn();

@@ -21,6 +21,10 @@ export const approvalsCopy = {
     bodyWithOlder: (names: string, older: string, olderCount: number, when: string) =>
       `Couldn't check ${names}. ${older} ${plural(olderCount, 'shows', 'show')} what we saw ${when}.`,
   },
+  partialOffline: {
+    title: "You're offline",
+    body: (names: string) => `Connect to the internet to check ${names}. The rest is up to date.`,
+  },
   partialEmpty: {
     title: 'Nothing found on the networks checked',
     body: "Vigil couldn't check the others yet, so this isn't an all clear.",
@@ -29,6 +33,13 @@ export const approvalsCopy = {
   empty: {
     title: 'No approvals yet',
     body: 'When you let an app use your tokens, it shows up here.',
+  },
+  filterEmpty: {
+    risky: { title: 'No risky approvals', body: 'None of your approvals look risky right now.' },
+    unlimited: {
+      title: 'No unlimited approvals',
+      body: 'None of your approvals let an app spend without a limit.',
+    },
   },
   detail: { appAddress: 'App address' },
   revoking: 'Revoking...',

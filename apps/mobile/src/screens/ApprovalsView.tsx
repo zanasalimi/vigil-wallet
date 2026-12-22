@@ -265,6 +265,8 @@ export function ApprovalsView({
       !chain.cached &&
       chain.rows.length === 0,
   );
+  // Offline is the phone's state, not a network's: it is named as such so the fix is clear.
+  const onlyOffline = failed.length > 0 && failed.every((chain) => chain.status === 'offline');
   const everyFailed = chains.length > 0 && failed.length === chains.length;
   const backfilling = chains.some((chain) => chain.status === 'backfilling');
   const scanning = backfilling || chains.some((chain) => chain.status === 'loading');
@@ -446,10 +448,12 @@ export function ApprovalsView({
       ) : failed.length > 0 && loading.length === 0 ? (
         <Banner
           variant="info"
-          title={approvalsCopy.partial.title}
+          title={onlyOffline ? approvalsCopy.partialOffline.title : approvalsCopy.partial.title}
           message={
             degraded.length === 0
-              ? approvalsCopy.partial.body(namesOf(failed))
+              ? onlyOffline
+                ? approvalsCopy.partialOffline.body(namesOf(failed))
+                : approvalsCopy.partial.body(namesOf(failed))
               : approvalsCopy.partial.bodyWithOlder(
                   namesOf(failed),
                   namesOf(degraded),
@@ -481,8 +485,12 @@ export function ApprovalsView({
         allRows.length === 0 ? (
           <EmptyState
             mood="happy"
-            title={approvalsCopy.empty.title}
-            body={approvalsCopy.empty.body}
+            title={
+              filter === 'all' ? approvalsCopy.empty.title : approvalsCopy.filterEmpty[filter].title
+            }
+            body={
+              filter === 'all' ? approvalsCopy.empty.body : approvalsCopy.filterEmpty[filter].body
+            }
             testID="approvals-empty"
           />
         ) : (
