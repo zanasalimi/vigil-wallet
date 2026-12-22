@@ -50,7 +50,7 @@ export const HomeTokenRow = memo(function HomeTokenRow({
         }
       : priceNote
         ? { value: homeCopy.pricesUnavailableRow }
-        : { badge: { variant: 'neutral' as const, label: homeCopy.testValue } };
+        : { value: homeCopy.testValue };
   return (
     <Animated.View
       testID={`${dimmed ? 'hidden' : 'token'}-${row.key}-wrap`}

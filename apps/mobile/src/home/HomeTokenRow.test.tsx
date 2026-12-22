@@ -54,8 +54,8 @@ describe('HomeTokenRow', () => {
   it('says Test on a test network, where the money is not real', async () => {
     await show(row({ fiat: null, change: null }));
     expect(screen.getByText(homeCopy.testValue)).toBeOnTheScreen();
-    // A quiet chip, not a bold value: there is no amount to read.
-    expect(screen.getByTestId('row-badge')).toBeOnTheScreen();
+    // Bold text in the value column, as the kit draws it: no pill.
+    expect(screen.queryByTestId('row-badge')).toBeNull();
   });
 
   it('says prices are unavailable on mainnet when a row has no price', async () => {
