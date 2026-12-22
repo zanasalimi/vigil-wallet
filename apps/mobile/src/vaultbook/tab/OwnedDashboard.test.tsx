@@ -35,8 +35,10 @@ async function setup(overrides: Partial<OwnedDashboardProps> = {}) {
 describe('OwnedDashboard', () => {
   it('shows the balance, the held card and the guardian; the bar carries the name', async () => {
     await setup();
-    expect(screen.getByLabelText('5.0000 ETH')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: '5.0000 ETH' })).toBeOnTheScreen();
     expect(screen.getByText('5.0000 ETH')).toBeOnTheScreen();
+    // The unit sits apart from the figures, as on the home balance.
+    expect(screen.queryByText(/\dETH/)).toBeNull();
     expect(screen.getByTestId('vault-held')).toBeOnTheScreen();
     expect(screen.getByText('Held in the vault')).toBeOnTheScreen();
     expect(screen.getByText('Wait before money leaves')).toBeOnTheScreen();

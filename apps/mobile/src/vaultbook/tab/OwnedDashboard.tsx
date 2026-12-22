@@ -78,8 +78,8 @@ export function OwnedDashboard(props: OwnedDashboardProps) {
     <View testID="vault-dashboard" style={styles.root}>
       <View style={styles.hero}>
         <BalanceText
-          text={`${balance}${network.symbol}`}
-          label={`${balance} ${network.symbol}`.trim()}
+          text={`${balance} ${network.symbol}`.trim()}
+          animated
         />
       </View>
       <AppText variant="footnote" color="tertiary" style={styles.note}>
