@@ -1,4 +1,4 @@
-import { createSender, type Protection, type SenderDeps } from './signedRequest';
+import { backgroundSlots, createSender, type Protection, type SenderDeps } from './signedRequest';
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer;
 const requestHash = bytes(1, 2, 3);
@@ -40,6 +40,32 @@ function deps(overrides: Partial<SenderDeps> = {}): SenderDeps {
 const get = { method: 'GET', path: '/v1/prices' } as const;
 
 describe('createSender', () => {
+  it('keeps room for the checks before signing while background reads are slow', async () => {
+    const started: string[] = [];
+    const send = createSender(
+      deps({
+        fetch: (url) => {
+          started.push(url);
+          // Background reads hang; the signing checks answer.
+          return url.includes('/v1/simulate') || url.includes('/v1/risk/')
+            ? Promise.resolve(response(200))
+            : new Promise(() => undefined);
+        },
+      }),
+    );
+    for (let i = 0; i < 8; i += 1) void send({ method: 'POST', path: '/v1/approvals', body: '{}' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(started).toHaveLength(backgroundSlots);
+    await expect(send({ method: 'POST', path: '/v1/simulate', body: '{}' })).resolves.toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    await expect(send({ method: 'GET', path: '/v1/risk/1/0xabc' })).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
   it('sends the protection headers and returns the verified body with its envelope', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const send = createSender(

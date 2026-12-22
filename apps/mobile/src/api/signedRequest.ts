@@ -1,3 +1,4 @@
+import { createGate } from '../approvals/gate';
 import { base64Url } from './encoding';
 
 /** What a response must be bound to before the core accepts it. */
@@ -130,12 +131,23 @@ function errorCode(body: ArrayBuffer): string | null {
 }
 
 /**
+ * Requests the app may have in flight to the backend at once for everything except the checks
+ * before signing. Android's HTTP client sends at most five to one host and queues the rest, so
+ * a burst of slow background reads would otherwise hold a signing check in that queue until it
+ * times out without ever reaching the server.
+ */
+export const backgroundSlots = 3;
+
+const isSigningCheck = (path: string) => path === '/v1/simulate' || path.startsWith('/v1/risk/');
+
+/**
  * Builds the function every endpoint sends through: contract headers on the way out, and a
  * reply trusted only after the native core verifies its signature against the pinned key.
  * Anything that does not verify is reported as such and carries no data. Nothing here logs
  * or keeps a request or response.
  */
 export function createSender(deps: SenderDeps): Send {
+  const background = createGate(backgroundSlots);
   // Seconds to add to the device clock, learned only from a clock_skew reply and kept for
   // the session. The response checks keep using the system clock.
   let clockOffset = 0;
@@ -179,16 +191,15 @@ export function createSender(deps: SenderDeps): Send {
       let responseHeaders: FetchResponse['headers'];
       let received: ArrayBuffer | null;
       try {
-        const response = await deps.fetch(
-          `${deps.origin}${request.path}${query === '' ? '' : `?${query}`}`,
-          {
+        const call = () =>
+          deps.fetch(`${deps.origin}${request.path}${query === '' ? '' : `?${query}`}`, {
             method: request.method,
             headers,
             redirect: 'error',
             signal: controller.signal,
             ...(request.method === 'POST' ? { body: request.body ?? '' } : {}),
-          },
-        );
+          });
+        const response = await (isSigningCheck(request.path) ? call() : background.run(call));
         status = response.status;
         responseHeaders = response.headers;
         received = await readCapped(response);
