@@ -15,9 +15,9 @@ supersedes the old one.
 | [0007](0007-database-migrations.md) | Database migration ownership | Accepted |
 | [0008](0008-logging-and-crash-policy.md) | Logging and crash policy | Accepted |
 | [0009](0009-dependency-policy.md) | Dependency policy | Accepted |
-| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted, amended by 0020 |
+| [0010](0010-e2e-testing-without-a-mac.md) | End-to-end testing without a Mac | Accepted, amended by 0020 and 0032 |
 | [0011](0011-push-notification-provider.md) | Push notification provider and broadcast wake | Accepted |
-| [0012](0012-rpc-providers-and-privacy.md) | RPC providers and privacy | Accepted, amended by 0020 |
+| [0012](0012-rpc-providers-and-privacy.md) | RPC providers and privacy | Accepted, amended by 0020 and 0032 |
 | [0013](0013-simulation-test-fixtures.md) | Simulation test fixtures | Accepted |
 | [0014](0014-backup-format.md) | Encrypted backup format | Accepted |
 | [0015](0015-blind-backend.md) | Blind backend: global flags, local matching | Accepted |
@@ -37,6 +37,7 @@ supersedes the old one.
 | [0029](0029-multiple-wallets.md) | Several wallets per persona in a fixed-size list | Proposed |
 | [0030](0030-move-vault-ownership-to-a-new-phone.md) | Moving vault ownership to a new phone | Proposed |
 | [0031](0031-envelope-encryption-for-stored-blobs.md) | Envelope encryption for stored blobs | Accepted |
+| [0032](0032-approval-history-from-explorer-indexes.md) | Approval history from block-explorer log indexes | Accepted |
 
 Format: Status, Context, Decision, Consequences, Alternatives considered. New records take the
 next number and a short kebab-case title.

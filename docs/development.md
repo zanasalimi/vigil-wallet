@@ -161,6 +161,12 @@ For a full local demo, set `ALCHEMY_API_KEY` in `.env` and use a supported testn
 Sepolia (chain 11155111). Simulation, approvals and risk verdicts then work against live chain
 state. Set `COINGECKO_API_KEY` as well if you want fiat prices.
 
+Set `ETHERSCAN_API_KEY` (a free key is enough) to make the first approvals scan fast on
+Ethereum, Arbitrum and Polygon networks: the history then comes from Etherscan's log index and
+only the last few minutes of blocks are read through the RPC. Without it those chains scan
+every block through the RPC, which takes hours on a test network with a large head. Base and OP
+chains use Blockscout and need no key.
+
 ## What CI runs
 
 CI runs `just check` on every pull request: formatting, lint, type checks, tests, the release
