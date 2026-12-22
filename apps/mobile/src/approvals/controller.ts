@@ -199,14 +199,16 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       atMs: stored?.atMs ?? null,
       sweptAtMs: stored?.sweptAtMs ?? null,
       settledThrough,
-      // Rows a scan stored without finishing were never compared, so they are not part of it.
+      // Rows a scan stored without finishing were never compared, so they are not part of it. Older
+      // snapshots did not keep the baseline, so it is rebuilt from the rows up to the settled block.
       baseline:
-        settledThrough === null
+        stored?.baseline ??
+        (settledThrough === null
           ? null
           : allowancesOf(
               chainId,
               (stored?.records ?? []).filter((record) => record.blockNumber <= settledThrough),
-            ),
+            )),
       riskComplete: true,
       status: 'loading',
       cached: stored !== undefined,
@@ -295,6 +297,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       atMs: entry.atMs,
       ...(entry.sweptAtMs === null ? {} : { sweptAtMs: entry.sweptAtMs }),
       ...(entry.settledThrough === null ? {} : { settledThrough: entry.settledThrough }),
+      ...(entry.baseline === null ? {} : { baseline: entry.baseline }),
     };
     if (deps.store === false) return;
     deps.persona.set((persona) => ({

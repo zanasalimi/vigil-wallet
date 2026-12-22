@@ -810,6 +810,39 @@ describe('scan report', () => {
     expect(seen).toEqual([[router.toLowerCase()]]);
   });
 
+  it('still alerts on a gap row an interrupted read found after the app restarts', async () => {
+    const first = build({
+      persona: await savedWithoutSweep(),
+      allowances: { [router.toLowerCase()]: 5_000_000n, [other]: 1n },
+      pages: [
+        Promise.resolve({
+          ok: true as const,
+          page: page({
+            toBlock: 50n,
+            hasMore: true,
+            approvals: [record({ spender: other, blockNumber: 40n })],
+          }),
+        }),
+        unavailable(),
+      ],
+    });
+    await first.controller.load();
+
+    const seen: { previous: string[] | null; current: string[] }[] = [];
+    const restarted = build({
+      persona: first.persona.get(),
+      allowances: { [router.toLowerCase()]: 5_000_000n, [other]: 1n },
+      pages: [Promise.resolve({ ok: true as const, page: page({ toBlock: 150n, approvals: [] }) })],
+      onScanned: (_chain, previous, current) => {
+        seen.push({ previous: spenders(previous), current: spenders(current) ?? [] });
+      },
+    });
+    await restarted.controller.load();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.previous).toEqual([router.toLowerCase()]);
+    expect(seen[0]?.current).toContain(other);
+  });
+
   it('keeps the saved cursor when a read from the start stops early', async () => {
     const { controller, persona } = build({
       persona: await savedWithoutSweep(),
