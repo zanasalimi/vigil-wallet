@@ -521,6 +521,22 @@ describe('SettingsScreen protection and backend', () => {
     );
   });
 
+  it('draws the Limited value in the warning tone and Protected in the safe tone', async () => {
+    const services = testServices();
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });
+    services.backend.status.set({ available: true });
+    await mount({}, services);
+    expect(screen.getByText(settingsCopy.protection.safe)).toHaveStyle({
+      color: theme.color.status.safe,
+    });
+    await act(() => {
+      services.backend.status.set({ available: false });
+    });
+    expect(screen.getByText(settingsCopy.protection.limited)).toHaveStyle({
+      color: theme.color.status.warning,
+    });
+  });
+
   it('never says Protected while the watcher is behind, even with the server answering', async () => {
     const services = testServices();
     jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'ok', latencyMs: 1 });

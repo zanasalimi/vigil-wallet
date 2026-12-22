@@ -260,7 +260,7 @@ export function SettingsScreen({
             leading={glyph('shieldCheck')}
             title={settingsCopy.protectionRow}
             subtitle={protectedNow ? settingsCopy.protectionSubtitle.safe : limitedWords}
-            valueTone={protectedNow ? 'positive' : 'default'}
+            valueTone={protectedNow ? 'positive' : 'warning'}
             value={protectedNow ? settingsCopy.protection.safe : settingsCopy.protection.limited}
             testID="settings-protection"
           />
