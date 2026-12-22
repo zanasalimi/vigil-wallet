@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { componentCopy } from '../copy/components';
@@ -102,8 +101,6 @@ const looks: Readonly<Record<BannerVariant, Look>> = {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-const maxInlineLines = 2;
-
 export function Banner({
   variant,
   title,
@@ -118,39 +115,26 @@ export function Banner({
   testID = 'banner',
 }: BannerProps) {
   const look = looks[variant];
-  // Beside the text the button takes a column of its own, which at large text squeezes the words into a sliver.
-  const largeText = useWindowDimensions().fontScale > 1;
-  // A message that runs past two lines beside the button is squeezed into a narrow column, so it moves
-  // the button below. Once moved it stays: the wider text would otherwise read short and flip it back.
-  const [crowdedBy, setCrowdedBy] = useState<string | null>(null);
-  const stacked = largeText || crowdedBy === message;
   const spoken = `${look.name}. ${title}. ${message}`;
   const physics = usePressPhysics({ soft: true });
   useAnnounceChange(spoken);
-  const content = (
+  const disc = (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.icon, { backgroundColor: look.iconBackground }]}
+    >
+      <Icon name={icon ?? look.icon} size={theme.size['icon-field']} color={look.iconForeground} />
+    </View>
+  );
+  const words = (
     <>
-      <View style={[styles.icon, { backgroundColor: look.iconBackground }]}>
-        <Icon
-          name={icon ?? look.icon}
-          size={theme.size['icon-field']}
-          color={look.iconForeground}
-        />
-      </View>
-      <View style={styles.text}>
-        <AppText variant="callout" weight="600">
-          {title}
-        </AppText>
-        <AppText
-          variant="detail"
-          weight="400"
-          style={{ color: look.body }}
-          onTextLayout={(event) => {
-            if (event.nativeEvent.lines.length > maxInlineLines) setCrowdedBy(message);
-          }}
-        >
-          {message}
-        </AppText>
-      </View>
+      <AppText variant="callout" weight="600">
+        {title}
+      </AppText>
+      <AppText variant="detail" weight="400" style={{ color: look.body }}>
+        {message}
+      </AppText>
     </>
   );
   const container = [styles.container, { backgroundColor: look.background }];
@@ -175,15 +159,18 @@ export function Banner({
         onPressOut={physics.pressOut}
         style={[container, physics.style]}
       >
-        {content}
+        {disc}
+        <View style={styles.text}>{words}</View>
         <Icon name="chevR" size={theme.size['icon-sm']} color={theme.color.text.primary} />
       </AnimatedPressable>
     );
   }
 
+  // The action sits in the text column, under the message, so the words keep the full width at any
+  // text size and the button lines up with them instead of floating beside them.
   const action =
     actionLabel !== undefined && onAction !== undefined ? (
-      <View style={stacked ? styles.stackedAction : null}>
+      <View style={styles.action} testID={`${testID}-action-slot`}>
         <Button
           label={actionLabel}
           variant="secondary"
@@ -206,31 +193,15 @@ export function Banner({
       />
     );
 
-  if (stacked) {
-    return (
-      <Animated.View
-        testID={testID}
-        {...motion}
-        {...live}
-        style={[container, styles.containerStacked]}
-      >
-        <View style={styles.stackedTop}>
-          <View accessible accessibilityLabel={spoken} style={styles.group}>
-            {content}
-          </View>
-          {dismiss}
-        </View>
-        {action}
-      </Animated.View>
-    );
-  }
-
   return (
     <Animated.View testID={testID} {...motion} {...live} style={container}>
-      <View accessible accessibilityLabel={spoken} style={styles.group}>
-        {content}
+      {disc}
+      <View style={styles.text} testID={`${testID}-text`}>
+        <View accessible accessibilityLabel={spoken} style={styles.words}>
+          {words}
+        </View>
+        {action}
       </View>
-      {action}
       {dismiss}
     </Animated.View>
   );
@@ -240,7 +211,7 @@ const styles = StyleSheet.create({
   container: {
     alignSelf: 'stretch',
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: theme.space['3'],
     // The kit leaves a little less room on the right, where the button or chevron sits.
     paddingVertical: theme.space['3'],
@@ -248,10 +219,6 @@ const styles = StyleSheet.create({
     paddingRight: theme.space['3'],
     borderRadius: theme.radius.tile,
   },
-  containerStacked: { flexDirection: 'column', alignItems: 'stretch' },
-  stackedTop: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.space['3'] },
-  // Lines the button up with the text, not the icon disc.
-  stackedAction: { alignItems: 'flex-start', paddingLeft: bannerDisc + theme.space['3'] },
   icon: {
     width: bannerDisc,
     height: bannerDisc,
@@ -259,12 +226,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  group: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: theme.space['3'],
-  },
-  text: { flex: 1, minWidth: 0, gap: theme.space['1'] },
+  text: { flex: 1, minWidth: 0 },
+  words: { gap: theme.space['1'] },
+  // The kit leaves 10 below the description; the first line of text stays level with the icon disc.
+  action: { alignSelf: 'flex-start', marginTop: theme.space['2.5'] },
 });

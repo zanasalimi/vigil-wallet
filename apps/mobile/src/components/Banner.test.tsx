@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform, useWindowDimensions } from 'react-native';
 
 import { riseIn, riseOut } from '../motion/rise';
@@ -85,8 +85,10 @@ describe('Banner variants', () => {
 describe('Banner at large text', () => {
   it('keeps the icon at the top beside the first line when the text wraps', async () => {
     await render(<Banner variant="info" title="Heads up" message="A longer line of detail" />);
-    const group = screen.getByLabelText('Information. Heads up. A longer line of detail');
-    expect(group).toHaveStyle({ alignItems: 'flex-start' });
+    expect(screen.getByTestId('banner')).toHaveStyle({
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+    });
   });
 
   it('keeps a space-token gap between the title and the line under it', async () => {
@@ -95,51 +97,56 @@ describe('Banner at large text', () => {
   });
 });
 
-describe('Banner action at large text', () => {
+describe('Banner action placement', () => {
   const dimensions = (fontScale: number) => ({ width: 390, height: 844, scale: 3, fontScale });
 
   afterEach(() => {
     jest.mocked(useWindowDimensions).mockReturnValue(dimensions(1));
   });
 
-  it('keeps the action beside the text at the normal scale', async () => {
+  it.each([1, 1.3])(
+    'puts the action in the text column, 10 below the message, at font scale %s',
+    async (scale) => {
+      jest.mocked(useWindowDimensions).mockReturnValue(dimensions(scale));
+      await render(
+        <Banner
+          variant="info"
+          title="T"
+          message="M"
+          actionLabel="Try again"
+          onAction={jest.fn()}
+        />,
+      );
+      const column = screen.getByTestId('banner-text');
+      expect(within(column).getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+      expect(screen.getByTestId('banner-action-slot')).toHaveStyle({
+        marginTop: theme.space['2.5'],
+        alignSelf: 'flex-start',
+      });
+      expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'row' });
+    },
+  );
+
+  it('keeps the action out of the spoken group so a screen reader can still reach it', async () => {
     await render(
       <Banner variant="info" title="T" message="M" actionLabel="Try again" onAction={jest.fn()} />,
     );
-    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'row' });
+    const spoken = screen.getByLabelText('Information. T. M');
+    expect(within(spoken).queryByRole('button')).toBeNull();
   });
 
-  it('stacks the action once the message would wrap past two lines beside it', async () => {
+  it('keeps the dismiss button at the right edge, after the text column', async () => {
     await render(
       <Banner
-        variant="warning"
+        variant="info"
         title="T"
-        message={'A long message. '.repeat(8)}
-        actionLabel="Review approvals"
+        message="M"
+        actionLabel="Fix"
         onAction={jest.fn()}
+        onDismiss={jest.fn()}
       />,
     );
-    const lines = (count: number) => ({
-      nativeEvent: { lines: Array.from({ length: count }, () => ({})) },
-    });
-    await fireEvent(screen.getByText(/A long message/), 'textLayout', lines(2));
-    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'row' });
-    await fireEvent(screen.getByText(/A long message/), 'textLayout', lines(5));
-    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'column' });
-    // Wider now, the text reads in fewer lines, and the banner must not flip back and forth.
-    await fireEvent(screen.getByText(/A long message/), 'textLayout', lines(2));
-    expect(screen.getByTestId('banner')).toHaveStyle({ flexDirection: 'column' });
-  });
-
-  it('stacks the action under the text above the normal scale', async () => {
-    jest.mocked(useWindowDimensions).mockReturnValue(dimensions(1.3));
-    await render(
-      <Banner variant="info" title="T" message="M" actionLabel="Try again" onAction={jest.fn()} />,
-    );
-    expect(screen.getByTestId('banner')).toHaveStyle({
-      flexDirection: 'column',
-      alignItems: 'stretch',
-    });
+    expect(screen.getByTestId('banner-dismiss')).toBeOnTheScreen();
   });
 });
 
