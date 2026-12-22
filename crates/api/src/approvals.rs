@@ -40,8 +40,11 @@ const MAX_CHECKED_SPENDERS: usize = UPSTREAM_CALL_BUDGET / CALLS_PER_SPENDER;
 const SPENDER_CONCURRENCY: usize = 8;
 /// The largest answer, which the contract promises.
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
-/// Block times and spender lookups together, after the scan; the request has ten seconds.
+/// Block times and spender lookups together, after the scan; they share one deadline.
 const AUX_BUDGET: Duration = Duration::from_secs(3);
+/// Everything one request may spend, kept under the server's ten-second request timeout so a
+/// slow explorer cannot push the answer past it.
+const REQUEST_BUDGET: Duration = Duration::from_secs(9);
 /// More logs than this means the owner is too active for this endpoint; the app indexes
 /// locally instead.
 const MAX_LOGS: usize = 50_000;
@@ -128,6 +131,7 @@ pub(crate) async fn approvals(
         "from_block",
     )?;
 
+    let request_deadline = tokio::time::Instant::now() + REQUEST_BUDGET;
     let chain = state.services.chain.as_ref();
     let head = chain.head(chain_id).await.map_err(unavailable)?;
     // A node serving an old snapshot would let the server sign a list that misses recent grants.
@@ -147,8 +151,11 @@ pub(crate) async fn approvals(
             chain,
             chain_id,
             owner,
-            from_block,
-            head,
+            Window {
+                from_block,
+                head,
+                request_deadline,
+            },
             &state.services.scan,
             state.services.indexer.as_deref(),
         )
@@ -158,9 +165,11 @@ pub(crate) async fn approvals(
         logs.sort_by_key(|log| (log.block_number, log.log_index));
         let entries = fold(&logs, state.now());
         approvals = describe(chain, chain_id, head, entries).await?;
-        stamp_times(&state, chain_id, &mut approvals).await;
+        let aux_deadline = tokio::time::Instant::now() + AUX_BUDGET;
+        stamp_times(&state, chain_id, &mut approvals, aux_deadline).await;
         mark_listed(state.services.lookup.tokens(), chain_id, &mut approvals);
-        (risk, risk_complete) = spender_risk(&state, chain_id, head, &approvals).await;
+        (risk, risk_complete) =
+            spender_risk(&state, chain_id, head, &approvals, aux_deadline).await;
     }
     let body = Body {
         approvals,
@@ -196,6 +205,14 @@ fn unavailable(_: ChainError) -> ApiError {
 
 fn topic(address: Address) -> B256 {
     address.into_word()
+}
+
+/// The blocks one request reads and the instant by which the whole request must be answered.
+#[derive(Clone, Copy)]
+struct Window {
+    from_block: u64,
+    head: u64,
+    request_deadline: tokio::time::Instant,
 }
 
 struct Scanned {
@@ -238,8 +255,15 @@ async fn indexed_history(
     owner: Address,
     from_block: u64,
     head: u64,
+    request_deadline: tokio::time::Instant,
 ) -> Option<(Vec<ChainLog>, u64)> {
-    let deadline = tokio::time::Instant::now() + INDEXER_PATIENCE;
+    // The explorer gets what leaves room for the RPC fallback and the steps after the scan.
+    let now = tokio::time::Instant::now();
+    let deadline = (now + INDEXER_PATIENCE).min(
+        request_deadline
+            .checked_sub(MIN_RPC_BUDGET + AUX_BUDGET)
+            .unwrap_or(now),
+    );
     let read = async {
         // An explorer that has not indexed a block answers "nothing" for it, and the app
         // keeps this answer's end as its cursor, so the end is never past what it has read.
@@ -308,11 +332,15 @@ async fn scan(
     chain: &dyn Chain,
     chain_id: u64,
     owner: Address,
-    from_block: u64,
-    head: u64,
+    window: Window,
     settings: &ScanSettings,
     indexer: Option<&dyn LogIndexer>,
 ) -> Result<Scanned, ApiError> {
+    let Window {
+        from_block,
+        head,
+        request_deadline,
+    } = window;
     let mut deadline = tokio::time::Instant::now() + settings.budget;
     let (token_events, permit2_events) = event_filters(owner, from_block, head);
     let chunk = settings.chunk_blocks.max(1);
@@ -322,7 +350,8 @@ async fn scan(
     let mut to_block = from_block.saturating_sub(1);
     let deep = head.saturating_sub(from_block) > chunk.saturating_mul(RPC_COVERS_CHUNKS);
     if let Some(indexer) = indexer.filter(|i| deep && i.covers(chain_id)) {
-        let history = indexed_history(indexer, chain_id, owner, from_block, head).await;
+        let history =
+            indexed_history(indexer, chain_id, owner, from_block, head, request_deadline).await;
         deadline = deadline.max(tokio::time::Instant::now() + MIN_RPC_BUDGET);
         if let Some((history, ceiling)) = history {
             if history.len() > MAX_LOGS {
@@ -363,7 +392,12 @@ async fn scan(
 
 /// Fills in when each allowance was granted. A block whose time is not read in time leaves
 /// `approved_at` empty; the allowance is still listed.
-async fn stamp_times(state: &AppState, chain_id: u64, approvals: &mut [ApprovalJson]) {
+async fn stamp_times(
+    state: &AppState,
+    chain_id: u64,
+    approvals: &mut [ApprovalJson],
+    deadline: tokio::time::Instant,
+) {
     let mut blocks: Vec<u64> = approvals
         .iter()
         .filter_map(|a| a.block_number.parse().ok())
@@ -376,7 +410,7 @@ async fn stamp_times(state: &AppState, chain_id: u64, approvals: &mut [ApprovalJ
         tasks.spawn(async move { (block, chain.block_time(chain_id, block).await) });
     }
     let mut times = BTreeMap::new();
-    let _ = tokio::time::timeout(AUX_BUDGET, async {
+    let _ = tokio::time::timeout_at(deadline, async {
         while let Some(done) = tasks.join_next().await {
             if let Ok((block, Ok(time))) = done {
                 times.insert(block, time);
@@ -470,6 +504,7 @@ async fn spender_risk(
     chain_id: u64,
     head: u64,
     approvals: &[ApprovalJson],
+    deadline: tokio::time::Instant,
 ) -> (Vec<RiskJson>, bool) {
     let mut spenders = spenders_newest_first(approvals);
     let total = spenders.len();
@@ -497,11 +532,15 @@ async fn spender_risk(
             }
         })
         .collect();
-    let found: BTreeMap<Address, Assessed> = run_bounded(jobs, SPENDER_CONCURRENCY, AUX_BUDGET)
-        .await
-        .into_iter()
-        .filter_map(Result::ok)
-        .collect();
+    let found: BTreeMap<Address, Assessed> = run_bounded(
+        jobs,
+        SPENDER_CONCURRENCY,
+        deadline.saturating_duration_since(tokio::time::Instant::now()),
+    )
+    .await
+    .into_iter()
+    .filter_map(Result::ok)
+    .collect();
     let complete = found.len() == total;
     let entries = found
         .into_iter()
@@ -902,8 +941,11 @@ mod tests {
             &chain,
             1,
             OWNER,
-            from_block,
-            HEAD,
+            Window {
+                from_block,
+                head: HEAD,
+                request_deadline: tokio::time::Instant::now() + REQUEST_BUDGET,
+            },
             &settings,
             indexer.map(|i| i as &dyn LogIndexer),
         )
@@ -1016,6 +1058,41 @@ mod tests {
         assert_eq!(blocks(&scanned), [500]);
         // The indexer used the whole of the scan budget; a fresh one lets the fallback finish.
         assert_eq!(scanned.to_block, HEAD);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_indexer_is_given_only_what_leaves_room_for_the_rest_of_the_request() {
+        let mut indexer = FakeIndexer::answering(Ok(Vec::new()));
+        indexer.stall = true;
+        let chain = crate::chain::FixtureChain::new().with_head(1, HEAD);
+        let settings = ScanSettings {
+            chunk_blocks: CHUNK,
+            budget: Duration::from_secs(5),
+        };
+        let started = tokio::time::Instant::now();
+        // One second of the request is spent already, so the explorer has what the fallback
+        // and the aux steps leave: 9 - 1 - 2 - 3 = 3 seconds.
+        let request_deadline = started + REQUEST_BUDGET - Duration::from_secs(1);
+        let scanned = scan(
+            &chain,
+            1,
+            OWNER,
+            Window {
+                from_block: 0,
+                head: HEAD,
+                request_deadline,
+            },
+            &settings,
+            Some(&indexer as &dyn LogIndexer),
+        )
+        .await
+        .unwrap();
+        assert_eq!(scanned.to_block, HEAD);
+        let spent = started.elapsed();
+        assert!(
+            spent <= Duration::from_secs(3) + Duration::from_millis(50),
+            "{spent:?}"
+        );
     }
 
     #[tokio::test]
