@@ -3,6 +3,7 @@ import type { BannerVariant } from '../components/Banner';
 import type { IconName } from '../components/Icon';
 import { homeCopy } from '../copy/home';
 import type { ProtectionBanner } from '../protection/banner';
+import { joinNames } from '../protection/networkName';
 
 export type HomeBannerAction =
   | 'back-up'
@@ -116,17 +117,15 @@ export function composeHomeBanners(input: ComposeInput): HomeBannerSpec[] {
   }
 
   const namesIt = protection?.id.startsWith('protection-chain_unreachable') ?? false;
-  if (!namesIt) {
-    for (const network of input.unreachable) {
-      const words = homeCopy.banners.unreachable(network);
-      specs.push({
-        id: `unreachable-${network}`,
-        variant: 'warning',
-        title: words.title,
-        message: words.message,
-        action: { label: words.action, kind: 'retry' },
-      });
-    }
+  if (!namesIt && input.unreachable.length > 0) {
+    const words = homeCopy.banners.unreachable(joinNames(input.unreachable));
+    specs.push({
+      id: `unreachable-${input.unreachable.join('-')}`,
+      variant: 'warning',
+      title: words.title,
+      message: words.message,
+      action: { label: words.action, kind: 'retry' },
+    });
   }
 
   if (!input.offline) return specs;

@@ -1,8 +1,9 @@
 import { protectionCopy } from '../copy/protection';
 import type { BannerVariant } from '../components/Banner';
+import { groupNetworks, groupReasons } from './networkName';
 import type { ProtectionReason, ProtectionStatus } from './status';
 
-export type ProtectionAction = 'retry' | 'settings' | 'details';
+export type ProtectionAction = 'retry' | 'settings' | 'details' | 'turn-on';
 
 export interface ProtectionBanner {
   id: string;
@@ -21,6 +22,7 @@ const variantOf: Partial<Record<ProtectionReason, BannerVariant>> = {
 const actionOf: Readonly<Record<string, ProtectionAction>> = {
   Details: 'details',
   'Open settings': 'settings',
+  'Turn on': 'turn-on',
   'Try again': 'retry',
 };
 
@@ -39,16 +41,17 @@ export function protectionBanner(
   context: ProtectionBannerContext,
 ): ProtectionBanner | null {
   if (status.level !== 'limited') return null;
-  for (const entry of status.reasons) {
+  for (const group of groupReasons(status.reasons)) {
     const words = protectionCopy.reason(
-      entry.reason,
-      context.networkName(entry.chainId),
+      group.reason,
+      groupNetworks(group, context.networkName),
       context.lagMinutes ?? null,
+      group.chainIds.length > 1,
     );
     if (words === null) continue;
     return {
-      id: `protection-${entry.reason}-${String(entry.chainId ?? 'all')}`,
-      variant: variantOf[entry.reason] ?? 'limited-protection',
+      id: `protection-${group.reason}-${String(group.chainIds[0] ?? 'all')}`,
+      variant: variantOf[group.reason] ?? 'limited-protection',
       title: words.title,
       message: words.line,
       actionLabel: words.action,

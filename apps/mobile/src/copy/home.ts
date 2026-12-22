@@ -1,5 +1,7 @@
 // Words Home, token detail and the token sheets say. Plain language: no gas, nonce or hex here.
 
+import { protectionCopy } from './protection';
+
 export const homeCopy = {
   bell: (open: number) => (open === 0 ? 'Alerts' : `Alerts, ${String(open)} open`),
   scan: 'Scan a code',
@@ -38,11 +40,10 @@ export const homeCopy = {
       message: 'Takes a minute. Do it before you receive funds.',
       action: 'Back up now',
     },
-    unreachable: (network: string) => ({
-      title: `Can't reach ${network}`,
-      message: 'Balances for it may be out of date. Try again.',
-      action: 'Try again',
-    }),
+    unreachable: (network: string) => {
+      const words = protectionCopy.chainUnreachable(network);
+      return { title: words.title, message: words.line, action: 'Try again' };
+    },
     delayNote: {
       title: 'Alerts can take about 20 seconds',
       message: 'On iPhone, vault and alert news arrives when Vigil checks in, not instantly.',

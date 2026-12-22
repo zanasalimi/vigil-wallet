@@ -342,7 +342,7 @@ export function AlertsScreen({
   const runBanner = () => {
     if (banner === null) return;
     if (banner.action === 'retry') refresh();
-    else if (banner.id.startsWith('protection-alerts_off')) openSettings();
+    else if (banner.action === 'turn-on') openSettings();
     else onOpenSettings();
   };
 

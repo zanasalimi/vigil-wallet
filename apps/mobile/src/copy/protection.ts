@@ -4,7 +4,27 @@ import { Platform } from 'react-native';
 
 import type { ProtectionLevel, ProtectionReason } from '../protection/status';
 
+/**
+ * What each state of the server says, wherever it is shown: the Settings row, the Networks banner
+ * and the Protection page read these so one state never has three wordings.
+ */
+const serverState = {
+  unreachable:
+    "Vigil's server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
+  unreliable:
+    "Vigil's server is answering, but transaction checks aren't reliable right now. Risky actions ask for extra care. Sends to people you know still work.",
+} as const;
+
+function chainUnreachable(network: string) {
+  return {
+    title: `Can't reach ${network}`,
+    line: `Balances and checks for ${network} may be out of date.`,
+  };
+}
+
 export const protectionCopy = {
+  serverState,
+  chainUnreachable,
   pill: {
     checking: 'Checking...',
     protected: 'Protected',
@@ -15,8 +35,7 @@ export const protectionCopy = {
     title: 'Protection',
     safe: 'Everything is working',
     safeBody: 'Vigil can reach its alert service and is watching your wallet.',
-    limitedBody:
-      'Some checks are not working right now. Sending and receiving still work, and risky actions ask for extra care.',
+    limitedBody: "Part of Vigil's protection is not working right now. The details are below.",
     checkingBody: 'Vigil is checking its connection to the alert service.',
     offlineBody:
       'This phone is offline, so Vigil cannot check for new threats until it reconnects.',
@@ -25,7 +44,12 @@ export const protectionCopy = {
   tryAgain: 'Try again',
   details: 'Details',
   checkingNow: 'Checking...',
-  reason: (reason: ProtectionReason, network: string, lagMinutes: number | null) => {
+  reason: (
+    reason: ProtectionReason,
+    network: string,
+    lagMinutes: number | null,
+    several = false,
+  ) => {
     const table: Record<ProtectionReason, { title: string; line: string; action: string } | null> =
       {
         device_modified: {
@@ -45,7 +69,7 @@ export const protectionCopy = {
         },
         backend_unreachable: {
           title: 'Limited protection',
-          line: "Vigil's server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
+          line: serverState.unreachable,
           action: 'Try again',
         },
         simulation_unavailable: {
@@ -54,16 +78,15 @@ export const protectionCopy = {
           action: 'Try again',
         },
         chain_unreachable: {
-          title: `Can't reach ${network}`,
-          line: `Balances and checks for ${network} may be out of date.`,
+          ...chainUnreachable(network),
           action: 'Try again',
         },
         watcher_behind: {
           title: 'Alerts may be late',
           line:
             lagMinutes === null
-              ? `Monitoring for ${network} is behind.`
-              : `Monitoring for ${network} is ${String(lagMinutes)} min behind.`,
+              ? `Monitoring for ${network} ${several ? 'are' : 'is'} behind.`
+              : `Monitoring for ${network} ${several ? 'are' : 'is'} ${String(lagMinutes)} min behind.`,
           action: 'Try again',
         },
         vault_watch_failed: {
@@ -74,7 +97,12 @@ export const protectionCopy = {
         alerts_off: {
           title: 'Notifications are off',
           line: "Vigil can't tell you about approvals or vault activity.",
-          action: 'Open settings',
+          action: 'Turn on',
+        },
+        push_unregistered: {
+          title: "Alerts can't reach this phone",
+          line: "Vigil couldn't register this phone for notifications, so alerts show only while the app is open.",
+          action: 'Details',
         },
         no_network: null,
       };

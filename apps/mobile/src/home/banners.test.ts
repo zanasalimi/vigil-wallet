@@ -117,8 +117,17 @@ describe('composeHomeBanners', () => {
     expect(banner).toMatchObject({
       id: 'unreachable-Sepolia',
       title: "Can't reach Sepolia",
-      message: 'Balances for it may be out of date. Try again.',
+      message: 'Balances and checks for Sepolia may be out of date.',
       action: { label: 'Try again', kind: 'retry' },
+    });
+  });
+
+  it('names every unreachable network in one banner, in the words the protection banner uses', () => {
+    const banners = composeHomeBanners({ ...base, unreachable: ['Sepolia', 'Base Sepolia'] });
+    expect(banners).toHaveLength(1);
+    expect(banners[0]).toMatchObject({
+      title: "Can't reach Sepolia and Base Sepolia",
+      message: 'Balances and checks for Sepolia and Base Sepolia may be out of date.',
     });
   });
 

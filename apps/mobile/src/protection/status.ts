@@ -12,6 +12,7 @@ export type ProtectionReason =
   | 'simulation_unavailable'
   | 'chain_unreachable'
   | 'alerts_off'
+  | 'push_unregistered'
   | 'device_modified'
   | 'integrity_unchecked'
   | 'vault_watch_failed';
@@ -84,6 +85,7 @@ const severity: readonly ProtectionReason[] = [
   'watcher_behind',
   'simulation_unavailable',
   'vault_watch_failed',
+  'push_unregistered',
   'alerts_off',
 ];
 
@@ -183,9 +185,13 @@ function compute(inputs: ProtectionInputs, reads: Reads, readable: Readable): Pr
   }
 
   const { push } = inputs;
-  const alertsOff =
-    push.permission === 'denied' || (push.platform === 'android' && !push.registered);
-  if (alertsOff) add('alerts_off');
+  const androidUnregistered = push.platform === 'android' && !push.registered;
+  if (push.permission === 'denied' || (androidUnregistered && push.permission !== 'granted')) {
+    add('alerts_off');
+  } else if (androidUnregistered) {
+    // Allowed but no token yet: the switches are on, so "off" would be wrong.
+    add('push_unregistered');
+  }
 
   found.sort((a, b) => severity.indexOf(a.reason) - severity.indexOf(b.reason));
   const notices: ProtectionNotice[] =

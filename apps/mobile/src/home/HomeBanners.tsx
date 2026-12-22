@@ -48,7 +48,7 @@ const opens: ReadonlySet<HomeBannerAction> = new Set([
 function stacked(
   spec: HomeBannerSpec,
   retrying: boolean,
-  run: (kind: HomeBannerAction, id: string) => void,
+  run: (kind: HomeBannerAction) => void,
   dismiss: HomeBannerState['dismiss'],
 ): StackedBanner {
   const checking = spec.action?.kind === 'retry' && retrying;
@@ -68,7 +68,7 @@ function stacked(
       : {
           actionLabel: checking ? homeCopy.banners.checking : action.label,
           onAction: () => {
-            if (!checking) run(action.kind, spec.id);
+            if (!checking) run(action.kind);
           },
         }),
   };
@@ -120,7 +120,7 @@ export const HomeBanners = memo(function HomeBanners({
   const { banners, dismiss } = state;
 
   const items = useMemo(() => {
-    const run = (kind: HomeBannerAction, id: string) => {
+    const run = (kind: HomeBannerAction) => {
       if (kind === 'back-up') onBackUp();
       else if (kind === 'review-approvals') onApprovals();
       else if (kind === 'open-alerts') onAlerts();
@@ -128,7 +128,6 @@ export const HomeBanners = memo(function HomeBanners({
       else if (kind === 'choose-remove') onChooseRemove?.();
       else if (kind === 'open-vault') onOpenVault?.();
       else if (kind === 'turn-on') setAsking(true);
-      else if (kind === 'settings' && id.includes('alerts_off')) openSettings();
       else onProtection();
     };
     return banners.map((spec) => stacked(spec, retrying, run, dismiss));
@@ -143,7 +142,6 @@ export const HomeBanners = memo(function HomeBanners({
     onRetry,
     onChooseRemove,
     onOpenVault,
-    openSettings,
   ]);
 
   const first = orderBanners(items)[0];

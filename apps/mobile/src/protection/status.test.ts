@@ -287,10 +287,22 @@ describe('protectionStatus reasons', () => {
       }
     });
 
-    it('is listed on Android when push is not registered', () => {
+    it('says push is unregistered, not off, on Android when allowed but no token', () => {
       const value = inputs({
         push: {
           permission: 'granted',
+          registered: false,
+          platform: 'android',
+          iosPushAvailable: false,
+        },
+      });
+      expect(reasonsOf(value)).toEqual(['push_unregistered']);
+    });
+
+    it('is listed on Android when permission is not given yet and push is not registered', () => {
+      const value = inputs({
+        push: {
+          permission: 'undetermined',
           registered: false,
           platform: 'android',
           iosPushAvailable: false,

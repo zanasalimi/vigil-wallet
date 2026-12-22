@@ -89,7 +89,8 @@ describe('protectionBanner', () => {
   it.each([
     ['device_modified', 'device', 'details'],
     ['integrity_unchecked', 'limited-protection', 'retry'],
-    ['alerts_off', 'permission', 'settings'],
+    ['alerts_off', 'permission', 'turn-on'],
+    ['push_unregistered', 'limited-protection', 'details'],
     ['backend_unverified', 'limited-protection', 'settings'],
     ['backend_unreachable', 'limited-protection', 'retry'],
     ['vault_watch_failed', 'limited-protection', 'retry'],
@@ -111,6 +112,23 @@ describe('protectionBanner', () => {
     expect(banner?.message).toBe(
       "Vigil's server isn't answering, so transactions can't be checked before you sign. Sends to people you know still work.",
     );
+  });
+
+  it('names every network a reason holds on in one banner', () => {
+    const banner = protectionBanner(
+      limited(
+        { reason: 'watcher_behind', chainId: 1 },
+        { reason: 'watcher_behind', chainId: 84532 },
+        { reason: 'watcher_behind', chainId: 5 },
+      ),
+      {
+        networkName: (id) => ({ 1: 'Ethereum', 84532: 'Base Sepolia', 5: 'Goerli' })[id ?? 0] ?? '',
+      },
+    );
+    expect(banner).toMatchObject({
+      title: 'Alerts may be late',
+      message: 'Monitoring for Ethereum, Base Sepolia and Goerli are behind.',
+    });
   });
 
   it('says how far behind the watcher is when the core knows', () => {
