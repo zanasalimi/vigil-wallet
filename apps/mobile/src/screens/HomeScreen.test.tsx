@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import type { ComponentProps } from 'react';
 import { StyleSheet, type ViewStyle } from 'react-native';
 
@@ -113,7 +113,7 @@ describe('HomeScreen banners', () => {
   it('cannot dismiss the backup banner', async () => {
     await show(testServices());
     await screen.findByText(homeCopy.banners.backup.title);
-    expect(screen.queryByLabelText(/dismiss/i)).toBeNull();
+    expect(within(screen.getByTestId('banner-backup')).queryByLabelText(/dismiss/i)).toBeNull();
   });
 
   // The kit's Home never announces the network: real money is confirmed once, in Networks.
@@ -123,8 +123,6 @@ describe('HomeScreen banners', () => {
     await show(services);
     expect(await screen.findByText(homeCopy.banners.backup.title)).toBeOnTheScreen();
     expect(screen.queryByText("You're on Ethereum")).toBeNull();
-    await fireEvent.press(screen.getByTestId('banner-more'));
-    expect(screen.queryByText("You're on Ethereum")).toBeNull();
     expect(screen.queryByText('Transactions use real money.')).toBeNull();
   });
 
@@ -132,8 +130,6 @@ describe('HomeScreen banners', () => {
     const services = testServices();
     services.persona.set((data) => ({ ...data, backup: markPhraseChecked(data.backup, 1) }));
     await show(services);
-    // The note ranks last, so it sits behind the count whenever another notice is up.
-    await fireEvent.press(await screen.findByTestId('banner-more'));
     expect(await screen.findByText(homeCopy.banners.delayNote.title)).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Dismiss'));
     expect(screen.queryByText(homeCopy.banners.delayNote.title)).toBeNull();
@@ -324,8 +320,6 @@ describe('HomeScreen', () => {
       },
     }));
     await show(services);
-    // Other notices rank higher, so the offline one waits behind the count.
-    await fireEvent.press(await screen.findByTestId('banner-more'));
     expect(
       await screen.findByText("Balances are from 2 min ago. Sending waits until you're back."),
     ).toBeOnTheScreen();

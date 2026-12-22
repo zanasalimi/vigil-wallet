@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 
 import { riseOut } from '../motion/rise';
 import { setReduceMotion } from '../motion/reduceMotion';
 import { BannerStack, orderBanners, type StackedBanner } from './BannerStack';
+import { theme } from '../theme';
 import { haptic } from './haptics';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
@@ -41,11 +42,20 @@ describe('BannerStack', () => {
     expect(screen.queryByTestId('banner-stack')).toBeNull();
   });
 
-  it('shows only the most urgent banner and counts the rest', async () => {
+  it('shows every banner, most urgent first, with no folded row', async () => {
     await render(<BannerStack banners={[make('i', 'info'), make('d', 'danger')]} />);
     expect(screen.getByText('T d')).toBeOnTheScreen();
-    expect(screen.queryByText('T i')).toBeNull();
-    expect(screen.getByRole('button', { name: '1 more' })).toBeOnTheScreen();
+    expect(screen.getByText('T i')).toBeOnTheScreen();
+    expect(screen.queryByTestId('banner-more')).toBeNull();
+    const ids = screen
+      .getAllByTestId(/^banner-[a-z]$/)
+      .map((node) => node.props['testID'] as string);
+    expect(ids).toEqual(['banner-d', 'banner-i']);
+  });
+
+  it('leaves 14 between banners, as the kit does', async () => {
+    await render(<BannerStack banners={[make('i', 'info'), make('d', 'danger')]} />);
+    expect(screen.getByTestId('banner-stack')).toHaveStyle({ gap: theme.space['3.5'] });
   });
 
   it('cuts a lone banner out instead of fading it over what moves up, and fades one of several', async () => {
@@ -55,36 +65,9 @@ describe('BannerStack', () => {
     expect(screen.getByTestId('banner-w')).toHaveProp('exiting', riseOut);
   });
 
-  it('sets the more row at the start edge, not alone in the middle', async () => {
-    await render(<BannerStack banners={[make('i', 'info'), make('d', 'danger')]} />);
-    expect(screen.getByTestId('banner-more')).toHaveStyle({ alignItems: 'flex-start' });
-  });
-
-  it('draws an arrow on the more row that turns over when it is open', async () => {
-    await render(<BannerStack banners={[make('a', 'info'), make('b', 'info')]} />);
-    expect(
-      screen.getByTestId('banner-more-arrow', { includeHiddenElements: true }),
-    ).not.toHaveStyle({
-      transform: [{ rotate: '180deg' }],
-    });
-    await fireEvent.press(screen.getByTestId('banner-more'));
-    expect(screen.getByTestId('banner-more-arrow', { includeHiddenElements: true })).toHaveStyle({
-      transform: [{ rotate: '180deg' }],
-    });
-  });
-
-  it('has no more row for a single banner', async () => {
-    await render(<BannerStack banners={[make('i', 'info')]} />);
-    expect(screen.queryByTestId('banner-more')).toBeNull();
-  });
-
-  it('opens the others and folds them again', async () => {
-    await render(<BannerStack banners={[make('i', 'info'), make('d', 'danger')]} />);
-    await fireEvent.press(screen.getByTestId('banner-more'));
-    expect(screen.getByText('T i')).toBeOnTheScreen();
-    expect(screen.getByTestId('banner-more')).toHaveProp('accessibilityState', { expanded: true });
-    await fireEvent.press(screen.getByTestId('banner-more'));
-    expect(screen.queryByText('T i')).toBeNull();
+  it('stays quiet when the screen already buzzed for the same notice elsewhere', async () => {
+    await render(<BannerStack buzz={false} banners={[make('d', 'danger')]} />);
+    expect(haptic).not.toHaveBeenCalled();
   });
 
   it('buzzes once for a new urgent banner and not for information', async () => {

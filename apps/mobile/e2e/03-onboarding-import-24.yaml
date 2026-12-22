@@ -30,7 +30,6 @@ env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '24'
       PASSWORD: ${PASSWORD}
-- runFlow: subflows/show-all-banners.yaml
 - assertNotVisible:
     id: banner-backup
 - tapOn: Receive

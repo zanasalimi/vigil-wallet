@@ -96,7 +96,6 @@ env:
 - extendedWaitUntil:
     visible: Sepolia.*
     timeout: 30000
-- runFlow: subflows/show-all-banners.yaml
 - assertVisible:
     id: banner-backup
 

@@ -19,9 +19,6 @@ export const componentCopy = {
       `${verb} ${String(done)} of ${String(total)}`,
   },
   banner: {
-    more: (count: number) => `${String(count)} more`,
-    moreHint: 'Shows the other notices',
-    less: 'Show fewer',
     dismiss: 'Dismiss',
   },
   toast: { dismiss: 'Dismiss' },

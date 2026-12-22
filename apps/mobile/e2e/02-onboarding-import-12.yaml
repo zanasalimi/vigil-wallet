@@ -34,7 +34,6 @@ env:
       PASSWORD: ${PASSWORD}
 
 # Imported means the words are already safe: no backup banner, and the account is the known one.
-- runFlow: subflows/show-all-banners.yaml
 - assertNotVisible:
     id: banner-backup
 - tapOn: Receive

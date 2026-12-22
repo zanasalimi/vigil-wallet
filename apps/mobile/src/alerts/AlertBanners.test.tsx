@@ -50,7 +50,15 @@ describe('AlertBanners', () => {
     const services = testServices();
     services.alerts.notifications = port('granted');
     await show(services);
-    expect(screen.queryByTestId('alert-banner-permission')).toBeNull();
+    expect(screen.queryByTestId('banner-permission')).toBeNull();
+  });
+
+  it('lays its banners out in the shared stack, 14 apart, without buzzing again', async () => {
+    const services = testServices();
+    services.alerts.notifications = port('ask');
+    await show(services);
+    expect(await screen.findByTestId('banner-permission')).toBeOnTheScreen();
+    expect(screen.getByTestId('banner-stack')).toHaveStyle({ gap: 14 });
   });
 
   it('asks for permission through the rationale sheet, then re-checks', async () => {

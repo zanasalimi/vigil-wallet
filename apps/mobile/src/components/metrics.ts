@@ -184,6 +184,8 @@ export const heroTop = 14;
 export const homeHeaderHeight = 60;
 export const homeTilesTop = 26;
 export const homeSectionGap = 22;
+/** Room between stacked banners; the kit gives each a 14 margin below. */
+export const bannerGap = 14;
 /** Gap under a banner before the tabs. */
 export const homeBannerGap = 18;
 /** A banner above the tiles leaves 14 before them, and 22 sits between it and the balance. */

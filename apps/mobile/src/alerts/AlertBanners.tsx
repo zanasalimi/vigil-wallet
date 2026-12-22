@@ -1,9 +1,7 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
-import { Banner } from '../components/Banner';
+import { BannerStack, type StackedBanner } from '../components/BannerStack';
 import { useNotificationPermission } from '../push/usePermission';
-import { theme } from '../theme';
 import { NotificationPermissionSheet } from './NotificationPermissionSheet';
 import { bannersFor, type AlertBannerAction } from './banners';
 import { useAlerts } from './useAlerts';
@@ -26,27 +24,25 @@ export function AlertBanners({ onReviewApprovals }: AlertBannersProps) {
 
   return (
     <>
-      <View style={styles.list}>
-        {banners.map((banner) => (
-          <Banner
-            key={banner.id}
-            // Limited-protection cannot be dismissed, by type.
-            variant={banner.variant}
-            title={banner.title}
-            message={banner.message}
-            testID={`alert-banner-${banner.id}`}
-            {...(banner.action === undefined || banner.actionLabel === undefined
-              ? {}
-              : {
-                  actionLabel: banner.actionLabel,
-                  onAction: () => {
-                    run(banner.action);
-                  },
-                  link: true,
-                })}
-          />
-        ))}
-      </View>
+      <BannerStack
+        // Home already buzzed for the same notices; this screen only lays them out.
+        buzz={false}
+        banners={banners.map((banner): StackedBanner => ({
+          id: banner.id,
+          variant: banner.variant,
+          title: banner.title,
+          message: banner.message,
+          ...(banner.action === undefined || banner.actionLabel === undefined
+            ? {}
+            : {
+                actionLabel: banner.actionLabel,
+                onAction: () => {
+                  run(banner.action);
+                },
+                link: true,
+              }),
+        }))}
+      />
       <NotificationPermissionSheet
         visible={asking}
         permission={permission}
@@ -59,7 +55,3 @@ export function AlertBanners({ onReviewApprovals }: AlertBannersProps) {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  list: { gap: theme.space['2'] },
-});
