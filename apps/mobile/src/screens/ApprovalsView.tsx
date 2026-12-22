@@ -441,6 +441,8 @@ export function ApprovalsView({
               ? approvalsCopy.partial.body(namesOf(failed))
               : approvalsCopy.partial.bodyWithOlder(
                   namesOf(failed),
+                  namesOf(degraded),
+                  degraded.length,
                   oldest === null ? '' : staleWhen(oldest, nowMs),
                 )
           }

@@ -383,6 +383,9 @@ describe('ApprovalsView empty, loading and error', () => {
     expect(screen.getAllByText(approvalsCopy.tryAgain)).toHaveLength(1);
     expect(screen.queryByText(approvalsCopy.staleTitle)).toBeNull();
     expect(screen.getByText(approvalsCopy.partial.title)).toBeOnTheScreen();
+    expect(
+      screen.getByText(/^Couldn't check Base Sepolia\. Sepolia shows what we saw /),
+    ).toBeOnTheScreen();
     await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
     expect((onRetry.mock.calls as [number][]).map(([id]) => id)).toEqual([84532, 11155111]);
   });

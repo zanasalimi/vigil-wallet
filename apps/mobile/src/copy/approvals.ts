@@ -18,8 +18,8 @@ export const approvalsCopy = {
   partial: {
     title: "Some networks weren't checked",
     body: (names: string) => `Couldn't check ${names}. The rest is up to date.`,
-    bodyWithOlder: (names: string, when: string) =>
-      `Couldn't check ${names}. Other networks show what we saw ${when}.`,
+    bodyWithOlder: (names: string, older: string, olderCount: number, when: string) =>
+      `Couldn't check ${names}. ${older} ${plural(olderCount, 'shows', 'show')} what we saw ${when}.`,
   },
   partialEmpty: {
     title: 'Nothing found on the networks checked',
