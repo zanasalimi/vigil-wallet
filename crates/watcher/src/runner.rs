@@ -67,7 +67,7 @@ fn public_endpoint(raw: &str, field: &str, chain_id: ChainId) -> anyhow::Result<
 /// # Errors
 ///
 /// A missing or invalid configuration, endpoint or fixture file.
-pub async fn run<T: FlagStore, W: WakeSink>(store: T, wake: W) -> anyhow::Result<()> {
+pub async fn run<T: FlagStore + 'static, W: WakeSink>(store: T, wake: W) -> anyhow::Result<()> {
     let config_bytes = std::fs::read(read_env_path("VIGIL_WATCHER_CONFIG")?)
         .context("reading the configuration file")?;
     let config = WatcherConfig::from_json(&config_bytes)?;

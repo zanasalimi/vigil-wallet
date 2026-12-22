@@ -5,10 +5,13 @@
 //! store deduplicates, so a restart re-reads at most one tick of blocks and adds nothing twice.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::SolEvent;
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 use tracing::{info, warn};
 
 use crate::burst::{BurstDetector, Candidate, TransferObservation, verify};
@@ -23,13 +26,13 @@ use crate::facts::{FlagFacts, NoExpiryFacts};
 use crate::hacked::HackedList;
 use crate::source::{ChainSource, LogQuery};
 use crate::store::FlagStore;
-use crate::types::{ChainId, Cursor, NewFlag, RawLog, VaultWatch};
+use crate::types::{ChainId, Cursor, Flag, NewFlag, RawLog, VaultWatch};
 use crate::wake::{WakeCoalescer, WakeSink};
 use crate::wake_cap::VaultWakeCap;
 
 /// Providers reject address filters that are too long; stay well under typical limits.
 const MAX_ADDRESSES_PER_QUERY: usize = 50;
-/// Reads of earlier proxy implementations per chunk. A contract can emit `Upgraded` at will,
+/// Reads of earlier proxy implementations per tick. A contract can emit `Upgraded` at will,
 /// and each one would otherwise cost a request.
 const MAX_IMPLEMENTATION_READS: usize = 64;
 /// Tokens whose window is read per tick. Anyone can make a token look like a candidate, so the
@@ -38,11 +41,22 @@ const MAX_VERIFICATIONS_PER_TICK: usize = 16;
 /// Candidates kept for later ticks; the oldest is dropped beyond this.
 const MAX_PENDING_CANDIDATES: usize = 1_024;
 
+/// Time a tick spends starting new `getLogs` chunks before it saves what it has. Public
+/// providers answer in seconds, so without it one tick over a long range holds its progress
+/// back for minutes, and any failure near the end throws all of it away.
+const DEFAULT_SCAN_BUDGET: Duration = Duration::from_secs(20);
+/// Backstop for a whole tick, including calls that stall past their own timeouts.
+const DEFAULT_TICK_DEADLINE: Duration = Duration::from_secs(120);
+/// Longest wait before a chain that keeps failing is tried again.
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TickReport {
     pub from_block: u64,
     pub to_block: u64,
     pub new_flags: usize,
+    /// The tick reached the newest confirmed block. When false there is more to read now.
+    pub caught_up: bool,
 }
 
 struct ChainState {
@@ -50,7 +64,11 @@ struct ChainState {
     detector: BurstDetector,
     /// Tokens that look like a drain and have not been read yet.
     pending: VecDeque<Candidate>,
-    /// Current `getLogs` span; only ever shrinks, so one rejection is enough to learn the limit.
+    /// Largest `getLogs` span the provider accepted; only ever shrinks, so one rejection is
+    /// enough to learn it.
+    limit: u64,
+    /// Current `getLogs` span. A slow answer halves it for the rest of the tick, and a tick
+    /// that goes through cleanly doubles it back toward `limit`.
     chunk: u64,
     /// The burst window is in memory, so the first scan after a start reads back over it.
     warmed: bool,
@@ -58,14 +76,16 @@ struct ChainState {
 }
 
 pub struct Watcher<S, T, W> {
-    source: S,
-    store: T,
+    source: Arc<S>,
+    store: Arc<T>,
     wake: W,
     chains: HashMap<ChainId, ChainState>,
     hacked_list: Option<std::path::PathBuf>,
     coalescer: WakeCoalescer,
     vault_wakes: VaultWakeCap,
-    poll_interval: std::time::Duration,
+    poll_interval: Duration,
+    scan_budget: Duration,
+    tick_deadline: Duration,
 }
 
 impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
@@ -79,6 +99,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
                     config: chain.clone(),
                     detector: BurstDetector::new(config.burst.for_chain(chain.block_time_secs))?,
                     pending: VecDeque::new(),
+                    limit: chain.max_log_range,
                     chunk: chain.max_log_range,
                     warmed: false,
                     expiry_checked: HashSet::new(),
@@ -86,15 +107,25 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             );
         }
         Ok(Self {
-            source,
-            store,
+            source: Arc::new(source),
+            store: Arc::new(store),
             wake,
             chains,
             hacked_list: config.hacked_list_path.clone(),
             coalescer: WakeCoalescer::new(config.wake_interval()),
             vault_wakes: VaultWakeCap::default(),
             poll_interval: config.poll_interval(),
+            scan_budget: DEFAULT_SCAN_BUDGET,
+            tick_deadline: DEFAULT_TICK_DEADLINE,
         })
+    }
+
+    /// Sets how long a tick keeps starting new chunks and the hard limit on a whole tick.
+    #[must_use]
+    pub fn with_tick_limits(mut self, scan_budget: Duration, tick_deadline: Duration) -> Self {
+        self.scan_budget = scan_budget;
+        self.tick_deadline = tick_deadline;
+        self
     }
 
     pub fn source(&self) -> &S {
@@ -117,156 +148,30 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             .chains
             .get_mut(&chain_id)
             .ok_or(WatcherError::UnknownChain(chain_id))?;
-        let confirmations = state.config.confirmations;
+        let (report, inserted) = scan_chain(
+            &*self.source,
+            &*self.store,
+            state,
+            chain_id,
+            now,
+            self.scan_budget,
+        )
+        .await?;
+        self.admit_wakes(&inserted, now);
+        Ok(report)
+    }
 
-        let head = self.source.chain_head(chain_id).await?;
-        let safe_head = head.saturating_sub(confirmations);
-
-        let resume = match self.store.cursor(chain_id).await? {
-            Some(cursor) => {
-                let canonical = self
-                    .source
-                    .block_hash(chain_id, cursor.block_number)
-                    .await?;
-                if canonical == Some(cursor.block_hash) {
-                    cursor.block_number.saturating_add(1)
-                } else {
-                    warn!(
-                        chain_id,
-                        block = cursor.block_number,
-                        "stored cursor is no longer canonical, rescanning"
-                    );
-                    let rewind = confirmations.saturating_mul(2).max(1);
-                    cursor.block_number.saturating_sub(rewind).saturating_add(1)
-                }
-            }
-            // Starting past the head would return before a cursor is ever saved, and the
-            // next tick would start past the new head again, so the head block is read.
-            None => state.config.start_block.unwrap_or(safe_head),
-        };
-        if resume > safe_head {
-            return Ok(TickReport {
-                from_block: resume,
-                to_block: safe_head,
-                new_flags: 0,
-            });
-        }
-        let to = safe_head.min(resume.saturating_add(state.config.max_blocks_per_tick - 1));
-        let scan_from = if state.warmed {
-            resume
-        } else {
-            resume.saturating_sub(state.detector.config().window_blocks)
-        };
-
-        let vaults = self.store.active_vaults(chain_id, now).await?;
-        let mut index = VaultIndex::new();
-        for v in &vaults {
-            let entry = |role| VaultEntry {
-                role,
-                safe: v.safe,
-                delay_module: v.delay_module,
-            };
-            index.insert(v.safe, entry(VaultRole::Safe));
-            index.insert(v.delay_module, entry(VaultRole::DelayModule));
-        }
-        let mut watched: Vec<Address> = index.keys().copied().collect();
-        watched.sort_unstable();
-
-        let mut flags = Vec::new();
-        let mut start = scan_from;
-        while start <= to {
-            let end = to.min(start.saturating_add(state.chunk - 1));
-            match scan_chunk(&self.source, chain_id, start, end, &watched).await {
-                Ok(logs) => {
-                    let lookups = prefetch(&self.source, chain_id, &index, &logs).await?;
-                    let candidates = process_logs(
-                        chain_id,
-                        &index,
-                        &mut state.detector,
-                        &logs,
-                        &lookups,
-                        &mut flags,
-                    );
-                    for candidate in candidates {
-                        // One entry per token: the newest window is the one worth reading, and a
-                        // token repeated many times must not push other tokens out of the queue.
-                        state
-                            .pending
-                            .retain(|queued| queued.token != candidate.token);
-                        state.pending.push_back(candidate);
-                    }
-                    while state.pending.len() > MAX_PENDING_CANDIDATES {
-                        state.pending.pop_front();
-                    }
-                    start = end.saturating_add(1);
-                }
-                Err(SourceError::RangeTooLarge) if state.chunk > 1 => {
-                    state.chunk = (state.chunk / 2).max(1);
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
-        state.warmed = true;
-
-        flags.extend(
-            verify_pending(
-                &self.source,
-                chain_id,
-                &mut state.detector,
-                &mut state.pending,
-                state.chunk,
-            )
-            .await?,
-        );
-        flags.extend(
-            check_expiry(
-                &self.source,
-                chain_id,
-                &vaults,
-                &mut state.expiry_checked,
-                to,
-            )
-            .await,
-        );
-
-        let inserted = self.store.append_flags(flags, now).await?;
-        let block_hash = self
-            .source
-            .block_hash(chain_id, to)
-            .await?
-            .ok_or(WatcherError::Source(SourceError::Malformed))?;
-        self.store
-            .save_cursor(
-                chain_id,
-                Cursor {
-                    block_number: to,
-                    block_hash,
-                },
-            )
-            .await?;
-
+    fn admit_wakes(&mut self, inserted: &[Flag], now: u64) {
         // Every flag is asked, so each vault flag counts against its caps even when another
         // flag of the same tick already makes the wake due.
         let mut wake = false;
-        for flag in &inserted {
+        for flag in inserted {
             let f = &flag.flag;
             wake |= self.vault_wakes.admit(f.chain_id, f.address, f.kind, now);
         }
         if wake {
             self.coalescer.flags_published();
         }
-        info!(
-            chain_id,
-            from = resume,
-            to,
-            new_flags = inserted.len(),
-            "scanned blocks"
-        );
-        Ok(TickReport {
-            from_block: resume,
-            to_block: to,
-            new_flags: inserted.len(),
-        })
     }
 
     /// Appends a flag for every entry of the hacked-contracts list. A list that fails
@@ -331,17 +236,37 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
     }
 
     /// Runs until `shutdown` resolves.
-    pub async fn run(mut self, shutdown: impl std::future::Future<Output = ()> + Send) {
+    ///
+    /// Each chain scans on its own task: a provider that is slow, down or rate limiting
+    /// delays only its own chain.
+    pub async fn run(mut self, shutdown: impl std::future::Future<Output = ()> + Send)
+    where
+        S: 'static,
+        T: 'static,
+    {
+        let (flags_tx, mut flags_rx) = mpsc::unbounded_channel::<(Vec<Flag>, u64)>();
+        let mut workers = JoinSet::new();
+        for (chain_id, state) in std::mem::take(&mut self.chains) {
+            workers.spawn(watch_chain(
+                Arc::clone(&self.source),
+                Arc::clone(&self.store),
+                state,
+                chain_id,
+                ChainPacing {
+                    poll_interval: self.poll_interval,
+                    scan_budget: self.scan_budget,
+                    tick_deadline: self.tick_deadline,
+                },
+                flags_tx.clone(),
+            ));
+        }
+        drop(flags_tx);
+
         tokio::pin!(shutdown);
         loop {
             let now = unix_now();
             if let Err(e) = self.sync_hacked_list(now).await {
                 warn!(error = %e, "hacked-contracts sync failed");
-            }
-            for chain_id in self.chain_ids() {
-                if let Err(e) = self.tick(chain_id, now).await {
-                    warn!(chain_id, error = %e, "tick failed");
-                }
             }
             self.release_deferred_wakes(now);
             self.deliver_wake(Instant::now()).await;
@@ -350,12 +275,265 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             if let Some(deadline) = self.next_wake_deadline() {
                 sleep_for = sleep_for.min(deadline.saturating_duration_since(Instant::now()));
             }
-            tokio::select! {
-                () = &mut shutdown => return,
-                () = tokio::time::sleep(sleep_for) => {}
+            let pause = tokio::time::sleep(sleep_for);
+            tokio::pin!(pause);
+            loop {
+                tokio::select! {
+                    () = &mut shutdown => return,
+                    Some((inserted, at)) = flags_rx.recv() => {
+                        self.admit_wakes(&inserted, at);
+                        self.deliver_wake(Instant::now()).await;
+                    }
+                    () = &mut pause => break,
+                }
             }
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct ChainPacing {
+    poll_interval: Duration,
+    scan_budget: Duration,
+    tick_deadline: Duration,
+}
+
+/// Scans one chain for good. Flags that were stored go to `flags` so the caller can wake the
+/// app; a tick that fails or overruns is tried again after a wait that grows with each failure.
+async fn watch_chain<S: ChainSource, T: FlagStore>(
+    source: Arc<S>,
+    store: Arc<T>,
+    mut state: ChainState,
+    chain_id: ChainId,
+    pacing: ChainPacing,
+    flags: mpsc::UnboundedSender<(Vec<Flag>, u64)>,
+) {
+    let mut failures: u32 = 0;
+    loop {
+        let now = unix_now();
+        let outcome = tokio::time::timeout(
+            pacing.tick_deadline,
+            scan_chain(
+                &*source,
+                &*store,
+                &mut state,
+                chain_id,
+                now,
+                pacing.scan_budget,
+            ),
+        )
+        .await;
+        let pause = match outcome {
+            Ok(Ok((report, inserted))) => {
+                failures = 0;
+                if !inserted.is_empty() && flags.send((inserted, now)).is_err() {
+                    return;
+                }
+                if report.caught_up {
+                    pacing.poll_interval
+                } else {
+                    Duration::ZERO
+                }
+            }
+            Ok(Err(e)) => {
+                failures = failures.saturating_add(1);
+                warn!(chain_id, error = %e, "tick failed");
+                backoff(pacing.poll_interval, failures)
+            }
+            Err(_) => {
+                failures = failures.saturating_add(1);
+                warn!(chain_id, "tick timed out");
+                backoff(pacing.poll_interval, failures)
+            }
+        };
+        tokio::time::sleep(pause).await;
+    }
+}
+
+fn backoff(poll_interval: Duration, failures: u32) -> Duration {
+    poll_interval
+        .saturating_mul(1 << failures.min(6))
+        .min(MAX_BACKOFF)
+}
+
+async fn scan_chain<S: ChainSource, T: FlagStore>(
+    source: &S,
+    store: &T,
+    state: &mut ChainState,
+    chain_id: ChainId,
+    now: u64,
+    scan_budget: Duration,
+) -> Result<(TickReport, Vec<Flag>), WatcherError> {
+    let confirmations = state.config.confirmations;
+
+    let head = source.chain_head(chain_id).await?;
+    let safe_head = head.saturating_sub(confirmations);
+
+    let resume = match store.cursor(chain_id).await? {
+        Some(cursor) => {
+            let canonical = source.block_hash(chain_id, cursor.block_number).await?;
+            if canonical == Some(cursor.block_hash) {
+                cursor.block_number.saturating_add(1)
+            } else {
+                warn!(
+                    chain_id,
+                    block = cursor.block_number,
+                    "stored cursor is no longer canonical, rescanning"
+                );
+                let rewind = confirmations.saturating_mul(2).max(1);
+                cursor.block_number.saturating_sub(rewind).saturating_add(1)
+            }
+        }
+        // Starting past the head would return before a cursor is ever saved, and the
+        // next tick would start past the new head again, so the head block is read.
+        None => state.config.start_block.unwrap_or(safe_head),
+    };
+    if resume > safe_head {
+        return Ok((
+            TickReport {
+                from_block: resume,
+                to_block: safe_head,
+                new_flags: 0,
+                caught_up: true,
+            },
+            Vec::new(),
+        ));
+    }
+    let target = safe_head.min(resume.saturating_add(state.config.max_blocks_per_tick - 1));
+    let scan_from = if state.warmed {
+        resume
+    } else {
+        resume.saturating_sub(state.detector.config().window_blocks)
+    };
+
+    let vaults = store.active_vaults(chain_id, now).await?;
+    let mut index = VaultIndex::new();
+    for v in &vaults {
+        let entry = |role| VaultEntry {
+            role,
+            safe: v.safe,
+            delay_module: v.delay_module,
+        };
+        index.insert(v.safe, entry(VaultRole::Safe));
+        index.insert(v.delay_module, entry(VaultRole::DelayModule));
+    }
+    let mut watched: Vec<Address> = index.keys().copied().collect();
+    watched.sort_unstable();
+
+    let started = tokio::time::Instant::now();
+    let mut flags = Vec::new();
+    let mut implementation_reads = 0;
+    // The last block whose chunk was fully read and decoded. The cursor only ever moves to
+    // such a block, so a chunk that fails later in the tick costs only itself.
+    let mut done_to: Option<u64> = None;
+    let mut failure = None;
+    let mut start = scan_from;
+    while start <= target {
+        if done_to.is_some_and(|done| done >= resume) && started.elapsed() >= scan_budget {
+            break;
+        }
+        let end = target.min(start.saturating_add(state.chunk - 1));
+        let read = async {
+            let logs = scan_chunk(source, chain_id, start, end, &watched).await?;
+            let lookups =
+                prefetch(source, chain_id, &index, &logs, &mut implementation_reads).await?;
+            Ok::<_, SourceError>((logs, lookups))
+        }
+        .await;
+        match read {
+            Ok((logs, lookups)) => {
+                let candidates = process_logs(
+                    chain_id,
+                    &index,
+                    &mut state.detector,
+                    &logs,
+                    &lookups,
+                    &mut flags,
+                );
+                for candidate in candidates {
+                    // One entry per token: the newest window is the one worth reading, and a
+                    // token repeated many times must not push other tokens out of the queue.
+                    state
+                        .pending
+                        .retain(|queued| queued.token != candidate.token);
+                    state.pending.push_back(candidate);
+                }
+                while state.pending.len() > MAX_PENDING_CANDIDATES {
+                    state.pending.pop_front();
+                }
+                done_to = Some(end);
+                start = end.saturating_add(1);
+            }
+            Err(SourceError::RangeTooLarge) if state.chunk > 1 => {
+                state.chunk = (state.chunk / 2).max(1);
+                state.limit = state.limit.min(state.chunk);
+            }
+            // A provider that is too slow for a span is asked for less, which is the same
+            // answer as a size limit; repeating the call would only wait out the timeout again.
+            Err(SourceError::Timeout) if state.chunk > 1 => {
+                state.chunk = (state.chunk / 2).max(1);
+            }
+            Err(e) => {
+                failure = Some(e);
+                break;
+            }
+        }
+    }
+    let to = match done_to {
+        Some(done) if done >= resume => done,
+        _ => return Err(failure.unwrap_or(SourceError::Malformed).into()),
+    };
+    if failure.is_none() {
+        state.chunk = state.chunk.saturating_mul(2).min(state.limit);
+    }
+    state.warmed = true;
+
+    // Candidates stay queued when the provider is down, so a failed read only defers them.
+    if let Err(e) = verify_pending(
+        source,
+        chain_id,
+        &mut state.detector,
+        &mut state.pending,
+        state.chunk,
+        &mut flags,
+    )
+    .await
+    {
+        warn!(chain_id, error = %e, "burst verification deferred");
+    }
+    flags.extend(check_expiry(source, chain_id, &vaults, &mut state.expiry_checked, to).await);
+
+    let inserted = store.append_flags(flags, now).await?;
+    let block_hash = source
+        .block_hash(chain_id, to)
+        .await?
+        .ok_or(WatcherError::Source(SourceError::Malformed))?;
+    store
+        .save_cursor(
+            chain_id,
+            Cursor {
+                block_number: to,
+                block_hash,
+            },
+        )
+        .await?;
+
+    info!(
+        chain_id,
+        from = resume,
+        to,
+        new_flags = inserted.len(),
+        "scanned blocks"
+    );
+    Ok((
+        TickReport {
+            from_block: resume,
+            to_block: to,
+            new_flags: inserted.len(),
+            caught_up: to == safe_head,
+        },
+        inserted,
+    ))
 }
 
 fn unix_now() -> u64 {
@@ -408,9 +586,9 @@ async fn prefetch<S: ChainSource>(
     chain_id: ChainId,
     index: &VaultIndex,
     logs: &[(bool, RawLog)],
+    implementation_reads: &mut usize,
 ) -> Result<Lookups, SourceError> {
     let mut lookups = Lookups::default();
-    let mut implementation_reads = 0;
     for (is_vault, log) in logs {
         let Some(topic0) = log.topics.first() else {
             continue;
@@ -440,18 +618,24 @@ async fn prefetch<S: ChainSource>(
             }
         } else if !*is_vault
             && *topic0 == Upgraded::SIGNATURE_HASH
-            && implementation_reads < MAX_IMPLEMENTATION_READS
+            && *implementation_reads < MAX_IMPLEMENTATION_READS
         {
-            implementation_reads += 1;
+            *implementation_reads += 1;
             let before = log.block_number.saturating_sub(1);
-            if let Ok(word) = source
+            match source
                 .storage_at(chain_id, log.address, IMPLEMENTATION_SLOT, before)
                 .await
-                && let Some(previous) = implementation_from_word(word)
             {
-                lookups
-                    .previous_implementations
-                    .insert((log.address, log.block_number), previous);
+                Ok(word) => {
+                    if let Some(previous) = implementation_from_word(word) {
+                        lookups
+                            .previous_implementations
+                            .insert((log.address, log.block_number), previous);
+                    }
+                }
+                // A provider that cannot answer one of these (timeout, pruned state) will not
+                // answer the rest either, and each try can cost a full timeout.
+                Err(_) => *implementation_reads = MAX_IMPLEMENTATION_READS,
             }
         }
     }
@@ -525,17 +709,17 @@ fn process_logs(
         .collect()
 }
 
-/// Reads the window of up to `MAX_VERIFICATIONS_PER_TICK` candidate tokens and publishes the
-/// ones that are real drains. A candidate that cannot be read because the provider is down
-/// stays queued for the next tick.
+/// Reads the window of up to `MAX_VERIFICATIONS_PER_TICK` candidate tokens and adds the
+/// ones that are real drains to `flags`. A candidate that cannot be read because the provider
+/// is down stays queued for the next tick, and the flags found before it are kept.
 async fn verify_pending<S: ChainSource>(
     source: &S,
     chain_id: ChainId,
     detector: &mut BurstDetector,
     pending: &mut VecDeque<Candidate>,
     max_log_range: u64,
-) -> Result<Vec<NewFlag>, SourceError> {
-    let mut flags = Vec::new();
+    flags: &mut Vec<NewFlag>,
+) -> Result<(), SourceError> {
     for _ in 0..MAX_VERIFICATIONS_PER_TICK {
         let Some(candidate) = pending.pop_front() else {
             break;
@@ -573,7 +757,7 @@ async fn verify_pending<S: ChainSource>(
             FlagFacts::TransferBurst(verdict.facts),
         ));
     }
-    Ok(flags)
+    Ok(())
 }
 
 /// A Delay module deployed with `txExpiration = 0` emits nothing we will ever scan, so read it.
