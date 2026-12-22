@@ -509,6 +509,23 @@ describe('approvals controller', () => {
     expect(view(due.controller)?.rows).toHaveLength(1);
   });
 
+  it('repairs a stored cursor that sits past the head once a full sweep finishes', async () => {
+    const first = build();
+    await first.controller.load();
+    const saved = first.persona.get();
+    const key = Object.keys(saved.approvals)[0] ?? '';
+    const snapshot = saved.approvals[key];
+    if (snapshot === undefined) throw new Error('no snapshot');
+    const poisoned = { ...snapshot, toBlock: 2n ** 63n, sweptAtMs: now - 8 * 86_400_000 };
+    const next = build({
+      persona: { ...saved, approvals: { [key]: poisoned } },
+      pages: [Promise.resolve({ ok: true as const, page: page({ toBlock: 100n }) })],
+    });
+    await next.controller.load();
+    expect(next.queries[0]?.fromBlock).toBe(0n);
+    expect(next.persona.get().approvals[key]?.toBlock).toBe(100n);
+  });
+
   it('treats a stored history with no sweep time as due for one', async () => {
     const first = build();
     await first.controller.load();

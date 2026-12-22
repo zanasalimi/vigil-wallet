@@ -478,8 +478,13 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       const current = allowancesOf(chain.id, entry.records);
       deps.onScanned?.(chain.id, previous, current);
       entry.baseline = current;
+      if (fromStart) {
+        // A finished read from block zero is the only proof of where history ends, so it replaces
+        // a cursor that an earlier bad page may have pushed ahead of the chain.
+        if (cursor !== null) entry.toBlock = cursor;
+        entry.sweptAtMs = deps.nowMs();
+      }
       entry.settledThrough = entry.toBlock;
-      if (fromStart) entry.sweptAtMs = deps.nowMs();
       persist(chain.id);
     }
     publish();

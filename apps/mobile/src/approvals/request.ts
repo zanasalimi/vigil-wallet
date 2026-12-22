@@ -6,6 +6,11 @@ import type { ApprovalsPage } from './types';
 
 /** The core accepts a reply computed at most this many blocks behind the newest head. */
 const minBlockMargin = 64n;
+/**
+ * How far past the app's own head a page may claim to reach. The server may be a few blocks ahead
+ * of the app's reader; anything further would park the cursor where no scan ever looks again.
+ */
+const headTolerance = 64n;
 // The server may spend up to eight seconds on one page; proof of work and a slow mobile link come
 // on top, and a shorter wait gave up on pages the server was about to answer.
 const timeoutMs = 20_000;
@@ -51,5 +56,7 @@ export async function requestApprovals(
     return { ok: false, reason: 'unavailable' };
   }
   const page = parseApprovalsPage(result.body);
-  return page === null ? { ok: false, reason: 'unavailable' } : { ok: true, page };
+  if (page === null || page.toBlock > query.headBlock + headTolerance)
+    return { ok: false, reason: 'unavailable' };
+  return { ok: true, page };
 }

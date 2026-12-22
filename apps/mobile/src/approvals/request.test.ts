@@ -64,6 +64,31 @@ describe('requestApprovals', () => {
     }
   });
 
+  it('a cursor past the head is refused', async () => {
+    const ahead = JSON.stringify({
+      approvals: [],
+      risk: [],
+      to_block: '9223372036854775808',
+      head_block: '9223372036854775808',
+      has_more: false,
+    });
+    const query = { chainId: 1, owner, fromBlock: 0n, headBlock: 1000n };
+    expect(await requestApprovals(capture(verifiedBody(ahead)).send, query)).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    const near = JSON.stringify({
+      approvals: [],
+      risk: [],
+      to_block: '1064',
+      head_block: '1064',
+      has_more: false,
+    });
+    expect((await requestApprovals(capture(verifiedBody(near)).send, query)).ok).toBe(true);
+    const over = near.replaceAll('1064', '1065');
+    expect((await requestApprovals(capture(verifiedBody(over)).send, query)).ok).toBe(false);
+  });
+
   it('treats a verified body of the wrong shape as unavailable', async () => {
     const { send } = capture(verifiedBody('{}'));
     expect(
