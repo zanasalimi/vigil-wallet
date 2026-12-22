@@ -34,6 +34,12 @@ describe('VaultSetupView', () => {
       ).toBeOnTheScreen();
     });
 
+    it('spells the wait the same way on both cards as everywhere else', async () => {
+      await setup();
+      expect(screen.getByText('A withdrawal takes 24 hours')).toBeOnTheScreen();
+      expect(screen.getByText('A withdrawal takes 48 hours')).toBeOnTheScreen();
+    });
+
     it('creates with the chosen name and waiting time', async () => {
       const { props } = await setup();
       await fireEvent.changeText(screen.getByLabelText('Vault name'), 'Savings');
