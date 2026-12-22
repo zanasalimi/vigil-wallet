@@ -17,6 +17,7 @@ use vigil_watcher::config::{BurstSettings, ChainConfig, WatcherConfig};
 use vigil_watcher::error::{SourceError, StoreError, WakeError};
 use vigil_watcher::events::Upgraded;
 use vigil_watcher::fixture::{FixtureChain, FixtureSource};
+use vigil_watcher::provider::{RetryPolicy, with_range_retry};
 use vigil_watcher::source::{ChainSource, LogQuery, TxInfo};
 use vigil_watcher::store::{FlagStore, MemoryStore};
 use vigil_watcher::types::{ChainId, Cursor, Flag, NewFlag, RawLog, VaultWatch};
@@ -460,4 +461,120 @@ async fn a_chain_whose_task_panics_is_watched_again() {
         .await;
 
     assert_eq!(store.cursor(1).await.unwrap().unwrap().block_number, 4_997);
+}
+
+/// Answers `logs` after a time that grows with the span, through the same retry wrapper the
+/// real provider uses, so a span that is too slow costs what it costs in production.
+#[derive(Clone)]
+struct SlowByWidth {
+    inner: Arc<FixtureSource>,
+    per_block: Duration,
+    policy: RetryPolicy,
+    log_calls: Arc<AtomicUsize>,
+}
+
+impl ChainSource for SlowByWidth {
+    async fn chain_head(&self, c: ChainId) -> Result<u64, SourceError> {
+        self.inner.chain_head(c).await
+    }
+    async fn block_hash(&self, c: ChainId, n: u64) -> Result<Option<B256>, SourceError> {
+        self.inner.block_hash(c, n).await
+    }
+    async fn logs(&self, c: ChainId, q: &LogQuery) -> Result<Vec<RawLog>, SourceError> {
+        let latency = self
+            .per_block
+            .saturating_mul(u32::try_from(q.span()).unwrap_or(u32::MAX));
+        with_range_retry(self.policy, || async {
+            self.log_calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(latency).await;
+            self.inner.logs(c, q).await
+        })
+        .await
+    }
+    async fn call(&self, c: ChainId, to: Address, data: Bytes) -> Result<Bytes, SourceError> {
+        self.inner.call(c, to, data).await
+    }
+    async fn call_at(
+        &self,
+        c: ChainId,
+        to: Address,
+        data: Bytes,
+        block: u64,
+    ) -> Result<Bytes, SourceError> {
+        self.inner.call_at(c, to, data, block).await
+    }
+    async fn storage_at(
+        &self,
+        c: ChainId,
+        a: Address,
+        slot: B256,
+        block: u64,
+    ) -> Result<B256, SourceError> {
+        self.inner.storage_at(c, a, slot, block).await
+    }
+    async fn block_timestamp(&self, c: ChainId, n: u64) -> Result<Option<u64>, SourceError> {
+        self.inner.block_timestamp(c, n).await
+    }
+    async fn transaction(&self, c: ChainId, h: B256) -> Result<Option<TxInfo>, SourceError> {
+        self.inner.transaction(c, h).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chain_with_slow_logs_moves_forward_every_tick() {
+    // About 92 ms a block: 200 blocks take 18 s, past the 15 s call timeout.
+    let source = SlowByWidth {
+        inner: Arc::new(FixtureSource::new(vec![chain(1, 100_000)])),
+        per_block: Duration::from_millis(92),
+        policy: RetryPolicy::default(),
+        log_calls: Arc::default(),
+    };
+    let store = Shared::default();
+    let cfg = config(vec![chain_config(1, 200, 2_000)]);
+    let mut w = Watcher::new(&cfg, source.clone(), store.clone(), Quiet).unwrap();
+
+    let mut last = 0;
+    for tick in 0..5 {
+        let started = tokio::time::Instant::now();
+        let report = w.tick(1, 1).await;
+        let took = started.elapsed();
+        assert!(report.is_ok(), "tick {tick} failed after {took:?}");
+        let cursor = store.cursor(1).await.unwrap().unwrap().block_number;
+        // A span that is too slow costs one call timeout, not three, so no tick is lost to it.
+        // The first tick also reads back over the burst window.
+        let limit = Duration::from_secs(if tick == 0 { 60 } else { 40 });
+        assert!(took < limit, "tick {tick} took {took:?}");
+        assert!(
+            tick == 0 || cursor - last >= 100,
+            "tick {tick} moved {} blocks",
+            cursor - last
+        );
+        assert!(cursor > last, "tick {tick} did not move the cursor");
+        last = cursor;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tick_that_hits_its_deadline_keeps_the_chunks_it_read() {
+    let source = Scripted::new(
+        vec![chain(1, 100_000)],
+        Script {
+            logs_latency: Duration::from_secs(10),
+            ..Script::default()
+        },
+    );
+    let store = Shared::default();
+    let cfg = config(vec![chain_config(1, 100, 50_000)]);
+    // The budget never runs out, so only the deadline can stop the tick.
+    let mut w = Watcher::new(&cfg, source, store.clone(), Quiet)
+        .unwrap()
+        .with_tick_limits(Duration::from_secs(3_600), Duration::from_secs(65));
+    let report = w.tick(1, 1).await.unwrap();
+
+    assert!(report.to_block >= 1_099, "read up to {}", report.to_block);
+    assert!(!report.caught_up);
+    assert_eq!(
+        store.cursor(1).await.unwrap().unwrap().block_number,
+        report.to_block
+    );
 }

@@ -10,6 +10,7 @@
 //! between the append and the cursor would drop the flags that need a wake.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -413,12 +414,17 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
     pacing: ChainPacing,
     on_stored: impl FnOnce(&[Flag]),
 ) -> Result<TickReport, WatcherError> {
-    let read = tokio::time::timeout(
-        pacing.tick_deadline,
-        read_range(source, store, state, chain_id, now, pacing.scan_budget),
+    let deadline = tokio::time::Instant::now() + pacing.tick_deadline;
+    let read = read_range(
+        source,
+        store,
+        state,
+        chain_id,
+        now,
+        pacing.scan_budget,
+        deadline,
     )
-    .await
-    .map_err(|_| SourceError::Timeout)??;
+    .await?;
     let scan = match read {
         Read::CaughtUp(report) => return Ok(report),
         Read::Scanned(scan) => scan,
@@ -475,6 +481,18 @@ struct Scan {
     checked_expiry: Vec<Address>,
 }
 
+/// Runs one step of a read against the tick's deadline. The deadline cuts the step, not the
+/// whole read, so the chunks that were already read stay with the caller.
+async fn until<T, E: Into<WatcherError>>(
+    deadline: tokio::time::Instant,
+    step: impl Future<Output = Result<T, E>>,
+) -> Result<T, WatcherError> {
+    match tokio::time::timeout_at(deadline, step).await {
+        Ok(result) => result.map_err(Into::into),
+        Err(_) => Err(SourceError::Timeout.into()),
+    }
+}
+
 async fn read_range<S: ChainSource, T: FlagStore>(
     source: &S,
     store: &T,
@@ -482,15 +500,17 @@ async fn read_range<S: ChainSource, T: FlagStore>(
     chain_id: ChainId,
     now: u64,
     scan_budget: Duration,
+    deadline: tokio::time::Instant,
 ) -> Result<Read, WatcherError> {
     let confirmations = state.config.confirmations;
 
-    let head = source.chain_head(chain_id).await?;
+    let head = until(deadline, source.chain_head(chain_id)).await?;
     let safe_head = head.saturating_sub(confirmations);
 
-    let resume = match store.cursor(chain_id).await? {
+    let resume = match until(deadline, store.cursor(chain_id)).await? {
         Some(cursor) => {
-            let canonical = source.block_hash(chain_id, cursor.block_number).await?;
+            let canonical =
+                until(deadline, source.block_hash(chain_id, cursor.block_number)).await?;
             if canonical == Some(cursor.block_hash) {
                 cursor.block_number.saturating_add(1)
             } else {
@@ -522,7 +542,7 @@ async fn read_range<S: ChainSource, T: FlagStore>(
         resume.saturating_sub(state.detector.config().window_blocks)
     };
 
-    let vaults = store.active_vaults(chain_id, now).await?;
+    let vaults = until(deadline, store.active_vaults(chain_id, now)).await?;
     let mut index = VaultIndex::new();
     for v in &vaults {
         let entry = |role| VaultEntry {
@@ -543,13 +563,14 @@ async fn read_range<S: ChainSource, T: FlagStore>(
     // such a block, so a chunk that fails later in the tick costs only itself.
     let mut done: Option<(u64, B256)> = None;
     let mut failure = None;
+    let mut slowed = false;
     let mut start = scan_from;
     while start <= target {
         if done.is_some_and(|(block, _)| block >= resume) && started.elapsed() >= scan_budget {
             break;
         }
         let end = target.min(start.saturating_add(state.chunk - 1));
-        let read = async {
+        let read = until(deadline, async {
             let hash = source
                 .block_hash(chain_id, end)
                 .await?
@@ -558,7 +579,7 @@ async fn read_range<S: ChainSource, T: FlagStore>(
             let lookups =
                 prefetch(source, chain_id, &index, &logs, &mut implementation_reads).await?;
             Ok::<_, SourceError>((hash, logs, lookups))
-        }
+        })
         .await;
         match read {
             Ok((hash, logs, lookups)) => {
@@ -584,14 +605,17 @@ async fn read_range<S: ChainSource, T: FlagStore>(
                 done = Some((end, hash));
                 start = end.saturating_add(1);
             }
-            Err(SourceError::RangeTooLarge) if state.chunk > 1 => {
+            Err(WatcherError::Source(SourceError::RangeTooLarge)) if state.chunk > 1 => {
                 state.chunk = (state.chunk / 2).max(1);
                 state.limit = state.limit.min(state.chunk);
             }
             // A provider that is too slow for a span is asked for less, which is the same
             // answer as a size limit; repeating the call would only wait out the timeout again.
-            Err(SourceError::Timeout) if state.chunk > 1 => {
+            Err(WatcherError::Source(SourceError::Timeout))
+                if state.chunk > 1 && tokio::time::Instant::now() < deadline =>
+            {
                 state.chunk = (state.chunk / 2).max(1);
+                slowed = true;
             }
             Err(e) => {
                 failure = Some(e);
@@ -601,24 +625,41 @@ async fn read_range<S: ChainSource, T: FlagStore>(
     }
     let (to, block_hash) = match done {
         Some((block, hash)) if block >= resume => (block, hash),
-        _ => return Err(failure.unwrap_or(SourceError::Malformed).into()),
+        _ => return Err(failure.unwrap_or(SourceError::Malformed.into())),
     };
-    if failure.is_none() {
+    // A span that just proved too slow is not tried again on the next clean tick, or every
+    // other tick would pay a timeout for it.
+    if failure.is_none() && !slowed {
         state.chunk = state.chunk.saturating_mul(2).min(state.limit);
     }
     state.warmed = true;
 
-    // Candidates stay queued when the provider is down, so a failed read only defers them.
-    let verified = verify_pending(
-        source,
-        chain_id,
-        &state.detector,
-        &state.pending,
-        state.chunk,
-        &mut flags,
-    )
+    // What is left of the deadline goes to verification and the expiry check. They are extras
+    // on top of the chunks above, so running out of time here costs only them: the queue and
+    // the expiry marks are untouched and the next tick picks them up.
+    let flags_read = flags.len();
+    let extras = tokio::time::timeout_at(deadline, async {
+        // Candidates stay queued when the provider is down, so a failed read only defers them.
+        let verified = verify_pending(
+            source,
+            chain_id,
+            &state.detector,
+            &state.pending,
+            state.chunk,
+            &mut flags,
+        )
+        .await;
+        let expiry = check_expiry(source, chain_id, &vaults, &state.expiry_checked, to).await;
+        (verified, expiry)
+    })
     .await;
-    let expiry = check_expiry(source, chain_id, &vaults, &state.expiry_checked, to).await;
+    let (verified, expiry) = if let Ok(done) = extras {
+        done
+    } else {
+        warn!(chain_id, "verification ran out of time, deferred");
+        flags.truncate(flags_read);
+        (Verified::default(), Expiry::default())
+    };
     flags.extend(expiry.flags);
 
     Ok(Read::Scanned(Scan {
@@ -871,6 +912,7 @@ async fn verify_pending<S: ChainSource>(
     done
 }
 
+#[derive(Default)]
 struct Expiry {
     flags: Vec<NewFlag>,
     /// Delay modules that were answered; remembered once their flags are stored.

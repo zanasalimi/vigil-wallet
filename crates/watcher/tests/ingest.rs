@@ -1060,11 +1060,14 @@ async fn a_candidate_survives_a_tick_that_runs_out_of_time_while_reading_it() {
     .unwrap()
     .with_tick_limits(Duration::from_secs(20), Duration::from_secs(5));
 
+    // The blocks read before verification stalled are kept; the candidate waits in the queue.
     stall.store(true, Ordering::SeqCst);
-    assert!(w.tick(1, 1).await.is_err());
+    w.tick(1, 1).await.unwrap();
     assert!(burst_flags(&all_tamper_flags(&w).await).is_empty());
 
+    // Queued candidates are read on the next tick that scans, so the chain moves on first.
     stall.store(false, Ordering::SeqCst);
+    w.source().inner.set_head(1, 950);
     w.tick(1, 2).await.unwrap();
     assert_eq!(burst_flags(&all_tamper_flags(&w).await).len(), 1);
 }
