@@ -149,6 +149,16 @@ const maxConcurrentChains = 2;
 const backendDownAfter = 2;
 const maxPages = 200;
 export const scanDeadlineMs = 30_000;
+
+/** One scan of one network: whether it may still write, how many pages it stored, and how to stop its timer. */
+interface ScanRun {
+  alive: boolean;
+  pages: number;
+  cancel: () => void;
+}
+
+// A call rather than a field read, so the check after each wait is not narrowed away by the one before it.
+const dropped = (run: ScanRun): boolean => !run.alive;
 // A rate-limited page is asked for again after 2, 4, 8 and 16 seconds before the chain is given up on.
 const retryBaseMs = 2000;
 const retryCapMs = 16_000;
@@ -369,13 +379,15 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     return result;
   }
 
-  async function scan(chain: SupportedChain): Promise<void> {
+  /** A scan checks it was not dropped after every wait: one past its deadline must not overwrite a newer status. */
+  async function scan(chain: SupportedChain, run: ScanRun): Promise<void> {
     const entry = dataFor(chain.id);
     entry.status = entry.records.length === 0 && entry.toBlock === null ? 'loading' : entry.status;
     publish();
 
     const live = readers(chain);
     const head = await headOf(live);
+    if (dropped(run)) return;
     if (head === null) {
       entry.status = 'offline';
       publish();
@@ -388,6 +400,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     if (entry.records.length > 0) {
       await resolveTokens(chain, entry.records);
       await confirm(chain, entry.records);
+      if (dropped(run)) return;
       publish();
     }
 
@@ -403,6 +416,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
         fromBlock: from,
         headBlock: head,
       });
+      if (dropped(run)) return;
       if (!result.ok) {
         backend.failed += 1;
         // The chain head was just read, so the phone is online: a server that cannot be reached
@@ -414,6 +428,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       const { page } = result;
       await resolveTokens(chain, page.approvals);
       await confirm(chain, page.approvals);
+      if (dropped(run)) return;
       merge({ target: entry, incoming: page.approvals, risk: page.risk });
       // One incomplete page leaves the whole scan incomplete; a later page cannot undo it.
       entry.riskComplete = entry.riskComplete && page.riskComplete;
@@ -423,6 +438,7 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       entry.atMs = deps.nowMs();
       entry.cached = false;
       persist(chain.id);
+      run.pages += 1;
       entry.status = page.hasMore && progressed ? 'backfilling' : 'ready';
       publish();
       if (!page.hasMore || !progressed) break;
@@ -433,26 +449,32 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     publish();
   }
 
-  // A scan that outlives its deadline is left to finish on its own; the network reads as not checked meanwhile,
-  // and a retry starts a fresh scan rather than waiting on the stuck one.
-  function withDeadline(
-    chainId: number,
-    work: Promise<void>,
-    current: () => boolean,
-  ): Promise<void> {
-    if (deps.scanTimeout === undefined) return work;
-    const timer = deps.scanTimeout(scanDeadlineMs);
-    const expired = timer.expired.then(() => {
-      // An older scan's timer must not mark a newer scan of the same network.
-      if (!current()) return;
+  // The deadline counts time without a new page, so a first backfill of many pages can finish while a stuck
+  // scan cannot hold the network in its loading state. A scan past its deadline is dropped, and a retry starts
+  // a fresh one rather than waiting on it.
+  async function withDeadline(chainId: number, work: Promise<void>, run: ScanRun): Promise<void> {
+    const startTimer = deps.scanTimeout;
+    if (startTimer === undefined) return work;
+    const deadline = async (): Promise<void> => {
+      for (;;) {
+        const seen = run.pages;
+        const timer = startTimer(scanDeadlineMs);
+        run.cancel = () => {
+          timer.cancel();
+        };
+        await timer.expired;
+        if (dropped(run)) return;
+        if (run.pages === seen) break;
+      }
+      run.alive = false;
       const entry = dataFor(chainId);
       if (entry.status === 'ready') return;
       entry.status = 'unavailable';
       backend.failed += 1;
       publish();
-    });
-    return Promise.race([work, expired]).finally(() => {
-      timer.cancel();
+    };
+    return Promise.race([work, deadline()]).finally(() => {
+      run.cancel();
     });
   }
 
@@ -461,15 +483,17 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
     if (running !== undefined) return running;
     const chain = chainOf(chainId);
     if (chain === undefined) return Promise.resolve();
-    const work = scan(chain).catch(() => {
-      dataFor(chainId).status = 'unavailable';
-      publish();
-    });
-    const task: Promise<void> = withDeadline(
-      chainId,
-      work,
-      () => inflight.get(chainId) === task,
-    ).finally(() => {
+    const run: ScanRun = { alive: true, pages: 0, cancel: () => undefined };
+    const work = scan(chain, run)
+      .catch(() => {
+        if (dropped(run)) return;
+        dataFor(chainId).status = 'unavailable';
+        publish();
+      })
+      .finally(() => {
+        run.alive = false;
+      });
+    const task: Promise<void> = withDeadline(chainId, work, run).finally(() => {
       if (inflight.get(chainId) === task) inflight.delete(chainId);
     });
     inflight.set(chainId, task);

@@ -363,6 +363,52 @@ describe('approvals controller', () => {
     expect(view(controller)).toMatchObject({ status: 'unavailable', rows: [] });
   });
 
+  it('lets a first scan run past the deadline while its pages keep arriving', async () => {
+    const timers: (() => void)[] = [];
+    let last: (result: ApprovalsResult) => void = () => undefined;
+    const { controller } = build({
+      pages: [
+        Promise.resolve({ ok: true, page: page({ toBlock: 40n, hasMore: true }) }),
+        new Promise<ApprovalsResult>((resolve) => {
+          last = resolve;
+        }),
+      ],
+      scanTimeout: () => {
+        let fire: () => void = () => undefined;
+        const expired = new Promise<void>((resolve) => {
+          fire = resolve;
+        });
+        timers.push(fire);
+        return { expired, cancel: () => undefined };
+      },
+    });
+    const loading = controller.load();
+    await new Promise((resolve) => setImmediate(resolve));
+    timers[0]?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(view(controller)?.status).toBe('backfilling');
+    last({ ok: true, page: page({ toBlock: 100n }) });
+    await loading;
+    expect(view(controller)?.status).toBe('ready');
+  });
+
+  it('keeps a timed-out scan from setting the status again when its answer comes late', async () => {
+    let late: (result: ApprovalsResult) => void = () => undefined;
+    const { controller } = build({
+      pages: [
+        new Promise<ApprovalsResult>((resolve) => {
+          late = resolve;
+        }),
+        new Promise<ApprovalsResult>(() => undefined),
+      ],
+      scanTimeout: () => expiresAtOnce(),
+    });
+    await controller.load();
+    late({ ok: true, page: page({ toBlock: 40n, hasMore: true }) });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(view(controller)?.status).toBe('unavailable');
+  });
+
   it('ends a scan whose chain never answers as unavailable', async () => {
     const reader = fakeReader('a', { head: () => new Promise(() => undefined) });
     const { controller } = build({ reader, scanTimeout: () => expiresAtOnce() });
@@ -392,8 +438,12 @@ describe('approvals controller', () => {
       pages: [never, Promise.resolve({ ok: true, page: page() })],
       scanTimeout: () => {
         calls += 1;
+        // The first deadline passes once the scan is waiting on the stuck page.
         return calls === 1
-          ? expiresAtOnce()
+          ? {
+              expired: new Promise<void>((resolve) => setImmediate(resolve)),
+              cancel: () => undefined,
+            }
           : { expired: new Promise<void>(() => undefined), cancel: () => undefined };
       },
     });
