@@ -78,7 +78,6 @@ export const copy = {
     filters: { all: 'All', risky: 'Risky', unlimited: 'Unlimited' },
     filterLabel: 'Approval filter',
     allNetworks: 'All networks',
-    loading: (network: string) => `Looking for approvals on ${network}`,
     scanning: (count: number) => `Still scanning older activity. Showing ${String(count)} so far.`,
     updated: (when: string) => `Updated ${when}`,
     stale: (when: string) =>

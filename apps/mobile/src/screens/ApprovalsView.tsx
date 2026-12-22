@@ -254,10 +254,6 @@ export function ApprovalsView({
       !chain.cached &&
       chain.rows.length === 0,
   );
-  const loadingText =
-    loading.length === 1
-      ? copy.approvals.loading(loading[0]?.name ?? '')
-      : approvalsCopy.loadingMany(loading.length);
   const everyFailed = chains.length > 0 && failed.length === chains.length;
   const backfilling = chains.some((chain) => chain.status === 'backfilling');
   const degraded = chains.filter(
@@ -285,7 +281,7 @@ export function ApprovalsView({
     : loading.length > 0 && counted.length === 0
       ? loadPhase === 'timeout'
         ? { tone: 'warning', label: approvalsCopy.pill.cantCheck }
-        : { tone: 'neutral', label: protectionCopy.pill.checking }
+        : { tone: 'neutral', label: approvalsCopy.pill.watchingNone }
       : {
           // Older data on screen is limited protection too: the pill and the banner never disagree.
           tone: failed.length > 0 || degraded.length > 0 ? 'warning' : 'safe',
@@ -385,12 +381,9 @@ export function ApprovalsView({
           style={styles.skeletons}
           accessible
           accessibilityState={{ busy: true }}
-          accessibilityLabel={loadingText}
+          accessibilityLabel={approvalsCopy.loadingWords}
           testID="approvals-loading"
         >
-          <AppText variant="footnote" color="secondary" style={styles.loadingNote}>
-            {loadingText}
-          </AppText>
           {[0, 1, 2].map((key) => (
             <ApprovalSkeleton key={key} />
           ))}
@@ -399,8 +392,9 @@ export function ApprovalsView({
       {loading.length === 0 ? null : (
         <ProgressLine
           phase={loadPhase}
-          align="stacked"
+          align="start"
           words={approvalsCopy.loadingWords}
+          stuckWords={approvalsCopy.slowStuck}
           actions={[
             {
               label: approvalsCopy.tryAgain,
@@ -799,7 +793,6 @@ const styles = StyleSheet.create({
   },
   skeletonLines: { flex: 1, gap: theme.space['2'] },
   item: { paddingBottom: theme.space['2'] },
-  loadingNote: { paddingVertical: theme.space['1'], textAlign: 'center' },
   centred: { textAlign: 'center' },
   footer: { gap: theme.space['4'], paddingTop: theme.space['2'] },
   detail: { gap: theme.space['3'] },

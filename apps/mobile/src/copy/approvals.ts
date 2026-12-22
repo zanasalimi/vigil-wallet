@@ -25,7 +25,6 @@ export const approvalsCopy = {
     title: 'Nothing found on the networks checked',
     body: "Vigil couldn't check the others yet, so this isn't an all clear. Try again.",
   },
-  loadingMany: (count: number) => `Looking for approvals on ${String(count)} networks`,
   filter: { label: 'Filter by network', title: 'Show approvals on' },
   empty: {
     title: 'No approvals yet',
@@ -43,6 +42,7 @@ export const approvalsCopy = {
   offlineReason: 'Connect to the internet to revoke.',
   keepWaiting: 'Keep waiting',
   loadingWords: 'Getting your approvals...',
+  slowStuck: 'This is taking longer than usual. Nothing has changed.',
 } as const;
 
 export const prePromptCopy = {

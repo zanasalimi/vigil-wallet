@@ -10,6 +10,7 @@ import { kitSpenderNames } from '../dev/kitSpenderNames';
 import { spenders } from '../dev/kitScenario';
 import type { ApprovalRow } from '../approvals/rows';
 import { approvalsCopy } from '../copy/approvals';
+import { theme } from '../theme';
 import { componentCopy } from '../copy/components';
 import { copy } from '../copy/copy';
 import { formatUpdated } from '../time/time';
@@ -235,12 +236,12 @@ describe('ApprovalsView wallet and waiting', () => {
   it('changes Checking to Cannot check once the wait has run out', async () => {
     jest.useFakeTimers();
     await render(<ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })])} />);
-    expect(screen.getByText('Checking...')).toBeOnTheScreen();
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(approvalsCopy.pill.watchingNone);
     await act(() => {
       jest.advanceTimersByTime(15_100);
     });
     expect(screen.getByText(approvalsCopy.pill.cantCheck)).toBeOnTheScreen();
-    expect(screen.queryByText('Checking...')).toBeNull();
+    expect(screen.queryByText(approvalsCopy.pill.watchingNone)).toBeNull();
   });
 
   it('stays on Checking while a first scan is still bringing in pages', async () => {
@@ -251,7 +252,7 @@ describe('ApprovalsView wallet and waiting', () => {
     await act(() => {
       jest.advanceTimersByTime(60_000);
     });
-    expect(screen.getByText('Checking...')).toBeOnTheScreen();
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(approvalsCopy.pill.watchingNone);
     expect(screen.queryByText(approvalsCopy.pill.cantCheck)).toBeNull();
   });
 
@@ -283,15 +284,22 @@ describe('ApprovalsView empty, loading and error', () => {
     await render(
       <ApprovalsView {...props([chain({ status: 'loading', updatedAtMs: null })], { onRetry })} />,
     );
-    expect(screen.getByText('Looking for approvals on Sepolia')).toBeOnTheScreen();
+    expect(screen.queryByText(/Looking for approvals/)).toBeNull();
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent('Watching your approvals');
     expect(screen.queryByText(approvalsCopy.empty.title)).toBeNull();
     expect(screen.queryByText(approvalsCopy.loadingWords)).toBeNull();
     await act(() => {
       jest.advanceTimersByTime(2100);
     });
     expect(screen.getByText(approvalsCopy.loadingWords)).toBeOnTheScreen();
+    expect(screen.getByTestId('approvals-progress-mark')).toBeOnTheScreen();
+    expect(screen.queryByText(approvalsCopy.tryAgain)).toBeNull();
     await act(() => {
       jest.advanceTimersByTime(8000);
+    });
+    expect(screen.getByText(approvalsCopy.slowStuck)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: approvalsCopy.tryAgain })).toHaveStyle({
+      backgroundColor: theme.color.action.secondary,
     });
     await fireEvent.press(screen.getByText(approvalsCopy.tryAgain));
     expect(onRetry).toHaveBeenCalledWith(11155111);
@@ -344,7 +352,7 @@ describe('ApprovalsView empty, loading and error', () => {
     ];
     await render(<ApprovalsView {...props(networks)} />);
     expect(screen.getAllByTestId('approvals-loading')).toHaveLength(1);
-    expect(screen.getByText(approvalsCopy.loadingMany(2))).toBeOnTheScreen();
+    expect(screen.queryByText(/Looking for approvals/)).toBeNull();
   });
 
   it('shows rows of the other networks with one banner and one retry when some failed', async () => {
@@ -439,7 +447,7 @@ describe('ApprovalsView with a network that could not be checked', () => {
     expect(screen.getByTestId('approvals-loading')).toBeOnTheScreen();
     expect(screen.queryByText(approvalsCopy.staleTitle)).toBeNull();
     expect(screen.queryByTestId('approvals-empty')).toBeNull();
-    expect(screen.getByTestId('approvals-pill')).not.toHaveTextContent(/^Watching/);
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent(approvalsCopy.pill.watchingNone);
   });
 
   it('shows one final state: older data with nothing listed is a partial empty, not an all clear', async () => {

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 
+import { theme } from '../theme';
 import { ProgressLine } from './ProgressLine';
 
 let announce: jest.SpyInstance;
@@ -97,6 +98,13 @@ describe('ProgressLine', () => {
       await render(<ProgressLine phase="stuck" align="start" actions={actions} />);
       const column = screen.getByTestId('progress-line-actions').parent;
       expect(column).toHaveStyle({ alignItems: 'flex-start' });
+    });
+
+    it('draws each action as a small secondary button, never bare text', async () => {
+      await render(<ProgressLine phase="stuck" align="start" actions={actions} />);
+      expect(screen.getByRole('button', { name: 'Try again' })).toHaveStyle({
+        backgroundColor: theme.color.action.secondary,
+      });
     });
 
     it('stacks the spinner over centred words when asked', async () => {

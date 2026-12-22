@@ -90,7 +90,7 @@ export function ProgressLine({
             <Button
               key={action.label}
               label={action.label}
-              variant="ghost"
+              variant="secondary"
               size="sm"
               width="auto"
               onPress={action.onPress}
