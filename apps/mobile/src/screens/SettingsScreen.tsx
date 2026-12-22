@@ -328,6 +328,13 @@ export function SettingsScreen({
             subtitle={settingsCopy.backendSubtitle}
             fitSubtitle
             value={backendLabel}
+            // Anything short of working is drawn in amber, so a server that cannot help stands out.
+            valueTone={
+              backendLabel === settingsCopy.backendStatus.limited ||
+              backendLabel === settingsCopy.backendStatus.unreachable
+                ? 'warning'
+                : 'default'
+            }
             valueReserve={Object.values(settingsCopy.backendStatus)}
             onPress={onNetworks}
             testID="settings-backend"

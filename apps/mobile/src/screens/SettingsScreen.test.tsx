@@ -639,6 +639,19 @@ describe('SettingsScreen protection and backend', () => {
     );
   });
 
+  it('draws the server value in the warning tone when it is not answering', async () => {
+    const services = testServices();
+    services.backend.status.set({ available: true });
+    jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'fail' });
+    await mount({}, services);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText(settingsCopy.backendStatus.unreachable)).toHaveStyle({
+      color: theme.color.status.warning,
+    });
+  });
+
   it("says Can't reach on a failed answer", async () => {
     const services = testServices();
     jest.spyOn(services.backend, 'health').mockResolvedValue({ kind: 'fail' });
