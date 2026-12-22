@@ -658,12 +658,17 @@ internal class ConfirmationSheet(
       styleChip(this, ChipLook.Rest)
     }
 
-  private enum class ChipLook { Rest, Selected, Refused }
+  private enum class ChipLook { Rest, Selected, Refused, Locked }
 
-  /** An open answer is the kit's secondary button; the chosen one turns primary; a refused decoy is dimmed and struck through. */
+  /**
+   * An open answer is the kit's secondary button; the chosen one turns primary; a refused decoy is
+   * dimmed and struck through. Once a pick is being checked or has cleared, the others are locked
+   * and drawn as the kit's disabled button, so they do not look like something to tap.
+   */
   private fun styleChip(view: TextView, look: ChipLook) {
     val kind = if (look == ChipLook.Selected) ButtonKind.Primary else ButtonKind.Secondary
-    view.setTextColor(if (look == ChipLook.Refused) Palette.textDisabled else kind.ink())
+    view.setTextColor(if (look == ChipLook.Refused || look == ChipLook.Locked) Palette.textDisabled else kind.ink())
+    view.alpha = if (look == ChipLook.Locked) LOCKED_ALPHA else 1f
     view.paintFlags = if (look == ChipLook.Refused) view.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else view.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
     view.background = context.roundedBackground(kind.fill(), Radius.FULL)
   }
@@ -672,8 +677,7 @@ internal class ConfirmationSheet(
   fun comparing(chipId: String) {
     chipViews.forEach { (id, view) ->
       view.isEnabled = false
-      view.alpha = if (id == chipId) 1f else DIMMED
-      styleChip(view, if (id == chipId) ChipLook.Selected else ChipLook.Rest)
+      styleChip(view, if (id == chipId) ChipLook.Selected else ChipLook.Locked)
     }
     noteRow.visibility = View.GONE
     status.text = Copy.STATUS_CHECKING
@@ -683,7 +687,6 @@ internal class ConfirmationSheet(
   fun comparisonFailed() {
     chipViews.forEach { (_, view) ->
       view.isEnabled = true
-      view.alpha = 1f
       styleChip(view, ChipLook.Rest)
     }
     status.text = Copy.STATUS_INTENT_ASK
@@ -719,8 +722,14 @@ internal class ConfirmationSheet(
     if (before.overlayDetected) controller.overlayObscured()
     chipViews.forEach { (id, view) ->
       view.isEnabled = result.blocked
-      view.alpha = if (result.blocked || id == chip.id) 1f else DIMMED
-      styleChip(view, if (!result.blocked && id == chip.id) ChipLook.Selected else ChipLook.Rest)
+      styleChip(
+        view,
+        when {
+          result.blocked -> ChipLook.Rest
+          id == chip.id -> ChipLook.Selected
+          else -> ChipLook.Locked
+        },
+      )
     }
     closeButton?.apply {
       contentDescription = SheetChecks.closeLabel(outcome)
@@ -742,7 +751,6 @@ internal class ConfirmationSheet(
     controller = SheetController(outcome, reverted, twoStepInsteadOfHold = context.holdUnavailable(), checksPending = false, intentPending = true)
     chipViews.forEach { (id, view) ->
       view.isEnabled = true
-      view.alpha = 1f
       styleChip(view, if (id == chip.id) ChipLook.Refused else ChipLook.Rest)
     }
     closeButton?.apply {
@@ -948,7 +956,8 @@ internal class ConfirmationSheet(
     const val CHEVRON = 16
     const val HALF_TURN = 180f
     const val BOTTOM_PADDING = 30
-    const val DIMMED = 0.45f
+    // The kit's disabled button.
+    const val LOCKED_ALPHA = 0.35f
     const val NOTE_SP = 14f
     const val NOTE_LINE_HEIGHT = 1.45f
     const val NOTE_ICON = 16
