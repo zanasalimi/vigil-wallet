@@ -9,7 +9,7 @@
 //! again. Committing (append, in-memory bookkeeping, cursor) is never cancelled: a cancel
 //! between the append and the cursor would drop the flags that need a wake.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,6 +30,7 @@ use crate::events::{
 };
 use crate::facts::{FlagFacts, NoExpiryFacts};
 use crate::hacked::HackedList;
+use crate::queue::CandidateQueue;
 use crate::source::{ChainSource, LogQuery};
 use crate::store::FlagStore;
 use crate::types::{ChainId, Cursor, Flag, NewFlag, RawLog, VaultWatch};
@@ -44,8 +45,6 @@ const MAX_IMPLEMENTATION_READS: usize = 64;
 /// Tokens whose window is read per tick. Anyone can make a token look like a candidate, so the
 /// budget keeps a flood of them from using up the provider.
 const MAX_VERIFICATIONS_PER_TICK: usize = 16;
-/// Candidates kept for later ticks; the oldest is dropped beyond this.
-const MAX_PENDING_CANDIDATES: usize = 1_024;
 
 /// Time a tick spends starting new `getLogs` chunks before it saves what it has. Public
 /// providers answer in seconds, so without it one tick over a long range holds its progress
@@ -69,7 +68,7 @@ struct ChainState {
     config: ChainConfig,
     detector: BurstDetector,
     /// Tokens that look like a drain and have not been read yet.
-    pending: VecDeque<Candidate>,
+    pending: CandidateQueue,
     /// Largest `getLogs` span the provider accepted; only ever shrinks, so one rejection is
     /// enough to learn it.
     limit: u64,
@@ -100,7 +99,7 @@ impl ChainState {
         Ok(Self {
             config: config.clone(),
             detector: BurstDetector::new(burst.for_chain(config.block_time_secs))?,
-            pending: VecDeque::new(),
+            pending: CandidateQueue::default(),
             limit: config.max_log_range,
             chunk: config.max_log_range,
             warmed: false,
@@ -435,7 +434,7 @@ async fn scan_chain<S: ChainSource, T: FlagStore>(
     for (caller, victims) in scan.verified.published {
         state.detector.record_published(caller, victims);
     }
-    state.pending.drain(..scan.verified.processed);
+    state.pending.remove_front(scan.verified.processed);
     state.expiry_checked.extend(scan.checked_expiry);
     on_stored(&inserted);
     store
@@ -592,15 +591,9 @@ async fn read_range<S: ChainSource, T: FlagStore>(
                     &mut flags,
                 );
                 for candidate in candidates {
-                    // One entry per token: the newest window is the one worth reading, and a
-                    // token repeated many times must not push other tokens out of the queue.
-                    state
-                        .pending
-                        .retain(|queued| queued.token != candidate.token);
-                    state.pending.push_back(candidate);
-                }
-                while state.pending.len() > MAX_PENDING_CANDIDATES {
-                    state.pending.pop_front();
+                    if !state.pending.push(candidate) {
+                        warn!(chain_id, "burst candidate dropped, queue share full");
+                    }
                 }
                 done = Some((end, hash));
                 start = end.saturating_add(1);
@@ -865,7 +858,7 @@ async fn verify_pending<S: ChainSource>(
     source: &S,
     chain_id: ChainId,
     detector: &BurstDetector,
-    pending: &VecDeque<Candidate>,
+    pending: &CandidateQueue,
     max_log_range: u64,
     flags: &mut Vec<NewFlag>,
 ) -> Verified {
