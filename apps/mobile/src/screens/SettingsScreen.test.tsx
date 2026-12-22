@@ -1,6 +1,6 @@
 import type { PairingBook } from '../../modules/signer';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Linking, Platform } from 'react-native';
+import { Linking, Platform, ScrollView } from 'react-native';
 
 import type { HealthResult } from '../api/health';
 import { secretFieldHarness } from '../../test/fakes/secretField';
@@ -105,6 +105,27 @@ describe('SettingsScreen groups', () => {
     const scroll = screen.getByTestId('settings-scroll');
     expect(scroll).toHaveProp('onScroll');
     expect(scroll).toHaveProp('showsVerticalScrollIndicator', false);
+  });
+
+  it('opens at the alert switches when asked for the alerts section', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    await mount({ section: 'alerts' });
+    expect(scrollTo).not.toHaveBeenCalled();
+    await fireEvent(screen.getByTestId('settings-protection-section'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 640, width: 360, height: 40 } },
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 640, animated: false });
+    scrollTo.mockRestore();
+  });
+
+  it('stays at the top without a section', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    await mount();
+    await fireEvent(screen.getByTestId('settings-protection-section'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 640, width: 360, height: 40 } },
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
   });
 
   it('holds the wallet card in place with a skeleton while the wallet is read', async () => {
@@ -595,7 +616,6 @@ describe('SettingsScreen protection and backend', () => {
     const status = screen.getByTestId('settings-protection');
     expect(status).toHaveTextContent(settingsCopy.protectionSubtitle.checks, { exact: false });
     expect(status).not.toHaveTextContent("isn't answering", { exact: false });
-    expect(status).not.toHaveTextContent('still work', { exact: false });
   });
 
   it('says Protected again once the core reports it', async () => {

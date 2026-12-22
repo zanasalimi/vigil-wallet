@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import Constants from 'expo-constants';
-import { Linking, Platform, StyleSheet, View } from 'react-native';
+import { Linking, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
 import { AlertSettingsRows } from '../alerts/AlertSettingsRows';
 import { useBackendStatus } from '../api/useBackendStatus';
@@ -43,6 +43,8 @@ export interface SettingsScreenProps {
   onReset: () => void;
   /** Opens the screen that lists why protection is limited, when the build has one. */
   onProtection?: () => void;
+  /** Opens scrolled to the section that holds the alert switches, for the Alerts screen's gear. */
+  section?: 'alerts';
 }
 
 export function SettingsScreen({
@@ -54,8 +56,15 @@ export function SettingsScreen({
   onAdvancedSecurity,
   onReset,
   onProtection,
+  section,
 }: SettingsScreenProps) {
   const wallet = useWallet();
+  const scroll = useRef<ComponentRef<typeof ScreenScroll>>(null);
+  const [alertsY, setAlertsY] = useState<number | null>(null);
+  useEffect(() => {
+    if (section === 'alerts' && alertsY !== null)
+      scroll.current?.scrollTo({ y: alertsY, animated: false });
+  }, [section, alertsY]);
   const { vault, settings: store } = wallet;
   const clearance = useTabBarClearance();
   const { mode, autoLock } = useSettings();
@@ -110,7 +119,11 @@ export function SettingsScreen({
 
   return (
     <Screen title={settingsCopy.title} heading="large" emptyBar>
-      <ScreenScroll testID="settings-scroll" contentContainerStyle={{ paddingBottom: clearance }}>
+      <ScreenScroll
+        {...(section === 'alerts' ? { ref: scroll } : {})}
+        testID="settings-scroll"
+        contentContainerStyle={{ paddingBottom: clearance }}
+      >
         {card === null ? (
           accounts.status === 'loading' ? (
             // The card keeps its place while the wallet is read, so nothing jumps when it arrives.
@@ -248,7 +261,14 @@ export function SettingsScreen({
           />
         </SettingsGroup>
 
-        <SectionHeader title={settingsCopy.groups.protection} />
+        <View
+          testID="settings-protection-section"
+          onLayout={(event: LayoutChangeEvent) => {
+            setAlertsY(event.nativeEvent.layout.y);
+          }}
+        >
+          <SectionHeader title={settingsCopy.groups.protection} />
+        </View>
         <SettingsGroup>
           <Row
             variant="setting"

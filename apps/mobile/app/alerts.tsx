@@ -17,7 +17,7 @@ export default function AlertsRoute() {
             nav.goTo('/approvals');
           }}
           onOpenSettings={() => {
-            nav.goTo('/settings');
+            nav.goTo(withParams('/settings', { section: 'alerts' }));
           }}
           onOpenActivity={() => {
             nav.goTo('/history');
