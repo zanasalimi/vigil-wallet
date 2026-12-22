@@ -1,4 +1,5 @@
 import type { FailReason } from '../vaultbook/types';
+import { inSentence } from './vaults';
 
 // Words for pairing, joining, withdrawing and handing a vault to a new phone.
 
@@ -206,37 +207,37 @@ export const vaultFlowCopy = {
   },
   earlyRelease: {
     title: 'Release now',
-    heading: (guardian: string) => `Release now with ${guardian}`,
+    heading: (guardian: string) => `Release now with ${inSentence(guardian)}`,
     body: (guardian: string, hours: number) =>
-      `Skip the ${String(hours)}-hour wait. You sign first, then ${guardian} approves on their phone. Your vault needs both of you, so nothing leaves early without ${guardian}.`,
+      `Skip the ${String(hours)}-hour wait. You sign first, then ${inSentence(guardian)} approves on their phone. Your vault needs both of you, so nothing leaves early without ${inSentence(guardian)}.`,
     stepSign: 'You sign on this phone',
     stepSignHint: 'This starts the release',
     stepApprove: (guardian: string) => `${guardian} approves on their phone`,
     stepApproveHint: (guardian: string) =>
       `${guardian} scans a code from you and checks the amount`,
     stepArrive: (amount: string, wallet: string) => `${amount} arrives in ${wallet}`,
-    stepArriveHint: (guardian: string) => `Right after ${guardian} approves`,
-    askTitle: (guardian: string) => `Ask ${guardian} yourself`,
+    stepArriveHint: (guardian: string) => `Right after ${inSentence(guardian)} approves`,
+    askTitle: (guardian: string) => `Ask ${inSentence(guardian)} yourself`,
     askBody: (guardian: string) =>
-      `Call ${guardian} or ask in person. If anyone else asks ${guardian} to approve, it isn't you, and ${guardian} should say no.`,
-    holdVerb: (guardian: string) => `sign and ask ${guardian}`,
+      `Call ${inSentence(guardian)} or ask in person. If anyone else asks ${inSentence(guardian)} to approve, it isn't you, and ${inSentence(guardian)} should say no.`,
+    holdVerb: (guardian: string) => `sign and ask ${inSentence(guardian)}`,
     signing: 'Waiting for your signature...',
-    showTitle: (guardian: string) => `Show this to ${guardian}`,
+    showTitle: (guardian: string) => `Show this to ${inSentence(guardian)}`,
     showPath: (guardian: string, wallet: string) =>
-      `On ${guardian}'s phone: Vault → Guarding → ${wallet}'s vault → Scan to release. ${guardian} sees the amount and where it goes before approving.`,
+      `On ${inSentence(guardian)}'s phone: Vault → Guarding → ${wallet}'s vault → Scan to release. ${guardian} sees the amount and where it goes before approving.`,
     qrLabel: 'Release code',
     expires: (left: string) => `Expires in ${left}`,
     codeGone: 'Code no longer works',
-    waiting: (guardian: string) => `Waiting for ${guardian} to approve`,
-    waitingHint: (guardian: string) => `Nothing leaves until ${guardian} approves`,
+    waiting: (guardian: string) => `Waiting for ${inSentence(guardian)} to approve`,
+    waitingHint: (guardian: string) => `Nothing leaves until ${inSentence(guardian)} approves`,
     waitNote: (guardian: string, hours: number) =>
-      `If ${guardian} doesn't approve, nothing happens. You can still start the normal ${String(hours)}-hour wait.`,
+      `If ${inSentence(guardian)} doesn't approve, nothing happens. You can still start the normal ${String(hours)}-hour wait.`,
     copy: 'Copy code',
     newCode: 'New code',
-    scanAnswer: (guardian: string) => `Scan ${guardian}'s answer`,
-    scanHint: (guardian: string) => `Scan the answer on ${guardian}'s phone`,
+    scanAnswer: (guardian: string) => `Scan ${inSentence(guardian)}'s answer`,
+    scanHint: (guardian: string) => `Scan the answer on ${inSentence(guardian)}'s phone`,
     scanBack: 'Back to the code',
-    checking: (guardian: string) => `Checking ${guardian}'s answer...`,
+    checking: (guardian: string) => `Checking ${inSentence(guardian)}'s answer...`,
     confirming: 'Waiting for the network to confirm the release...',
     approved: (guardian: string) => `${guardian} approved`,
     doneTitle: (wallet: string) => `Released to ${wallet}`,

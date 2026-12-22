@@ -3,6 +3,13 @@
 /** What a screen calls a guardian whose phone only gave a hardware model. */
 export const yourGuardian = 'Your guardian';
 
+/** The same stand-ins lose their capital when a sentence does not start with them; real names stay as typed. */
+export function inSentence(name: string): string {
+  return name === yourGuardian || name === 'The owner'
+    ? name.charAt(0).toLowerCase() + name.slice(1)
+    : name;
+}
+
 /** How a vault's wait reads, so the setup card and the dashboard never spell it two ways. */
 const waitWords = (hours: number): string => `${String(hours)} hours`;
 
@@ -175,7 +182,7 @@ export const vaultTabCopy = {
   guardian: {
     title: 'Guardian',
     explain: (name: string, hours: number) =>
-      `Lost ${name}'s phone, or want someone else? The new guardian takes over after the ${String(hours)}-hour wait, and ${name} can stop the change if it wasn't you.`,
+      `Lost ${inSentence(name)}'s phone, or want someone else? The new guardian takes over after the ${String(hours)}-hour wait, and ${inSentence(name)} can stop the change if it wasn't you.`,
     choose: 'Choose a new guardian',
   },
   detail: {

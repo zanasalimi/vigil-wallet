@@ -1,3 +1,4 @@
+import { inSentence } from './vaults';
 import { backupCopy } from './backup';
 import { protectionCopy } from './protection';
 
@@ -221,7 +222,7 @@ export const networksCopy = {
 
 export const forgetCopy = {
   guardian: {
-    title: (name: string) => `Stop guarding ${name}'s vault?`,
+    title: (name: string) => `Stop guarding ${inSentence(name)}'s vault?`,
     body: (name: string) =>
       `You won't get alerts for it, and you can't stop their withdrawals. ${name}'s funds stay safe in their vault. They can pair a new guardian.`,
     confirm: 'Stop guarding',

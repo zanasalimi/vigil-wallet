@@ -1,3 +1,4 @@
+import { inSentence } from './vaults';
 // Words for top up, guardian release, guardian restore, migration and recovery review.
 
 export const vaultActionCopy = {
@@ -58,7 +59,7 @@ export const vaultActionCopy = {
   },
   move: {
     title: 'New phone',
-    heading: (name: string) => `Move ${name} to a new phone`,
+    heading: (name: string) => `Move ${inSentence(name)} to a new phone`,
     body: 'On the new phone, restore your wallet first. Then open Vault, choose Add an existing vault and scan this.',
     qrLabel: 'Vault code',
     expiresIn: 'Expires in',
@@ -97,7 +98,7 @@ export const vaultActionCopy = {
     wordsFailed: "Couldn't restore the guardian words. Try again.",
     scanHint: "Scan the owner's vault code",
     scanBody: (name: string) =>
-      `Scan the vault code from ${name}'s phone or from your own saved copy to guard it again.`,
+      `Scan the vault code from ${inSentence(name)}'s phone or from your own saved copy to guard it again.`,
     scanBodyUnnamed:
       "Scan the vault code from the owner's phone or from your own saved copy to guard it again.",
     checking: 'Checking with the vault',
@@ -108,7 +109,7 @@ export const vaultActionCopy = {
     checkVault: 'Vault found',
     checkKey: 'Your guardian key',
     checkListed: 'Vault lists this key',
-    done: (name: string) => `You're guarding ${name}'s vault again`,
+    done: (name: string) => `You're guarding ${inSentence(name)}'s vault again`,
     doneBody: "Alerts for it now come to this phone. They don't need to do anything.",
     doneAction: 'Done',
     declinedTitle: (name: string) => `${name}'s vault doesn't list your key`,

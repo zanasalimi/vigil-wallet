@@ -1,3 +1,4 @@
+import { inSentence } from './vaults';
 // Every user-facing sentence of the wallet screens, keyed by the id used in the product spec.
 // Functions take the values a sentence needs so wording stays in one place.
 
@@ -548,7 +549,7 @@ export const copy = {
       'If you lose your main phone, scan this code on the new one after you restore it. It names the vault and holds no secret.',
     codeLabel: 'QR code that names this vault',
     pairedHeadline: (name: string) =>
-      name === '' ? 'Watching the vault' : `Watching ${name}'s vault`,
+      name === '' ? 'Watching the vault' : `Watching ${inSentence(name)}'s vault`,
     pairedBody:
       'This phone can stop withdrawals on its own. Releasing one early also needs the main phone.',
     emptyTitle: 'Nothing waiting',
@@ -575,7 +576,7 @@ export const copy = {
     detailQueued: 'Queued from',
     detailQueuedUnknown: 'Unknown phone',
     stopConfirmNote: 'You will confirm on the next screen.',
-    pairedRow: (name: string) => `Paired with ${name}`,
+    pairedRow: (name: string) => `Paired with ${inSentence(name)}`,
     pairedSince: (when: string) => `Since ${when}`,
     notPairedTitle: 'Not paired yet',
     notPairedBody: 'Open Vigil on the other phone, choose Vault, and set up a vault.',
