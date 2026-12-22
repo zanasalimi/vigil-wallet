@@ -273,12 +273,11 @@ export function ApprovalsView({
   const allDone = loading.length === 0 && !everyFailed;
   const allOffline = everyFailed && chains.every((chain) => chain.status === 'offline');
 
-  // With the server down the pill stays calm and the card carries the message, as in the kit.
-  // Older data on screen still reads as limited protection.
+  // The pill says what the screen knows: it never claims to be watching what it could not read.
   const pill: { tone: GuardPillTone; label: string } = everyFailed
     ? allOffline
       ? { tone: 'asleep', label: protectionCopy.pill.offline }
-      : { tone: 'safe', label: approvalsCopy.pill.watchingNone }
+      : { tone: 'warning', label: protectionCopy.pill.limited }
     : loading.length > 0 && counted.length === 0
       ? loadPhase === 'timeout'
         ? { tone: 'warning', label: approvalsCopy.pill.cantCheck }

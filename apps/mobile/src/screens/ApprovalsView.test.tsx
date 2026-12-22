@@ -337,12 +337,12 @@ describe('ApprovalsView empty, loading and error', () => {
     expect((onRetry.mock.calls as [number][]).map(([id]) => id)).toEqual([11155111, 84532, 421614]);
   });
 
-  it('keeps the pill calm and the card neutral grey when the server is down, as the kit does', async () => {
+  it('never claims to watch what it could not read, and keeps the card neutral grey', async () => {
     await render(
       <ApprovalsView {...props([chain({ status: 'unavailable', updatedAtMs: null })])} />,
     );
-    expect(screen.getByTestId('approvals-pill')).toHaveTextContent('Watching your approvals');
-    expect(screen.queryByText('Limited protection')).toBeNull();
+    expect(screen.getByTestId('approvals-pill')).toHaveTextContent('Limited protection');
+    expect(screen.queryByText('Watching your approvals')).toBeNull();
     expect(screen.getByTestId('approvals-failed')).toHaveStyle({
       backgroundColor: theme.color.background['surface-1'],
     });
