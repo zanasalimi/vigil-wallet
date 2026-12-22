@@ -5,7 +5,7 @@ import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { createStore } from '../store/store';
 import { emptyPersona } from '../store/persona';
-import { broadcastSend, executeSend, signSend } from './execute';
+import { broadcastSend, checksReuseMs, executeSend, signSend } from './execute';
 import type { PreparedSend, SendDraft } from './prepare';
 
 const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -186,11 +186,47 @@ describe('executeSend', () => {
           checks: {
             verdict: { ok: true, verdict: answer, implementations: [] },
             riskVerdicts: [],
+            checkedAtMs: 0,
           },
         },
       );
       expect(asked).toEqual([]);
       expect(fake.requests[0]?.verdicts).toEqual([answer]);
+    });
+
+    it('asks again when they are older than the server lets an answer live', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const asked: unknown[] = [];
+      const old = { envelope: 'b2xk', requestHash: 'abcd', minBlock: '100' };
+      const fresh = { envelope: 'bmV3', requestHash: 'abcd', minBlock: '100' };
+      await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => checksReuseMs,
+          verdict: (query) => {
+            asked.push(query);
+            return Promise.resolve({ ok: true, verdict: fresh, implementations: [] });
+          },
+        },
+        {
+          draft,
+          prepared,
+          walletId: signer,
+          recipientName: null,
+          symbol: 'ETH',
+          decimals: 18,
+          checks: {
+            verdict: { ok: true, verdict: old, implementations: [] },
+            riskVerdicts: [],
+            checkedAtMs: 0,
+          },
+        },
+      );
+      expect(asked).toHaveLength(1);
+      expect(fake.requests[0]?.verdicts).toEqual([fresh]);
     });
   });
 

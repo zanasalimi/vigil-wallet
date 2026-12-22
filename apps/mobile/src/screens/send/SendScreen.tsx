@@ -290,6 +290,7 @@ export function SendScreen({
   const scan = (job: CheckJob) => {
     scanTicket.current += 1;
     const ticket = scanTicket.current;
+    const checkedAtMs = wallet.nowMs();
     void checkSend(checkDeps, {
       chainId: job.draft.chain.id,
       from: job.draft.from,
@@ -298,7 +299,9 @@ export function SendScreen({
     }).then((checks) => {
       if (ticket !== scanTicket.current) return;
       setStage((now) =>
-        now.step === 'checks' ? { step: 'checks', job: { ...now.job, checks } } : now,
+        now.step === 'checks'
+          ? { step: 'checks', job: { ...now.job, checks: { ...checks, checkedAtMs } } }
+          : now,
       );
     });
   };

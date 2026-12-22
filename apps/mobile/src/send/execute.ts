@@ -65,14 +65,24 @@ export type BroadcastResult =
   | { kind: 'broadcast-failed'; reason: BroadcastFailure };
 
 /**
+ * How long answers from the checks stage are handed on as they are. The server signs a
+ * simulation for 60 seconds, and the hold and the fingerprint still come after this point, so
+ * an answer older than this is asked for again rather than reaching the core expired.
+ */
+export const checksReuseMs = 40_000;
+
+/**
  * Hands the transaction to the native sheet. The wait here is the person reading and confirming,
  * so it is kept apart from the broadcast, whose wait is the network's and has its own ladder.
  */
 export async function signSend(deps: ExecuteDeps, input: ExecuteInput): Promise<SignResult> {
   // A missing verdict is not an error: the core marks the transaction as unchecked and asks
   // for more from the user, so every failure here only narrows what is handed over.
+  const reusable =
+    input.checks?.checkedAtMs !== undefined &&
+    deps.nowMs() - input.checks.checkedAtMs < checksReuseMs;
   const checks =
-    input.checks ??
+    (reusable ? input.checks : undefined) ??
     (await checkSend(deps, {
       chainId: input.draft.chain.id,
       from: input.draft.from,

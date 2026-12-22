@@ -13,6 +13,8 @@ export interface SendChecks {
   /** Null when the backend was not asked or the request threw. */
   verdict: VerdictResult | null;
   riskVerdicts: readonly SigningVerdict[];
+  /** When the answers were asked for; without it they are asked for again before signing. */
+  checkedAtMs?: number;
 }
 
 export interface CheckQuery {
