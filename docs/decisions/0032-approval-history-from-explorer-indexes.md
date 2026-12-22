@@ -32,16 +32,22 @@ Block explorers index logs by topic and answer "every `Approval` with this owner
   Base, Base Sepolia, OP Mainnet and OP Sepolia, which Etherscan sells only on paid plans.
   Redirecting hosts are listed by the address they redirect to, because redirects are not
   followed. Without the key an Etherscan chain is scanned through the RPC as before.
-- **Four calls per history**, one per event (`Approval`, `ApprovalForAll`, Permit2's `Approval`
-  and `Permit`), each filtered by the owner topic; the Permit2 ones also by emitter. Pages are
-  never read deeper than the first: Etherscan caps `page * offset` at 10,000, so a full page
+- **One call per page of history.** All four events (`Approval`, `ApprovalForAll`, Permit2's
+  `Approval` and `Permit`) carry the owner as their first indexed argument, so the explorer is
+  asked once by owner alone and the server keeps the four events, Permit2's only from Permit2's
+  address. An owner's transfers come back too and are dropped, which costs pages for a very
+  active owner; past twenty pages the read goes to the RPC, which only reads the wanted events.
+  Asking per event took four calls a page, which at three calls a second made concurrent reads
+  wait for each other past their deadline. The explorer's indexed height is reused for fifteen
+  seconds across requests; a hostile explorer can only lower it, and the margin below the head
+  still caps it. Pages are never read deeper than the first: Etherscan caps `page * offset` at 10,000, so a full page
   moves `fromBlock` to its last block and the overlap is dropped by block, log index and
   transaction. A full page inside one block cannot be read to the end and counts as a failure.
 - **Fail closed toward completeness.** Every log is checked against the question asked: the
-  event and owner topics, the emitter for Permit2, a block inside the range, well-formed hex,
+  owner topic, a block inside the range, well-formed hex,
   bounded data, blocks in ascending order. One log that does not fit, an unparsable or
   oversized answer, a timeout or an unexplained refusal fails the whole read and the RPC scan
-  runs instead. A history is never returned part indexed and part missing. Only the explorer's
+  runs instead. A row of another event is dropped, not an error. A history is never returned part indexed and part missing. Only the explorer's
   "No records found" and "No logs found" are an empty history.
 - **Limits.** HTTPS only, no redirects, a 2 MiB response cap, a four second timeout per call,
   and the whole indexed read is bounded by the request's scan budget. Etherscan's three calls
@@ -52,7 +58,9 @@ Block explorers index logs by topic and answer "every `Approval` with this owner
   about ten calls per window of many minutes when measured, so it is not retried. A chain whose
   explorer rate limits or refuses the key, which includes a spent daily allowance, is skipped
   for five minutes; an error about one query, such as a timeout for a very active owner, only
-  sends that read to the RPC. The explorer gets five seconds for a whole read and the RPC scan after it always
+  sends that read to the RPC. A read that ran out of time waiting for a slot or a place pauses
+  that owner alone on that chain for a minute, so the next page of the same backfill does not
+  wait behind the same crowd again; nobody else is affected. The explorer gets five seconds for a whole read and the RPC scan after it always
   gets its own time, at least two seconds, so a slow explorer cannot leave the fallback none.
   A single call may take five seconds: a cold page of a busy owner took that long from
   Blockscout when measured, a warm one about two. A read stops with a failure when it holds more
@@ -84,7 +92,7 @@ Block explorers index logs by topic and answer "every `Approval` with this owner
 - Etherscan's free plan has a daily cap, and a keyless Blockscout a small window. When one is
   spent every call is refused, the chain is skipped for a while and scans take the RPC path,
   slow but correct. Keyless Blockscout allows about ten calls per 22 minutes and a deep read
-  needs at least five, so Base and OP mostly run on the RPC path; a Blockscout key is the
+  needs at least two, so Base and OP often run on the RPC path; a Blockscout key is the
   remedy.
 - Another third party now sees query patterns, in addition to Alchemy.
 
