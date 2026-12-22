@@ -42,6 +42,23 @@ describe('directionOf', () => {
   it('treats an unchanged number as up so nothing flashes down', () => {
     expect(directionOf('$5.00', '$5.00')).toBe(1);
   });
+
+  it('tells apart balances that differ beyond what a float can hold', () => {
+    expect(directionOf('$9,007,199,254,740,993.00', '$9,007,199,254,740,992.00')).toBe(-1);
+    expect(directionOf('$9,007,199,254,740,992.00', '$9,007,199,254,740,993.00')).toBe(1);
+    expect(directionOf('1.0000000000000001', '1.0000000000000000')).toBe(-1);
+  });
+
+  it('compares numbers of different lengths and ignores leading zeros', () => {
+    expect(directionOf('$0,099.50', '$100')).toBe(1);
+    expect(directionOf('$100', '$99.99')).toBe(-1);
+    expect(directionOf('$1.5', '$1.50')).toBe(1);
+  });
+
+  it('reads text with no digits as zero', () => {
+    expect(directionOf('--', '$1.00')).toBe(1);
+    expect(directionOf('$1.00', '--')).toBe(-1);
+  });
 });
 
 describe('pairFromRight', () => {

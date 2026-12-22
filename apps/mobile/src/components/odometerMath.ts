@@ -5,13 +5,27 @@ export function rollDelta(current: number, target: number, direction: 1 | -1): n
   return direction >= 0 ? (((target - at) % 10) + 10) % 10 : -((((at - target) % 10) + 10) % 10);
 }
 
-function digitsOf(text: string): number {
-  return Number.parseFloat(text.replace(/[^\d.]/g, '')) || 0;
+/** The whole and fractional digits of a display string, with separators, symbols and signs dropped. */
+function splitDigits(text: string): { whole: string; fraction: string } {
+  const [whole = '', ...rest] = text.replace(/[^\d.]/g, '').split('.');
+  return { whole: whole.replace(/^0+/, ''), fraction: rest.join('') };
+}
+
+// Compared as digit strings, because a balance past 2^53 or with many decimals is not exact as a float.
+function compareDisplayed(left: string, right: string): number {
+  const a = splitDigits(left);
+  const b = splitDigits(right);
+  if (a.whole.length !== b.whole.length) return a.whole.length - b.whole.length;
+  if (a.whole !== b.whole) return a.whole < b.whole ? -1 : 1;
+  const width = Math.max(a.fraction.length, b.fraction.length);
+  const fa = a.fraction.padEnd(width, '0');
+  const fb = b.fraction.padEnd(width, '0');
+  return fa === fb ? 0 : fa < fb ? -1 : 1;
 }
 
 /** Up when the number grew; an unchanged number counts as up so nothing flashes red. */
 export function directionOf(previous: string, next: string): 1 | -1 {
-  return digitsOf(next) >= digitsOf(previous) ? 1 : -1;
+  return compareDisplayed(next, previous) >= 0 ? 1 : -1;
 }
 
 export interface PairedCell {
