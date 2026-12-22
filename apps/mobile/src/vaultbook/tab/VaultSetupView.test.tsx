@@ -14,6 +14,7 @@ async function setup(overrides: Partial<VaultSetupViewProps> = {}) {
     onBackUp: jest.fn(),
     onReceive: jest.fn(),
     onRetry: jest.fn(),
+    onRecheck: jest.fn(),
     onContinue: jest.fn(),
     onKeepWaiting: jest.fn(),
     onClose: jest.fn(),
@@ -78,6 +79,23 @@ describe('VaultSetupView', () => {
       expect(props.onReceive).toHaveBeenCalledTimes(1);
       await fireEvent.press(screen.getByText('Create vault'));
       expect(props.onCreate).not.toHaveBeenCalled();
+    });
+
+    it('shows a long fee shortfall as a short amount, rounded up', async () => {
+      await setup({ prerequisites: { backedUp: true, feeShortfall: 477_678_784_000_090n } });
+      expect(screen.getByText('Add 0.0004777 ETH for fees')).toBeOnTheScreen();
+    });
+
+    it('says the fee could not be checked, not "Not yet", and offers to check again', async () => {
+      const { props } = await setup({ prerequisites: { backedUp: true, feeShortfall: null } });
+      expect(screen.getByText("Couldn't check your balance for the fee.")).toBeOnTheScreen();
+      expect(screen.queryByText(/for fees/)).toBeNull();
+      expect(screen.getByText("Couldn't check")).toBeOnTheScreen();
+      expect(screen.queryByText('Not yet')).toBeNull();
+      await fireEvent.press(screen.getByText('Create vault'));
+      expect(props.onCreate).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Check again'));
+      expect(props.onRecheck).toHaveBeenCalledTimes(1);
     });
 
     it('stays disabled while the prerequisites load', async () => {

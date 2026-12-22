@@ -234,7 +234,7 @@ export function WithdrawReview(props: WithdrawReviewProps) {
                 <Banner
                   variant="warning"
                   title={text.lowFeeTitle}
-                  message={text.lowFee(formatTokenDetail(short, decimals), symbol)}
+                  message={text.lowFee(formatFeeCeiling(short, decimals), symbol)}
                 />
                 <Button
                   label={text.receive}

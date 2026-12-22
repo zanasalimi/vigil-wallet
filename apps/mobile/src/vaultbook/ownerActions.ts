@@ -115,7 +115,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const backedUp = isBackedUp(deps.persona.get().backup);
     const account = await pickOwnerAccount(deps);
     const pair = vaultPair(deps.access);
-    if (account === null || pair === null) return { backedUp, feeShortfall: 0n };
+    if (account === null || pair === null) return { backedUp, feeShortfall: null };
     const plan = deps.vaultCore.plan({
       chainId: vaultChainId,
       owner: account.address,
@@ -125,7 +125,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     });
     const [fees, balance] = await Promise.all([readFees(pair), readBalance(pair, account.address)]);
     if (!plan.ok || fees.kind === 'unavailable' || balance.kind === 'unavailable') {
-      return { backedUp, feeShortfall: 0n };
+      return { backedUp, feeShortfall: null };
     }
     const needed =
       plan.gasReserve + plan.gasLimit * feeCap(fees.value.baseFee, fees.value.priorityFee);
@@ -143,6 +143,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     if (live.length >= deps.vault.vaultLimits().owned) return fail('owned-full');
     if ((await pickOwnerAccount(deps)) === null) return fail('owned-full');
     const needs = await prerequisites();
+    if (needs.feeShortfall === null) return fail('unavailable');
     if (needs.feeShortfall > 0n) return fail('short-of-fee');
     onStep('confirming');
     return ok(undefined);

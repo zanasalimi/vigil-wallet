@@ -116,6 +116,25 @@ describe('prerequisites', () => {
     // 500 reserve + 1000 gas at a 2,100 cap, less the 100 held.
     expect(result.feeShortfall).toBe(500n + 1000n * 2100n - 100n);
   });
+
+  it('says the fee could not be checked when the balance cannot be read', async () => {
+    const reader = (url: string) =>
+      adapterReader(url, { balance: () => Promise.reject(new Error('rpc down')) });
+    const base = adapterDeps({
+      book: { pairings: [], vaults: [], successors: [] },
+      readers: [reader('a'), reader('b')],
+    });
+    const deps: AdapterDeps = {
+      ...base,
+      signer: fakeSigner({ kind: 'unavailable' }, evenAccounts),
+      vaultCore: {
+        ...base.vaultCore,
+        plan: () => ({ ok: true, config: {} as never, gasReserve: 500n, gasLimit: 1000n }),
+      },
+    };
+    const result = await createOwnerActions(deps, { changed: jest.fn() }).prerequisites();
+    expect(result.feeShortfall).toBeNull();
+  });
 });
 
 describe('createVault', () => {

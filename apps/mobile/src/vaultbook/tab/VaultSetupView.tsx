@@ -10,7 +10,7 @@ import { RadioCard } from '../../components/RadioCard';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { TextField } from '../../components/TextField';
 import { vaultTabCopy } from '../../copy/vaults';
-import { formatTokenDetail } from '../../money/amount';
+import { formatFeeCeiling } from '../../money/amount';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
@@ -38,6 +38,8 @@ export interface VaultSetupViewProps {
   onBackUp: () => void;
   onReceive: () => void;
   onRetry: () => void;
+  /** Reads the fee balance again after it could not be checked. */
+  onRecheck: () => void;
   onContinue: () => void;
   onKeepWaiting: () => void;
   onClose: () => void;
@@ -49,13 +51,14 @@ export function VaultSetupView(props: VaultSetupViewProps) {
   const [name, setName] = useState('');
   const [hours, setHours] = useState<DelayHours>(48);
 
+  const shortfall = prerequisites === null ? 0n : prerequisites.feeShortfall;
+  const feesUnchecked = prerequisites !== null && shortfall === null;
   const missing: string[] = [];
   if (prerequisites !== null && !prerequisites.backedUp) missing.push(text.backUpFirst);
-  if (prerequisites !== null && prerequisites.feeShortfall > 0n) {
-    missing.push(
-      text.addFees(formatTokenDetail(prerequisites.feeShortfall, props.decimals), props.symbol),
-    );
+  if (shortfall !== null && shortfall > 0n) {
+    missing.push(text.addFees(formatFeeCeiling(shortfall, props.decimals), props.symbol));
   }
+  if (feesUnchecked) missing.push(text.needsFeeCheck);
   const reason = props.offline
     ? text.offline
     : missing.length > 0
@@ -103,20 +106,24 @@ export function VaultSetupView(props: VaultSetupViewProps) {
         />
         <CheckRow
           label={text.fees}
-          state={
-            prerequisites === null ? 'loading' : prerequisites.feeShortfall === 0n ? 'pass' : 'fail'
-          }
+          state={prerequisites === null ? 'loading' : shortfall === 0n ? 'pass' : 'fail'}
+          {...(feesUnchecked ? { word: text.feesUncheckedWord } : {})}
         />
         {prerequisites !== null && !prerequisites.backedUp ? (
           <Button label={text.backUpNow} variant="secondary" onPress={props.onBackUp} />
         ) : null}
-        {prerequisites !== null && prerequisites.feeShortfall > 0n ? (
+        {feesUnchecked ? (
           <>
             <AppText variant="callout" color="secondary">
-              {text.addFees(
-                formatTokenDetail(prerequisites.feeShortfall, props.decimals),
-                props.symbol,
-              )}
+              {text.feesUnchecked}
+            </AppText>
+            <Button label={text.checkAgain} variant="secondary" onPress={props.onRecheck} />
+          </>
+        ) : null}
+        {shortfall !== null && shortfall > 0n ? (
+          <>
+            <AppText variant="callout" color="secondary">
+              {text.addFees(formatFeeCeiling(shortfall, props.decimals), props.symbol)}
             </AppText>
             <Button label={text.receive} variant="secondary" onPress={props.onReceive} />
           </>

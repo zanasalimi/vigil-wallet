@@ -10,8 +10,8 @@ export type DelayHours = 24 | 48;
 
 export interface Prerequisites {
   backedUp: boolean;
-  /** Wei still missing to pay the creation fee; 0n when there is enough. */
-  feeShortfall: bigint;
+  /** Wei still missing to pay the creation fee; 0n when there is enough, null when it could not be checked. */
+  feeShortfall: bigint | null;
 }
 
 export type SetupStep = 'creating' | 'confirming';

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useSlowOp } from '../../components/useSlowOp';
 import { useSecureScreen } from '../../shell/useSecureScreen';
@@ -26,9 +26,13 @@ export function VaultSetupScreen({ nav }: { nav: VaultSetupNav }) {
   const phase = useSlowOp({ running: stage.kind === 'working', attempt });
   const snapshot = state.status === 'ready' ? state.snapshot : null;
 
-  useEffect(() => {
+  const readPrerequisites = useCallback(() => {
+    setPrerequisites(null);
     void service.prerequisites().then(setPrerequisites);
   }, [service]);
+  useEffect(() => {
+    readPrerequisites();
+  }, [readPrerequisites]);
 
   const run = (
     start: (onStep: (step: SetupStep) => void) => ReturnType<typeof service.createVault>,
@@ -64,6 +68,7 @@ export function VaultSetupScreen({ nav }: { nav: VaultSetupNav }) {
       onRetry={() => {
         setStage({ kind: 'form' });
       }}
+      onRecheck={readPrerequisites}
       onContinue={() => {
         run(
           (onStep) => service.continueSetup(onStep),
