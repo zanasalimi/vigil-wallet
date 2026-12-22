@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { vaultAlertKey } from '../../alerts/state';
 import { snapshotOf, testnet, vaultSummary } from '../../../test/fakes/vaultsService';
+import { theme } from '../../theme';
 import type { VaultsSnapshot } from '../types';
 import { navigateAfterSheetMs } from './AddVaultSheet';
 import { VaultTabView, type VaultTabViewProps } from './VaultTabView';
@@ -169,6 +170,17 @@ describe('VaultTabView', () => {
     it('says what is happening after 2 s', async () => {
       await setup({}, { stage: { kind: 'loading' }, phase: 'explain' });
       expect(screen.getByText('Getting your vaults...')).toBeOnTheScreen();
+    });
+
+    it('draws the wait as a spinner with the words beside it, and Try again as a small secondary button', async () => {
+      await setup({}, { stage: { kind: 'loading' }, phase: 'stuck' });
+      expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
+      expect(
+        screen.getByText('This is taking longer than usual. Nothing is lost.'),
+      ).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Try again' })).toHaveStyle({
+        backgroundColor: theme.color.action.secondary,
+      });
     });
 
     it('offers Try again when stuck', async () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { slowOpTimeouts, stuckAfterMs } from '../../components/slowOp';
+import { theme } from '../../theme';
 import { vaultTabCopy } from '../../copy/vaults';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
@@ -56,7 +57,10 @@ describe('OwnedVaultScreen while the read is slow', () => {
       await jest.advanceTimersByTimeAsync(stuckAfterMs + 500);
     });
     expect(screen.getByText(vaultTabCopy.slow.stuck)).toBeOnTheScreen();
-    expect(screen.getByText(vaultTabCopy.slow.tryAgain)).toBeOnTheScreen();
+    expect(screen.getByTestId('progress-line-mark')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: vaultTabCopy.slow.tryAgain })).toHaveStyle({
+      backgroundColor: theme.color.action.secondary,
+    });
   });
 
   it('ends in the error state with a retry instead of waiting forever', async () => {

@@ -114,6 +114,7 @@ export function VaultTabView(props: VaultTabViewProps) {
         state="loading"
       />
       <ProgressLine
+        align="start"
         phase={props.phase}
         words={text.slow.explain}
         stuckWords={text.slow.stuck}

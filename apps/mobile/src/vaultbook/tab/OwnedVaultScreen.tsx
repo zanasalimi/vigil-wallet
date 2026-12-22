@@ -84,6 +84,7 @@ export function OwnedVaultScreen({
               state="loading"
             />
             <ProgressLine
+              align="start"
               phase={phase}
               words={vaultTabCopy.slow.explain}
               stuckWords={vaultTabCopy.slow.stuck}
