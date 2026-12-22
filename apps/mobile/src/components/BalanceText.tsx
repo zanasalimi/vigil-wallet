@@ -63,6 +63,7 @@ export function BalanceText({
           styleFor={cellStyleFor}
           tracking={tracking}
           flash={flash}
+          grouped
         />
       </View>
     );

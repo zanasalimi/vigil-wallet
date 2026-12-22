@@ -40,4 +40,10 @@ describe('BalanceText figures', () => {
     expect(screen.getByRole('header', { name: '$12,480.32' })).toBeOnTheScreen();
     expect(screen.getByTestId('odometer')).toBeOnTheScreen();
   });
+
+  it('is one reading stop when animated: the header owns the words, not the rolling digits', async () => {
+    await render(<BalanceText text="$12,480.32" animated />);
+    expect(screen.getAllByRole('header')).toHaveLength(1);
+    expect(screen.getByTestId('odometer')).not.toHaveProp('accessibilityLabel');
+  });
 });

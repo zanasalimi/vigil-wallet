@@ -45,6 +45,8 @@ export interface OdometerProps {
   styleFor?: (char: string, index: number, text: string) => CellStyle;
   /** Flash green or red with an arrow when the value changes. Off for a price that only follows a scrub. */
   flash?: boolean;
+  /** An owner that speaks the amount itself, such as the balance header, so this is not a second stop. */
+  grouped?: boolean;
   testID?: string;
 }
 
@@ -197,6 +199,7 @@ export function Odometer({
   styleFor,
   tracking = 0,
   flash = true,
+  grouped = false,
   testID = 'odometer',
 }: OdometerProps) {
   const previous = useRef<string | null>(null);
@@ -235,47 +238,59 @@ export function Odometer({
   return (
     <View
       testID={testID}
-      accessible
-      accessibilityRole="text"
-      accessibilityLabel={spoken.label}
-      accessibilityLiveRegion="polite"
       style={styles.row}
+      {...(grouped
+        ? {}
+        : {
+            accessible: true,
+            accessibilityRole: 'text',
+            accessibilityLabel: spoken.label,
+            accessibilityLiveRegion: 'polite',
+          })}
     >
-      {cells.map((cell, index) => {
-        const custom = styleFor?.(cell.char, index, text);
-        const cellVariant = custom?.variant ?? variant;
-        const cellColor = custom?.color ?? color;
-        return /\d/.test(cell.char) ? (
-          <Digit
-            key={total - index}
-            cell={cell}
-            direction={direction}
-            order={total - 1 - index}
-            variant={cellVariant}
-            color={cellColor}
-            style={custom?.style}
-            grow={!first && cell.previous === null}
-            tracking={tracking}
-            flashColor={flashColor}
-          />
-        ) : (
-          <Fixed
-            key={total - index}
-            char={cell.char}
-            variant={cellVariant}
-            color={cellColor}
-            style={custom?.style}
-            tracking={tracking}
-            grow={!first && cell.previous === null}
-            direction={direction}
-          />
-        );
-      })}
-      {arrow === null ? null : (
-        <Animated.Text testID={`${testID}-arrow`} style={styles.arrow}>
-          {arrow === 'up' ? '\u25B2' : '\u25BC'}
-        </Animated.Text>
-      )}
+      {/* Each digit is its own text; read one by one they are not an amount. */}
+      <View
+        testID={`${testID}-cells`}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+        style={styles.row}
+      >
+        {cells.map((cell, index) => {
+          const custom = styleFor?.(cell.char, index, text);
+          const cellVariant = custom?.variant ?? variant;
+          const cellColor = custom?.color ?? color;
+          return /\d/.test(cell.char) ? (
+            <Digit
+              key={total - index}
+              cell={cell}
+              direction={direction}
+              order={total - 1 - index}
+              variant={cellVariant}
+              color={cellColor}
+              style={custom?.style}
+              grow={!first && cell.previous === null}
+              tracking={tracking}
+              flashColor={flashColor}
+            />
+          ) : (
+            <Fixed
+              key={total - index}
+              char={cell.char}
+              variant={cellVariant}
+              color={cellColor}
+              style={custom?.style}
+              tracking={tracking}
+              grow={!first && cell.previous === null}
+              direction={direction}
+            />
+          );
+        })}
+        {arrow === null ? null : (
+          <Animated.Text testID={`${testID}-arrow`} style={styles.arrow}>
+            {arrow === 'up' ? '\u25B2' : '\u25BC'}
+          </Animated.Text>
+        )}
+      </View>
     </View>
   );
 }
