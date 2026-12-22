@@ -152,7 +152,12 @@ export function createSender(deps: SenderDeps): Send {
   // the session. The response checks keep using the system clock.
   let clockOffset = 0;
 
-  return async (request) => {
+  // The slot is taken before the request is stamped and timed, so waiting for it neither ages the
+  // timestamp nor uses up the request's own timeout.
+  return (request) =>
+    isSigningCheck(request.path) ? attempt(request) : background.run(() => attempt(request));
+
+  async function attempt(request: Parameters<Send>[0]): ReturnType<Send> {
     const bodyBytes = new TextEncoder().encode(request.body ?? '');
     const query = request.query ?? '';
     let difficulty = defaultDifficulty;
@@ -191,15 +196,16 @@ export function createSender(deps: SenderDeps): Send {
       let responseHeaders: FetchResponse['headers'];
       let received: ArrayBuffer | null;
       try {
-        const call = () =>
-          deps.fetch(`${deps.origin}${request.path}${query === '' ? '' : `?${query}`}`, {
+        const response = await deps.fetch(
+          `${deps.origin}${request.path}${query === '' ? '' : `?${query}`}`,
+          {
             method: request.method,
             headers,
             redirect: 'error',
             signal: controller.signal,
             ...(request.method === 'POST' ? { body: request.body ?? '' } : {}),
-          });
-        const response = await (isSigningCheck(request.path) ? call() : background.run(call));
+          },
+        );
         status = response.status;
         responseHeaders = response.headers;
         received = await readCapped(response);
@@ -260,5 +266,5 @@ export function createSender(deps: SenderDeps): Send {
         return { ok: false, reason: 'unverified' };
       }
     }
-  };
+  }
 }
