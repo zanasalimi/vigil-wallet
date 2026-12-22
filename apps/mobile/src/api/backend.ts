@@ -10,6 +10,7 @@ import { checkHealth, probeBackend, type HealthResult } from './health';
 import { createBackendMonitor, type BackendStatus } from './monitor';
 import { createPhishingSource } from './phishingSource';
 import { createPhishingState, type PhishingState } from './phishingState';
+import { createQueueCache } from './queueCache';
 import { singleFlight } from './singleFlight';
 import { requestApprovals, type ApprovalsQuery, type ApprovalsResult } from '../approvals/request';
 import {
@@ -109,7 +110,7 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
     ),
     flags,
     vaultQueue: singleFlight(
-      (query) => requestVaultQueue(send, query),
+      createQueueCache({ run: (query) => requestVaultQueue(send, query), nowMs: deps.nowMs }),
       (query) => [query.chainId, query.safe, query.delay, query.fromNonce].join('|').toLowerCase(),
     ),
     vaultWatch: (vault) => requestVaultWatch(send, vault),
