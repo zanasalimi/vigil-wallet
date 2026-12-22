@@ -54,7 +54,8 @@ export function QrCode({ value, label, centre, testID = 'qr-code' }: QrCodeProps
   );
   const { total, finders, mark } = geometry;
   const path = useMemo(() => dotsPath(geometry.dots), [geometry.dots]);
-  const eye = { width: mark.size * 0.2, height: mark.size * 0.36, radius: mark.size * 0.1 };
+  // The eyes keep dark room around them on the plate, as the kit's mark does.
+  const eye = { width: mark.size * 0.16, height: mark.size * 0.29, radius: mark.size * 0.08 };
   const eyeY = mark.y + (mark.size - eye.height) / 2;
   return (
     <View
@@ -115,7 +116,7 @@ export function QrCode({ value, label, centre, testID = 'qr-code' }: QrCodeProps
           <>
             <Path
               d={roundedRectPath(
-                mark.x + mark.size * 0.28 - eye.width / 2,
+                mark.x + mark.size * 0.32 - eye.width / 2,
                 eyeY,
                 eye.width,
                 eye.height,
@@ -125,7 +126,7 @@ export function QrCode({ value, label, centre, testID = 'qr-code' }: QrCodeProps
             />
             <Path
               d={roundedRectPath(
-                mark.x + mark.size * 0.72 - eye.width / 2,
+                mark.x + mark.size * 0.68 - eye.width / 2,
                 eyeY,
                 eye.width,
                 eye.height,

@@ -155,11 +155,13 @@ export function ReceiveScreen({
                 label={copy.receive.qrLabel}
                 testID="receive-qr"
                 centre={
-                  <GuardianMark
-                    size="badge"
-                    mood={copied || cheerful ? 'happy' : 'idle'}
-                    decorative
-                  />
+                  <View style={styles.qrEyes}>
+                    <GuardianMark
+                      size="badge"
+                      mood={copied || cheerful ? 'happy' : 'idle'}
+                      decorative
+                    />
+                  </View>
                 }
               />
             </Animated.View>
@@ -287,6 +289,8 @@ const styles = StyleSheet.create({
   },
   waiting: { alignItems: 'center', alignSelf: 'stretch', gap: theme.space['3'] },
   qr: { alignItems: 'center', justifyContent: 'center' },
+  // The smallest mark still fills the centre plate; the kit leaves dark room around the eyes.
+  qrEyes: { transform: [{ scale: 0.8 }] },
   identity: { alignItems: 'center', gap: theme.space['1'] },
   actions: { flexDirection: 'row', gap: theme.space['2.5'] },
   notes: { alignSelf: 'stretch', gap: theme.space['2.5'], paddingTop: theme.space['2'] },
