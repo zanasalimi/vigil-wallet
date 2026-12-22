@@ -12,21 +12,27 @@
 //! fit fails the whole read so the caller falls back to the RPC scan instead of presenting a
 //! partial history as complete.
 //!
+//! Explorers are slow and strict, and a keyless Blockscout allows only a handful of calls per
+//! window, so the indexer protects itself and its callers: one gate per provider spaces the
+//! calls without reserving time past the caller's deadline, a few callers at most are served at
+//! once, and a chain whose explorer refuses or rate limits is skipped for a few minutes.
+//!
 //! The API key is a secret: it appears in the request URL only, errors carry no text from the
 //! HTTP stack, and nothing here logs a URL.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alloy_primitives::{Address, B256, Bytes, hex};
 use alloy_transport_http::reqwest::{Client, StatusCode, redirect};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::Mutex;
-use tokio::time::Instant;
+use tokio::sync::{Mutex, Semaphore};
+use tokio::time::{Instant, timeout_at};
 use url::Url;
 
 use crate::chain::{BoxFuture, ChainLog, LogFilter};
@@ -42,8 +48,17 @@ const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 /// More event data than any event the scan reads carries.
 const MAX_DATA_BYTES: usize = 1_024;
 const MAX_TOPICS: usize = 4;
-const CALL_TIMEOUT: Duration = Duration::from_secs(4);
+/// One call. A cold page of a busy owner took about five seconds from Blockscout when measured,
+/// a warm one about two, so four seconds failed exactly the reads that matter.
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Callers served at once. A request past this falls back to the RPC instead of queueing.
+const MAX_CONCURRENT_CALLERS: usize = 4;
+/// How long a chain is skipped after its explorer rate limits or refuses.
+const BREAKER_COOLDOWN: Duration = Duration::from_secs(300);
+/// The newest block asked for by time is this far in the past, so a clock that runs ahead of
+/// the explorer's never asks for a block that does not exist yet.
+const TIP_LOOKBACK_SECS: u64 = 30;
 /// Etherscan's free plan allows three calls a second for the whole key.
 const ETHERSCAN_SPACING: Duration = Duration::from_millis(350);
 const RATE_LIMIT_ATTEMPTS: u32 = 3;
@@ -63,10 +78,27 @@ pub enum IndexerError {
     Rejected,
 }
 
+/// What a caller will spend on one indexed read.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Nothing is reserved, waited for or sent past this instant.
+    pub deadline: Instant,
+    /// More logs than this fails the read, so a huge history is not held in memory.
+    pub max_logs: usize,
+}
+
 /// Where the history of one owner can be read faster than from an RPC.
 pub trait LogIndexer: Send + Sync {
-    /// Whether the chain has an indexer in this configuration.
+    /// Whether the chain has an indexer in this configuration right now.
     fn covers(&self, chain_id: u64) -> bool;
+
+    /// The newest block the explorer has indexed. Its answer to a log question is complete only
+    /// up to here: a lagging explorer answers "nothing" for blocks it has not read yet.
+    fn indexed_height(
+        &self,
+        chain_id: u64,
+        deadline: Instant,
+    ) -> BoxFuture<'_, Result<u64, IndexerError>>;
 
     /// The logs matching any of `filters`, each of which names one event (`topic0`), at most
     /// one emitter and the owner (`topic1`). Logs come back deduplicated, in no set order.
@@ -74,6 +106,7 @@ pub trait LogIndexer: Send + Sync {
         &self,
         chain_id: u64,
         filters: Vec<LogFilter>,
+        limits: Limits,
     ) -> BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>>;
 }
 
@@ -193,14 +226,20 @@ impl Gate {
         }
     }
 
-    async fn wait(&self) {
+    /// Takes the next slot, or fails without taking one when it falls past `deadline`. A slot
+    /// reserved beyond what the caller will wait for would only delay everyone behind it.
+    async fn wait(&self, deadline: Instant) -> Result<(), IndexerError> {
         let slot = {
             let mut next = self.next.lock().await;
             let slot = (*next).max(Instant::now());
+            if slot > deadline {
+                return Err(IndexerError::Unavailable);
+            }
             *next = slot + self.spacing;
             slot
         };
         tokio::time::sleep_until(slot).await;
+        Ok(())
     }
 
     async fn back_off(&self, delay: Duration) {
@@ -209,11 +248,39 @@ impl Gate {
     }
 }
 
+/// Chains whose explorer recently rate limited or refused, and until when. Asking again at once
+/// only repeats the refusal and spends the caller's time.
+#[derive(Default)]
+struct Breaker {
+    open_until: StdMutex<BTreeMap<u64, Instant>>,
+}
+
+impl Breaker {
+    fn is_open(&self, chain_id: u64) -> bool {
+        let open = self
+            .open_until
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        open.get(&chain_id)
+            .is_some_and(|until| Instant::now() < *until)
+    }
+
+    fn trip(&self, chain_id: u64) {
+        let mut open = self
+            .open_until
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        open.insert(chain_id, Instant::now() + BREAKER_COOLDOWN);
+    }
+}
+
 pub struct ExplorerIndexer {
     transport: Arc<dyn Transport>,
     key: Option<SecretString>,
     etherscan: Gate,
     blockscout: Gate,
+    breaker: Breaker,
+    callers: Semaphore,
     page_size: usize,
 }
 
@@ -243,6 +310,8 @@ impl ExplorerIndexer {
             key,
             etherscan: Gate::new(ETHERSCAN_SPACING),
             blockscout: Gate::new(Duration::ZERO),
+            breaker: Breaker::default(),
+            callers: Semaphore::new(MAX_CONCURRENT_CALLERS),
             page_size: PAGE_SIZE,
         }
     }
@@ -266,12 +335,24 @@ impl ExplorerIndexer {
         }
     }
 
+    /// The endpoint to use now: the chain has one and has not just been refused.
+    fn usable(&self, chain_id: u64) -> Result<Endpoint, IndexerError> {
+        let endpoint = self
+            .endpoint_for(chain_id)
+            .ok_or(IndexerError::Unsupported)?;
+        if self.breaker.is_open(chain_id) {
+            return Err(IndexerError::Unavailable);
+        }
+        Ok(endpoint)
+    }
+
     fn url(
         &self,
         endpoint: Endpoint,
         chain_id: u64,
         filter: &Question,
         from_block: u64,
+        page_size: usize,
     ) -> Result<Url, IndexerError> {
         let mut url = Url::parse(endpoint.base).map_err(|_| IndexerError::Rejected)?;
         {
@@ -292,52 +373,106 @@ impl ExplorerIndexer {
             }
             query
                 .append_pair("page", "1")
-                .append_pair("offset", &self.page_size.to_string());
-            if endpoint.provider == Provider::Etherscan
-                && let Some(key) = &self.key
-            {
-                query.append_pair("apikey", key.expose_secret());
-            }
+                .append_pair("offset", &page_size.to_string());
+            self.append_key(&mut query, endpoint);
         }
         Ok(url)
     }
 
-    /// One page, retried with a back-off while the explorer says it is rate limiting.
-    async fn page(
+    fn append_key(
+        &self,
+        query: &mut url::form_urlencoded::Serializer<'_, url::UrlQuery<'_>>,
+        endpoint: Endpoint,
+    ) {
+        if endpoint.provider == Provider::Etherscan
+            && let Some(key) = &self.key
+        {
+            query.append_pair("apikey", key.expose_secret());
+        }
+    }
+
+    fn tip_url(&self, endpoint: Endpoint, chain_id: u64) -> Result<Url, IndexerError> {
+        let mut url = Url::parse(endpoint.base).map_err(|_| IndexerError::Rejected)?;
+        {
+            let mut query = url.query_pairs_mut();
+            match endpoint.provider {
+                // Etherscan's block-number proxy answers from a node, not from the index the
+                // logs come from, so the index is asked which block it holds for "now".
+                Provider::Etherscan => {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_or(0, |elapsed| elapsed.as_secs());
+                    query
+                        .append_pair("chainid", &chain_id.to_string())
+                        .append_pair("module", "block")
+                        .append_pair("action", "getblocknobytime")
+                        .append_pair(
+                            "timestamp",
+                            &now.saturating_sub(TIP_LOOKBACK_SECS).to_string(),
+                        )
+                        .append_pair("closest", "before");
+                }
+                Provider::Blockscout => {
+                    query
+                        .append_pair("module", "block")
+                        .append_pair("action", "eth_block_number");
+                }
+            }
+            self.append_key(&mut query, endpoint);
+        }
+        Ok(url)
+    }
+
+    /// One GET inside the gate and the caller's deadline. A rate limit is retried with a back-off
+    /// where the limit is per second (Etherscan); Blockscout's keyless window lasts minutes, so
+    /// a retry would only burn the caller's time and the chain is skipped instead.
+    async fn fetch<T>(
         &self,
         endpoint: Endpoint,
         chain_id: u64,
-        question: &Question,
-        from_block: u64,
-    ) -> Result<Vec<ChainLog>, IndexerError> {
+        deadline: Instant,
+        url: impl Fn() -> Result<Url, IndexerError>,
+        parse: impl Fn(&[u8]) -> Result<T, IndexerError>,
+    ) -> Result<T, IndexerError> {
         let gate = self.gate(endpoint.provider);
+        let attempts = match endpoint.provider {
+            Provider::Etherscan => RATE_LIMIT_ATTEMPTS,
+            Provider::Blockscout => 1,
+        };
         let mut delay = RATE_LIMIT_BACKOFF;
         let mut attempt = 1;
         loop {
-            gate.wait().await;
-            let url = self.url(endpoint, chain_id, question, from_block)?;
-            let outcome = match self.transport.get(url).await {
-                Ok(body) => parse(&body, question, from_block),
-                Err(error) => Err(error),
+            gate.wait(deadline).await?;
+            let outcome = match timeout_at(deadline, self.transport.get(url()?)).await {
+                Ok(Ok(body)) => parse(&body),
+                Ok(Err(error)) => Err(error),
+                Err(_) => Err(IndexerError::Unavailable),
             };
             match outcome {
-                Err(IndexerError::RateLimited) if attempt < RATE_LIMIT_ATTEMPTS => {
+                Err(IndexerError::RateLimited) if attempt < attempts => {
                     gate.back_off(delay).await;
                     delay = delay.saturating_mul(2);
                     attempt += 1;
+                }
+                Err(error @ (IndexerError::RateLimited | IndexerError::Rejected)) => {
+                    self.breaker.trip(chain_id);
+                    return Err(error);
                 }
                 other => return other,
             }
         }
     }
 
-    /// Every log of one question, a page at a time.
+    /// Every log of one question, a page at a time. `found_total` counts the logs of every
+    /// question of the read, so the limit holds for the whole answer and not per question.
     async fn collect(
         &self,
         endpoint: Endpoint,
         chain_id: u64,
         question: Question,
         from_block: u64,
+        limits: Limits,
+        found_total: &AtomicUsize,
     ) -> Result<Vec<ChainLog>, IndexerError> {
         let mut found: BTreeMap<(u64, u64, B256), ChainLog> = BTreeMap::new();
         let mut from = from_block;
@@ -345,11 +480,25 @@ impl ExplorerIndexer {
             if from > question.to_block {
                 return Ok(found.into_values().collect());
             }
-            let page = self.page(endpoint, chain_id, &question, from).await?;
+            let page = self
+                .fetch(
+                    endpoint,
+                    chain_id,
+                    limits.deadline,
+                    || self.url(endpoint, chain_id, &question, from, self.page_size),
+                    |body| parse(body, &question, from),
+                )
+                .await?;
             let full = page.len() >= self.page_size;
             let last = page.last().map(|log| log.block_number);
             for log in page {
-                found.insert((log.block_number, log.log_index, log.tx_hash), log);
+                if found
+                    .insert((log.block_number, log.log_index, log.tx_hash), log)
+                    .is_none()
+                    && found_total.fetch_add(1, Ordering::Relaxed) >= limits.max_logs
+                {
+                    return Err(IndexerError::Malformed);
+                }
             }
             match (full, last) {
                 (true, Some(last)) if last > from => {
@@ -368,25 +517,57 @@ impl ExplorerIndexer {
 
 impl LogIndexer for ExplorerIndexer {
     fn covers(&self, chain_id: u64) -> bool {
-        self.endpoint_for(chain_id).is_some()
+        self.endpoint_for(chain_id).is_some() && !self.breaker.is_open(chain_id)
+    }
+
+    fn indexed_height(
+        &self,
+        chain_id: u64,
+        deadline: Instant,
+    ) -> BoxFuture<'_, Result<u64, IndexerError>> {
+        Box::pin(async move {
+            let endpoint = self.usable(chain_id)?;
+            let _permit = self
+                .callers
+                .try_acquire()
+                .map_err(|_| IndexerError::Unavailable)?;
+            self.fetch(
+                endpoint,
+                chain_id,
+                deadline,
+                || self.tip_url(endpoint, chain_id),
+                |body| parse_tip(body, endpoint.provider),
+            )
+            .await
+        })
     }
 
     fn logs(
         &self,
         chain_id: u64,
         filters: Vec<LogFilter>,
+        limits: Limits,
     ) -> BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>> {
         Box::pin(async move {
-            let endpoint = self
-                .endpoint_for(chain_id)
-                .ok_or(IndexerError::Unsupported)?;
+            let endpoint = self.usable(chain_id)?;
+            let _permit = self
+                .callers
+                .try_acquire()
+                .map_err(|_| IndexerError::Unavailable)?;
+            let found_total = AtomicUsize::new(0);
             let mut jobs: Vec<BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>>> = Vec::new();
             for filter in filters {
                 let question = Question::from_filter(&filter)?;
                 let from_block = filter.from_block;
-                jobs.push(Box::pin(
-                    self.collect(endpoint, chain_id, question, from_block),
-                ));
+                let found_total = &found_total;
+                jobs.push(Box::pin(self.collect(
+                    endpoint,
+                    chain_id,
+                    question,
+                    from_block,
+                    limits,
+                    found_total,
+                )));
             }
             let mut all: BTreeMap<(u64, u64, B256), ChainLog> = BTreeMap::new();
             for result in join_all(jobs).await {
@@ -396,6 +577,25 @@ impl LogIndexer for ExplorerIndexer {
             }
             Ok(all.into_values().collect())
         })
+    }
+}
+
+/// The newest indexed block an explorer reports. Blockscout answers a JSON-RPC style
+/// `{"result":"0x.."}`, Etherscan its usual envelope with a decimal block.
+fn parse_tip(body: &[u8], provider: Provider) -> Result<u64, IndexerError> {
+    let envelope: Envelope = serde_json::from_slice(body).map_err(|_| IndexerError::Malformed)?;
+    let Value::String(text) = envelope.result else {
+        return Err(IndexerError::Malformed);
+    };
+    match provider {
+        Provider::Blockscout => quantity(&text),
+        Provider::Etherscan if envelope.status == "1" => {
+            text.parse::<u64>().map_err(|_| IndexerError::Malformed)
+        }
+        Provider::Etherscan if text.to_ascii_lowercase().contains("rate limit") => {
+            Err(IndexerError::RateLimited)
+        }
+        Provider::Etherscan => Err(IndexerError::Rejected),
     }
 }
 
@@ -638,6 +838,32 @@ mod tests {
         }
     }
 
+    fn limits(patience: Duration, max_logs: usize) -> Limits {
+        Limits {
+            deadline: Instant::now() + patience,
+            max_logs,
+        }
+    }
+
+    /// A read with a generous deadline and no practical log limit.
+    trait Read {
+        fn read(
+            &self,
+            chain_id: u64,
+            filters: Vec<LogFilter>,
+        ) -> BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>>;
+    }
+
+    impl Read for ExplorerIndexer {
+        fn read(
+            &self,
+            chain_id: u64,
+            filters: Vec<LogFilter>,
+        ) -> BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>> {
+            self.logs(chain_id, filters, limits(Duration::from_secs(60), 100_000))
+        }
+    }
+
     fn indexer(script: &Arc<Script>, key: Option<&str>) -> ExplorerIndexer {
         ExplorerIndexer::with_transport(
             Arc::new(Arc::clone(script)),
@@ -655,7 +881,7 @@ mod tests {
     async fn a_single_page_becomes_logs() {
         let script = Script::new(vec![Ok(ok(&[row(5, 0), row(7, 2)]))]);
         let logs = indexer(&script, Some(SECRET))
-            .logs(11_155_111, vec![filter(0, 100)])
+            .read(11_155_111, vec![filter(0, 100)])
             .await
             .unwrap();
         assert_eq!(logs.len(), 2);
@@ -669,8 +895,8 @@ mod tests {
     async fn the_request_carries_the_question_and_the_key_only_for_etherscan() {
         let script = Script::new(vec![Ok(ok(&[])), Ok(ok(&[]))]);
         let both = indexer(&script, Some(SECRET));
-        both.logs(421_614, vec![filter(3, 90)]).await.unwrap();
-        both.logs(84_532, vec![filter(3, 90)]).await.unwrap();
+        both.read(421_614, vec![filter(3, 90)]).await.unwrap();
+        both.read(84_532, vec![filter(3, 90)]).await.unwrap();
         let urls = script.urls();
         let etherscan = &urls[0];
         assert_eq!(etherscan.scheme(), "https");
@@ -692,7 +918,7 @@ mod tests {
         let mut permit2 = filter(0, 10);
         permit2.addresses = vec![TOKEN];
         indexer(&script, Some(SECRET))
-            .logs(1, vec![permit2])
+            .read(1, vec![permit2])
             .await
             .unwrap();
         let expected = format!("{TOKEN:#x}");
@@ -713,7 +939,7 @@ mod tests {
         ]);
         let logs = indexer(&script, Some(SECRET))
             .with_page_size(2)
-            .logs(1, vec![filter(0, 100)])
+            .read(1, vec![filter(0, 100)])
             .await
             .unwrap();
         let seen: Vec<_> = logs.iter().map(|l| (l.block_number, l.log_index)).collect();
@@ -738,7 +964,7 @@ mod tests {
         let script = Script::new(vec![Ok(ok(&[row(7, 0), row(7, 1)]))]);
         let error = indexer(&script, Some(SECRET))
             .with_page_size(2)
-            .logs(1, vec![filter(7, 100)])
+            .read(1, vec![filter(7, 100)])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Unavailable);
@@ -752,7 +978,7 @@ mod tests {
                 .into_bytes();
             let script = Script::new(vec![Ok(body)]);
             let logs = indexer(&script, Some(SECRET))
-                .logs(84_532, vec![filter(0, 100)])
+                .read(84_532, vec![filter(0, 100)])
                 .await
                 .unwrap();
             assert!(logs.is_empty(), "{message}");
@@ -766,7 +992,7 @@ mod tests {
             .into_bytes();
         let script = Script::new(vec![Ok(body)]);
         let error = indexer(&script, Some(SECRET))
-            .logs(1, vec![filter(0, 100)])
+            .read(1, vec![filter(0, 100)])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Rejected);
@@ -809,14 +1035,14 @@ mod tests {
         for (n, rows) in cases.iter().enumerate() {
             let script = Script::new(vec![Ok(ok(rows))]);
             let error = indexer(&script, Some(SECRET))
-                .logs(1, vec![filter(2, 100)])
+                .read(1, vec![filter(2, 100)])
                 .await
                 .unwrap_err();
             assert_eq!(error, IndexerError::Malformed, "case {n}");
         }
         let script = Script::new(vec![Ok(b"<html>".to_vec())]);
         let error = indexer(&script, Some(SECRET))
-            .logs(1, vec![filter(0, 1)])
+            .read(1, vec![filter(0, 1)])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Malformed);
@@ -828,7 +1054,7 @@ mod tests {
         let mut permit2 = filter(0, 10);
         permit2.addresses = vec![Address::repeat_byte(7)];
         let error = indexer(&script, Some(SECRET))
-            .logs(1, vec![permit2])
+            .read(1, vec![permit2])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Malformed);
@@ -846,7 +1072,7 @@ mod tests {
         let script = Script::new(vec![Ok(rate_limited()), Ok(ok(&[row(5, 0)]))]);
         let started = Instant::now();
         let logs = indexer(&script, Some(SECRET))
-            .logs(1, vec![filter(0, 100)])
+            .read(1, vec![filter(0, 100)])
             .await
             .unwrap();
         assert_eq!(logs.len(), 1);
@@ -863,7 +1089,7 @@ mod tests {
             Ok(ok(&[])),
         ]);
         let error = indexer(&script, Some(SECRET))
-            .logs(1, vec![filter(0, 100)])
+            .read(1, vec![filter(0, 100)])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::RateLimited);
@@ -879,7 +1105,7 @@ mod tests {
         ] {
             let script = Script::new(vec![Err(failure); 3]);
             let error = indexer(&script, Some(SECRET))
-                .logs(1, vec![filter(0, 100)])
+                .read(1, vec![filter(0, 100)])
                 .await
                 .unwrap_err();
             assert_eq!(error, failure);
@@ -891,7 +1117,7 @@ mod tests {
         let script = Script::new(vec![Ok(ok(&[])), Ok(ok(&[])), Ok(ok(&[])), Ok(ok(&[]))]);
         let started = Instant::now();
         indexer(&script, Some(SECRET))
-            .logs(
+            .read(
                 1,
                 vec![filter(0, 9), filter(0, 9), filter(0, 9), filter(0, 9)],
             )
@@ -929,7 +1155,7 @@ mod tests {
     async fn a_chain_without_an_indexer_is_unsupported() {
         let script = Script::new(Vec::new());
         let error = indexer(&script, None)
-            .logs(11_155_111, vec![filter(0, 1)])
+            .read(11_155_111, vec![filter(0, 1)])
             .await
             .unwrap_err();
         assert_eq!(error, IndexerError::Unsupported);
@@ -945,7 +1171,7 @@ mod tests {
         no_owner.topic1 = None;
         for bad in [two_events, no_owner] {
             let error = indexer(&script, Some(SECRET))
-                .logs(1, vec![bad])
+                .read(1, vec![bad])
                 .await
                 .unwrap_err();
             assert_eq!(error, IndexerError::Rejected);
@@ -957,7 +1183,7 @@ mod tests {
         let script = Script::new(vec![Err(IndexerError::Unavailable); 3]);
         let explorer = indexer(&script, Some(SECRET));
         assert!(!format!("{explorer:?}").contains(SECRET));
-        let error = explorer.logs(1, vec![filter(0, 1)]).await.unwrap_err();
+        let error = explorer.read(1, vec![filter(0, 1)]).await.unwrap_err();
         assert!(!format!("{error:?} {error}").contains(SECRET));
         let mut rejected = vec![Ok(
             json!({"status": "0", "message": SECRET, "result": SECRET})
@@ -967,12 +1193,255 @@ mod tests {
         rejected.extend(vec![Err(IndexerError::Unavailable); 2]);
         let script = Script::new(rejected);
         let error = indexer(&script, Some(SECRET))
-            .logs(1, vec![filter(0, 1)])
+            .read(1, vec![filter(0, 1)])
             .await
             .unwrap_err();
         assert!(
             !format!("{error:?} {error}").contains(SECRET),
             "explorer text is never kept"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_gate_reserves_nothing_beyond_the_callers_deadline() {
+        let gate = Arc::new(Gate::new(ETHERSCAN_SPACING));
+        let started = Instant::now();
+        let deadline = started + Duration::from_secs(1);
+        let mut waits = Vec::new();
+        for _ in 0..200 {
+            let gate = Arc::clone(&gate);
+            waits.push(tokio::spawn(async move { gate.wait(deadline).await }));
+        }
+        let mut served = 0;
+        for wait in waits {
+            if wait.await.unwrap().is_ok() {
+                served += 1;
+            }
+        }
+        assert_eq!(served, 3, "slots at 0, 350 and 700 ms fit in one second");
+        let next = *gate.next.lock().await;
+        assert!(
+            next <= deadline + ETHERSCAN_SPACING,
+            "a flood does not push the gate past the deadline"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_cannot_be_served_in_time_is_not_sent() {
+        let script = Script::new(vec![Ok(ok(&[])); 4]);
+        let explorer = indexer(&script, Some(SECRET));
+        // Four questions need slots at 0, 350, 700 and 1,050 ms; the caller waits 500.
+        let error = explorer
+            .logs(
+                1,
+                vec![filter(0, 9), filter(0, 9), filter(0, 9), filter(0, 9)],
+                limits(Duration::from_millis(500), 100),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error, IndexerError::Unavailable);
+        assert!(script.urls().len() < 4);
+    }
+
+    /// Answers never, so callers stay inside the indexer.
+    struct Stalled;
+
+    impl Transport for Stalled {
+        fn get(&self, _: Url) -> BoxFuture<'_, Result<Vec<u8>, IndexerError>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn callers_past_the_cap_are_turned_away_at_once() {
+        let explorer = Arc::new(ExplorerIndexer::with_transport(Arc::new(Stalled), None));
+        let mut busy = Vec::new();
+        for _ in 0..MAX_CONCURRENT_CALLERS {
+            let explorer = Arc::clone(&explorer);
+            busy.push(tokio::spawn(async move {
+                explorer
+                    .logs(
+                        84_532,
+                        vec![filter(0, 9)],
+                        limits(Duration::from_secs(60), 10),
+                    )
+                    .await
+            }));
+        }
+        tokio::task::yield_now().await;
+        let error = explorer
+            .logs(
+                84_532,
+                vec![filter(0, 9)],
+                limits(Duration::from_secs(60), 10),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error, IndexerError::Unavailable);
+        let error = explorer
+            .indexed_height(84_532, Instant::now() + Duration::from_secs(60))
+            .await
+            .unwrap_err();
+        assert_eq!(error, IndexerError::Unavailable);
+        for task in busy {
+            task.abort();
+        }
+        // The permits come back with the dropped callers.
+        tokio::task::yield_now().await;
+        assert!(explorer.callers.try_acquire().is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_chain_is_skipped_for_a_while_after_a_rate_limit_or_a_refusal() {
+        for refusal in [IndexerError::RateLimited, IndexerError::Rejected] {
+            let script = Script::new(vec![Err(refusal); 4]);
+            let explorer = indexer(&script, None);
+            assert!(explorer.covers(84_532) && explorer.covers(11_155_420));
+            explorer.read(84_532, vec![filter(0, 9)]).await.unwrap_err();
+            assert!(!explorer.covers(84_532), "{refusal:?}");
+            assert!(explorer.covers(11_155_420), "other chains carry on");
+            let calls = script.urls().len();
+            let error = explorer.read(84_532, vec![filter(0, 9)]).await.unwrap_err();
+            assert_eq!(error, IndexerError::Unavailable);
+            assert_eq!(script.urls().len(), calls, "a skipped chain is not asked");
+            tokio::time::advance(BREAKER_COOLDOWN + Duration::from_secs(1)).await;
+            assert!(explorer.covers(84_532), "{refusal:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_does_not_open_the_breaker() {
+        let script = Script::new(vec![Err(IndexerError::Unavailable); 3]);
+        let explorer = indexer(&script, None);
+        explorer.read(84_532, vec![filter(0, 9)]).await.unwrap_err();
+        assert!(explorer.covers(84_532));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn blockscouts_rate_limit_is_not_retried() {
+        let script = Script::new(vec![Err(IndexerError::RateLimited), Ok(ok(&[]))]);
+        let error = indexer(&script, None)
+            .read(84_532, vec![filter(0, 9)])
+            .await
+            .unwrap_err();
+        assert_eq!(error, IndexerError::RateLimited);
+        assert_eq!(
+            script.urls().len(),
+            1,
+            "its window lasts minutes, not seconds"
+        );
+    }
+
+    #[tokio::test]
+    async fn more_logs_than_the_limit_stop_the_read_before_the_next_page() {
+        let script = Script::new(vec![
+            Ok(ok(&[row(5, 0), row(6, 0)])),
+            Ok(ok(&[row(6, 0), row(7, 0)])),
+            Ok(ok(&[row(7, 0), row(8, 0)])),
+            Ok(ok(&[])),
+        ]);
+        let error = indexer(&script, Some(SECRET))
+            .with_page_size(2)
+            .logs(1, vec![filter(0, 100)], limits(Duration::from_secs(60), 2))
+            .await
+            .unwrap_err();
+        assert_eq!(error, IndexerError::Malformed);
+        assert_eq!(script.urls().len(), 2, "no page is read after the limit");
+    }
+
+    #[tokio::test]
+    async fn the_log_limit_covers_every_question_of_a_read() {
+        let script = Script::new(vec![
+            Ok(ok(&[row(5, 0), row(6, 0)])),
+            Ok(ok(&[row(7, 0), row(8, 0)])),
+        ]);
+        let error = indexer(&script, Some(SECRET))
+            .logs(
+                1,
+                vec![filter(0, 100), filter(0, 100)],
+                limits(Duration::from_secs(60), 3),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error, IndexerError::Malformed);
+    }
+
+    fn tip_body(provider: Provider, height: &str) -> Vec<u8> {
+        match provider {
+            Provider::Blockscout => json!({ "jsonrpc": "2.0", "id": 1, "result": height }),
+            Provider::Etherscan => json!({ "status": "1", "message": "OK", "result": height }),
+        }
+        .to_string()
+        .into_bytes()
+    }
+
+    #[tokio::test]
+    async fn the_indexed_height_is_read_from_each_provider_in_its_own_format() {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let script = Script::new(vec![Ok(tip_body(Provider::Blockscout, "0x47743bf"))]);
+        let height = indexer(&script, None)
+            .indexed_height(84_532, deadline)
+            .await
+            .unwrap();
+        assert_eq!(height, 0x0477_43bf);
+        let url = &script.urls()[0];
+        assert_eq!(url.host_str(), Some("base-sepolia.blockscout.com"));
+        assert_eq!(param(url, "module").as_deref(), Some("block"));
+        assert_eq!(param(url, "action").as_deref(), Some("eth_block_number"));
+
+        let script = Script::new(vec![Ok(tip_body(Provider::Etherscan, "123456"))]);
+        let height = indexer(&script, Some(SECRET))
+            .indexed_height(421_614, deadline)
+            .await
+            .unwrap();
+        assert_eq!(height, 123_456);
+        let url = &script.urls()[0];
+        assert_eq!(param(url, "chainid").as_deref(), Some("421614"));
+        assert_eq!(param(url, "action").as_deref(), Some("getblocknobytime"));
+        assert_eq!(param(url, "closest").as_deref(), Some("before"));
+        assert_eq!(param(url, "apikey").as_deref(), Some(SECRET));
+        assert!(param(url, "timestamp").unwrap().parse::<u64>().unwrap() > 1_700_000_000);
+    }
+
+    #[test]
+    fn an_answer_that_is_not_a_height_is_refused() {
+        for body in [
+            json!({ "result": "latest" }),
+            json!({ "result": 5 }),
+            json!({ "result": null }),
+            json!({}),
+        ] {
+            let body = body.to_string().into_bytes();
+            assert_eq!(
+                parse_tip(&body, Provider::Blockscout),
+                Err(IndexerError::Malformed)
+            );
+        }
+        let error =
+            json!({ "status": "0", "message": "NOTOK", "result": "Error! Invalid API Key" });
+        assert_eq!(
+            parse_tip(error.to_string().as_bytes(), Provider::Etherscan),
+            Err(IndexerError::Rejected)
+        );
+        let decimal_as_hex = tip_body(Provider::Etherscan, "0x10");
+        assert_eq!(
+            parse_tip(&decimal_as_hex, Provider::Etherscan),
+            Err(IndexerError::Malformed)
+        );
+        assert_eq!(
+            parse_tip(b"<html>", Provider::Etherscan),
+            Err(IndexerError::Malformed)
+        );
+    }
+
+    #[test]
+    fn the_table_holds_only_final_hosts() {
+        // The explorer's own host for OP Sepolia is a redirect to this one, and redirects are
+        // never followed.
+        let found = endpoint(11_155_420).unwrap();
+        assert_eq!(
+            Url::parse(found.base).unwrap().host_str(),
+            Some("testnet-explorer.optimism.io")
         );
     }
 }

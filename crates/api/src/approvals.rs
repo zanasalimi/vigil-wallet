@@ -16,9 +16,9 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use vigil_risk::tokens::TokenLists;
 
-use crate::chain::{Chain, ChainError, ChainLog, LogFilter, block_time_secs, head_is_fresh};
+use crate::chain::{Chain, ChainError, ChainLog, LogFilter, head_is_fresh};
 use crate::error::ApiError;
-use crate::indexer::LogIndexer;
+use crate::indexer::{IndexerError, Limits, LogIndexer};
 use crate::request::{address as parse_address, decimal_u64, json_body, required, supported_chain};
 use crate::respond::{self, Binding};
 use crate::risk::{self, Assessed, Role};
@@ -204,39 +204,70 @@ struct Scanned {
     to_block: u64,
 }
 
-/// How far behind the head an explorer may be before the blocks it has not indexed yet would
-/// be missed: it serves the history up to this long before the head and the RPC reads the rest.
-const INDEXER_LAG_SECS: u64 = 600;
+/// How long the explorer gets for a whole indexed read, its height check included. The RPC
+/// scan that follows a failure has its own time, not what this left over.
+const INDEXER_PATIENCE: Duration = Duration::from_secs(5);
+/// The RPC scan after an indexer attempt always gets at least this much, whatever the attempt
+/// cost, so a slow explorer cannot turn into a fallback that starts with no time.
+const MIN_RPC_BUDGET: Duration = Duration::from_secs(2);
+/// A range the RPC can read in this many chunks is read there: the explorer is only for deep
+/// backfill, where the RPC would run out of time, because every explorer answer is trust the
+/// RPC does not ask for.
+const RPC_COVERS_CHUNKS: u64 = 8;
 
-/// The last block the explorer is asked about.
-fn indexer_ceiling(chain_id: u64, head: u64) -> u64 {
-    head.saturating_sub(INDEXER_LAG_SECS / block_time_secs(chain_id))
+/// How far below the head the explorer is trusted, in blocks: about ten minutes at each chain's
+/// real block rate, which `block_time_secs` rounds up to whole seconds and so cannot give.
+const fn indexer_margin_blocks(chain_id: u64) -> u64 {
+    match chain_id {
+        // Twelve-second blocks.
+        1 | 11_155_111 => 50,
+        // About a quarter of a second.
+        42_161 | 421_614 => 2_400,
+        // Two seconds.
+        _ => 300,
+    }
 }
 
 /// Reads the owner's history from the explorer when the chain has one: every event, from
-/// `from_block` to `ceiling`. `None` means "scan through the RPC", whatever the reason, so a
-/// failing or odd explorer costs time and never completeness.
+/// `from_block` up to the highest block both the explorer has indexed and the margin allows.
+/// Returns the logs and that block. `None` means "scan through the RPC", whatever the reason,
+/// so a failing, lagging or odd explorer costs time and never completeness.
 async fn indexed_history(
     indexer: &dyn LogIndexer,
     chain_id: u64,
     owner: Address,
     from_block: u64,
-    ceiling: u64,
-    patience: Duration,
-) -> Option<Vec<ChainLog>> {
-    let (token_events, permit2_events) = event_filters(owner, from_block, ceiling);
-    // An explorer answers one event per call.
-    let mut one_event_each = Vec::new();
-    for events in [token_events, permit2_events] {
-        for topic0 in &events.topic0 {
-            one_event_each.push(LogFilter {
-                topic0: vec![*topic0],
-                ..events.clone()
-            });
+    head: u64,
+) -> Option<(Vec<ChainLog>, u64)> {
+    let deadline = tokio::time::Instant::now() + INDEXER_PATIENCE;
+    let read = async {
+        // An explorer that has not indexed a block answers "nothing" for it, and the app
+        // keeps this answer's end as its cursor, so the end is never past what it has read.
+        let indexed = indexer.indexed_height(chain_id, deadline).await?;
+        let ceiling = indexed.min(head.saturating_sub(indexer_margin_blocks(chain_id)));
+        if from_block > ceiling {
+            return Ok(None);
         }
-    }
-    match tokio::time::timeout(patience, indexer.logs(chain_id, one_event_each)).await {
-        Ok(Ok(logs)) => Some(logs),
+        let (token_events, permit2_events) = event_filters(owner, from_block, ceiling);
+        // An explorer answers one event per call.
+        let mut one_event_each = Vec::new();
+        for events in [token_events, permit2_events] {
+            for topic0 in &events.topic0 {
+                one_event_each.push(LogFilter {
+                    topic0: vec![*topic0],
+                    ..events.clone()
+                });
+            }
+        }
+        let limits = Limits {
+            deadline,
+            max_logs: MAX_LOGS,
+        };
+        let logs = indexer.logs(chain_id, one_event_each, limits).await?;
+        Ok::<_, IndexerError>(Some((logs, ceiling)))
+    };
+    match tokio::time::timeout_at(deadline, read).await {
+        Ok(Ok(found)) => found,
         Ok(Err(error)) => {
             tracing::info!(event = "indexer_fallback", chain_id, %error, "scanning through the RPC");
             None
@@ -282,31 +313,25 @@ async fn scan(
     settings: &ScanSettings,
     indexer: Option<&dyn LogIndexer>,
 ) -> Result<Scanned, ApiError> {
-    let deadline = tokio::time::Instant::now() + settings.budget;
+    let mut deadline = tokio::time::Instant::now() + settings.budget;
     let (token_events, permit2_events) = event_filters(owner, from_block, head);
     let chunk = settings.chunk_blocks.max(1);
     let mut budget = MAX_LOG_REQUESTS;
     let mut logs: Vec<ChainLog> = Vec::new();
     let mut next = from_block;
     let mut to_block = from_block.saturating_sub(1);
-    let ceiling = indexer_ceiling(chain_id, head);
-    if let Some(indexer) = indexer.filter(|i| i.covers(chain_id) && from_block <= ceiling)
-        && let Some(history) = indexed_history(
-            indexer,
-            chain_id,
-            owner,
-            from_block,
-            ceiling,
-            settings.budget,
-        )
-        .await
-    {
-        if history.len() > MAX_LOGS {
-            return Err(ApiError::Unavailable);
+    let deep = head.saturating_sub(from_block) > chunk.saturating_mul(RPC_COVERS_CHUNKS);
+    if let Some(indexer) = indexer.filter(|i| deep && i.covers(chain_id)) {
+        let history = indexed_history(indexer, chain_id, owner, from_block, head).await;
+        deadline = deadline.max(tokio::time::Instant::now() + MIN_RPC_BUDGET);
+        if let Some((history, ceiling)) = history {
+            if history.len() > MAX_LOGS {
+                return Err(ApiError::Unavailable);
+            }
+            logs = history;
+            to_block = ceiling;
+            next = ceiling.saturating_add(1);
         }
-        logs = history;
-        to_block = ceiling;
-        next = ceiling.saturating_add(1);
     }
     while next <= head {
         let end = next.saturating_add(chunk - 1).min(head);
@@ -799,19 +824,29 @@ mod tests {
 
     struct FakeIndexer {
         answer: Result<Vec<ChainLog>, IndexerError>,
+        height: Result<u64, IndexerError>,
         stall: bool,
         covered: bool,
         asked: std::sync::Mutex<Vec<LogFilter>>,
+        heights_asked: std::sync::Mutex<u32>,
     }
 
     impl FakeIndexer {
         fn answering(answer: Result<Vec<ChainLog>, IndexerError>) -> Self {
             Self {
                 answer,
+                // Fully indexed: the margin, not the explorer, sets the ceiling.
+                height: Ok(HEAD),
                 stall: false,
                 covered: true,
                 asked: std::sync::Mutex::default(),
+                heights_asked: std::sync::Mutex::default(),
             }
+        }
+
+        fn indexed_to(mut self, height: Result<u64, IndexerError>) -> Self {
+            self.height = height;
+            self
         }
 
         fn asked(&self) -> Vec<LogFilter> {
@@ -824,10 +859,20 @@ mod tests {
             self.covered
         }
 
+        fn indexed_height(
+            &self,
+            _: u64,
+            _: tokio::time::Instant,
+        ) -> crate::chain::BoxFuture<'_, Result<u64, IndexerError>> {
+            *self.heights_asked.lock().unwrap() += 1;
+            Box::pin(async move { self.height })
+        }
+
         fn logs(
             &self,
             _: u64,
             filters: Vec<LogFilter>,
+            _: Limits,
         ) -> crate::chain::BoxFuture<'_, Result<Vec<ChainLog>, IndexerError>> {
             self.asked.lock().unwrap().extend(filters);
             Box::pin(async move {
@@ -839,6 +884,8 @@ mod tests {
         }
     }
 
+    const CHUNK: u64 = 100;
+
     async fn run_scan(
         chain_logs: Vec<ChainLog>,
         indexer: Option<&FakeIndexer>,
@@ -848,7 +895,7 @@ mod tests {
             .with_head(1, HEAD)
             .with_logs(1, chain_logs);
         let settings = ScanSettings {
-            chunk_blocks: 20_000,
+            chunk_blocks: CHUNK,
             budget: Duration::from_secs(5),
         };
         scan(
@@ -899,6 +946,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_lagging_explorer_is_trusted_only_up_to_what_it_has_indexed() {
+        // Indexed to 5,000 while the head is 10,000: the grant at 7,000 sits in the gap the
+        // explorer would have called empty, so the RPC must read it.
+        let indexer = FakeIndexer::answering(Ok(Vec::new())).indexed_to(Ok(5_000));
+        let scanned = run_scan(vec![erc20(SPENDER, 5, 7_000)], Some(&indexer), 0)
+            .await
+            .unwrap();
+        assert_eq!(blocks(&scanned), [7_000]);
+        assert_eq!(scanned.to_block, HEAD);
+        assert!(indexer.asked().iter().all(|f| f.to_block == 5_000));
+    }
+
+    #[tokio::test]
+    async fn an_explorer_claiming_to_be_ahead_is_capped_by_the_margin() {
+        let indexer = FakeIndexer::answering(Ok(Vec::new())).indexed_to(Ok(HEAD * 10));
+        run_scan(Vec::new(), Some(&indexer), 0).await.unwrap();
+        assert!(indexer.asked().iter().all(|f| f.to_block == 9_950));
+    }
+
+    #[tokio::test]
+    async fn an_explorer_behind_the_start_is_not_asked_for_logs() {
+        let indexer = FakeIndexer::answering(Ok(Vec::new())).indexed_to(Ok(100));
+        let scanned = run_scan(vec![erc20(SPENDER, 5, 500)], Some(&indexer), 400)
+            .await
+            .unwrap();
+        assert!(indexer.asked().is_empty());
+        assert_eq!(blocks(&scanned), [500]);
+    }
+
+    #[tokio::test]
+    async fn an_explorer_that_cannot_say_how_far_it_has_read_is_not_trusted() {
+        let chain_logs = vec![erc20(SPENDER, 5, 500)];
+        for failure in [IndexerError::Malformed, IndexerError::Unavailable] {
+            let indexer = FakeIndexer::answering(Ok(Vec::new())).indexed_to(Err(failure));
+            let scanned = run_scan(chain_logs.clone(), Some(&indexer), 0)
+                .await
+                .unwrap();
+            assert!(indexer.asked().is_empty(), "{failure:?}");
+            assert_eq!(blocks(&scanned), [500]);
+        }
+    }
+
+    #[tokio::test]
     async fn every_indexer_failure_falls_back_to_the_full_rpc_scan() {
         let chain_logs = vec![erc20(SPENDER, 5, 500), erc20(OTHER, 7, 9_990)];
         for failure in [
@@ -917,13 +1007,15 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_stalled_indexer_is_given_up_on() {
+    async fn a_stalled_indexer_is_given_up_on_and_the_rpc_still_gets_time() {
         let mut indexer = FakeIndexer::answering(Ok(Vec::new()));
         indexer.stall = true;
         let scanned = run_scan(vec![erc20(SPENDER, 5, 500)], Some(&indexer), 0)
             .await
             .unwrap();
         assert_eq!(blocks(&scanned), [500]);
+        // The indexer used the whole of the scan budget; a fresh one lets the fallback finish.
+        assert_eq!(scanned.to_block, HEAD);
     }
 
     #[tokio::test]
@@ -941,13 +1033,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scan_that_starts_in_the_recent_blocks_does_not_ask_the_indexer() {
-        let indexer = FakeIndexer::answering(Ok(Vec::new()));
-        let scanned = run_scan(vec![erc20(SPENDER, 5, 9_990)], Some(&indexer), 9_951)
-            .await
-            .unwrap();
-        assert!(indexer.asked().is_empty());
-        assert_eq!(blocks(&scanned), [9_990]);
+    async fn the_indexer_is_only_for_ranges_the_rpc_cannot_cover() {
+        // Eight chunks of 100 blocks is the most the RPC is trusted to cover on its own.
+        for (from_block, asked) in [(9_951, false), (9_200, false), (9_199, true), (0, true)] {
+            let indexer = FakeIndexer::answering(Ok(Vec::new()));
+            let scanned = run_scan(vec![erc20(SPENDER, 5, 9_990)], Some(&indexer), from_block)
+                .await
+                .unwrap();
+            assert_eq!(!indexer.asked().is_empty(), asked, "from {from_block}");
+            assert_eq!(*indexer.heights_asked.lock().unwrap() > 0, asked);
+            assert_eq!(blocks(&scanned), [9_990]);
+        }
     }
 
     #[tokio::test]
@@ -958,6 +1054,14 @@ mod tests {
         let indexer = FakeIndexer::answering(Ok(many));
         let outcome = run_scan(Vec::new(), Some(&indexer), 0).await;
         assert!(matches!(outcome, Err(ApiError::Unavailable)));
+    }
+
+    #[test]
+    fn the_margin_follows_each_chains_real_block_rate() {
+        // About ten minutes: twelve-second, two-second and quarter-second blocks.
+        assert_eq!(indexer_margin_blocks(11_155_111), 50);
+        assert_eq!(indexer_margin_blocks(84_532), 300);
+        assert_eq!(indexer_margin_blocks(421_614), 2_400);
     }
 
     #[test]
