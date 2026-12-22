@@ -36,8 +36,6 @@ import { ProgressLine } from '../components/ProgressLine';
 import { SectionHeader } from '../components/SectionHeader';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton } from '../components/Skeleton';
-import { WalletTitleChip } from '../components/WalletTitleChip';
-import { chipFor } from '../wallet/chipOf';
 import { useSlowOp } from '../components/useSlowOp';
 import { alertsCopy } from '../copy/alerts';
 import { copy } from '../copy/copy';
@@ -341,7 +339,6 @@ export function AlertsScreen({
 
   const header = (
     <View testID="alerts-header" style={styles.header}>
-      <WalletTitleChip {...chipFor(account, null)} />
       {/* A limited state has its own banner below, so the row would say the same thing twice. */}
       {banner === null ? (
         <WatchLine status={status} names={names} nowMs={now} testID="alerts-status" />

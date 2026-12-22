@@ -158,10 +158,11 @@ describe('AlertsScreen header', () => {
     expect(style?.gap).toBe(14);
   });
 
-  it('names the wallet under the title, as Activity and Approvals do', async () => {
+  it('leaves the wallet chip out: the status line names the wallets it watches', async () => {
+    setProtectionSource(createProtectionSource(status({})));
     await show(testServices());
-    expect(screen.getByTestId('wallet-title-chip')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Account 1')).toBeOnTheScreen();
+    expect(screen.queryByTestId('wallet-title-chip')).toBeNull();
+    expect(screen.getByTestId('alerts-status-text')).toHaveTextContent(/^Watching Main · checked /);
   });
 
   it('shows the protection status in one row', async () => {
