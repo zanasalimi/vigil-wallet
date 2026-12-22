@@ -352,10 +352,12 @@ async fn scan(
     let deep = head.saturating_sub(from_block) > chunk.saturating_mul(RPC_COVERS_CHUNKS);
     // A deep range the explorer was meant to serve but did not. The RPC reads it only if it
     // can finish within the budget: a short page that ends far below the head would send the
-    // app crawling from genesis, one request per few hundred blocks, and never arrive.
+    // app crawling from genesis, one request per few hundred blocks, and never arrive. A range
+    // that starts inside the explorer's margin is the RPC's own, however long, and the crawl
+    // through it is bounded by that margin.
     let mut must_finish = false;
     if let Some(indexer) = indexer.filter(|i| deep && i.covers(chain_id)) {
-        must_finish = true;
+        must_finish = head.saturating_sub(from_block) > indexer_margin_blocks(chain_id);
         let history = if indexer.paused(chain_id, owner) {
             None
         } else {
@@ -1202,7 +1204,16 @@ mod tests {
         indexer: Option<&FakeIndexer>,
         budget: Duration,
     ) -> Result<Scanned, ApiError> {
-        let chain = crate::chain::FixtureChain::new().with_head(1, HEAD);
+        run_scan_from(1, 0, indexer, budget).await
+    }
+
+    async fn run_scan_from(
+        chain_id: u64,
+        from_block: u64,
+        indexer: Option<&FakeIndexer>,
+        budget: Duration,
+    ) -> Result<Scanned, ApiError> {
+        let chain = crate::chain::FixtureChain::new().with_head(chain_id, HEAD);
         // Small chunks put the head beyond the request limit of one scan, as a first load
         // from genesis is on a real chain.
         let settings = ScanSettings {
@@ -1211,10 +1222,10 @@ mod tests {
         };
         scan(
             &chain,
-            1,
+            chain_id,
             OWNER,
             Window {
-                from_block: 0,
+                from_block,
                 head: HEAD,
                 request_deadline: tokio::time::Instant::now() + REQUEST_BUDGET,
             },
@@ -1237,6 +1248,23 @@ mod tests {
         *indexer.paused.lock().unwrap() = true;
         let outcome = run_scan_with_budget(Some(&indexer), Duration::from_secs(5)).await;
         assert!(matches!(outcome, Err(ApiError::Unavailable)));
+    }
+
+    #[tokio::test]
+    async fn a_range_inside_the_explorers_margin_may_end_short_of_the_head() {
+        // Two thousand quarter-second blocks: too many for the RPC in one request, yet all of
+        // them newer than the explorer is trusted with, so it has nothing to add and a short
+        // page is the only honest answer. The next request carries on from its end.
+        let indexer = FakeIndexer::answering(Ok(Vec::new()));
+        let scanned = run_scan_from(
+            421_614,
+            HEAD - 2_000,
+            Some(&indexer),
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert!(scanned.to_block >= HEAD - 2_000 && scanned.to_block < HEAD);
     }
 
     #[tokio::test]
