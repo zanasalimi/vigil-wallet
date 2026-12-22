@@ -36,7 +36,10 @@ export const settingsCopy = {
   changePasswordSubtitle: 'Change the password that opens Vigil',
   biometricsRow: { ios: 'Face ID', android: 'Fingerprint' },
   biometricsSubtitle: 'The everyday way to unlock',
-  biometricsNone: 'Set up fingerprint or face unlock in your phone settings first.',
+  biometricsNone: {
+    ios: 'Set up Face ID in your iPhone settings first.',
+    android: 'Set up fingerprint or face unlock in your phone settings first.',
+  },
   biometricsChangedNote: "Turned off because your phone's biometrics changed.",
   protectionRow: 'Status',
   protectionSubtitle: {

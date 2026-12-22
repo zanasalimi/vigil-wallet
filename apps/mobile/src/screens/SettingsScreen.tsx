@@ -212,7 +212,9 @@ export function SettingsScreen({
             }
             subtitle={
               biometrics === 'none'
-                ? settingsCopy.biometricsNone
+                ? Platform.OS === 'ios'
+                  ? settingsCopy.biometricsNone.ios
+                  : settingsCopy.biometricsNone.android
                 : !biometricsOn && vault.biometricsOffByChange()
                   ? settingsCopy.biometricsChangedNote
                   : settingsCopy.biometricsSubtitle

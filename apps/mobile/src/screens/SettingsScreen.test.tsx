@@ -420,13 +420,26 @@ describe('SettingsScreen biometrics', () => {
     expect(screen.queryByText(settingsCopy.biometricsChangedNote)).toBeNull();
   });
 
-  it('is disabled with the reason when the phone has none enrolled', async () => {
-    const vault = fakeVault({
-      capabilities: { screenLock: true, biometrics: 'none', hardware: 'tee' },
+  describe.each([
+    ['ios', 'Set up Face ID in your iPhone settings first.'],
+    ['android', 'Set up fingerprint or face unlock in your phone settings first.'],
+  ] as const)('on %s', (os, reason) => {
+    const original = Platform.OS;
+    beforeEach(() => {
+      Platform.OS = os;
     });
-    await mount({}, testServices({ vault }));
-    expect(screen.getByText(settingsCopy.biometricsNone)).toBeOnTheScreen();
-    expect(screen.getByTestId('settings-biometrics')).toBeDisabled();
+    afterEach(() => {
+      Platform.OS = original;
+    });
+
+    it('is disabled with the reason, naming Face ID only on iPhone, when none is enrolled', async () => {
+      const vault = fakeVault({
+        capabilities: { screenLock: true, biometrics: 'none', hardware: 'tee' },
+      });
+      await mount({}, testServices({ vault }));
+      expect(screen.getByText(reason)).toBeOnTheScreen();
+      expect(screen.getByTestId('settings-biometrics')).toBeDisabled();
+    });
   });
 });
 
