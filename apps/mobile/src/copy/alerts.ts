@@ -193,7 +193,9 @@ export const alertsCopy = {
     `The revoke didn't go through. ${name} can still move your ${symbol}. Try again.`,
   missed: {
     title: 'You may have missed alerts',
-    body: 'Vigil was closed for more than 90 days, so older alerts are gone. Review your approvals now.',
+    // The gap can come from a long time away or from the server losing its history, so the body
+    // names neither and points at what the person can check.
+    body: 'Some older alerts are no longer available. Review your approvals so nothing slips by.',
     action: 'Review approvals',
   },
   settingsTitle: 'Alerts',
