@@ -56,6 +56,7 @@ const page = (flags: Flag[]): FlagsResult => ({
   watcherHead: [],
   simulation: [],
   restarted: false,
+  complete: true,
 });
 
 describe('createWakeDeps', () => {

@@ -75,6 +75,7 @@ function ok(flags: Flag[], next: string, restarted = false): FlagsResult {
     pages: [],
     next,
     restarted,
+    complete: true,
     watcherHead: [{ chainId: 11155111, blockNumber: 100n }],
     simulation: [],
   };

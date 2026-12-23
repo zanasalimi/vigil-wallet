@@ -142,6 +142,7 @@ function scenarioBackend(real: BackendServices, nowMs: () => number): BackendSer
         watcherHead: [],
         simulation: [],
         restarted: false,
+        complete: true,
       }),
     approvals: (query) =>
       Promise.resolve({ ok: true, page: approvalsPage(query.chainId, nowMs()) }),

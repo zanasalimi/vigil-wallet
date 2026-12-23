@@ -9,6 +9,7 @@ const good: FlagsResult = {
   watcherHead: [{ chainId: 1, blockNumber: 5n }],
   simulation: [{ chainId: 1, ok: true }],
   restarted: false,
+  complete: true,
 };
 
 describe('createFeedRecord', () => {

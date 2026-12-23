@@ -47,6 +47,7 @@ describe('a queued withdrawal on the open persona’s vault', () => {
           watcherHead: [],
           simulation: [],
           restarted: false,
+          complete: true,
         }),
       state: install,
       storage: null,

@@ -272,21 +272,35 @@ export interface SyncDeps {
 
 const running = new WeakMap<Store<InstallFlags>, Promise<SyncOutcome>>();
 
+// Enough rounds for the whole retention of a busy feed; past it the next sync goes on.
+const maxRounds = 30;
+
+/**
+ * Fetches until the feed is complete, so matching runs once over a finished catch-up and a new
+ * install does not read the flags that one fetch left out as missed. Each part is saved, so a
+ * failure part way keeps what was read and the next sync goes on from it.
+ */
 async function run(deps: SyncDeps): Promise<SyncOutcome> {
-  const before = deps.state.get();
-  const result = await deps.fetch(before.cursor ?? undefined);
-  if (!result.ok) return { kind: 'failed', reason: result.reason };
-  const known = new Set(before.flags.map((item) => item.id));
-  const added = result.flags.filter((item) => !known.has(item.id)).length;
-  let next = mergeFlags(before, result.flags, result.next, result.watcherHead);
-  if (result.restarted && before.cursor !== null) {
-    // Whatever came between the old cursor and the restart is gone for good.
-    const lost = isDigits(before.cursor) ? BigInt(before.cursor) : 0n;
-    if (lost > next.droppedThrough) next = { ...next, droppedThrough: lost };
+  let added = 0;
+  let restarted = false;
+  for (let round = 0; round < maxRounds; round += 1) {
+    const before = deps.state.get();
+    const result = await deps.fetch(before.cursor ?? undefined);
+    if (!result.ok) return { kind: 'failed', reason: result.reason };
+    const known = new Set(before.flags.map((item) => item.id));
+    added += result.flags.filter((item) => !known.has(item.id)).length;
+    let next = mergeFlags(before, result.flags, result.next, result.watcherHead);
+    if (result.restarted && before.cursor !== null) {
+      // Whatever came between the old cursor and the restart is gone for good.
+      const lost = isDigits(before.cursor) ? BigInt(before.cursor) : 0n;
+      if (lost > next.droppedThrough) next = { ...next, droppedThrough: lost };
+    }
+    restarted ||= result.restarted;
+    deps.state.set(next);
+    await deps.storage?.save(encodeInstallFlags(next)).catch(() => undefined);
+    if (result.complete) break;
   }
-  deps.state.set(next);
-  await deps.storage?.save(encodeInstallFlags(next)).catch(() => undefined);
-  return { kind: 'ok', added, restarted: result.restarted };
+  return { kind: 'ok', added, restarted };
 }
 
 /**

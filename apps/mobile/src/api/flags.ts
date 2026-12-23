@@ -67,12 +67,13 @@ export type FlagsResult =
       simulation: readonly SimulationProbe[];
       /** The cursor was older than the feed's retention, so the feed started over. */
       restarted: boolean;
+      /** False when the page bound cut the fetch short; requesting again from `next` goes on. */
+      complete: boolean;
     }
   | { ok: false; reason: SignedFailure };
 
 const maxFlagsPerPage = 500;
-// 90 days of retention at 500 per page is far beyond what a feed holds; the bound stops a
-// server that never clears has_more.
+// Bounds one fetch, so a long feed or a server that never clears has_more cannot hold it open.
 const maxPages = 20;
 const knownKinds: readonly string[] = [
   'proxy_upgrade',
@@ -214,7 +215,9 @@ async function collect(send: Send, since: string | undefined): Promise<FlagsResu
     if (parsed === null) return { ok: false, reason: 'unverified' };
     flags.push(...parsed.flags);
     pages.push({ envelope: result.envelope, requestHash: result.requestHash });
-    if (!parsed.hasMore) {
+    // At the page bound the verified pages are kept with their cursor, so a feed longer than one
+    // fetch is caught up over the next polls instead of failing every time from the start.
+    if (!parsed.hasMore || page === maxPages - 1) {
       return {
         ok: true,
         flags,
@@ -223,6 +226,7 @@ async function collect(send: Send, since: string | undefined): Promise<FlagsResu
         watcherHead: parsed.watcherHead,
         simulation: parsed.simulation,
         restarted: false,
+        complete: !parsed.hasMore,
       };
     }
     cursor = parsed.next;
