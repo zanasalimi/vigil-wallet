@@ -86,7 +86,7 @@ export const vaultTabCopy = {
     feesUnchecked: "Couldn't check your balance for the fee.",
     feesUncheckedWord: "Couldn't check",
     checkAgain: 'Check again',
-    needsFeeCheck: 'Needs: a fee check',
+    needsFeeCheck: 'a fee check',
     receive: 'Receive',
     create: 'Create vault',
     missing: (what: string) => `Needs: ${what}`,

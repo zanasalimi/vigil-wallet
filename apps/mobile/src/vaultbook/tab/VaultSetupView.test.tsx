@@ -5,7 +5,7 @@ import { VaultSetupView, type VaultSetupViewProps } from './VaultSetupView';
 async function setup(overrides: Partial<VaultSetupViewProps> = {}) {
   const props: VaultSetupViewProps = {
     stage: { kind: 'form' },
-    prerequisites: { backedUp: true, feeShortfall: 0n },
+    prerequisites: { backedUp: true, feeShortfall: 0n, owner: null },
     symbol: 'ETH',
     decimals: 18,
     offline: false,
@@ -62,7 +62,9 @@ describe('VaultSetupView', () => {
     });
 
     it('disables Create until a backup exists and names what is missing', async () => {
-      const { props } = await setup({ prerequisites: { backedUp: false, feeShortfall: 0n } });
+      const { props } = await setup({
+        prerequisites: { backedUp: false, feeShortfall: 0n, owner: null },
+      });
       expect(screen.getByText('Needs: Back up first')).toBeOnTheScreen();
       await fireEvent.press(screen.getByText('Create vault'));
       expect(props.onCreate).not.toHaveBeenCalled();
@@ -72,7 +74,7 @@ describe('VaultSetupView', () => {
 
     it('asks for the fee money and offers Receive', async () => {
       const { props } = await setup({
-        prerequisites: { backedUp: true, feeShortfall: 25n * 10n ** 14n },
+        prerequisites: { backedUp: true, feeShortfall: 25n * 10n ** 14n, owner: null },
       });
       expect(screen.getByText('Add 0.0025 ETH for fees')).toBeOnTheScreen();
       await fireEvent.press(screen.getByText('Receive'));
@@ -82,15 +84,20 @@ describe('VaultSetupView', () => {
     });
 
     it('shows a long fee shortfall as a short amount, rounded up', async () => {
-      await setup({ prerequisites: { backedUp: true, feeShortfall: 477_678_784_000_090n } });
+      await setup({
+        prerequisites: { backedUp: true, feeShortfall: 477_678_784_000_090n, owner: null },
+      });
       expect(screen.getByText('Add 0.0004777 ETH for fees')).toBeOnTheScreen();
     });
 
     it('says the fee could not be checked, not "Not yet", and offers to check again', async () => {
-      const { props } = await setup({ prerequisites: { backedUp: true, feeShortfall: null } });
+      const { props } = await setup({
+        prerequisites: { backedUp: true, feeShortfall: null, owner: null },
+      });
       expect(screen.getByText("Couldn't check your balance for the fee.")).toBeOnTheScreen();
       expect(screen.queryByText(/for fees/)).toBeNull();
       expect(screen.getByText("Couldn't check")).toBeOnTheScreen();
+      expect(screen.getByText('Needs: a fee check')).toBeOnTheScreen();
       expect(screen.queryByText('Not yet')).toBeNull();
       await fireEvent.press(screen.getByText('Create vault'));
       expect(props.onCreate).not.toHaveBeenCalled();
