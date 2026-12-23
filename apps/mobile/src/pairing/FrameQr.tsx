@@ -93,16 +93,19 @@ export function FrameQr({ parts, onShare, dimmed = false, testID = 'frame-qr' }:
         </>
       ) : null}
       {onShare === undefined ? null : (
-        <Button
-          label={copy.pairing.shareFrames}
-          variant="ghost"
-          size="md"
-          width="auto"
-          onPress={() => {
-            onShare(parts.join('\n'));
-          }}
-          testID="frame-qr-share"
-        />
+        // An auto-width button keeps to the start of its row, so it sits in a centred row of its own.
+        <View style={styles.shareRow} testID="frame-qr-share-row">
+          <Button
+            label={copy.pairing.shareFrames}
+            variant="ghost"
+            size="md"
+            width="auto"
+            onPress={() => {
+              onShare(parts.join('\n'));
+            }}
+            testID="frame-qr-share"
+          />
+        </View>
       )}
     </View>
   );
@@ -111,6 +114,7 @@ export function FrameQr({ parts, onShare, dimmed = false, testID = 'frame-qr' }:
 const styles = StyleSheet.create({
   box: { alignItems: 'center', gap: theme.space['3'] },
   dim: { opacity: theme.opacity.disabled },
+  shareRow: { alignSelf: 'center' },
   controls: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -82,6 +82,11 @@ describe('FrameQr', () => {
     expect(onShare).toHaveBeenCalledWith(parts.join('\n'));
   });
 
+  it('centres the share button under the code', async () => {
+    await render(<FrameQr parts={parts} onShare={noop} />);
+    expect(screen.getByTestId('frame-qr-share-row')).toHaveStyle({ alignSelf: 'center' });
+  });
+
   it('shows no pause control when reduced motion already holds the code still', async () => {
     await act(() => {
       setReduceMotion(true);
