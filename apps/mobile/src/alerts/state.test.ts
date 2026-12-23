@@ -1,6 +1,7 @@
 import {
   acknowledge,
   applyDrafts,
+  closeStopped,
   expireExpected,
   groupVaultChanges,
   markExpected,
@@ -11,6 +12,7 @@ import {
   vaultNews,
   openVaultAlert,
   vaultsWithOpenAlerts,
+  vaultsToSettle,
 } from './state';
 import { emptyAlerts, maxAlerts, type AlertDraft, type AlertsData } from './types';
 
@@ -250,20 +252,32 @@ describe('a stop on the chain', () => {
     data.items.find((alert) => alert.kind === 'vault_withdrawal_queued' && alert.nonce === nonce)
       ?.state;
 
-  it('closes the queued withdrawals it stopped and leaves later ones open', () => {
+  it('closes only what the chain counter shows stopped, never on the flag number alone', () => {
     let data = applyDrafts(emptyAlerts, [queued('0'), queued('1')], 1000).data;
-    data = applyDrafts(data, [stopped('1')], 2000).data;
+    // A forged or wrong number in the stop flag closes nothing by itself.
+    data = applyDrafts(data, [stopped('99999999')], 2000).data;
+    expect(stateOf(data, '0')).toBe('open');
+    data = closeStopped(data, { chainId: 84532, address: vault, txNonce: 1n }, 3000);
     expect(stateOf(data, '0')).toBe('resolved');
     expect(stateOf(data, '1')).toBe('open');
   });
 
-  it('leaves another vault and a withdrawal with no stop alone', () => {
+  it('closes nothing without a stop, since the item may have been paid out', () => {
+    const data = applyDrafts(emptyAlerts, [queued('0')], 1000).data;
+    expect(vaultsToSettle(data).size).toBe(0);
+    const after = closeStopped(data, { chainId: 84532, address: vault, txNonce: 5n }, 2000);
+    expect(stateOf(after, '0')).toBe('open');
+  });
+
+  it('leaves another vault alone', () => {
     let data = applyDrafts(emptyAlerts, [queued('0')], 1000).data;
     data = applyDrafts(
       data,
       [stopped('5', '0x2222222222222222222222222222222222222222')],
       2000,
     ).data;
+    expect(vaultsToSettle(data).size).toBe(0);
+    data = closeStopped(data, { chainId: 84532, address: vault, txNonce: 5n }, 3000);
     expect(stateOf(data, '0')).toBe('open');
   });
 });

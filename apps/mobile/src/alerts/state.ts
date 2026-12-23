@@ -81,31 +81,53 @@ export function applyDrafts(
     items[at] = merged;
     if (worse) notify.push(merged);
   }
-  return { data: { ...data, items: trim(closeStopped(items, drafts, nowMs)) }, notify };
+  return { data: { ...data, items: trim(items) }, notify };
+}
+
+const stopPrefix = 'delay_nonce_set:';
+
+const isStop = (alert: Alert): boolean =>
+  alert.kind === 'vault_config_changed' && alert.nonce.startsWith(stopPrefix);
+
+/**
+ * Whether a vault has open queued-withdrawal alerts and a stop alert, so its Delay counters are
+ * worth reading from the chain: only that read may close the queued ones.
+ */
+export function vaultsToSettle(data: AlertsData): ReadonlySet<string> {
+  const stopped = new Set(
+    data.items.filter(isStop).map((alert) => vaultAlertKey(alert.chainId, alert.address)),
+  );
+  return new Set(
+    data.items
+      .filter((alert) => alert.kind === 'vault_withdrawal_queued' && alert.state === 'open')
+      .map((alert) => vaultAlertKey(alert.chainId, alert.address))
+      .filter((key) => stopped.has(key)),
+  );
 }
 
 /**
- * A guardian's stop moves the Delay's counter to `delay_nonce_set:N`, so the queued withdrawals
- * of that vault below N can no longer run. Only the stop closes them: an item that left the
- * queue on its own may have been paid out, and that must stay in front of the owner.
+ * Closes the open queued-withdrawal alerts of a vault that a stop took out of the queue. The
+ * stop alert only says a stop happened, and a server could forge its number; the counter that
+ * decides is `txNonce`, read from the chain and agreed by two sources. Without a stop alert
+ * nothing closes: an item that left the queue on its own may have been paid out, and that must
+ * stay in front of the owner.
  */
-function closeStopped(items: Alert[], drafts: readonly AlertDraft[], nowMs: number): Alert[] {
-  const stops = drafts.flatMap((draft) => {
-    const upTo = /^delay_nonce_set:(\d+)$/.exec(draft.nonce)?.[1];
-    return draft.kind === 'vault_config_changed' && upTo !== undefined
-      ? [{ vault: vaultAlertKey(draft.chainId, draft.address), upTo: BigInt(upTo) }]
-      : [];
-  });
-  if (stops.length === 0) return items;
-  return items.map((alert) => {
+export function closeStopped(
+  data: AlertsData,
+  vault: { chainId: number; address: string; txNonce: bigint },
+  nowMs: number,
+): AlertsData {
+  const key = vaultAlertKey(vault.chainId, vault.address);
+  if (!vaultsToSettle(data).has(key)) return data;
+  const items = data.items.map((alert) => {
     if (alert.kind !== 'vault_withdrawal_queued' || alert.state !== 'open') return alert;
-    if (!/^\d+$/.test(alert.nonce)) return alert;
-    const nonce = BigInt(alert.nonce);
-    const stopped = stops.some(
-      (stop) => stop.vault === vaultAlertKey(alert.chainId, alert.address) && nonce < stop.upTo,
-    );
-    return stopped ? { ...alert, state: 'resolved', handledAtMs: nowMs } : alert;
+    if (vaultAlertKey(alert.chainId, alert.address) !== key || !/^\d+$/.test(alert.nonce)) {
+      return alert;
+    }
+    if (BigInt(alert.nonce) >= vault.txNonce) return alert;
+    return { ...alert, state: 'resolved' as const, handledAtMs: nowMs };
   });
+  return items.some((alert, at) => alert !== data.items[at]) ? { ...data, items } : data;
 }
 
 function update(data: AlertsData, key: string, change: (alert: Alert) => Alert | null): AlertsData {

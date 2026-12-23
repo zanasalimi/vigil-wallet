@@ -11,6 +11,8 @@ export interface Rescan {
   drafts: AlertDraft[];
   /** Every vault was read from two agreeing sources, so nothing is left to look at later. */
   complete: boolean;
+  /** Each real vault's `txNonce`, read from two agreeing sources: what a stop really took out. */
+  counters: { chainId: number; address: string; txNonce: bigint }[];
 }
 
 /**
@@ -33,6 +35,7 @@ export async function rescanVaults(input: {
   sleep?: (ms: number) => Promise<void>;
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
+  const counters: Rescan['counters'] = [];
   let complete = true;
   for (const slot of shuffled(input.slots, input.random)) {
     const { vault } = slot;
@@ -47,6 +50,7 @@ export async function rescanVaults(input: {
       complete = false;
       continue;
     }
+    counters.push({ chainId: vault.chainId, address: vault.safe, txNonce: state.txNonce });
     const lowest =
       state.queueNonce - state.txNonce > BigInt(maxRescanItems)
         ? state.queueNonce - BigInt(maxRescanItems)
@@ -68,5 +72,5 @@ export async function rescanVaults(input: {
       });
     }
   }
-  return { drafts, complete };
+  return { drafts, complete, counters };
 }

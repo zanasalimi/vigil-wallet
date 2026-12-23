@@ -15,11 +15,13 @@ import { rescanVaults } from './vaultRescan';
 import {
   acknowledge as acknowledgeAlert,
   applyDrafts,
+  closeStopped,
   markExpected as markAlertExpected,
   groupVaultChanges,
   openAlerts,
   resolveAlert,
   undoExpected as undoAlertExpected,
+  vaultsToSettle,
 } from './state';
 import type { Alert, AlertDraft, FlagMatcher, WatchedVault } from './types';
 
@@ -152,12 +154,13 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     const now = deps.nowMs();
     const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));
     const drafts = found.drafts.filter((draft) => !known.has(draft.key));
-    if (drafts.length > 0) {
-      deps.persona.set((data) => ({
-        ...data,
-        alerts: applyDrafts(data.alerts, drafts, now).data,
-      }));
-    }
+    const before = deps.persona.get().alerts;
+    const after = found.counters.reduce(
+      (alerts, counter) => closeStopped(alerts, counter, now),
+      drafts.length > 0 ? applyDrafts(before, drafts, now).data : before,
+    );
+    // Every persona write is seen by every screen, so an unchanged read writes nothing.
+    if (after !== before) deps.persona.set((data) => ({ ...data, alerts: after }));
     if (found.complete) {
       rescanPending = false;
       coveredThrough = gap;
@@ -226,7 +229,9 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     const result = runMatch();
     const { ok } = result;
     let { matched } = result;
-    if (ok && rescanPending && (await rescan())) matched = true;
+    // A stop alert is a reason to read the queues, never a reason by itself to close anything.
+    const settle = vaultsToSettle(deps.persona.get().alerts).size > 0;
+    if (ok && (rescanPending || settle) && (await rescan())) matched = true;
     if (reason === 'wake') remember(matched);
     if (!ok) {
       publish({ checking: false, feed: 'cant-check' });

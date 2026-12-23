@@ -16,7 +16,8 @@ import {
   type InstallFlags,
   type InstallStorage,
 } from './cache';
-import { emptyAlerts } from './types';
+import { applyDrafts } from './state';
+import { emptyAlerts, type AlertDraft } from './types';
 import { createAlertsController, type AlertsControllerDeps } from './controller';
 import { createFeedHealth } from './freshness';
 import type { ExposureDeps } from './exposure';
@@ -485,6 +486,55 @@ describe('a persona that is behind the cache', () => {
     const items = parts.persona.get().alerts.items;
     expect(items).toHaveLength(1);
     expect(items[0]?.count).toBe(1);
+  });
+
+  describe('after a stop', () => {
+    const base = { chainId: vault.chainId, address: safe, role: 'vault' as const, flagId: '1' };
+    const queued: AlertDraft = {
+      ...base,
+      key: `vault_withdrawal_queued|${String(vault.chainId)}|${safe.toLowerCase()}|3`,
+      kind: 'vault_withdrawal_queued',
+      level: 'red',
+      nonce: '3',
+      blockNumber: 1n,
+      facts: {},
+      count: 1,
+    };
+    const stop: AlertDraft = {
+      ...queued,
+      key: `vault_config_changed|${String(vault.chainId)}|${safe.toLowerCase()}|delay_nonce_set:4`,
+      kind: 'vault_config_changed',
+      level: 'caution',
+      nonce: 'delay_nonce_set:4',
+    };
+    const stopped: PersonaData = {
+      ...emptyPersona,
+      alerts: applyDrafts(emptyAlerts, [queued, stop], 1).data,
+    };
+    const queuedState = (parts: ReturnType<typeof setup>) =>
+      parts.persona.get().alerts.items.find((alert) => alert.key === queued.key)?.state;
+
+    it('closes the queued alert once the chain shows the stop took it out', async () => {
+      const parts = setup({
+        persona: stopped,
+        vaults: [vault],
+        access: chain(4n, 4n),
+        feed: [ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      expect(queuedState(parts)).toBe('resolved');
+    });
+
+    it('keeps it open while the chain still holds it, whatever the stop alert says', async () => {
+      const parts = setup({
+        persona: stopped,
+        vaults: [vault],
+        access: chain(3n, 4n),
+        feed: [ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      expect(queuedState(parts)).toBe('open');
+    });
   });
 
   describe('the reads a rescan makes', () => {
