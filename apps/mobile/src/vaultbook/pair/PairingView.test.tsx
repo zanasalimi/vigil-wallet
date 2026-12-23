@@ -63,6 +63,15 @@ describe('PairingView', () => {
     expect(screen.queryByTestId('pair-progress')).toBeNull();
   });
 
+  it('owner invite: a code past its time is taken down and a new one offered', async () => {
+    const { calls, ui } = setup(shown('invite'), { nowMs: () => 1_800_000_126_000 });
+    await render(ui);
+    expect(screen.queryByTestId('pair-qr')).toBeNull();
+    expect(screen.getByText('That invite expired. Create a new one.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Start again'));
+    expect(calls.restart).toHaveBeenCalledTimes(1);
+  });
+
   it('owner invite: the code, its parts, the expiry and the step', async () => {
     const { calls, ui } = setup(shown('invite'));
     await render(ui);

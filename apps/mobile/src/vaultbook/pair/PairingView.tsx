@@ -297,6 +297,14 @@ function Show(
   const now = useNowSeconds(props.nowMs);
   const words = showCopy(props.frame, props.parts.length);
   const other = props.peerName ?? 'the other phone';
+  // A code past its time can no longer be answered, so it is taken down rather than left to scan.
+  if (props.expiresAt <= now) {
+    return props.kind === 'replace' ? (
+      <ReplaceStopped {...props} reason="expired" />
+    ) : (
+      <Stopped {...props} reason="expired" other={other} />
+    );
+  }
   return (
     <View style={styles.block} testID={`pair-show-${props.frame}`}>
       <AppText variant="title-2" accessibilityRole="header">
