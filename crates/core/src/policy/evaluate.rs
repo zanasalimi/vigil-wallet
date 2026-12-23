@@ -1039,6 +1039,16 @@ impl<'a> Builder<'a> {
     fn apply_simulation(&mut self, send: &Send) {
         let Some(sim) = self.inputs.simulation else {
             self.reasons.add(ReasonCode::VerdictUnavailable);
+            // A stop is recognised byte for byte, so calling it unchecked in general would
+            // overstate what is unknown: only the dry run is missing.
+            if matches!(send, Send::Stop) {
+                self.lines.push(SummaryLine {
+                    severity: Severity::Caution,
+                    reason: Some(ReasonCode::VerdictUnavailable),
+                    text: "This stop was not simulated: if it fails, you still pay the network fee"
+                        .to_owned(),
+                });
+            }
             return;
         };
         match &sim.outcome {

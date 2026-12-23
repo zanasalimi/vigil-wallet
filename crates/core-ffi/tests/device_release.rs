@@ -304,6 +304,23 @@ fn the_guardian_signs_its_own_stop_with_the_password_alone() {
     assert!(!guardian_signs(&pair, stop_request(&pair), context(&pair.config)).is_empty());
 }
 
+#[test]
+fn the_guardians_stop_sheet_names_what_it_knows_when_the_check_did_not_answer() {
+    let pair = paired(1, 2);
+    let prepared = pair
+        .guardian
+        .guardian_prepare(stop_request(&pair), vec![], context(&pair.config))
+        .unwrap();
+    assert_eq!(
+        prepared.outcome,
+        PolicyOutcome::Caution {
+            reasons: vec![ReasonCode::VerdictUnavailable]
+        }
+    );
+    assert!(prepared.summary.lines.iter().any(|line| line.text
+        == "This stop was not simulated: if it fails, you still pay the network fee"));
+}
+
 /// Signs a guardian request with the password alone, under `context`.
 fn guardian_signs(pair: &Pair, request: Arc<GuardianRequest>, context: SignContext) -> Vec<u8> {
     let prepared = pair

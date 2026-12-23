@@ -1541,3 +1541,40 @@ fn the_summary_names_the_network_not_its_number() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn a_stop_that_was_not_simulated_says_so_without_calling_the_request_unknown() {
+    let c = config();
+    let request = guardian_tx(c.canceller, 0, &cancel_data(1));
+    let prepared = prepared_by(&request, GUARDIAN, &[]);
+    // As hard to sign as any unchecked request: only the wording is particular to a stop.
+    assert_eq!(
+        reasons(&prepared.outcome),
+        vec![ReasonCode::VerdictUnavailable]
+    );
+    let unavailable: Vec<&str> = prepared
+        .summary
+        .lines
+        .iter()
+        .filter(|l| l.reason == Some(ReasonCode::VerdictUnavailable))
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(
+        unavailable,
+        ["This stop was not simulated: if it fails, you still pay the network fee"]
+    );
+}
+
+#[test]
+fn an_unsimulated_call_that_is_not_a_stop_keeps_the_general_line() {
+    let c = config();
+    let request = guardian_tx(c.canceller, 1, &cancel_data(1));
+    let prepared = prepared_by(&request, GUARDIAN, &[]);
+    assert!(
+        prepared
+            .summary
+            .lines
+            .iter()
+            .any(|l| l.text == "Vigil could not check this request")
+    );
+}
