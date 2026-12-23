@@ -471,6 +471,16 @@ describe('guardian pairing', () => {
     expect(tries).toBe(2);
   });
 
+  it('tells the scan step when the session ends', async () => {
+    const { deps } = guardianVault();
+    const flow = createPairingFlow(
+      { ...deps, nowMs: () => 1_800_000_000_000 },
+      { kind: 'guardian' },
+      hooks(),
+    );
+    expect(await until(flow, 'scan')).toMatchObject({ expiresAt: 1_800_000_300 });
+  });
+
   it('refuses a part once the invite has expired', async () => {
     const clock = { now: 1_800_000_000_000 };
     const { deps } = guardianVault();

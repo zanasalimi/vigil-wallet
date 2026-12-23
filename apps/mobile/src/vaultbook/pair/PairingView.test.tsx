@@ -108,6 +108,47 @@ describe('PairingView', () => {
     expect(screen.queryByText(/invite expired/)).toBeNull();
   });
 
+  it.each([
+    ['owner', 'reply', 'That invite expired. Create a new one.'],
+    ['guardian', 'invite', "Nothing was shared. You're not guarding their vault."],
+  ] as const)(
+    '%s scan past its time: only the expired state is left',
+    async (kind, frame, body) => {
+      const scan: PairingState = {
+        step: 'scan',
+        frame,
+        have: 0,
+        frames: 0,
+        expiresAt: 1_800_000_125,
+      };
+      await render(setup(scan, { kind, nowMs: () => 1_800_000_126_000 }).ui);
+      expect(screen.getByText(body)).toBeOnTheScreen();
+      expect(screen.queryByText('camera')).toBeNull();
+      expect(screen.queryByTestId('pair-paste')).toBeNull();
+      expect(screen.queryByTestId('pair-progress')).toBeNull();
+    },
+  );
+
+  it('counts the expiry down by the second and takes the scanner away at zero', async () => {
+    jest.useFakeTimers();
+    let nowMs = 1_800_000_124_000;
+    const scan: PairingState = {
+      step: 'scan',
+      frame: 'reply',
+      have: 0,
+      frames: 0,
+      expiresAt: 1_800_000_125,
+    };
+    await render(setup(scan, { nowMs: () => nowMs }).ui);
+    expect(screen.getByText('camera')).toBeOnTheScreen();
+    nowMs += 1000;
+    await act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(screen.queryByText('camera')).toBeNull();
+    jest.useRealTimers();
+  });
+
   it.each(['owner', 'guardian'] as const)(
     '%s: the counter moves on once the invite has been read',
     async (kind) => {

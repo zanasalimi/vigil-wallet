@@ -44,6 +44,8 @@ export type PairingState =
       frames: number;
       /** The last scan was not what this step needs, so it is asked for again. */
       problem?: FailReason;
+      /** Unix seconds after which nothing read here counts. Absent where the reader checks itself. */
+      expiresAt?: number;
     }
   /** The six digits are in the signer's own window. They never reach this screen. */
   | { step: 'compare' }

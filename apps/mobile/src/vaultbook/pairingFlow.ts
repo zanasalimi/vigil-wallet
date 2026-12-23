@@ -88,7 +88,14 @@ export function createPairingFlow(
 
   function scan(frame: ScannedFrame): void {
     collector.reset();
-    set({ step: 'scan', frame, have: 0, frames: 0 });
+    set({
+      step: 'scan',
+      frame,
+      have: 0,
+      frames: 0,
+      // The old guardian's answer has its own window, which the replacement checks.
+      ...(frame === 'answer' ? {} : { expiresAt }),
+    });
   }
 
   async function begin(): Promise<void> {

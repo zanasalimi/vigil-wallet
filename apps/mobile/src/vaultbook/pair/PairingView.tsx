@@ -86,9 +86,19 @@ const stepNumber = (state: PairingState): number => {
   }
 };
 
+// A code past its time can no longer be answered, so the screen showing or scanning it gives way.
+const settled = (state: PairingState | null, now: number): PairingState | null =>
+  (state?.step === 'show' || state?.step === 'scan') &&
+  state.expiresAt !== undefined &&
+  state.expiresAt <= now
+    ? { step: 'stopped', reason: 'expired' }
+    : state;
+
 /** Pairing screens for both phones. One step at a time, one instruction on each. */
 export function PairingView(props: PairingViewProps) {
-  const { kind, state } = props;
+  const { kind } = props;
+  const now = useNowSeconds(props.nowMs, 1000);
+  const state = settled(props.state, now);
   const [leaving, setLeaving] = useState(false);
   const finished = state !== null && (state.step === 'done' || state.step === 'stopped');
 
@@ -139,7 +149,7 @@ export function PairingView(props: PairingViewProps) {
             {vaultFlowCopy.step(stepNumber(state), 5)}
           </AppText>
         ) : null}
-        <Body {...props} />
+        <Body {...props} state={state} now={now} />
       </ScrollView>
       <Dialog
         visible={leaving}
@@ -164,7 +174,7 @@ export function PairingView(props: PairingViewProps) {
   );
 }
 
-function Body(props: PairingViewProps) {
+function Body(props: PairingViewProps & { now: number }) {
   const { state, kind } = props;
   const other = props.peerName ?? 'the other phone';
   if (state === null || state.step === 'preparing') {
@@ -295,19 +305,15 @@ const showCopy = (frame: ShownFrame, parts: number) => {
 };
 
 function Show(
-  props: PairingViewProps & { frame: ShownFrame; parts: readonly string[]; expiresAt: number },
+  props: PairingViewProps & {
+    frame: ShownFrame;
+    parts: readonly string[];
+    expiresAt: number;
+    now: number;
+  },
 ) {
-  const now = useNowSeconds(props.nowMs);
   const words = showCopy(props.frame, props.parts.length);
   const other = props.peerName ?? 'the other phone';
-  // A code past its time can no longer be answered, so it is taken down rather than left to scan.
-  if (props.expiresAt <= now) {
-    return props.kind === 'replace' ? (
-      <ReplaceStopped {...props} reason="expired" />
-    ) : (
-      <Stopped {...props} reason="expired" other={other} />
-    );
-  }
   return (
     <View style={styles.block} testID={`pair-show-${props.frame}`}>
       <AppText variant="title-2" accessibilityRole="header">
@@ -318,7 +324,7 @@ function Show(
         <FrameQr parts={props.parts} onShare={props.onShare} testID="pair-qr" />
       </View>
       <AppText variant="footnote" color="secondary" style={styles.centerText} testID="pair-expiry">
-        {text.expires(clock(props.expiresAt - now))}
+        {text.expires(clock(props.expiresAt - props.now))}
       </AppText>
       <Button label={words.next} width="full" onPress={props.onNext} testID="pair-next" />
       {props.frame === 'invite' ? (
