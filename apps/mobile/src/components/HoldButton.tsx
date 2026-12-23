@@ -111,6 +111,17 @@ export function HoldButton({
     progress.value = 0;
   }, [state, shaker, progress]);
 
+  // An action that ends without success, such as a signature turned down, hands the button back
+  // from loading to default; the person must be able to hold again then too.
+  const previous = useRef(state);
+  useEffect(() => {
+    const was = previous.current;
+    previous.current = state;
+    if (was !== 'loading' || state !== 'default') return;
+    setPhase('idle');
+    progress.value = 0;
+  }, [state, progress]);
+
   const { height, paddingX, type } = dimensions[size];
   const palette = buttonColors[variant];
   const inert = state === 'disabled' || state === 'loading' || phase === 'confirmed';
