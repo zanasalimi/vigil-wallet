@@ -42,3 +42,11 @@ describe('a stand-in name inside a sentence', () => {
     expect(text).not.toContain('will be told');
   });
 });
+
+describe('the handover code', () => {
+  it('sends the new guardian to the one entry that reads it', () => {
+    // Join someone's vault expects a pairing invite and refuses a handover code.
+    expect(vaultFlowCopy.handover.body).toContain(vaultTabCopy.guarding.guardAgain);
+    expect(vaultFlowCopy.handover.body).not.toContain(vaultTabCopy.guarding.join);
+  });
+});

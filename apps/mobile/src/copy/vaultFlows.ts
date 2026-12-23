@@ -268,7 +268,7 @@ export const vaultFlowCopy = {
   },
   handover: {
     title: 'Give this code to your new guardian',
-    body: "They scan it in Vigil under Guarding, then Join someone's vault. It works once.",
+    body: 'They open Guarding in Vigil, tap New phone? Guard again, and scan it. It works once.',
     expires: (left: string) => `Expires in ${left}`,
     expiredTitle: 'This code expired',
     expiredBody: 'Open this screen again for a new one.',
