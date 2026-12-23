@@ -248,6 +248,7 @@ never shown or signed.
 | A8 | The outcome rests on the code the app reads at the recipient from two RPC sources, which a request cannot carry; tested in the mobile send tests |
 | A9 | The outcome rests on which tokens the wallet holds against the asset a payment code names, which a request cannot carry; tested in the mobile send tests |
 | A10 | The outcome rests on how the app parses a payment code and which tokens its list holds, which a request cannot carry; tested in the payment code and send flow tests |
+| U5 | The outcome rests on the vault list native code reads from the sealed book, which a request cannot carry; tested in the core vault policy tests |
 | A3 | Depends on ENS resolution and how it changed since last use; tested with recorded resolver state |
 | X13 | The defence is how remote media is fetched and drawn; tested in media rendering tests |
 | U2 | A layout property of the native confirmation sheet; tested in its component tests |

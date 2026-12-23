@@ -241,6 +241,7 @@ else is blocked; one that fails the token or gas condition needs the hold.
 | U2 | Overlong content pushing warnings off screen | Warnings pinned above scrollable content in the native sheet; confirm control unavailable until scrolled | Planned |
 | U3 | Alert and consent fatigue | Red is rare and always blocking; no repeated dialogs | Planned |
 | U4 | Fake urgency or support impersonation in dapp messages | Messages rendered as untrusted text with a dapp-origin label | Planned |
+| U5 | A compromised app layer, or a dapp, gets an attacker contract shown as "Your vault's Safe" or as a guarded vault's stop contract | The sheet names vault contracts only from the vault list native code reads from the sealed book, never from the request; owner names only for the vault's owner account, the stop contract only for the exact stop the guardian signs. The core's `summarize` preview takes its vault list from the caller and is never rendered as a signing sheet | Mitigated |
 
 ### M. Device, platform and duress
 
