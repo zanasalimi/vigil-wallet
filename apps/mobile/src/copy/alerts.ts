@@ -45,10 +45,13 @@ export const alertsCopy = {
   vault: {
     queuedTitle: 'Vault withdrawal queued',
     queuedBody: 'A withdrawal is waiting to unlock. Not you? Stop it from your guardian phone.',
-    queuedWhen: (amount: string, hours: number) =>
-      `${amount} unlocks in ${hours < 1 ? 'under an hour' : `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`}. Not you? Stop it from your guardian phone.`,
-    queuedReady: (amount: string) =>
-      `${amount} can be released now. Not you? Stop it from your guardian phone.`,
+    // The guardian phone is where a withdrawal is stopped, so it is not sent to another one.
+    queuedBodyGuarding:
+      'A withdrawal is waiting to unlock. Not expected? Stop it before the wait ends.',
+    queuedWhen: (amount: string, hours: number, guarding = false) =>
+      `${amount} unlocks in ${hours < 1 ? 'under an hour' : `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`}. ${guarding ? 'Not expected? Stop it before the wait ends.' : 'Not you? Stop it from your guardian phone.'}`,
+    queuedReady: (amount: string, guarding = false) =>
+      `${amount} can be released now. ${guarding ? 'Not expected? Stop it before the wait ends.' : 'Not you? Stop it from your guardian phone.'}`,
     place: (vault: string, network: string) => `${vault} on ${network}`,
     configTitle: 'Vault settings changed',
     configBody: "If this wasn't you, don't deposit. Move your funds out.",

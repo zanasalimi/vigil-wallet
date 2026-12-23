@@ -156,7 +156,7 @@ export function GuardingDetailView(props: GuardingDetailViewProps) {
         </View>
 
         {props.alert === undefined || props.onOpenAlert === undefined ? null : (
-          <VaultAlertNotice alert={props.alert} onOpen={props.onOpenAlert} />
+          <VaultAlertNotice alert={props.alert} onOpen={props.onOpenAlert} guarding />
         )}
         {notice === null ? null : (
           <Banner

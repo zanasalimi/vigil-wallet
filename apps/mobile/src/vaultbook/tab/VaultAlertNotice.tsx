@@ -10,16 +10,23 @@ import { alertsCopy } from '../../copy/alerts';
 export function VaultAlertNotice({
   alert,
   onOpen,
+  guarding = false,
 }: {
   alert: Alert;
   onOpen: (key: string) => void;
+  /** Shown on the guardian phone, which stops a withdrawal itself. */
+  guarding?: boolean;
 }) {
   const view = presentAlert(alert, null);
+  const body =
+    guarding && alert.kind === 'vault_withdrawal_queued'
+      ? alertsCopy.vault.queuedBodyGuarding
+      : view.body;
   return (
     <Banner
       variant="warning"
       title={view.title}
-      message={view.body}
+      message={body}
       actionLabel={alertsCopy.newAlert.view}
       onAction={() => {
         onOpen(alert.key);

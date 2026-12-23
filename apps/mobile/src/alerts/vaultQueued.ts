@@ -20,6 +20,7 @@ export function queuedWithdrawalBody(
 ): string | null {
   if (snapshot === null) return null;
   for (const vault of [...snapshot.owned, ...snapshot.guarded]) {
+    const guarding = snapshot.guarded.includes(vault);
     if (
       vault.key.chainId !== BigInt(alert.chainId) ||
       vault.key.safe.toLowerCase() !== alert.address.toLowerCase()
@@ -31,8 +32,8 @@ export function queuedWithdrawalBody(
     const amount = `${formatTokenList(item.value, snapshot.network.decimals)} ${snapshot.network.symbol}`;
     const left = item.readyAt - nowSeconds;
     return left <= 0
-      ? alertsCopy.vault.queuedReady(amount)
-      : alertsCopy.vault.queuedWhen(amount, Math.floor(left / hour));
+      ? alertsCopy.vault.queuedReady(amount, guarding)
+      : alertsCopy.vault.queuedWhen(amount, Math.floor(left / hour), guarding);
   }
   return null;
 }

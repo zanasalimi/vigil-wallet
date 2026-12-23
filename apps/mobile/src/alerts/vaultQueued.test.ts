@@ -41,6 +41,14 @@ describe('queuedWithdrawalBody', () => {
     );
   });
 
+  it('tells the guardian phone to stop it, not to reach for a guardian', () => {
+    const owned = snapshot(now + 31 * hour + 600);
+    const guarded = { ...owned, owned: [], guarded: owned.owned };
+    expect(queuedWithdrawalBody(alert, guarded, now)).toBe(
+      '2 ETH unlocks in 31 hours. Not expected? Stop it before the wait ends.',
+    );
+  });
+
   it('returns null for another item, another chain or no snapshot', () => {
     expect(queuedWithdrawalBody({ ...alert, nonce: '8' }, snapshot(now + hour), now)).toBeNull();
     expect(queuedWithdrawalBody({ ...alert, chainId: 1 }, snapshot(now + hour), now)).toBeNull();

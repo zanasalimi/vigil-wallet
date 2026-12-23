@@ -30,4 +30,20 @@ describe('VaultAlertNotice', () => {
     await fireEvent.press(screen.getByText(alertsCopy.newAlert.view));
     expect(onOpen).toHaveBeenCalledWith(changed.key);
   });
+
+  it('tells the guardian phone to stop a withdrawal it did not expect, not to reach for itself', async () => {
+    const queued: AlertDraft = {
+      ...changed,
+      key: 'vault_withdrawal_queued|84532|0xv|2',
+      kind: 'vault_withdrawal_queued',
+    };
+    const [alert] = applyDrafts(emptyAlerts, [queued], 1000).data.items;
+    if (alert === undefined) throw new Error('fixture has an alert');
+    await render(<VaultAlertNotice alert={alert} onOpen={jest.fn()} guarding />);
+    expect(
+      screen.getByText(
+        'A withdrawal is waiting to unlock. Not expected? Stop it before the wait ends.',
+      ),
+    ).toBeOnTheScreen();
+  });
 });
