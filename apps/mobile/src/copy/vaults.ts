@@ -182,8 +182,8 @@ export const vaultTabCopy = {
   },
   guardian: {
     title: 'Guardian',
-    explain: (name: string, hours: number) =>
-      `Lost ${inSentence(name)}'s phone, or want someone else? The new guardian takes over after the ${String(hours)}-hour wait, and ${inSentence(name)} can stop the change if it wasn't you.`,
+    explain: (name: string) =>
+      `Lost ${inSentence(name)}'s phone, or want someone else? ${name} approves the change once, from their phone or after restoring their guardian words on a new one. Nothing changes without that approval.`,
     choose: 'Choose a new guardian',
   },
   detail: {
@@ -227,7 +227,7 @@ export const vaultTabCopy = {
     stopped: 'Stopped. The money stays put.',
     leaveTitle: (name: string) => `Stop guarding ${name}?`,
     leaveBody: (owner: string) =>
-      `${owner} will be told and asked to pick a new guardian. ${owner}'s money stays where it is.`,
+      `Vigil doesn't tell ${inSentence(owner)}, so tell them yourself. Choosing a new guardian needs your approval, so help with that before you stop. ${owner}'s money stays where it is.`,
     leaveConfirm: 'Stop guarding',
     leaveCancel: 'Cancel',
     heroWaiting: 'Money is about to leave',

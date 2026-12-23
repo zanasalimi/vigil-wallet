@@ -4,6 +4,7 @@ import { AccessibilityInfo } from 'react-native';
 import { applyDrafts } from '../../alerts/state';
 import { emptyAlerts } from '../../alerts/types';
 import { alertsCopy } from '../../copy/alerts';
+import { vaultTabCopy } from '../../copy/vaults';
 import { testnet, vaultSummary } from '../../../test/fakes/vaultsService';
 import { GuardingDetailView, type GuardingDetailViewProps } from './GuardingDetailView';
 
@@ -258,11 +259,7 @@ describe('GuardingDetailView', () => {
       const { props } = await setup();
       await fireEvent.press(screen.getByText('Stop guarding'));
       expect(screen.getByText("Stop guarding Ana's vault?")).toBeOnTheScreen();
-      expect(
-        screen.getByText(
-          "Ana will be told and asked to pick a new guardian. Ana's money stays where it is.",
-        ),
-      ).toBeOnTheScreen();
+      expect(screen.getByText(vaultTabCopy.detail.leaveBody('Ana'))).toBeOnTheScreen();
       await fireEvent.press(screen.getByTestId('dialog-confirm'));
       expect(props.onStopGuarding).toHaveBeenCalledTimes(1);
     });

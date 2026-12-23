@@ -24,9 +24,21 @@ describe('a stand-in name inside a sentence', () => {
   });
 
   it('reads naturally in the guardian explanation', () => {
-    expect(vaultTabCopy.guardian.explain(yourGuardian, 48)).toMatch(
+    expect(vaultTabCopy.guardian.explain(yourGuardian)).toMatch(
       /^Lost your guardian's phone, or want someone else\?/,
     );
-    expect(vaultTabCopy.guardian.explain('Sam', 48)).toMatch(/^Lost Sam's phone/);
+    expect(vaultTabCopy.guardian.explain('Sam')).toMatch(/^Lost Sam's phone/);
+  });
+
+  it('asks for the current guardian, as the replacement does, and promises no wait', () => {
+    const text = vaultTabCopy.guardian.explain('Sam');
+    expect(text).toContain('Sam approves the change once');
+    expect(text).not.toMatch(/wait|can stop/);
+  });
+
+  it('does not say the owner is told when a guardian leaves, since nothing tells them', () => {
+    const text = vaultTabCopy.detail.leaveBody('The owner');
+    expect(text).toContain("Vigil doesn't tell the owner");
+    expect(text).not.toContain('will be told');
   });
 });

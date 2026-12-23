@@ -40,11 +40,11 @@ async function setup(service: Partial<VaultsService> = {}) {
 }
 
 describe('GuardianScreen', () => {
-  it('shows the current guardian and says what a change involves, with the wait in hours', async () => {
+  it('shows the current guardian and says what a change involves', async () => {
     await setup();
     expect(screen.getByText('Sam')).toBeOnTheScreen();
     expect(screen.getByTestId('role-chip')).toBeOnTheScreen();
-    expect(screen.getByText(text.explain('Sam', 48))).toBeOnTheScreen();
+    expect(screen.getByText(text.explain('Sam'))).toBeOnTheScreen();
   });
 
   it('starts choosing a new guardian only when asked', async () => {

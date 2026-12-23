@@ -1,5 +1,5 @@
 # Stopping guarding a vault from the guardian phone: the detail says what the vault holds and who
-# owns it, the dialog says the owner will be told, Cancel changes nothing, and Stop guarding
+# owns it, the dialog says Vigil will not tell the owner, Cancel changes nothing, and Stop guarding
 # leaves the list empty again.
 # Runs on the guardian phone after two-device/vault-create, which leaves it guarding a vault.
 appId: app.vigil.wallet
@@ -38,12 +38,12 @@ env:
     element: Stop guarding
     direction: DOWN
 
-# The dialog does not pretend the owner's money moves: it says the owner is told, and Cancel
+# The dialog does not pretend anyone is notified: it asks the person to tell the owner, and Cancel
 # leaves everything as it was.
 - tapOn: Stop guarding
 - extendedWaitUntil:
     visible: Stop guarding .*\?
-- assertVisible: .* will be told and asked to pick a new guardian\..*
+- assertVisible: .*Vigil doesn't tell .*, so tell them yourself\..*
 - tapOn: Cancel
 - assertNotVisible: Stop guarding .*\?
 - assertVisible: Details

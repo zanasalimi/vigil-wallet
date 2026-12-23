@@ -18,7 +18,7 @@ const short = (address: string): string => `${address.slice(0, 6)}…${address.s
 
 /**
  * Who guards this vault, and what changing them involves, before anything starts: the change
- * itself waits for the vault's delay, so the owner reads that first.
+ * needs the current guardian's approval, so the owner reads that first.
  */
 export function GuardianScreen({
   vaultId,
@@ -68,7 +68,7 @@ export function GuardianScreen({
           <RoleChip role="guardian" />
         </View>
         <AppText variant="body" color="secondary" style={styles.explain}>
-          {text.explain(name, vault.delayHours)}
+          {text.explain(name)}
         </AppText>
         <Button label={text.choose} width="full" onPress={onChoose} testID="guardian-choose" />
       </ScreenScroll>
