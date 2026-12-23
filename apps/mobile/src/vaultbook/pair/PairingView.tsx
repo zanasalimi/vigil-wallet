@@ -156,7 +156,11 @@ export function PairingView(props: PairingViewProps) {
       <Dialog
         visible={leaving}
         title={vaultFlowCopy.leave.title}
-        body={vaultFlowCopy.leave.body}
+        body={
+          state !== null && stepNumber(state) >= 4
+            ? vaultFlowCopy.leave.pairedBody
+            : vaultFlowCopy.leave.body
+        }
         variant="destructive"
         confirm={{
           label: vaultFlowCopy.leave.confirm,

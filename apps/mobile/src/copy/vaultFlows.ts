@@ -39,6 +39,7 @@ export const vaultFlowCopy = {
   leave: {
     title: 'Leave this?',
     body: 'Nothing has been shared yet. You can start again any time.',
+    pairedBody: "The two phones are already paired. Leaving now doesn't undo that.",
     confirm: 'Leave',
     stay: 'Stay',
     close: 'Close',

@@ -3,6 +3,7 @@ import { BackHandler, Text } from 'react-native';
 
 import type { PairingKind, PairingState } from '../service';
 import { PairingView, type PairingViewProps } from './PairingView';
+import { vaultFlowCopy } from '../../copy/vaultFlows';
 
 function setup(
   state: PairingState | null,
@@ -298,6 +299,18 @@ describe('PairingView', () => {
     await fireEvent.press(screen.getByTestId('pair-close'));
     await fireEvent.press(screen.getByText('Leave'));
     expect(calls.leave).toHaveBeenCalled();
+  });
+
+  it('does not say nothing was shared once the phones are paired', async () => {
+    await render(setup(comparing).ui);
+    await fireEvent.press(screen.getByTestId('pair-close'));
+    expect(screen.getByText(vaultFlowCopy.leave.body)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Stay'));
+
+    await render(setup({ step: 'confirm', busy: false }).ui);
+    await fireEvent.press(screen.getByTestId('pair-close'));
+    expect(screen.queryByText(vaultFlowCopy.leave.body)).toBeNull();
+    expect(screen.getByText(vaultFlowCopy.leave.pairedBody)).toBeOnTheScreen();
   });
 
   it('closes without asking once the pairing is over', async () => {
