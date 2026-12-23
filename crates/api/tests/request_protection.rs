@@ -79,20 +79,14 @@ async fn insufficient_proof_of_work_is_refused() {
     let backend = common::start_migrated().await;
     let app = common::app(&backend).await;
     let mut weak = Protected::get("/v1/flags");
-    // Solved for no difficulty at all; the chance it meets the server's is 1 in 64 per try.
     weak.difficulty = 0;
-    let mut refused = 0;
-    for _ in 0..8 {
-        weak.nonce = common::fresh_nonce();
-        let response = common::send(&app, weak.build()).await;
-        // A nonce that happens to meet the difficulty is accepted and has no error body.
-        if response.status() == StatusCode::UNAUTHORIZED {
-            let body = common::json_body(response).await;
-            assert_eq!(body["error"]["code"], "pow_insufficient");
-            refused += 1;
-        }
-    }
-    assert!(refused >= 6, "refused only {refused} of 8");
+
+    let answer = code(&app, weak.build_unproven(|_| {})).await;
+
+    assert_eq!(
+        answer,
+        (StatusCode::UNAUTHORIZED, "pow_insufficient".to_owned())
+    );
 }
 
 #[tokio::test]
@@ -101,9 +95,10 @@ async fn a_request_made_for_another_origin_is_refused() {
     let app = common::app(&backend).await;
     let mut request = Protected::get("/v1/flags");
     request.origin = "https://other.example".to_owned();
-    request.difficulty = 12;
 
-    let answer = code(&app, request.build()).await;
+    // Signed for the other origin, then hashed by the server with its own.
+    let sent = request.build_unproven(|seen| seen.origin = common::ORIGIN.to_owned());
+    let answer = code(&app, sent).await;
 
     assert_eq!(
         answer,
@@ -119,9 +114,9 @@ async fn a_body_changed_after_solving_is_refused() {
         "/v1/push-tokens/remove",
         r#"{"provider":"expo","token":"ExponentPushToken[aaaa]"}"#,
     );
-    let mut tampered = signed.build();
-    *tampered.body_mut() =
-        axum::body::Body::from(r#"{"provider":"expo","token":"ExponentPushToken[bbbb]"}"#);
+    let tampered = signed.build_unproven(|seen| {
+        seen.body = Some(r#"{"provider":"expo","token":"ExponentPushToken[bbbb]"}"#.to_owned());
+    });
 
     let answer = code(&app, tampered).await;
 

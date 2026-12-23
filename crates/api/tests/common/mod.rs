@@ -234,6 +234,7 @@ pub fn fresh_nonce() -> String {
 }
 
 /// The pieces of a protected request a test may want to tamper with.
+#[derive(Clone)]
 pub struct Protected {
     pub method: &'static str,
     pub uri: String,
@@ -287,8 +288,30 @@ impl Protected {
         .unwrap()
     }
 
+    fn solve(&self) -> [u8; 8] {
+        vigil_core::request::solve_pow(&self.hash(), self.difficulty).unwrap()
+    }
+
     pub fn build(&self) -> Request<Body> {
-        let pow = vigil_core::request::solve_pow(&self.hash(), self.difficulty).unwrap();
+        self.build_with(self.solve())
+    }
+
+    /// The proof is solved for `self`, but `deliver` changes what is sent with it. The nonce is
+    /// drawn again until that proof falls short for what the server will hash: at the test
+    /// difficulty one altered request in 64 would otherwise be accepted by chance.
+    pub fn build_unproven(mut self, deliver: impl Fn(&mut Self)) -> Request<Body> {
+        loop {
+            self.nonce = fresh_nonce();
+            let pow = self.solve();
+            let mut sent = self.clone();
+            deliver(&mut sent);
+            if !vigil_core::request::verify_pow(&sent.hash(), &pow, TEST_DIFFICULTY) {
+                return sent.build_with(pow);
+            }
+        }
+    }
+
+    fn build_with(&self, pow: [u8; 8]) -> Request<Body> {
         let builder = Request::builder()
             .method(self.method)
             .uri(&self.uri)
