@@ -223,14 +223,27 @@ describe('snapshot', () => {
   });
 
   it('keeps the last reading when a later read fails', async () => {
+    let now = 1_800_000_000_000;
     loaded.mockResolvedValueOnce(queue([waitingItem]));
-    const snapshotter = createSnapshotter(adapterDeps({ book: ownerBook, vault: onlyOwnerVault }));
+    const snapshotter = createSnapshotter({
+      ...adapterDeps({ book: ownerBook, vault: onlyOwnerVault }),
+      nowMs: () => now,
+    });
     await snapshotter.snapshot();
-    snapshotter.forget();
     loaded.mockResolvedValue({ kind: 'unavailable' });
-    const result = await snapshotter.snapshot();
-    expect(result.ok && result.value.owned[0]?.queue).toHaveLength(1);
-    expect(result.ok && result.value.offline).toBe(true);
+
+    // One missed read, as a public node turning a burst away causes, is not yet offline.
+    now += 30_000;
+    snapshotter.forget();
+    const missed = await snapshotter.snapshot();
+    expect(missed.ok && missed.value.owned[0]?.queue).toHaveLength(1);
+    expect(missed.ok && missed.value.offline).toBe(false);
+
+    now += 31_000;
+    snapshotter.forget();
+    const lasting = await snapshotter.snapshot();
+    expect(lasting.ok && lasting.value.owned[0]?.queue).toHaveLength(1);
+    expect(lasting.ok && lasting.value.offline).toBe(true);
   });
 
   it('fails when the signer cannot read the book at all', async () => {

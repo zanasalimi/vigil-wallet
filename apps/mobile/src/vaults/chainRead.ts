@@ -145,6 +145,7 @@ export async function readItemMeta(
   pair: ReaderPair,
   delay: Address,
   nonce: bigint,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<ItemMeta | null> {
   const read = async (reader: ReaderPair[number]): Promise<string> => {
     const [hashData, createdData] = await readTogether(reader, [
@@ -169,7 +170,12 @@ export async function readItemMeta(
     });
     return `${txHash},${queuedAt.toString()}`;
   };
-  const answer = await agreed(pair, read, sameText);
+  // As with the counters, a public node that turns a burst away answers again within seconds.
+  let answer = await agreed(pair, read, sameText);
+  for (let retry = 0; retry < stateRetries && answer === null; retry += 1) {
+    await wait(receiptPollMs);
+    answer = await agreed(pair, read, sameText);
+  }
   if (answer === null) return null;
   const [txHash, queuedAt] = answer.split(',');
   return txHash === undefined || queuedAt === undefined

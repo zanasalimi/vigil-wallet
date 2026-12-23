@@ -65,6 +65,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   let shown = '';
   let lastFee: bigint | null = null;
   let checkedAt: number | null = null;
+  let freshAt: number | null = null;
   let stopTimer: (() => void) | null = null;
   let stopNews: (() => void) | null = null;
 
@@ -369,6 +370,10 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
         return summary;
       });
     if (online && (fresh || current.length === 0)) checkedAt = Math.floor(deps.nowMs() / 1000);
+    if (online && fresh) freshAt = deps.nowMs();
+    // A public node turning one burst away fails a single read; only a failure that outlasts the
+    // next read shows the book as offline and holds back what needs a fresh reading.
+    const stale = freshAt === null || deps.nowMs() - freshAt > 2 * pollMs;
     const limits = deps.vault.vaultLimits();
     return {
       ok: true,
@@ -379,7 +384,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
         network: vaultNetwork(),
         health: health.status === 'conversion_failed' ? 'conversion-failed' : 'ok',
         gas,
-        offline: !online || (current.length > 0 && !fresh),
+        offline: !online || (current.length > 0 && !fresh && stale),
         checkedAt,
       },
     };

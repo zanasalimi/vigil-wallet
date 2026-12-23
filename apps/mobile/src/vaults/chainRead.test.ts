@@ -152,6 +152,7 @@ describe('readDelayState', () => {
 });
 
 describe('readItemMeta', () => {
+  const noWait = (): Promise<void> => Promise.resolve();
   const hash: Hex = `0x${'ab'.repeat(32)}`;
   let requests = 0;
   const reader = fakeReader('https://a.example', {
@@ -184,11 +185,29 @@ describe('readItemMeta', () => {
     });
   });
 
-  it('is null when a source disagrees', async () => {
+  it('is null when a source keeps disagreeing', async () => {
     const other = fakeReader('https://b.example', {
       call: answerBatches(() => Promise.resolve(word(1n))),
     });
-    expect(await readItemMeta(pairOf(reader, other), delay, 6n)).toBeNull();
+    expect(await readItemMeta(pairOf(reader, other), delay, 6n, noWait)).toBeNull();
+  });
+
+  it('asks again when a source turns a read away once', async () => {
+    let refused = false;
+    const flaky: ChainReader = {
+      ...reader,
+      call: (to, data) => {
+        if (!refused) {
+          refused = true;
+          return Promise.reject(new Error('429'));
+        }
+        return reader.call(to, data);
+      },
+    };
+    expect(await readItemMeta(pairOf(flaky, reader), delay, 6n, noWait)).toEqual({
+      txHash: hash,
+      queuedAt: 1_000_000n,
+    });
   });
 });
 
