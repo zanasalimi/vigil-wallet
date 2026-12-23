@@ -95,7 +95,7 @@ describe('ProtectionScreen', () => {
     expect(screen.getAllByText('Alerts may be late')).toHaveLength(1);
     expect(
       screen.getByText(
-        'Monitoring for Sepolia, Base Sepolia, Arbitrum Sepolia and OP Sepolia are behind.',
+        'Monitoring is behind on Sepolia, Base Sepolia, Arbitrum Sepolia and OP Sepolia.',
       ),
     ).toBeOnTheScreen();
   });

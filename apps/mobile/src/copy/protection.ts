@@ -44,12 +44,7 @@ export const protectionCopy = {
   tryAgain: 'Try again',
   details: 'Details',
   checkingNow: 'Checking...',
-  reason: (
-    reason: ProtectionReason,
-    network: string,
-    lagMinutes: number | null,
-    several = false,
-  ) => {
+  reason: (reason: ProtectionReason, network: string, lagMinutes: number | null) => {
     const table: Record<ProtectionReason, { title: string; line: string; action: string } | null> =
       {
         device_modified: {
@@ -85,8 +80,8 @@ export const protectionCopy = {
           title: 'Alerts may be late',
           line:
             lagMinutes === null
-              ? `Monitoring for ${network} ${several ? 'are' : 'is'} behind.`
-              : `Monitoring for ${network} ${several ? 'are' : 'is'} ${String(lagMinutes)} min behind.`,
+              ? `Monitoring is behind on ${network}.`
+              : `Monitoring is ${String(lagMinutes)} min behind on ${network}.`,
           action: 'Try again',
         },
         vault_watch_failed: {

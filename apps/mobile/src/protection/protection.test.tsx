@@ -127,7 +127,7 @@ describe('protectionBanner', () => {
     );
     expect(banner).toMatchObject({
       title: 'Alerts may be late',
-      message: 'Monitoring for Ethereum, Base Sepolia and Goerli are behind.',
+      message: 'Monitoring is behind on Ethereum, Base Sepolia and Goerli.',
     });
   });
 
@@ -136,6 +136,6 @@ describe('protectionBanner', () => {
       networkName: names,
       lagMinutes: 7,
     });
-    expect(banner?.message).toBe('Monitoring for Ethereum is 7 min behind.');
+    expect(banner?.message).toBe('Monitoring is 7 min behind on Ethereum.');
   });
 });

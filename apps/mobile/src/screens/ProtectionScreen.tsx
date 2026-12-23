@@ -46,12 +46,7 @@ export function ProtectionScreen({ onBack }: { onBack: () => void }) {
   const line = limitedLine(status.reasons.map((entry) => entry.reason));
   const reasons = groupReasons(status.reasons).flatMap((group) => {
     if (group.reason === line.skip) return [];
-    const words = protectionCopy.reason(
-      group.reason,
-      groupNetworks(group),
-      null,
-      group.chainIds.length > 1,
-    );
+    const words = protectionCopy.reason(group.reason, groupNetworks(group), null);
     return words === null ? [] : [{ key: group.reason, reason: group.reason, ...words }];
   });
   return (

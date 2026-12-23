@@ -46,7 +46,6 @@ export function protectionBanner(
       group.reason,
       groupNetworks(group, context.networkName),
       context.lagMinutes ?? null,
-      group.chainIds.length > 1,
     );
     if (words === null) continue;
     return {
