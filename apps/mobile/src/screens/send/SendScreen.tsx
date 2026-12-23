@@ -21,7 +21,7 @@ import { reasonSummary } from '../../signing/reasons';
 import { explorerTxUrl } from '../../chains/explorer';
 import { findListedToken } from '../../tokens/lists';
 import { useHomeData } from '../../home/useHomeData';
-import { nativeInfo, type SupportedChain } from '../../chains/chains';
+import { chainById, nativeInfo, type SupportedChain } from '../../chains/chains';
 import { balanceKey, type PersonaData } from '../../store/persona';
 import { fiatValueE18, formatFeeCeiling, formatFiat, formatTokenDetail } from '../../money/amount';
 import { broadcastSend, signSend } from '../../send/execute';
@@ -43,6 +43,7 @@ import { useActiveChain, useEnabledChains, useWallet } from '../../wallet/contex
 import type { WalletAccount } from '../../wallet/services';
 import { useWallets } from '../../wallet/useWallets';
 import { ownWalletsOf } from '../../send/ownWallets';
+import { useVaultEntries } from '../../wallet/useHomeSelection';
 import { Screen } from '../Screen';
 import { SecureScreen } from '../../shell/SecureScreen';
 import { AmountStep } from './AmountStep';
@@ -116,7 +117,11 @@ export function SendScreen({
   // The network of this payment. Picking an asset on another network moves the payment, not the
   // wallet's active network, which belongs to Home.
   const [sendChainId, setSendChainId] = useState<number | null>(null);
-  const chain = enabled.find((entry) => entry.id === sendChainId) ?? activeChain;
+  // A vault's network is used even when it is not one the wallet lists: the vault is only there.
+  const chain =
+    sendChainId === null
+      ? activeChain
+      : (enabled.find((entry) => entry.id === sendChainId) ?? chainById(sendChainId));
   const offline = useStore(wallet.connectivity, (value) => value.offline);
   const persona: PersonaData = useStore(wallet.persona, (value) => value);
   const prices = useStore(wallet.prices, (value) => value);
@@ -187,7 +192,8 @@ export function SendScreen({
       ? ''
       : (findListedToken(chain.id, prefill.token)?.symbol ?? '');
   const { state: walletsState } = useWallets();
-  const ownWallets = ownWalletsOf(walletsState, account);
+  const vaultEntries = useVaultEntries();
+  const ownWallets = ownWalletsOf(walletsState, account, vaultEntries);
   const fromKind =
     walletsState.status === 'ready'
       ? (walletsState.wallets.find((entry) => entry.id === account.walletId)?.kind ?? 'derived')
@@ -198,10 +204,32 @@ export function SendScreen({
     current: recipientCurrent,
   } = useRecipient(text, ownWallets, asset?.token, chain);
   const contacts = useContactEditor(ownWallets);
-  const sheetRows = useMemo(() => sendRows(model.rows, enabled), [model.rows, enabled]);
+  // Sending to one of this persona's vaults happens on the vault's network and no other: the same
+  // address elsewhere is not the vault.
+  const vaultChainId =
+    state.kind === 'ready' && state.status.kind === 'own' && state.status.role === 'vault'
+      ? (ownWallets.find(
+          (entry) => entry.role === 'vault' && sameAddress(entry.address, state.address),
+        )?.chainId ?? null)
+      : null;
+  useEffect(() => {
+    if (vaultChainId === null || vaultChainId === chain.id) return;
+    reviewTicket.current += 1;
+    scanTicket.current += 1;
+    setReviewing(false);
+    setSendChainId(vaultChainId);
+    setAssetKey(null);
+    setAmountText('');
+    setProblem(null);
+  }, [vaultChainId, chain.id]);
+  const sheetChains = useMemo(
+    () => (vaultChainId === null ? enabled : [chainById(vaultChainId)]),
+    [enabled, vaultChainId],
+  );
+  const sheetRows = useMemo(() => sendRows(model.rows, sheetChains), [model.rows, sheetChains]);
   const sheetNetworks = useMemo(
-    () => enabled.map((entry) => ({ id: entry.id, name: entry.name })),
-    [enabled],
+    () => sheetChains.map((entry) => ({ id: entry.id, name: entry.name })),
+    [sheetChains],
   );
   // Only an answer that was worked out for this asset on this network counts.
   const recipientSettled = state.kind === 'ready' && recipientCurrent;

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { decodeFunctionData, erc20Abi, getAddress, isHex, parseTransaction, type Hex } from 'viem';
 
+import { ownerBook, safeA } from '../../../test/fakes/adapter';
 import { fakeReader } from '../../../test/fakes/reader';
 import { fakeSigner } from '../../../test/fakes/signer';
 import { accessWith, testAccount, testServices } from '../../../test/fakes/services';
@@ -174,6 +175,22 @@ describe('Send with a choice of asset and network', () => {
     expect(services.settings.get()).toBe(before);
     // The fee is estimated on the picked network.
     expect(asked).toContain(baseSepolia);
+  });
+
+  it("sends to the persona's own vault only on the vault's network", async () => {
+    const { services } = build(newGates());
+    services.book.store.set({ status: 'ok', book: ownerBook });
+    await show(services);
+    await fireEvent.changeText(screen.getByTestId('send-recipient-input'), safeA);
+    await settle();
+    await settle();
+    await fireEvent.press(screen.getByTestId('send-continue'));
+    await settle();
+    await settle();
+    expect(screen.getByLabelText('Choose asset, ETH on Base Sepolia')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('send-asset'));
+    await settle();
+    expect(screen.queryByTestId(`asset-row-${usdcRow}`)).toBeNull();
   });
 
   it('clears the amount when the asset changes', async () => {

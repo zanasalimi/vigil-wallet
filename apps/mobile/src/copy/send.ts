@@ -23,6 +23,7 @@ export const sendCopy = {
       other: (name: string) => `This is your wallet ${name}.`,
       sender: "This is the wallet you're sending from.",
       watch: "You're watching this address.",
+      vault: 'This is your vault. It takes money on its own network only, so the send moves there.',
     },
     contract: 'This is a contract. Sending here may not reach a person.',
     delegated: 'This address has code that can act for it. Check who controls it.',

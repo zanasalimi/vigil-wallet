@@ -45,4 +45,12 @@ describe('ownWalletsOf', () => {
       { name: 'Main', address: sender.address, role: 'sender' },
     ]);
   });
+
+  it('lists the vaults this persona owns, each with the one network it lives on', () => {
+    const safe = `0x${'9'.repeat(40)}` as const;
+    const list = ownWalletsOf(ready([wallet(1, 'derived', 'Main')]), sender, [
+      { name: 'Savings', vault: { chainId: 84532, safe } },
+    ]);
+    expect(list).toContainEqual({ name: 'Savings', address: safe, role: 'vault', chainId: 84532 });
+  });
 });

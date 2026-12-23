@@ -26,7 +26,9 @@ export interface EnsContext {
 export interface OwnWallet {
   name: string;
   address: string;
-  role: 'sender' | 'other' | 'watch';
+  role: 'sender' | 'other' | 'watch' | 'vault';
+  /** A vault exists on one network only. */
+  chainId?: number;
 }
 
 export interface RecipientContext {
@@ -139,6 +141,10 @@ export function analyzeRecipient(address: Address, context: RecipientContext): R
       previous: previousName,
       current: address,
     };
+  } else if (own?.role === 'vault') {
+    // A vault is a Safe, so it has code; naming it beats calling it a contract, and the
+    // contract caution still reaches the signing sheet.
+    status = { kind: 'own', name: own.name, role: own.role };
   } else if (isContract) status = { kind: 'contract' };
   else if (delegated) status = { kind: 'delegated' };
   else if (own !== undefined) status = { kind: 'own', name: own.name, role: own.role };
