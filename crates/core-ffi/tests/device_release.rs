@@ -17,14 +17,14 @@ use wallets_support::{MAIN, wallets};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    Confirmation, DelayReads, FeeInput, Frame, GuardianError, HardwareBinding, HardwareError,
-    HardwareKind, KdfParams, KeyError, PairError, PairKey, PairParams, PairedRecord, Pairing,
-    PolicyOutcome, ReasonCode, ReleaseTicket, Requester, SafeOperation, SafeSignature, SafeTx,
-    Seed, Session, SignContext, SignError, SignRequest, SlotId, Summary, VaultConfig, VaultKey,
-    VaultParams, VaultRef, VaultRole, book_empty, book_forget, book_paired, book_provisional,
-    frame_decode, frame_encode, pair_release_reply, pair_sign_release_request,
-    pair_verify_release_reply, pair_verify_release_request, provision, safe_exec_call,
-    safe_tx_hash, unlock, vault_plan,
+    Confirmation, DelayReads, FeeInput, Frame, GuardianError, GuardianRequest, HardwareBinding,
+    HardwareError, HardwareKind, Intent, KdfParams, KeyError, PairError, PairKey, PairParams,
+    PairedRecord, Pairing, PolicyOutcome, Pretext, ReasonCode, ReleaseTicket, Requester,
+    SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext, SignError, SignRequest,
+    SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef, VaultRole, book_empty,
+    book_forget, book_paired, book_provisional, frame_decode, frame_encode, pair_release_reply,
+    pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request, provision,
+    safe_exec_call, safe_tx_hash, unlock, vault_plan,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -299,13 +299,36 @@ fn a_withdrawal_both_owners_sign_is_summarised_alike_and_assembles() {
 #[test]
 fn the_guardian_signs_its_own_stop_with_the_password_alone() {
     let pair = paired(1, 2);
-    let word = |value: u8| {
-        let mut bytes = vec![0; 32];
-        bytes[31] = value;
-        bytes
-    };
-    let request = pair
+    // The guardian's stop comes from its own tap, so its sheet asks nothing the native sheet
+    // cannot answer, and the password is all the signature needs.
+    assert!(!guardian_signs(&pair, stop_request(&pair), context(&pair.config)).is_empty());
+}
+
+/// Signs a guardian request with the password alone, under `context`.
+fn guardian_signs(pair: &Pair, request: Arc<GuardianRequest>, context: SignContext) -> Vec<u8> {
+    let prepared = pair
         .guardian
+        .guardian_prepare(request.clone(), vec![], context.clone())
+        .unwrap();
+    pair.guardian
+        .guardian_sign(
+            pair.guardian_book.clone(),
+            request,
+            vec![],
+            context,
+            prepared.confirm_digest,
+            Confirmation::Password {
+                password: PASSWORD.to_vec(),
+            },
+            Arc::new(Android),
+        )
+        .unwrap()
+}
+
+fn stop_request(pair: &Pair) -> Arc<GuardianRequest> {
+    let mut queue_nonce = vec![0; 32];
+    queue_nonce[31] = 1;
+    pair.guardian
         .guardian_cancel(
             pair.guardian_book.clone(),
             VaultKey {
@@ -314,8 +337,8 @@ fn the_guardian_signs_its_own_stop_with_the_password_alone() {
             },
             "1".into(),
             DelayReads {
-                tx_nonce: word(0),
-                queue_nonce: word(1),
+                tx_nonce: vec![0; 32],
+                queue_nonce,
             },
             FeeInput {
                 nonce: 0,
@@ -324,28 +347,48 @@ fn the_guardian_signs_its_own_stop_with_the_password_alone() {
                 gas_limit: 150_000,
             },
         )
-        .unwrap();
-    let prepared = pair
+        .unwrap()
+}
+
+#[test]
+fn the_guardian_signs_its_own_sweep_with_the_password_alone() {
+    let pair = paired(1, 2);
+    let request = pair
         .guardian
-        .guardian_prepare(request.clone(), vec![], context(&pair.config))
-        .unwrap();
-    // The guardian's stop comes from its own tap, so its sheet asks nothing the native sheet
-    // cannot answer, and the password is all the signature needs.
-    let signed = pair
-        .guardian
-        .guardian_sign(
+        .guardian_sweep(
             pair.guardian_book.clone(),
-            request,
-            vec![],
-            context(&pair.config),
-            prepared.confirm_digest,
-            Confirmation::Password {
-                password: PASSWORD.to_vec(),
+            VaultKey {
+                chain_id: pair.config.chain_id,
+                safe: pair.config.safe.clone(),
             },
-            Arc::new(Android),
+            wallets(&pair.guardian),
+            MAIN,
+            "1000000000000000".into(),
+            FeeInput {
+                nonce: 1,
+                max_fee_per_gas: "2000000000".into(),
+                max_priority_fee_per_gas: "1000000".into(),
+                gas_limit: 150_000,
+            },
         )
         .unwrap();
-    assert!(!signed.is_empty());
+    assert!(!guardian_signs(&pair, request, context(&pair.config)).is_empty());
+}
+
+#[test]
+fn a_callers_intent_does_not_reach_a_guardian_request() {
+    let pair = paired(1, 2);
+    // A context that says the person meant something else entirely: the core builds the stop
+    // from the guardian's own tap and answers for its intent itself.
+    let claimed = SignContext {
+        intent: Some(Intent::Decoy {
+            pretext: Pretext::Claim,
+        }),
+        ..context(&pair.config)
+    };
+    let plain = guardian_signs(&pair, stop_request(&pair), context(&pair.config));
+    let with_claim = guardian_signs(&pair, stop_request(&pair), claimed);
+    assert_eq!(plain, with_claim);
 }
 
 #[test]
