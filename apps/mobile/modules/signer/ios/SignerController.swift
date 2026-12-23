@@ -1433,14 +1433,7 @@ final class SignerController: SecretHost, PhraseHost {
     do { return try wallets().signingList() } catch { throw SignFailure(code: .locked) }
   }
 
-  private func ownerAccounts() -> Set<UInt32> {
-    guard let view = try? bookFlow().view() else { return [] }
-    var accounts = Set<UInt32>()
-    for pairing in view.pairings where pairing.role == .owner {
-      if case let .account(index) = pairing.key { accounts.insert(index) }
-    }
-    return accounts
-  }
+  private func ownerAccounts() -> Set<UInt32> { (try? bookFlow().ownerAccounts()) ?? [] }
 
   private lazy var walletLookup = SessionWalletLookup { [weak self] in try self?.wallets() }
 

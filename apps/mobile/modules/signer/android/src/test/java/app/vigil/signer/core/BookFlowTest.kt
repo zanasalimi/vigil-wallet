@@ -150,6 +150,13 @@ class BookFlowTest {
   }
 
   @Test
+  fun `only an owner pairing that holds a vault keeps its account`() {
+    val pending = pairing(ByteArray(32) { 6 }, VaultRole.Owner, OWNER, NEW_GUARDIAN, account = 5u)
+    val shown = view(held(VaultRole.Owner), pairings = listOf(pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN), pending))
+    assertEquals(setOf(2u), BookFlow(Core(shown).book, session(), MemoryBook(STORED)).ownerAccounts())
+  }
+
+  @Test
   fun `an accepted transition stores exactly what the core returned`() {
     val store = MemoryBook(STORED)
     BookFlow(Core(view()).book, session(), store).verified(VAULT, emptyList())

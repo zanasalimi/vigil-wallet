@@ -1521,9 +1521,7 @@ class SignerController(
   // Wallets ------------------------------------------------------------------------------------
 
   private fun ownerAccounts(): Set<UInt> =
-    runCatching {
-      bookFlow().view().pairings.filter { it.role == VaultRole.Owner }.mapNotNull { (it.key as? PairKeyRef.Account)?.index }.toSet()
-    }.getOrDefault(emptySet())
+    runCatching { bookFlow().ownerAccounts() }.getOrDefault(emptySet())
 
   private val walletLookup = object : WalletLookup {
     override fun list(): ByteArray =

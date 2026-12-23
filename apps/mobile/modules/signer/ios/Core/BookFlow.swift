@@ -31,6 +31,17 @@ final class BookFlow {
 
   func view() throws -> BookView { try transition { try core.view(try store.read()) } }
 
+  /// Accounts that hold an owner's vault. A pairing with no vault yet is an unfinished setup the next pairing
+  /// replaces, so it does not keep its account from a new one.
+  func ownerAccounts() throws -> Set<UInt32> {
+    let shown = try view()
+    var accounts = Set<UInt32>()
+    for pairing in shown.pairings where pairing.role == .owner && shown.vaults.contains(where: { $0.pairing == pairing.id }) {
+      if case let .account(index) = pairing.key { accounts.insert(index) }
+    }
+    return accounts
+  }
+
   func beginMain(wallets: Data, wallet: UInt32, label: String, ownerName: String, settings: PairingSettings) throws {
     cancel()
     current = try session.beginMain(wallets: wallets, wallet: wallet, label: label, ownerName: ownerName, settings: settings)

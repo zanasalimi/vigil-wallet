@@ -30,6 +30,18 @@ class BookFlow(
 
   fun view(): BookView = core.view(store.read())
 
+  /**
+   * Accounts that hold an owner's vault. A pairing with no vault yet is an unfinished setup the next pairing
+   * replaces, so it does not keep its account from a new one.
+   */
+  fun ownerAccounts(): Set<UInt> {
+    val shown = view()
+    return shown.pairings
+      .filter { pairing -> pairing.role == VaultRole.Owner && shown.vaults.any { it.pairing.contentEquals(pairing.id) } }
+      .mapNotNull { (it.key as? PairKeyRef.Account)?.index }
+      .toSet()
+  }
+
   fun beginMain(wallets: ByteArray, wallet: UInt, label: String, ownerName: String, settings: PairingSettings) {
     cancel()
     current = session.beginMain(wallets, wallet, label, ownerName, settings)

@@ -216,6 +216,15 @@ final class BookFlowTests: XCTestCase {
     XCTAssertEqual(store.book, stored)
   }
 
+  func testOnlyAnOwnerPairingThatHoldsAVaultKeepsItsAccount() throws {
+    let pending = pairing(Data(repeating: 6, count: 32), .owner, own: owner, peer: newGuardian, account: 5)
+    let shown = bookView([held(.owner)], pairings: [pairing(ownerId, .owner, own: owner, peer: guardianAddress), pending])
+
+    let flow = BookFlow(core: FakeBookCore(shown), session: FakeSession(), store: MemoryBook(stored))
+
+    XCTAssertEqual(try flow.ownerAccounts(), [2])
+  }
+
   func testAnAcceptedTransitionStoresExactlyWhatTheCoreReturned() throws {
     let store = MemoryBook(stored)
 
