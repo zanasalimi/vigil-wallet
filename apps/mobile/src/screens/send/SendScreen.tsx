@@ -35,7 +35,7 @@ import {
 import type { SendPrefill } from '../../send/scan';
 import { useFeeEstimate } from '../../send/useFeeEstimate';
 import { useRecipient } from '../../send/useRecipient';
-import { sameAddress } from '../../address/address';
+import { parseRecipient, sameAddress } from '../../address/address';
 import { coreRiskSubjects } from '../../signing/riskSubjects';
 import { useStore } from '../../store/store';
 import { theme } from '../../theme';
@@ -126,7 +126,11 @@ export function SendScreen({
   const persona: PersonaData = useStore(wallet.persona, (value) => value);
   const prices = useStore(wallet.prices, (value) => value);
   const { model, status: balancesStatus, refresh } = useHomeData(account.address);
-  const [stage, setStage] = useState<Stage>({ step: 'recipient' });
+  // A request with an amount opens on the amount; starting there keeps the title from changing.
+  const [stage, setStage] = useState<Stage>(() => ({
+    step:
+      prefill?.recipient !== undefined && prefill.amountText !== undefined ? 'amount' : 'recipient',
+  }));
   const [broadcastAttempt, setBroadcastAttempt] = useState(0);
   const sending = stage.step === 'done' && stage.view.kind === 'sending';
   const sentNow = stage.step === 'done' && stage.view.kind === 'sent';
@@ -611,11 +615,21 @@ export function SendScreen({
     };
   }, [step, choosing, signingNow]);
 
+  /** Who the amount step pays, known from the text alone while the address is still checked. */
+  function payee(): string | null {
+    if (state.kind === 'ready') {
+      return shownName(state.name, state.address, chain.id) ?? shortAddress(state.address);
+    }
+    const parsed = parseRecipient(text);
+    if (parsed.kind === 'name') return parsed.name;
+    if (parsed.kind !== 'address') return null;
+    return shownName(null, parsed.address, chain.id) ?? shortAddress(parsed.address);
+  }
+  const paying = step === 'amount' && asset !== undefined ? payee() : null;
+
   const title =
-    step === 'amount' && state.kind === 'ready'
-      ? sendCopy.titleTo(
-          shownName(state.name, state.address, chain.id) ?? shortAddress(state.address),
-        )
+    paying !== null
+      ? sendCopy.titleTo(paying)
       : step === 'checks'
         ? sendCopy.checks.title
         : step === 'done'

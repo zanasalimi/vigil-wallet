@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 
 import { ModalSheet } from '../src/components/ModalSheet';
+import { sendCopy } from '../src/copy/send';
 import { useNav } from '../src/nav/useNav';
 import { AccountGate } from '../src/screens/AccountGate';
 import { SendScreen } from '../src/screens/send/SendScreen';
@@ -34,7 +35,10 @@ export default function SendRoute() {
       }}
     >
       {(dismiss) => (
-        <AccountGate as="signing">
+        <AccountGate
+          as="signing"
+          frame={{ title: sendCopy.title, leading: 'close', onBack: dismiss }}
+        >
           {(account) => (
             <WalletChoiceGate
               variant="send"

@@ -83,3 +83,21 @@ describe('AccountGate', () => {
     expect(await screen.findByText('Main')).toBeOnTheScreen();
   });
 });
+
+describe('AccountGate while it loads', () => {
+  it('already shows the header of the screen behind it, so no title pops in later', async () => {
+    const signer = fakeSigner({ kind: 'unavailable' }, [testAccount]);
+    const services = testServices({
+      signer: { ...signer, accounts: () => new Promise(() => undefined) },
+    });
+    await render(
+      <WalletProvider services={services}>
+        <AccountGate frame={{ title: 'Send', leading: 'close', onBack: jest.fn() }}>
+          {() => null}
+        </AccountGate>
+      </WalletProvider>,
+    );
+    expect(screen.getByRole('header', { name: 'Send' })).toBeOnTheScreen();
+    expect(screen.getByTestId('nav-back')).toBeOnTheScreen();
+  });
+});

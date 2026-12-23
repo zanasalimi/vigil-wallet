@@ -11,7 +11,7 @@ import type { Wallet } from '../../modules/signer';
 import { useAccounts } from '../wallet/context';
 import { useHomeSelection } from '../wallet/useHomeSelection';
 import type { WalletAccount } from '../wallet/services';
-import { Screen } from './Screen';
+import { Screen, type ScreenProps } from './Screen';
 
 export interface AccountGateProps {
   /**
@@ -19,11 +19,13 @@ export interface AccountGateProps {
    * that moves money: it always gets a wallet that can sign.
    */
   as?: 'viewing' | 'signing';
+  /** The header of the screen being waited for, drawn at once so it does not appear a moment later. */
+  frame?: Pick<ScreenProps, 'title' | 'leading' | 'onBack'>;
   children: (account: WalletAccount, wallet: Wallet | null) => ReactNode;
 }
 
 /** Waits for the signer's account list and hands the right account to a screen. */
-export function AccountGate({ as = 'viewing', children }: AccountGateProps) {
+export function AccountGate({ as = 'viewing', frame, children }: AccountGateProps) {
   const state = useAccounts();
   const selection = useHomeSelection();
   if (state.status === 'ready') {
@@ -46,7 +48,7 @@ export function AccountGate({ as = 'viewing', children }: AccountGateProps) {
     return <>{children(state.active, null)}</>;
   }
   return (
-    <Screen>
+    <Screen {...frame}>
       {state.status === 'loading' ? (
         <View
           style={styles.loading}
