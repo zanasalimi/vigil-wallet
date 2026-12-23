@@ -136,7 +136,12 @@ describe('owner pairing', () => {
       changed,
     );
     const invite = await until(flow, 'show');
-    expect(invite).toMatchObject({ step: 'show', frame: 'invite', parts: [part(1, 1)] });
+    expect(invite).toMatchObject({
+      step: 'show',
+      frame: 'invite',
+      parts: [part(1, 1)],
+      expiresAt: 1_800_000_300,
+    });
     // The signer lists no wallet for the reserved account, so the vault takes the next one.
     expect(calls[0]).toBe(
       `begin:1:Ana:Savings:${JSON.stringify({ chainId: '84532', cooldownSecs: 172800, expirationSecs: 604800 })}`,
@@ -421,7 +426,7 @@ describe('guardian pairing', () => {
       hooks(),
     );
     await until(flow, 'scan');
-    clock.now += 601_000;
+    clock.now += 301_000;
     expect(flow.feed(part(1, 1))).toBe('expired');
     expect(flow.state()).toEqual({ step: 'stopped', reason: 'expired' });
   });

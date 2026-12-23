@@ -26,8 +26,8 @@ import type {
 } from './service';
 import type { FailReason } from './types';
 
-/** How long an invite stays good, which the signer enforces on its side too. */
-const inviteSeconds = 600;
+/** How long an invite stays good: the signer ends a pairing session after the same five minutes. */
+const inviteSeconds = 300;
 const expirationSecs = 604_800;
 const secondsPerHour = 3600;
 const confirmAttempts = 60;
