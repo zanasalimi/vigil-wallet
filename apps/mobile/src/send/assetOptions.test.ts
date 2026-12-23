@@ -1,7 +1,7 @@
 import { chainsForMode } from '../chains/chains';
 import type { HomeRow } from '../home/model';
 import { listedTokensFor } from '../tokens/lists';
-import { sendRows, startNetwork } from './assetOptions';
+import { defaultAsset, sendRows, startNetwork } from './assetOptions';
 
 const ether = 10n ** 18n;
 const chains = chainsForMode('testnet');
@@ -114,5 +114,42 @@ describe('startNetwork', () => {
   it('opens on all networks when nothing is held on the current one', () => {
     const rows = sendRows([home({ chainId: base, chainName: 'Base Sepolia', key: 'b' })], chains);
     expect(startNetwork(rows, sepolia)).toBeNull();
+  });
+});
+
+describe('defaultAsset', () => {
+  const coin = home({ balance: 0n });
+  const token = (patch: Partial<HomeRow>) =>
+    home({
+      key: 't',
+      token: '0x00000000000000000000000000000000000000cc',
+      symbol: 'USDC',
+      ...patch,
+    });
+
+  it('is the held asset worth the most', () => {
+    const eth = home({ fiatE18: 1n * ether });
+    const usdc = token({ fiatE18: 5n * ether });
+    expect(defaultAsset([eth, usdc])).toBe(usdc);
+  });
+
+  it('never starts on an empty coin while a token is held', () => {
+    const usdc = token({});
+    expect(defaultAsset([coin, usdc])).toBe(usdc);
+  });
+
+  it('puts the coin first where nothing has a price', () => {
+    const eth = home({});
+    expect(defaultAsset([token({}), eth])).toBe(eth);
+  });
+
+  it('never picks a hidden, unlisted or lookalike token on its own', () => {
+    const rows = [
+      coin,
+      token({ key: 'a', listed: false }),
+      token({ key: 'b', hiddenReason: 'suspicious' }),
+      token({ key: 'c', lookalikeOf: 'USDC' }),
+    ];
+    expect(defaultAsset(rows)).toBe(coin);
   });
 });

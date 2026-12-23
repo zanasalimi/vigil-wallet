@@ -53,9 +53,10 @@ function TokenRoute({ account, picked }: { account: WalletAccount; picked: Walle
           const { chainId } = row;
           wallet.settings.set((value) => setActiveChain(value, chainId));
         }
-        // The native coin is the send screen's default, so only a token travels as a parameter.
-        const token = row?.token ?? null;
-        nav.open(token === null ? '/send' : withParams('/send', { token }));
+        // The coin is named too: Send would otherwise start on whatever is worth the most.
+        nav.open(
+          row === undefined ? '/send' : withParams('/send', { token: row.token ?? 'native' }),
+        );
       }}
       onReceive={() => {
         nav.open('/receive');

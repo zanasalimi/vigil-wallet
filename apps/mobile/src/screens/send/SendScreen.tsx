@@ -9,7 +9,7 @@ import { TokenAvatar } from '../../components/TokenAvatar';
 import { avatarLogos } from '../../tokens/logos';
 import { useSlowOp } from '../../components/useSlowOp';
 import { sendCopy } from '../../copy/send';
-import { sendRows, sendSections, startNetwork } from '../../send/assetOptions';
+import { defaultAsset, sendRows, sendSections, startNetwork } from '../../send/assetOptions';
 import { copy } from '../../copy/copy';
 import { groupDigits } from '../../money/amount';
 import { priceFor } from '../../prices/prices';
@@ -171,6 +171,7 @@ export function SendScreen({
     setText(prefill.recipient);
     setAmountText(prefill.amountText ?? '');
     setTokenDismissed(false);
+    setAssetKey(null);
     setStage({ step: prefill.amountText === undefined ? 'recipient' : 'amount' });
   }, [prefill?.recipient, prefill?.amountText]);
 
@@ -182,11 +183,20 @@ export function SendScreen({
   // A code for a token the wallet does not hold must not turn into a payment of the native coin.
   const missingToken =
     wantedToken !== undefined && assetKey === null && !tokenDismissed && heldWanted === undefined;
+  // A request with an amount or a named asset means exactly that; only an open one gets a choice.
+  const asked = prefill?.amountText !== undefined || prefill?.token !== undefined;
   const asset = missingToken
     ? undefined
     : (assets.find((row) => row.key === assetKey) ??
       heldWanted ??
-      assets.find((row) => row.token === null));
+      (asked ? assets.find((row) => row.token === null) : defaultAsset(assets)));
+  // Once there is something to lose, the asset stays put: a price or balance read that lands later
+  // must not turn a typed amount into another coin.
+  const settledKey =
+    asset !== undefined && (asset.balance > 0n || amountText !== '') ? asset.key : null;
+  useEffect(() => {
+    if (step === 'amount' && assetKey === null && settledKey !== null) setAssetKey(settledKey);
+  }, [step, assetKey, settledKey]);
   const missingSymbol =
     prefill?.token === undefined || prefill.token === null
       ? ''

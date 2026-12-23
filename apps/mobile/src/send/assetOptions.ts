@@ -23,6 +23,24 @@ function byValue(a: HomeRow, b: HomeRow): number {
   return a.symbol.localeCompare(b.symbol) || a.chainName.localeCompare(b.chainName);
 }
 
+/** A token the person did not vet or chose to hide is never picked for them. */
+const offerable = (row: HomeRow): boolean =>
+  row.token === null || (row.listed && row.hiddenReason === null && row.lookalikeOf === null);
+
+/**
+ * What Send starts on, from one network's rows: the held asset worth the most, the coin first where
+ * nothing has a price, and the coin when nothing is held.
+ */
+export function defaultAsset(rows: readonly HomeRow[]): HomeRow | undefined {
+  const coinFirst = [...rows].sort((a, b) => Number(b.token === null) - Number(a.token === null));
+  const held = coinFirst.filter((row) => row.balance > 0n && offerable(row));
+  const best = held.reduce<HomeRow | undefined>(
+    (top, row) => (top === undefined || (row.fiatE18 ?? -1n) > (top.fiatE18 ?? -1n) ? row : top),
+    undefined,
+  );
+  return best ?? coinFirst.find((row) => row.token === null);
+}
+
 /**
  * What the Send drawer lists, from the balances of every enabled network. Only assets with a balance
  * can be chosen. The rest are listed so that a missing asset is explained, never hidden: the

@@ -16,7 +16,9 @@ export default function SendRoute() {
   const prefill: SendPrefill = {
     ...(params.recipient === undefined ? {} : { recipient: params.recipient }),
     ...(params.amount === undefined ? {} : { amountText: params.amount }),
-    ...(params.token === undefined ? {} : { token: params.token }),
+    ...(params.token === undefined
+      ? {}
+      : { token: params.token === 'native' ? null : params.token }),
   };
   const accountsState = useAccounts();
   const accounts = accountsState.status === 'ready' ? accountsState.accounts : [];

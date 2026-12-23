@@ -68,7 +68,7 @@ describe('sending from a token screen', () => {
     expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('/send'));
   });
 
-  it('names no token for the native coin, so the send opens on it', async () => {
+  it('names the native coin, so the send opens on it', async () => {
     mockPush.mockClear();
     await render(
       <WalletProvider services={services()}>
@@ -79,6 +79,6 @@ describe('sending from a token screen', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     await fireEvent.press(await screen.findByText('Send'));
-    expect(mockPush).toHaveBeenCalledWith('/send');
+    expect(mockPush).toHaveBeenCalledWith('/send?token=native');
   });
 });
