@@ -220,6 +220,8 @@ never shown or signed.
 | S33 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core typed-data attack tests |
 | S34 | The outcome rests on the amount against decimals the server's facts supply, a line the fixture format cannot vary; tested in the risk threshold tests and the core grants tests |
 | S35 | The outcome rests on the intent the app hands the core, which a request cannot carry; tested in the core policy tests |
+| S36 | The outcome rests on the option labels and order the core writes at signing, which a request cannot carry; tested in the core intent option tests |
+| S37 | The outcome rests on the answer the person picks in the native sheet, which a request cannot carry; tested in the core intent option tests |
 | X14 | The L1 data fee comes from the L2's fee oracle at a given block; needs recorded L2 state |
 | X16 | A property of the FFI boundary; tested by fuzzing every exported function |
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |
@@ -238,6 +240,7 @@ never shown or signed.
 | V25 | An earlier signed attempt that runs after a retry is chain state, not an input; tested in the mobile native pairing tests and the record conformance vectors, which keep up to eight attempts for a nonce and apply the one the chain shows |
 | V26 | A canceller deployed ahead of time at the replacement's address is a chain state the phones read, not an input; tested in the mobile replacement and guardian release tests, which stop on code at that address, and in the core vault admin tests, which fix the address by CREATE2 init code |
 | V27 | The outcome rests on the exact bytes of an `execTransaction` the core rebuilds from the vault's own record, which a fixture file cannot hold; tested in the core vault policy tests, which cover each changed byte, the signature entries, the gas fields and an outside requester |
+| V28 | The outcome rests on the vault counter read from the chain and the alerts this phone holds, which a request cannot carry; tested in the app alert controller tests |
 | X7 | Needs deployed Safe and Delay bytecode and storage to compare with pinned values; tested in `contracts/test/vault`, which rebuilds the Safe contracts from vendored source and runs the pinned code at its pinned addresses, in the core `vault_verify` tests, which compare code hashes, slots, owners, modules and Delay settings against chain reads, and by the canceller bytecode lock |
 | X9 | Physical possession of both devices; there is no input to check |
 | A6 | The defence is how the core counts server verdicts by address and role, which a request cannot carry; tested in the core policy tests |
