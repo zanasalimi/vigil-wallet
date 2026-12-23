@@ -16,9 +16,14 @@ function ReceiveAccount({ onRetry, onBack }: { onRetry: () => void; onBack: () =
   const accounts = useAccounts();
   const picked = useHomeSelection();
   const { state } = useWallets();
-  const { wallet: requested, vault: requestedVault } = useLocalSearchParams<{
+  const {
+    wallet: requested,
+    vault: requestedVault,
+    chain: requestedChain,
+  } = useLocalSearchParams<{
     wallet?: string;
     vault?: string;
+    chain?: string;
   }>();
   const entries = useVaultEntries();
   const vault = entries.find(
@@ -44,6 +49,7 @@ function ReceiveAccount({ onRetry, onBack }: { onRetry: () => void; onBack: () =
     <ReceiveScreen
       account={account}
       watchOnly={vault === undefined && shown?.kind === 'watch'}
+      {...(requestedChain === undefined ? {} : { chainId: Number(requestedChain) })}
       {...(vault === undefined
         ? {}
         : {

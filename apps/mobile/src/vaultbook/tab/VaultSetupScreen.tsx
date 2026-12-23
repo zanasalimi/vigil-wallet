@@ -5,13 +5,15 @@ import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { DelayHours, Prerequisites, SetupStep } from '../service';
+import type { WalletId } from '../../signing/signer';
 import { VaultSetupView, type VaultSetupStage } from './VaultSetupView';
 
 export interface VaultSetupNav {
   /** The vault exists; the next step is pairing its guardian. */
   created: (hours: DelayHours, name: string) => void;
   backUp: () => void;
-  receive: () => void;
+  /** Opens Receive on the wallet the fee has to reach, or the picked one when none is known. */
+  receive: (wallet: WalletId | null) => void;
   close: () => void;
 }
 
@@ -64,7 +66,9 @@ export function VaultSetupScreen({ nav }: { nav: VaultSetupNav }) {
         );
       }}
       onBackUp={nav.backUp}
-      onReceive={nav.receive}
+      onReceive={() => {
+        nav.receive(prerequisites?.owner ?? null);
+      }}
       onRetry={() => {
         setStage({ kind: 'form' });
       }}

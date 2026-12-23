@@ -87,6 +87,11 @@ describe('ReceiveScreen', () => {
     expect(screen.getByLabelText('Choose asset, ETH on Sepolia')).toBeOnTheScreen();
   });
 
+  it('starts on the network it is asked for, such as the one a vault fee is paid on', async () => {
+    await show(testServices(), true, undefined, { chainId: 84532 });
+    expect(screen.getByLabelText('Choose asset, ETH on Base Sepolia')).toBeOnTheScreen();
+  });
+
   async function openSheet() {
     await fireEvent.press(screen.getByTestId('receive-network-picker'));
     await act(async () => {

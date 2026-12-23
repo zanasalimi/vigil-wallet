@@ -82,7 +82,7 @@ export function fakeVaultsService(overrides: Partial<VaultsService> = {}): Vault
   return {
     snapshot: () => Promise.resolve({ ok: true, value: snapshotOf() }),
     subscribe: () => () => undefined,
-    prerequisites: () => Promise.resolve({ backedUp: true, feeShortfall: 0n }),
+    prerequisites: () => Promise.resolve({ backedUp: true, feeShortfall: 0n, owner: null }),
     createVault: () => Promise.resolve(refused),
     continueSetup: () => Promise.resolve(refused),
     startPairing: () => steerableFlow({ step: 'stopped', reason: 'unavailable' }),

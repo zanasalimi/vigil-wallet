@@ -115,7 +115,8 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const backedUp = isBackedUp(deps.persona.get().backup);
     const account = await pickOwnerAccount(deps);
     const pair = vaultPair(deps.access);
-    if (account === null || pair === null) return { backedUp, feeShortfall: null };
+    const owner = account?.walletId ?? null;
+    if (account === null || pair === null) return { backedUp, feeShortfall: null, owner };
     const plan = deps.vaultCore.plan({
       chainId: vaultChainId,
       owner: account.address,
@@ -125,11 +126,15 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     });
     const [fees, balance] = await Promise.all([readFees(pair), readBalance(pair, account.address)]);
     if (!plan.ok || fees.kind === 'unavailable' || balance.kind === 'unavailable') {
-      return { backedUp, feeShortfall: null };
+      return { backedUp, feeShortfall: null, owner };
     }
     const needed =
       plan.gasReserve + plan.gasLimit * feeCap(fees.value.baseFee, fees.value.priorityFee);
-    return { backedUp, feeShortfall: needed > balance.value ? needed - balance.value : 0n };
+    return {
+      backedUp,
+      feeShortfall: needed > balance.value ? needed - balance.value : 0n,
+      owner,
+    };
   }
 
   async function createVault(onStep: (step: SetupStep) => void): Promise<Outcome<void>> {

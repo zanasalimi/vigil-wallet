@@ -39,6 +39,8 @@ export interface ReceiveScreenProps {
   watchOnly?: boolean;
   /** Set when the address is a vault's: the note says that money sent there waits before it can leave. */
   vaultNote?: { title: string; message: string };
+  /** The network to start on when the money is wanted on one; the active network otherwise. */
+  chainId?: number;
   onRetry?: () => void;
   onBackUp: () => void;
   onBack: () => void;
@@ -49,6 +51,7 @@ export function ReceiveScreen({
   failed = false,
   watchOnly = false,
   vaultNote,
+  chainId,
   onRetry,
   onBackUp,
   onBack,
@@ -74,7 +77,7 @@ export function ReceiveScreen({
   // active network is the person's choice for Home and Send, and looking up an address must not move it.
   const asset =
     assets.find((entry) => entry.id === pickedId) ??
-    assets.find((entry) => entry.chainId === chain.id && entry.native) ??
+    assets.find((entry) => entry.chainId === (chainId ?? chain.id) && entry.native) ??
     assets[0];
   const [cheerful, setCheerful] = useState(false);
   const cheer = useRef<ReturnType<typeof setTimeout> | null>(null);

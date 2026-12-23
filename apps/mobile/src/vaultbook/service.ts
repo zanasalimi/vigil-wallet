@@ -12,6 +12,8 @@ export interface Prerequisites {
   backedUp: boolean;
   /** Wei still missing to pay the creation fee; 0n when there is enough, null when it could not be checked. */
   feeShortfall: bigint | null;
+  /** The wallet the vault would be made from and its fee paid by; null when none is free. */
+  owner: WalletId | null;
 }
 
 export type SetupStep = 'creating' | 'confirming';

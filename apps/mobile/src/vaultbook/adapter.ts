@@ -75,7 +75,7 @@ function stoppedFlow(): PairingFlow {
 export const unavailableVaultsService: VaultsService = {
   snapshot: () => Promise.resolve(unavailable),
   subscribe: () => () => undefined,
-  prerequisites: () => Promise.resolve({ backedUp: false, feeShortfall: 0n }),
+  prerequisites: () => Promise.resolve({ backedUp: false, feeShortfall: 0n, owner: null }),
   createVault: () => Promise.resolve(unavailable),
   continueSetup: () => Promise.resolve(unavailable),
   startPairing: stoppedFlow,

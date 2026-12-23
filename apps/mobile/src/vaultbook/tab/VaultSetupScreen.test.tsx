@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService } from '../../../test/fakes/vaultsService';
+import { walletIdOf } from '../../../test/fakes/wallets';
 import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
@@ -63,9 +64,18 @@ describe('VaultSetupScreen', () => {
     ).toBeOnTheScreen();
   });
 
+  it('opens Receive on the wallet the vault is made from when the fee is short', async () => {
+    const owner = walletIdOf(3);
+    const nav = await setup({
+      prerequisites: () => Promise.resolve({ backedUp: true, feeShortfall: 10n, owner }),
+    });
+    await fireEvent.press(screen.getByText('Receive'));
+    expect(nav.receive).toHaveBeenCalledWith(owner);
+  });
+
   it('sends the person to back up first when there is no backup', async () => {
     const nav = await setup({
-      prerequisites: () => Promise.resolve({ backedUp: false, feeShortfall: 0n }),
+      prerequisites: () => Promise.resolve({ backedUp: false, feeShortfall: 0n, owner: null }),
     });
     await fireEvent.press(screen.getByText('Back up now'));
     expect(nav.backUp).toHaveBeenCalledTimes(1);

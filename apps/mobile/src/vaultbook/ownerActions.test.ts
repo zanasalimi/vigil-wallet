@@ -98,6 +98,11 @@ describe('prerequisites', () => {
     expect(result.feeShortfall).toBe(0n);
   });
 
+  it('names the wallet the vault would be made from, which is the one the fee must reach', async () => {
+    const { actions } = setup({}, { pairings: [], vaults: [], successors: [] });
+    expect((await actions.prerequisites()).owner).toBe(evenAccounts[0]?.walletId);
+  });
+
   it('reports the shortfall when the account cannot pay', async () => {
     const reader = (url: string) => adapterReader(url, { balance: () => Promise.resolve(100n) });
     const base = adapterDeps({
