@@ -1,7 +1,7 @@
 import type { Wallet } from '../../modules/signer';
 import { walletIdOf } from '../../test/fakes/wallets';
 import type { WalletsState } from '../wallet/useWallets';
-import { ownWalletsOf } from './ownWallets';
+import { ownNameFor, ownWalletsOf } from './ownWallets';
 
 const wallet = (serial: number, kind: Wallet['kind'], name: string): Wallet => ({
   id: walletIdOf(serial),
@@ -52,5 +52,25 @@ describe('ownWalletsOf', () => {
       { name: 'Savings', vault: { chainId: 84532, safe } },
     ]);
     expect(list).toContainEqual({ name: 'Savings', address: safe, role: 'vault', chainId: 84532 });
+  });
+});
+
+describe('ownNameFor', () => {
+  const safe = '0x00000000000000000000000000000000000000Aa';
+  const own = ownWalletsOf(ready([wallet(1, 'derived', 'Main')]), sender, [
+    { name: 'Cancel test', vault: { chainId: 84532, safe } },
+  ]);
+
+  it('names a wallet on this phone whatever the case of the address', () => {
+    expect(ownNameFor(own, safe.toLowerCase(), 84532)).toBe('Cancel test');
+    expect(ownNameFor(own, sender.address, 1)).toBe('Main');
+  });
+
+  it('does not call an address a vault on a network the vault is not on', () => {
+    expect(ownNameFor(own, safe, 1)).toBeNull();
+  });
+
+  it('has no name for anyone else', () => {
+    expect(ownNameFor(own, `0x${'9'.repeat(40)}`, 84532)).toBeNull();
   });
 });

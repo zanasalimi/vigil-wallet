@@ -42,7 +42,7 @@ import { theme } from '../../theme';
 import { useActiveChain, useEnabledChains, useWallet } from '../../wallet/context';
 import type { WalletAccount } from '../../wallet/services';
 import { useWallets } from '../../wallet/useWallets';
-import { ownWalletsOf } from '../../send/ownWallets';
+import { ownNameFor, ownWalletsOf } from '../../send/ownWallets';
 import { useVaultEntries } from '../../wallet/useHomeSelection';
 import { Screen } from '../Screen';
 import { SecureScreen } from '../../shell/SecureScreen';
@@ -265,6 +265,18 @@ export function SendScreen({
     sends: counts.get(contact.address.toLowerCase()) ?? 0,
   }));
 
+  /**
+   * The name shown on these screens. The signer is given only the resolved name it checked, so
+   * what the native sheet shows does not change.
+   */
+  const shownName = (resolved: string | null, address: string, chainId: number): string | null =>
+    resolved ??
+    persona.contacts.find((entry) => sameAddress(entry.address, address))?.name ??
+    ownNameFor(ownWallets, address, chainId);
+  const shownTo = (job: CheckJob): string =>
+    shownName(job.recipientName, job.draft.recipient, job.draft.chain.id) ??
+    shortAddress(job.draft.recipient);
+
   const checkDeps = {
     verdict: wallet.backend.verdict,
     risk: wallet.backend.risk,
@@ -463,7 +475,7 @@ export function SendScreen({
     onSent({
       hash: job.sent?.hash ?? '0x',
       amount: `${formatTokenDetail(job.value, job.asset.decimals)} ${job.asset.symbol}`,
-      to: job.recipientName ?? shortAddress(job.draft.recipient),
+      to: shownTo(job),
       address: job.draft.recipient,
       named: persona.contacts.some(
         (contact) => contact.address.toLowerCase() === job.draft.recipient.toLowerCase(),
@@ -538,11 +550,7 @@ export function SendScreen({
       amount: `${formatTokenDetail(job.value, job.asset.decimals)} ${job.asset.symbol}`,
       symbol: job.asset.symbol,
       fiat: price === null ? null : formatFiat(fiatValueE18(job.value, job.asset.decimals, price)),
-      recipientName:
-        job.recipientName ??
-        persona.contacts.find((c) => c.address.toLowerCase() === job.draft.recipient.toLowerCase())
-          ?.name ??
-        null,
+      recipientName: shownName(job.recipientName, job.draft.recipient, jobChain.id),
       address: job.draft.recipient,
       from: { name: account.name, address: account.address },
       networkName: jobChain.name,
@@ -564,14 +572,6 @@ export function SendScreen({
       plainTransfer: job.asset.token === null && job.draft.recipientIsPlainAddress,
     };
   }
-
-  const recipientName =
-    state.kind === 'ready'
-      ? (state.name ??
-        persona.contacts.find((c) => c.address.toLowerCase() === state.address.toLowerCase())
-          ?.name ??
-        null)
-      : null;
 
   function back() {
     reviewTicket.current += 1;
@@ -603,7 +603,9 @@ export function SendScreen({
 
   const title =
     step === 'amount' && state.kind === 'ready'
-      ? sendCopy.titleTo(recipientName ?? shortAddress(state.address))
+      ? sendCopy.titleTo(
+          shownName(state.name, state.address, chain.id) ?? shortAddress(state.address),
+        )
       : step === 'checks'
         ? sendCopy.checks.title
         : step === 'done'
@@ -743,7 +745,7 @@ export function SendScreen({
           <SuccessStep
             view={stage.view}
             amount={`${formatTokenDetail(stage.job.value, stage.job.asset.decimals)} ${stage.job.asset.symbol}`}
-            to={stage.job.recipientName ?? shortAddress(stage.job.draft.recipient)}
+            to={shownTo(stage.job)}
             fiat={summaryOf(stage.job).fiat}
             from={account.name}
             networkName={stage.job.draft.chain.name}
@@ -803,9 +805,7 @@ export function SendScreen({
       {stage.step === 'done' && contacts.toast === null ? (
         <Toast
           visible={toastOpen && stage.view.kind === 'sent'}
-          caption={sendCopy.sentTo(
-            stage.job.recipientName ?? shortAddress(stage.job.draft.recipient),
-          )}
+          caption={sendCopy.sentTo(shownTo(stage.job))}
           message={`${formatTokenDetail(stage.job.value, stage.job.asset.decimals)} ${stage.job.asset.symbol}`}
           {...trailingFiat(stage.job)}
           logo={

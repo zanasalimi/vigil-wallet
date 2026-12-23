@@ -5,9 +5,11 @@ import { fakeReader } from '../../../test/fakes/reader';
 import { confirmHold } from '../../../test/fakes/hold';
 import { fakeSigner } from '../../../test/fakes/signer';
 import { fakeVault } from '../../../test/fakes/vault';
+import { bookOf, pairingOf, vaultOf } from '../../../test/fakes/adapter';
 import type { ReceiptInfo } from '../../rpc/reader';
 import { accessWith, testAccount, testServices } from '../../../test/fakes/services';
 import { balanceKey } from '../../store/persona';
+import { createBookHandle } from '../../vaultbook/bookStore';
 import { codeRetryPausesMs } from '../../send/useRecipient';
 import { WalletProvider } from '../../wallet/context';
 import type { WalletServices } from '../../wallet/services';
@@ -413,6 +415,24 @@ describe('SendScreen', () => {
     expect(screen.getByText('Send')).toBeOnTheScreen();
     await toAmountStep();
     expect(screen.getByText('Send to 0x1111…1111')).toBeOnTheScreen();
+  });
+
+  it('names one of the own vaults as the recipient on the review', async () => {
+    const held = vaultOf();
+    const vault = fakeVault({
+      book: bookOf(
+        [pairingOf({ ownerName: 'Cancel test' })],
+        [{ ...held, vault: { ...held.vault, chainId: '11155111', safe: other } }],
+      ),
+    });
+    const wallet = { ...services({ kind: 'unavailable' }), vault };
+    const withBook = { ...wallet, book: createBookHandle(vault) };
+    await withBook.book.refresh();
+    await show(withBook);
+    await toAmountStep();
+    expect(screen.getByRole('header', { name: 'Send to Cancel test' })).toBeOnTheScreen();
+    await toChecks();
+    expect(screen.getByText(/to Cancel test \u00b7 0x1111/)).toBeOnTheScreen();
   });
 
   it('names the asset and the network in the pill above the amount', async () => {

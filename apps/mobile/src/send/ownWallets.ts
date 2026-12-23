@@ -1,4 +1,5 @@
 import type { Wallet } from '../../modules/signer';
+import { sameAddress } from '../address/address';
 import type { WalletAccount } from '../wallet/services';
 import type { WalletsState } from '../wallet/useWallets';
 import type { OwnWallet } from './recipient';
@@ -28,4 +29,18 @@ export function ownWalletsOf(
     chainId: vault.chainId,
   }));
   return [{ name: sender.name, address: sender.address, role: 'sender' }, ...others, ...owned];
+}
+
+/** What this phone calls an address it holds, or null. A vault exists on its own network only. */
+export function ownNameFor(
+  own: readonly OwnWallet[],
+  address: string,
+  chainId: number,
+): string | null {
+  const found = own.find(
+    (entry) =>
+      sameAddress(entry.address, address) &&
+      (entry.chainId === undefined || entry.chainId === chainId),
+  );
+  return found?.name ?? null;
 }
