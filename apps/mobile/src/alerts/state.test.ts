@@ -224,6 +224,50 @@ describe('openAlerts', () => {
   });
 });
 
+describe('a stop on the chain', () => {
+  const vault = '0x1111111111111111111111111111111111111111' as const;
+  const queued = (nonce: string) =>
+    draft({
+      key: `vault_withdrawal_queued|84532|${vault}|${nonce}`,
+      kind: 'vault_withdrawal_queued',
+      level: 'red',
+      role: 'vault',
+      chainId: 84532,
+      address: vault,
+      nonce,
+    });
+  const stopped = (upTo: string, address: `0x${string}` = vault) =>
+    draft({
+      key: `vault_config_changed|84532|${address}|delay_nonce_set:${upTo}`,
+      kind: 'vault_config_changed',
+      level: 'caution',
+      role: 'vault',
+      chainId: 84532,
+      address,
+      nonce: `delay_nonce_set:${upTo}`,
+    });
+  const stateOf = (data: AlertsData, nonce: string) =>
+    data.items.find((alert) => alert.kind === 'vault_withdrawal_queued' && alert.nonce === nonce)
+      ?.state;
+
+  it('closes the queued withdrawals it stopped and leaves later ones open', () => {
+    let data = applyDrafts(emptyAlerts, [queued('0'), queued('1')], 1000).data;
+    data = applyDrafts(data, [stopped('1')], 2000).data;
+    expect(stateOf(data, '0')).toBe('resolved');
+    expect(stateOf(data, '1')).toBe('open');
+  });
+
+  it('leaves another vault and a withdrawal with no stop alone', () => {
+    let data = applyDrafts(emptyAlerts, [queued('0')], 1000).data;
+    data = applyDrafts(
+      data,
+      [stopped('5', '0x2222222222222222222222222222222222222222')],
+      2000,
+    ).data;
+    expect(stateOf(data, '0')).toBe('open');
+  });
+});
+
 describe('vaultNews', () => {
   it('changes with the vault alerts and with nothing else', () => {
     const withSpender = applyDrafts(emptyAlerts, [draft()], 0).data;

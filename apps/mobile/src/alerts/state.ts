@@ -81,7 +81,31 @@ export function applyDrafts(
     items[at] = merged;
     if (worse) notify.push(merged);
   }
-  return { data: { ...data, items: trim(items) }, notify };
+  return { data: { ...data, items: trim(closeStopped(items, drafts, nowMs)) }, notify };
+}
+
+/**
+ * A guardian's stop moves the Delay's counter to `delay_nonce_set:N`, so the queued withdrawals
+ * of that vault below N can no longer run. Only the stop closes them: an item that left the
+ * queue on its own may have been paid out, and that must stay in front of the owner.
+ */
+function closeStopped(items: Alert[], drafts: readonly AlertDraft[], nowMs: number): Alert[] {
+  const stops = drafts.flatMap((draft) => {
+    const upTo = /^delay_nonce_set:(\d+)$/.exec(draft.nonce)?.[1];
+    return draft.kind === 'vault_config_changed' && upTo !== undefined
+      ? [{ vault: vaultAlertKey(draft.chainId, draft.address), upTo: BigInt(upTo) }]
+      : [];
+  });
+  if (stops.length === 0) return items;
+  return items.map((alert) => {
+    if (alert.kind !== 'vault_withdrawal_queued' || alert.state !== 'open') return alert;
+    if (!/^\d+$/.test(alert.nonce)) return alert;
+    const nonce = BigInt(alert.nonce);
+    const stopped = stops.some(
+      (stop) => stop.vault === vaultAlertKey(alert.chainId, alert.address) && nonce < stop.upTo,
+    );
+    return stopped ? { ...alert, state: 'resolved', handledAtMs: nowMs } : alert;
+  });
 }
 
 function update(data: AlertsData, key: string, change: (alert: Alert) => Alert | null): AlertsData {
