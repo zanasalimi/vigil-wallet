@@ -348,6 +348,14 @@ const scanTitle = (frame: ScannedFrame): string => {
   }
 };
 
+const entryTitle: Record<ScannedFrame, string> = {
+  invite: text.codeEntryTitle,
+  reply: text.replyEntryTitle,
+  reveal: text.revealEntryTitle,
+  plan: text.planEntryTitle,
+  answer: text.approvalEntryTitle,
+};
+
 function Scan(
   props: PairingViewProps & {
     frame: ScannedFrame;
@@ -386,7 +394,7 @@ function Scan(
       <View style={styles.block} testID="pair-scan">
         {props.entry === 'code' ? (
           <AppText variant="title-2" accessibilityRole="header">
-            {text.codeEntryTitle}
+            {entryTitle[props.frame]}
           </AppText>
         ) : (
           <PermissionState

@@ -88,6 +88,17 @@ describe('PairingView', () => {
     expect(screen.queryByText(/find it under/)).toBeNull();
   });
 
+  it.each([
+    ['guardian', 'reveal', "Enter the owner's next code"],
+    ['guardian', 'plan', "Enter the owner's vault code"],
+    ['owner', 'reply', "Enter your guardian's reply"],
+    ['replace', 'answer', "Enter your guardian's approval"],
+  ] as const)('%s code entry, %s: the title names the step', async (kind, frame, title) => {
+    await render(setup({ step: 'scan', frame, have: 0, frames: 0 }, { kind, entry: 'code' }).ui);
+    expect(screen.getByText(title)).toBeOnTheScreen();
+    expect(screen.queryByText('Enter the invite code')).toBeNull();
+  });
+
   it.each(['owner', 'guardian'] as const)(
     '%s: the counter moves on once the invite has been read',
     async (kind) => {

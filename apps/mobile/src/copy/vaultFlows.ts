@@ -127,6 +127,10 @@ export const vaultFlowCopy = {
     scanProgress: (have: number, total: number) =>
       `Reading part ${String(have)} of ${String(total)}`,
     codeEntryTitle: 'Enter the invite code',
+    replyEntryTitle: "Enter your guardian's reply",
+    revealEntryTitle: "Enter the owner's next code",
+    planEntryTitle: "Enter the owner's vault code",
+    approvalEntryTitle: "Enter your guardian's approval",
     // Each names the path on the other phone, so it differs with who is holding this one.
     ownerPath: "They'll find it under Vault → Add a guardian",
     guardianPath: "They'll find it under Vault → Guarding → Join someone's vault",
