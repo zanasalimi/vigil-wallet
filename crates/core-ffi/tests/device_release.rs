@@ -319,6 +319,10 @@ fn the_guardians_stop_sheet_names_what_it_knows_when_the_check_did_not_answer() 
     );
     assert!(prepared.summary.lines.iter().any(|line| line.text
         == "This stop was not simulated: if it fails, you still pay the network fee"));
+    assert_eq!(
+        prepared.summary.transaction.unwrap().to_name.as_deref(),
+        Some("Stop contract of a vault you guard")
+    );
 }
 
 /// Signs a guardian request with the password alone, under `context`.

@@ -1578,3 +1578,60 @@ fn an_unsimulated_call_that_is_not_a_stop_keeps_the_general_line() {
             .any(|l| l.text == "Vigil could not check this request")
     );
 }
+
+fn to_name(request: &SignRequest, from: Address) -> Option<String> {
+    prepared_by(request, from, &[])
+        .summary
+        .transaction
+        .unwrap()
+        .to_name
+}
+
+#[test]
+fn the_contracts_of_a_paired_vault_are_named_for_the_end_that_uses_them() {
+    let c = config();
+    assert_eq!(
+        to_name(&owner_tx(c.delay, &queue_call(FRIEND)), OWNER).as_deref(),
+        Some("Your vault's delay module")
+    );
+    assert_eq!(
+        to_name(&owner_tx(c.safe, &sel("nonce()")), OWNER).as_deref(),
+        Some("Your vault's Safe")
+    );
+    assert_eq!(
+        to_name(&guardian_tx(c.canceller, 0, &cancel_data(1)), GUARDIAN).as_deref(),
+        Some("Stop contract of a vault you guard")
+    );
+}
+
+#[test]
+fn no_other_contract_is_named_as_part_of_a_vault() {
+    let c = config();
+    assert_eq!(to_name(&owner_tx(FRIEND, &sel("nonce()")), OWNER), None);
+    // To the guardian the vault's own contracts are someone else's.
+    assert_eq!(
+        to_name(&guardian_tx(c.delay, 0, &sel("nonce()")), GUARDIAN),
+        None
+    );
+    assert_eq!(
+        to_name(&guardian_tx(c.safe, 0, &sel("nonce()")), GUARDIAN),
+        None
+    );
+    assert_eq!(
+        to_name(&owner_tx(c.canceller, &sel("nonce()")), OWNER),
+        None
+    );
+    let elsewhere = SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: 8453,
+        tx: common::eip1559_tx(
+            8453,
+            Some(c.delay),
+            0u64,
+            &queue_call(FRIEND),
+            200_000,
+            1u64,
+        ),
+    };
+    assert_eq!(to_name(&elsewhere, OWNER), None);
+}

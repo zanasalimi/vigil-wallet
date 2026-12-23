@@ -981,7 +981,10 @@ impl<'a> Builder<'a> {
             to_name: f
                 .to
                 .filter(|_| !f.data.is_empty())
-                .and_then(|to| decode::contract_name(f.chain_id, to))
+                .and_then(|to| {
+                    self.vault_contract_name(f.chain_id, to)
+                        .or_else(|| decode::contract_name(f.chain_id, to))
+                })
                 .map(str::to_owned),
             value: self.amount(Asset::Native, false, f.value),
             transfer: match send {
@@ -1007,6 +1010,24 @@ impl<'a> Builder<'a> {
                 .l1_fee_estimate
                 .map(|fee| self.amount(Asset::Native, false, fee)),
         }
+    }
+
+    /// The core pinned these addresses and their code when the vault was paired, so it can
+    /// name them. Each end is told only about the contracts it calls itself.
+    fn vault_contract_name(&self, chain_id: u64, to: Address) -> Option<&'static str> {
+        self.inputs
+            .context
+            .vaults
+            .iter()
+            .filter(|vault| vault.chain_id == chain_id)
+            .find_map(|vault| match vault.role {
+                VaultRole::Owner if vault.delay == to => Some("Your vault's delay module"),
+                VaultRole::Owner if vault.safe == to => Some("Your vault's Safe"),
+                VaultRole::Guardian if vault.canceller == to => {
+                    Some("Stop contract of a vault you guard")
+                }
+                _ => None,
+            })
     }
 
     /// Fee and gas limit are judged against every source of the latest block that is
