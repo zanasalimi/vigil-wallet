@@ -364,6 +364,13 @@ function Scan(
         {vaultFlowCopy.failure(props.problem)}
       </AppText>
     );
+  // Only the first frame each phone reads comes from someone who still has to find the screen.
+  const otherPath =
+    props.kind !== 'guardian' && props.frame === 'reply'
+      ? text.guardianPath
+      : props.kind === 'guardian' && props.frame === 'invite'
+        ? text.ownerPath
+        : null;
   const progress = props.have > 0 ? text.scanProgress(props.have, props.frames) : text.scanHint;
   const paste = (
     <FrameTextField
@@ -411,9 +418,9 @@ function Scan(
       <AppText color="secondary" accessibilityLiveRegion="polite" testID="pair-scan-hint">
         {progress}
       </AppText>
-      {answering ? null : (
+      {otherPath === null ? null : (
         <AppText variant="footnote" color="secondary">
-          {text.scanSub}
+          {otherPath}
         </AppText>
       )}
       {paste}

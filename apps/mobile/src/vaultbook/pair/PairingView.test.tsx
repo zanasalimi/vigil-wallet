@@ -72,6 +72,22 @@ describe('PairingView', () => {
     expect(calls.restart).toHaveBeenCalledTimes(1);
   });
 
+  it('owner reply scan: says where the guardian finds the join screen', async () => {
+    await render(setup({ step: 'scan', frame: 'reply', have: 0, frames: 0 }).ui);
+    expect(
+      screen.getByText("They'll find it under Vault → Guarding → Join someone's vault"),
+    ).toBeOnTheScreen();
+  });
+
+  it('guardian scan: says where the owner finds the code, on the invite only', async () => {
+    const at = (frame: 'invite' | 'reveal') =>
+      setup({ step: 'scan', frame, have: 0, frames: 0 }, { kind: 'guardian' }).ui;
+    const view = await render(at('invite'));
+    expect(screen.getByText("They'll find it under Vault → Add a guardian")).toBeOnTheScreen();
+    await view.rerender(at('reveal'));
+    expect(screen.queryByText(/find it under/)).toBeNull();
+  });
+
   it.each(['owner', 'guardian'] as const)(
     '%s: the counter moves on once the invite has been read',
     async (kind) => {
