@@ -178,10 +178,15 @@ class Prompts(
           if (continuation.isActive) continuation.resume(outcome)
         }
       }
-      val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
+      val main = ContextCompat.getMainExecutor(activity)
+      val prompt = BiometricPrompt(activity, main, callback)
+      // Cancellation can arrive on any thread, for example when the app's JavaScript is torn down,
+      // and the lifecycle and the prompt only accept calls on the main thread.
       continuation.invokeOnCancellation {
-        lifecycle.removeObserver(watcher)
-        prompt.cancelAuthentication()
+        main.execute {
+          lifecycle.removeObserver(watcher)
+          prompt.cancelAuthentication()
+        }
       }
       if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
     }
