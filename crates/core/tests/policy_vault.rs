@@ -1635,3 +1635,22 @@ fn no_other_contract_is_named_as_part_of_a_vault() {
     };
     assert_eq!(to_name(&elsewhere, OWNER), None);
 }
+
+#[test]
+fn a_vault_contract_is_named_only_for_the_account_that_uses_it() {
+    let c = config();
+    assert_eq!(to_name(&owner_tx(c.safe, &sel("nonce()")), FRIEND), None);
+    assert_eq!(
+        to_name(&owner_tx(c.delay, &queue_call(FRIEND)), FRIEND),
+        None
+    );
+    // Only the exact stop the guardian signs names the stop contract.
+    assert_eq!(
+        to_name(&guardian_tx(c.canceller, 0, &sel("nonce()")), GUARDIAN),
+        None
+    );
+    assert_eq!(
+        to_name(&guardian_tx(c.canceller, 0, &cancel_data(1)), FRIEND),
+        None
+    );
+}

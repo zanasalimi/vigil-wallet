@@ -982,7 +982,7 @@ impl<'a> Builder<'a> {
                 .to
                 .filter(|_| !f.data.is_empty())
                 .and_then(|to| {
-                    self.vault_contract_name(f.chain_id, to)
+                    self.vault_contract_name(f.chain_id, to, send)
                         .or_else(|| decode::contract_name(f.chain_id, to))
                 })
                 .map(str::to_owned),
@@ -1012,18 +1012,22 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The core pinned these addresses and their code when the vault was paired, so it can
-    /// name them. Each end is told only about the contracts it calls itself.
-    fn vault_contract_name(&self, chain_id: u64, to: Address) -> Option<&'static str> {
+    /// The vault list comes from the phone's sealed book, so these addresses come from the
+    /// core's own plan, never from the request. Each end is told only about the contracts it
+    /// calls itself: the owner account about its Safe and delay module, the guardian about
+    /// its stop contract only for the exact stop it signs, so a lookalike call from a dapp is
+    /// not dressed up as one.
+    fn vault_contract_name(&self, chain_id: u64, to: Address, send: &Send) -> Option<&'static str> {
         self.inputs
             .context
             .vaults
             .iter()
             .filter(|vault| vault.chain_id == chain_id)
             .find_map(|vault| match vault.role {
+                VaultRole::Owner if vault.owner != self.inputs.from => None,
                 VaultRole::Owner if vault.delay == to => Some("Your vault's delay module"),
                 VaultRole::Owner if vault.safe == to => Some("Your vault's Safe"),
-                VaultRole::Guardian if vault.canceller == to => {
+                VaultRole::Guardian if vault.canceller == to && matches!(send, Send::Stop) => {
                     Some("Stop contract of a vault you guard")
                 }
                 _ => None,
