@@ -3,7 +3,7 @@ import type { Hex } from 'viem';
 import type { GuardianTxResult } from '../../modules/signer';
 import { awaitReceipt } from '../vaults/chainRead';
 import { broadcastTransaction } from '../send/broadcast';
-import { agreedCalls, readGuardianFee, vaultChain, vaultPair } from './chain';
+import { agreedCalls, onFreshPairs, readGuardianFee, vaultChain, vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure } from './failures';
 import {
@@ -82,7 +82,10 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
       const newTxNonce = request.target === 'all' ? queueNonce : request.target.nonce + 1n;
       // Already ran, or nothing is waiting: there is nothing left to stop.
       if (!(txNonce < newTxNonce && newTxNonce <= queueNonce)) return fail('expired');
-      const priced = await readGuardianFee(pair, config.guardian, cancelGasLimit);
+      const priced = await onFreshPairs(
+        () => vaultPair(deps.access),
+        (fresh) => readGuardianFee(fresh, config.guardian, cancelGasLimit),
+      );
       if (priced === null) return fail('offline');
       if (priced.balance < cancelGasLimit * priced.maxFeePerGas) return fail('short-of-fee');
       onStep('signing');
@@ -109,7 +112,10 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     if (pair === null) return fail('offline');
     const to = await pickWalletAccount(deps);
     if (to === null) return fail('unavailable');
-    const priced = await readGuardianFee(pair, held.config.guardian, transferGasLimit);
+    const priced = await onFreshPairs(
+      () => vaultPair(deps.access),
+      (fresh) => readGuardianFee(fresh, held.config.guardian, transferGasLimit),
+    );
     if (priced === null) return fail('offline');
     if (priced.balance <= transferGasLimit * priced.maxFeePerGas) return ok('nothing');
     const signed = await deps.vault.guardianSweep(

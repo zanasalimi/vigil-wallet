@@ -2,6 +2,7 @@ import { getAddress, type Hex } from 'viem';
 
 import { signerAccount } from '../../test/fakes/wallets';
 import type { GuardianTxResult } from '../../modules/signer';
+import type { ChainReader } from '../rpc/reader';
 import {
   adapterDeps,
   adapterReader,
@@ -160,6 +161,37 @@ describe('stop', () => {
       reason: 'short-of-fee',
     });
     expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('prices the stop on another pair of sources when one turns the read away', async () => {
+    const { deps } = setup();
+    deps.vault.guardianCancel = () => Promise.resolve({ status: 'signed', signedTx: 'f8' });
+    const access = deps.access;
+    // Like the pool, a source that turned a read away is rested and the next pair leaves it out.
+    let rested = false;
+    const limit = (reader: ChainReader): ChainReader => ({
+      ...reader,
+      balance: () => {
+        rested = true;
+        return Promise.reject(new Error('429'));
+      },
+    });
+    const flaky = {
+      ...deps,
+      access: {
+        ...access,
+        signingPair: (...args: Parameters<typeof access.signingPair>) => {
+          const pair = access.signingPair(...args);
+          return rested || pair === null ? pair : ([pair[0], limit(pair[1])] as const);
+        },
+      },
+    };
+    expect(
+      await createGuardianActions(flaky, { changed: jest.fn() }).stop(
+        { vaultId: pairingA, target: 'all' },
+        jest.fn(),
+      ),
+    ).toEqual({ ok: true, value: undefined });
   });
 
   it('fails closed when the two sources disagree about the counters', async () => {

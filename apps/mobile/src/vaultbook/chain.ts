@@ -41,6 +41,20 @@ export async function agreedCalls(
 // A free node turning a burst away fails one read; the pool rests it, so a fresh pair avoids it.
 const pairAttempts = 3;
 
+/** Runs `read` on fresh pairs of sources until one answers, so one rate-limited node does not fail it. */
+export async function onFreshPairs<T>(
+  pairs: () => ReaderPair | null,
+  read: (pair: ReaderPair) => Promise<T | null>,
+): Promise<T | null> {
+  for (let attempt = 0; attempt < pairAttempts; attempt += 1) {
+    const pair = pairs();
+    if (pair === null) return null;
+    const answer = await read(pair);
+    if (answer !== null) return answer;
+  }
+  return null;
+}
+
 async function judge(pair: ReaderPair, address: Address): Promise<boolean | null> {
   const [nonce, balance] = await Promise.all([
     readNonce(pair, address),
@@ -67,12 +81,7 @@ export async function usedOnChain(
   const used: boolean[] = addresses.map(() => true);
   for (let index = 0; index < addresses.length; index += 1) {
     if (taken.has(index)) continue;
-    let answer: boolean | null = null;
-    for (let attempt = 0; attempt < pairAttempts && answer === null; attempt += 1) {
-      const pair = pairs();
-      if (pair === null) return null;
-      answer = await judge(pair, addresses[index] as Address);
-    }
+    const answer = await onFreshPairs(pairs, (pair) => judge(pair, addresses[index] as Address));
     if (answer === null) return null;
     if (!answer) {
       used[index] = false;
