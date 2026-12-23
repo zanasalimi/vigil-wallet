@@ -9,12 +9,14 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { RadioCard } from '../../components/RadioCard';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { TextField } from '../../components/TextField';
+import { vaultFlowCopy } from '../../copy/vaultFlows';
 import { vaultTabCopy } from '../../copy/vaults';
 import { formatFeeCeiling } from '../../money/amount';
 import { Screen } from '../../screens/Screen';
 import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import type { DelayHours, Prerequisites, SetupStep } from '../service';
+import type { FailReason } from '../types';
 
 const text = vaultTabCopy.setup;
 const nameLimit = 32;
@@ -22,9 +24,16 @@ const nameLimit = 32;
 export type VaultSetupStage =
   | { kind: 'form' }
   | { kind: 'working'; step: SetupStep }
-  | { kind: 'failed' }
+  | { kind: 'failed'; reason?: FailReason }
   | { kind: 'mismatch' }
   | { kind: 'unfinished' };
+
+// Only the reasons a person can act on are named; anything else stays the general sentence.
+const failureSentence = (reason: FailReason | undefined): string => {
+  if (reason === 'offline') return text.offline;
+  if (reason === 'short-of-fee' || reason === 'owned-full') return vaultFlowCopy.failure(reason);
+  return text.failed;
+};
 
 export interface VaultSetupViewProps {
   stage: VaultSetupStage;
@@ -163,7 +172,7 @@ export function VaultSetupView(props: VaultSetupViewProps) {
         return (
           <View style={styles.content}>
             <AppText variant="body" accessibilityRole="alert">
-              {text.failed}
+              {failureSentence(stage.reason)}
             </AppText>
             <Button label={text.tryAgain} onPress={props.onRetry} />
           </View>

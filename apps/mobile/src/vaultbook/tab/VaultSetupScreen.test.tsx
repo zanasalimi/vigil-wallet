@@ -55,6 +55,35 @@ describe('VaultSetupScreen', () => {
     expect(screen.getByText('Create vault')).toBeOnTheScreen();
   });
 
+  it.each([
+    ['offline', 'Connect to the internet to set up a vault.'],
+    [
+      'short-of-fee',
+      'This wallet needs a little more to pay the network fee. Add some and try again.',
+    ],
+    ['owned-full', "This wallet can't own another vault right now. Nothing was created."],
+  ] as const)('says why creating failed (%s)', async (reason, sentence) => {
+    await setup({ createVault: () => Promise.resolve({ ok: false, reason }) });
+    await fireEvent.press(screen.getByText('Create vault'));
+    await act(() => undefined);
+    expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+  });
+
+  it('reads the fee balance again on Try again, so a short wallet shows as short', async () => {
+    const prerequisites = jest
+      .fn()
+      .mockResolvedValue({ backedUp: true, feeShortfall: 0n, owner: null });
+    await setup({
+      prerequisites,
+      createVault: () => Promise.resolve({ ok: false, reason: 'short-of-fee' }),
+    });
+    await fireEvent.press(screen.getByText('Create vault'));
+    await act(() => undefined);
+    await fireEvent.press(screen.getByText('Try again'));
+    await act(() => undefined);
+    expect(prerequisites).toHaveBeenCalledTimes(2);
+  });
+
   it('warns when the vault on the network is not the one that was set up', async () => {
     await setup({ createVault: () => Promise.resolve({ ok: false, reason: 'mismatch' }) });
     await fireEvent.press(screen.getByText('Create vault'));

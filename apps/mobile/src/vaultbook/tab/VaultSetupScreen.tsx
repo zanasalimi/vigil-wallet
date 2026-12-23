@@ -45,7 +45,8 @@ export function VaultSetupScreen({ nav }: { nav: VaultSetupNav }) {
       setStage({ kind: 'working', step });
     }).then((result) => {
       if (result.ok) after();
-      else setStage({ kind: result.reason === 'mismatch' ? 'mismatch' : 'failed' });
+      else if (result.reason === 'mismatch') setStage({ kind: 'mismatch' });
+      else setStage({ kind: 'failed', reason: result.reason });
     });
   };
 
@@ -71,6 +72,8 @@ export function VaultSetupScreen({ nav }: { nav: VaultSetupNav }) {
       }}
       onRetry={() => {
         setStage({ kind: 'form' });
+        // The failure may have changed what is still missing.
+        readPrerequisites();
       }}
       onRecheck={readPrerequisites}
       onContinue={() => {
