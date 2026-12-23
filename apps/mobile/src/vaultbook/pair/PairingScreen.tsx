@@ -1,6 +1,7 @@
 import type { WalletId } from '../../signing/signer';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { haptic } from '../../components/haptics';
 import { useSlowOp } from '../../components/useSlowOp';
 import type { CameraPermission } from '../../pairing/camera';
 import { useSecureScreen } from '../../shell/useSecureScreen';
@@ -43,6 +44,7 @@ export function PairingScreen(props: PairingScreenProps) {
   const [attempt, setAttempt] = useState(0);
   const [flow, setFlow] = useState<PairingFlow | null>(null);
   const [state, setState] = useState<PairingState | null>(null);
+  const [unreadable, setUnreadable] = useState(false);
   const live = useRef<{ flow: PairingFlow; state: PairingState | null } | null>(null);
 
   const input = useCallback((): PairingInput | null => {
@@ -71,6 +73,7 @@ export function PairingScreen(props: PairingScreenProps) {
       const next = started.state();
       if (live.current !== null) live.current.state = next;
       setState(next);
+      setUnreadable(false);
     });
     return () => {
       stop();
@@ -122,8 +125,11 @@ export function PairingScreen(props: PairingScreenProps) {
       nowMs={props.nowMs}
       onShare={props.shareText}
       phase={phase}
+      unreadable={unreadable}
       onFeed={(text) => {
-        flow?.feed(text);
+        const refused = flow?.feed(text) === 'invalid';
+        if (refused && !unreadable) haptic('warning');
+        setUnreadable(refused);
       }}
       onNext={() => {
         flow?.next();

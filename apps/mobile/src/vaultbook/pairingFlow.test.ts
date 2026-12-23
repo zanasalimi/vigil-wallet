@@ -250,6 +250,21 @@ describe('owner pairing', () => {
     expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'mismatch' });
   });
 
+  it('does not call a code unreadable while the last one is still being checked', async () => {
+    const { deps } = ownerVault();
+    const flow = createPairingFlow(
+      deps,
+      { kind: 'owner', ownerName: 'Ana', vaultName: 'Savings', hours: 24 },
+      hooks(),
+    );
+    await until(flow, 'show');
+    flow.next();
+    await until(flow, 'scan');
+    flow.feed(part(1, 1));
+    // The camera keeps reading the same code until the step moves on.
+    expect(flow.feed(part(1, 1))).toBe('taken');
+  });
+
   it('waits for every part before accepting a frame', async () => {
     const { deps, calls } = ownerVault();
     const flow = createPairingFlow(

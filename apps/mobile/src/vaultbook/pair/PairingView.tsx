@@ -13,6 +13,7 @@ import { PermissionState } from '../../components/PermissionState';
 import { ProgressLine } from '../../components/ProgressLine';
 import { Skeleton } from '../../components/Skeleton';
 import type { SlowOpPhase } from '../../components/slowOp';
+import { scanCopy } from '../../copy/scan';
 import { vaultFlowCopy } from '../../copy/vaultFlows';
 import { FrameQr } from '../../pairing/FrameQr';
 import { FrameTextField } from '../../pairing/FrameTextField';
@@ -41,6 +42,8 @@ export interface PairingViewProps {
   readText: () => Promise<string>;
   /** The wait ladder for the step that is waiting on the other phone. */
   phase: SlowOpPhase;
+  /** The last thing scanned or pasted was not a part of a pairing code. */
+  unreadable?: boolean;
   nowMs: () => number;
   /** Hands the text of a frame to the system share sheet. Frames are public by design. */
   onShare: (text: string) => void;
@@ -366,10 +369,15 @@ function Scan(
 ) {
   const { permission } = props;
   const answering = props.frame === 'answer';
+  const problem = props.unreadable
+    ? scanCopy.unrecognised
+    : props.problem === undefined
+      ? null
+      : vaultFlowCopy.failure(props.problem);
   const notice =
-    props.problem === undefined ? null : (
+    problem === null ? null : (
       <AppText variant="callout" accessibilityRole="alert">
-        {vaultFlowCopy.failure(props.problem)}
+        {problem}
       </AppText>
     );
   // Only the first frame each phone reads comes from someone who still has to find the screen.

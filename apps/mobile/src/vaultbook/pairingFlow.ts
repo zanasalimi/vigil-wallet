@@ -402,7 +402,8 @@ export function createPairingFlow(
     subscribe: store.subscribe,
     feed(text) {
       const current = store.get();
-      if (current.step !== 'scan' || busy) return 'invalid';
+      // A camera keeps reading after the frame is complete; that repeat is not a bad code.
+      if (current.step !== 'scan' || busy) return 'taken';
       // The old guardian's answer has its own, shorter window, which the replacement checks.
       if (current.frame !== 'answer' && Math.floor(deps.nowMs() / 1000) > expiresAt) {
         stop('expired');

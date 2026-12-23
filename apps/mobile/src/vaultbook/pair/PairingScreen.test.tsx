@@ -161,4 +161,28 @@ describe('PairingScreen', () => {
     await fireEvent.press(screen.getByText('Keep waiting'));
     jest.useRealTimers();
   });
+
+  it('says so when a code is not one it can use, until a good one is read', async () => {
+    let scanned: (data: string) => void = () => undefined;
+    const { flow, ui } = setup({
+      kind: 'guardian',
+      renderCamera: (onCode) => {
+        scanned = onCode;
+        return null;
+      },
+    });
+    flow.feed = (text) => (text === 'https://example.com' ? 'invalid' : 'taken');
+    await render(ui);
+    await act(() => {
+      flow.set({ step: 'scan', frame: 'invite', have: 0, frames: 0 });
+    });
+    await act(() => {
+      scanned('https://example.com');
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent("That code isn't one Vigil can use");
+    await act(() => {
+      scanned('vgp1:1/2:AAAA');
+    });
+    expect(screen.queryByText("That code isn't one Vigil can use")).toBeNull();
+  });
 });
