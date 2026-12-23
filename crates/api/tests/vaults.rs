@@ -609,7 +609,14 @@ async fn one_queue_read_makes_at_most_sixteen_log_requests() {
         &backend,
         Setup {
             chain: Arc::new(CountingChain {
-                inner: queue_chain(),
+                // Two more items counted than the logs hold, so the scan never finds them all
+                // and keeps reading until its budget runs out.
+                inner: queue_chain().with_call(
+                    CHAIN,
+                    DELAY,
+                    queueNonceCall {}.abi_encode().into(),
+                    number_word(5),
+                ),
                 log_requests: Arc::clone(&log_requests),
             }),
             // One block per request, so the range from block 39 to the head would take 22.
