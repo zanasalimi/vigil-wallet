@@ -263,7 +263,7 @@ export function AmountStep({
         <Banner
           variant="warning"
           title={sendCopy.amount.unavailable}
-          message={sendCopy.amount.estimating}
+          message={sendCopy.amount.unavailableWhy}
           actionLabel={sendCopy.amount.tryAgain}
           onAction={onRetryFee}
           testID="network-down"

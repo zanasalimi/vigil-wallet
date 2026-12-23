@@ -85,6 +85,7 @@ export const sendCopy = {
     estimating: 'Estimating the fee…',
     explain: 'Estimating the fee…',
     unavailable: "Couldn't estimate the fee. Try again.",
+    unavailableWhy: 'Review stays off until the fee is known.',
     tryAgain: 'Try again',
     needsAmount: 'Enter an amount to continue.',
     checking: 'Checking...',

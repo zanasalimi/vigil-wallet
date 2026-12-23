@@ -280,6 +280,8 @@ describe('AmountStep fee estimate', () => {
     const { view, handlers } = setup({ text: '0.5', fee: { kind: 'down' } });
     await render(view);
     expect(screen.getAllByText("Couldn't estimate the fee. Try again.").length).toBeGreaterThan(0);
+    expect(screen.getByText('Review stays off until the fee is known.')).toBeOnTheScreen();
+    expect(screen.queryByText('Estimating the fee…')).toBeNull();
     expect(screen.getByTestId('send-review')).toBeDisabled();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(handlers.onRetryFee).toHaveBeenCalled();
