@@ -118,6 +118,8 @@ export const vaultFlowCopy = {
     done: 'Done',
     stopTitle: 'Pairing stopped',
     offlineTitle: "You're offline",
+    busyTitle: 'Network is busy',
+    busy: 'The network is busy. Try again in a moment.',
     stopMismatch: (name: string) =>
       `The codes didn't match, so nothing was shared. Someone nearby may have tried to pair instead. Start again in person, close to ${name}.`,
     stopLost: 'Keep both phones online and close together, then start again. Nothing was shared.',

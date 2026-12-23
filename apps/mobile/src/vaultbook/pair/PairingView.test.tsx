@@ -149,6 +149,16 @@ describe('PairingView', () => {
     jest.useRealTimers();
   });
 
+  it.each(['owner', 'guardian', 'replace'] as const)(
+    '%s: a failed read on a connected phone is a busy network, not an offline one',
+    async (kind) => {
+      await render(setup({ step: 'stopped', reason: 'offline' }, { kind, connected: true }).ui);
+      expect(screen.getByText('The network is busy. Try again in a moment.')).toBeOnTheScreen();
+      expect(screen.queryByText("You're offline")).toBeNull();
+      expect(screen.queryByText(/Connect to the internet/)).toBeNull();
+    },
+  );
+
   it.each(['owner', 'guardian'] as const)(
     '%s: the counter moves on once the invite has been read',
     async (kind) => {

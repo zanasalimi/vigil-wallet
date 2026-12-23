@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { haptic } from '../../components/haptics';
 import { useSlowOp } from '../../components/useSlowOp';
 import type { CameraPermission } from '../../pairing/camera';
+import { useOffline } from '../../shell/useOffline';
 import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { useVaultsService } from '../context';
@@ -38,6 +39,7 @@ export function PairingScreen(props: PairingScreenProps) {
   const service = useVaultsService();
   const { vault } = useWallet();
   useSecureScreen(vault);
+  const connected = !useOffline();
   const { kind } = props;
   const [names, setNames] = useState<{ ownerName: string; vaultName: string } | null>(null);
   const [round, setRound] = useState(0);
@@ -125,6 +127,7 @@ export function PairingScreen(props: PairingScreenProps) {
       nowMs={props.nowMs}
       onShare={props.shareText}
       phase={phase}
+      connected={connected}
       unreadable={unreadable}
       onFeed={(text) => {
         const refused = flow?.feed(text) === 'invalid';

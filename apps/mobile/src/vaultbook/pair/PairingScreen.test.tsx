@@ -8,6 +8,9 @@ import { VaultsProvider } from '../context';
 import type { PairingInput } from '../service';
 import { PairingScreen, type PairingScreenProps } from './PairingScreen';
 
+const mockOffline = jest.fn(() => false);
+jest.mock('../../shell/useOffline', () => ({ useOffline: () => mockOffline() }));
+
 function setup(over: Partial<PairingScreenProps> = {}) {
   const flow = steerableFlow({
     step: 'show',
@@ -160,6 +163,20 @@ describe('PairingScreen', () => {
     });
     await fireEvent.press(screen.getByText('Keep waiting'));
     jest.useRealTimers();
+  });
+
+  it.each([
+    [false, 'Network is busy'],
+    [true, "You're offline"],
+  ])('phone offline %s: a failed read is titled "%s"', async (offline, title) => {
+    mockOffline.mockReturnValue(offline);
+    const { flow, ui } = setup({ kind: 'guardian' });
+    await render(ui);
+    await act(() => {
+      flow.set({ step: 'stopped', reason: 'offline' });
+    });
+    expect(screen.getByText(title)).toBeOnTheScreen();
+    mockOffline.mockReturnValue(false);
   });
 
   it('says so when a code is not one it can use, until a good one is read', async () => {

@@ -42,6 +42,8 @@ export interface PairingViewProps {
   readText: () => Promise<string>;
   /** The wait ladder for the step that is waiting on the other phone. */
   phase: SlowOpPhase;
+  /** The phone itself has a connection, so a read that failed was turned away, not cut off. */
+  connected?: boolean;
   /** The last thing scanned or pasted was not a part of a pairing code. */
   unreadable?: boolean;
   nowMs: () => number;
@@ -467,6 +469,7 @@ function Scan(
 
 function ReplaceStopped(props: PairingViewProps & { reason: string }) {
   const expired = props.reason === 'expired';
+  const busy = props.reason === 'offline' && props.connected === true;
   return (
     <View testID="pair-stopped" style={styles.block}>
       <EmptyState
@@ -475,7 +478,9 @@ function ReplaceStopped(props: PairingViewProps & { reason: string }) {
         body={
           expired
             ? text.expired
-            : vaultFlowCopy.failure(props.reason as Parameters<typeof vaultFlowCopy.failure>[0])
+            : busy
+              ? text.busy
+              : vaultFlowCopy.failure(props.reason as Parameters<typeof vaultFlowCopy.failure>[0])
         }
         actionLabel={text.tryAgain}
         onAction={props.onRestart}
@@ -500,12 +505,13 @@ function Stopped(props: PairingViewProps & { reason: string; other: string }) {
     body: vaultFlowCopy.failure(reason as Parameters<typeof vaultFlowCopy.failure>[0]),
   };
   const offline = reason === 'offline';
+  const busy = offline && props.connected === true;
   return (
     <View testID="pair-stopped" style={styles.block}>
       <EmptyState
         mood={reason === 'mismatch' ? 'alarm' : 'warn'}
-        title={offline ? text.offlineTitle : failure.title}
-        body={failure.body}
+        title={busy ? text.busyTitle : offline ? text.offlineTitle : failure.title}
+        body={busy ? text.busy : failure.body}
         actionLabel={text.startAgain}
         onAction={props.onRestart}
       />
