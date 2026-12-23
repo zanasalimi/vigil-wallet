@@ -130,6 +130,55 @@ describe('SuccessStep', () => {
     expect(screen.getByText('0.0000031 ETH')).toBeOnTheScreen();
   });
 
+  it('shows one fee once confirmed: what was paid, not the estimate beside it', async () => {
+    await render(
+      setup({
+        confirmation: {
+          kind: 'confirmed',
+          blockNumber: 5n,
+          tookSeconds: 2,
+          feeExact: '0.0000031 ETH',
+        },
+      }).view,
+    );
+    expect(screen.getByText('0.0000031 ETH')).toBeOnTheScreen();
+    expect(screen.queryByText('About $0.03')).toBeNull();
+    expect(screen.queryByText('up to 0.0000252 ETH')).toBeNull();
+  });
+
+  it('puts the dollar value of the paid fee above the coin amount where there is a price', async () => {
+    await render(
+      setup({
+        confirmation: {
+          kind: 'confirmed',
+          blockNumber: 5n,
+          tookSeconds: 2,
+          feeExact: '0.0000031 ETH',
+          feeFiat: '$0.01',
+        },
+      }).view,
+    );
+    expect(screen.getByText('$0.01')).toBeOnTheScreen();
+    expect(screen.getByText('0.0000031 ETH')).toBeOnTheScreen();
+  });
+
+  it('shows the ceiling once while pending on a network with no price', async () => {
+    await render(
+      setup({
+        fiat: null,
+        fee: {
+          headline: '0.0000004 ETH',
+          row: '0.0000004 ETH',
+          exact: 'up to 0.0000004 ETH',
+          rowDetail: 'Test money',
+          both: 'up to 0.0000004 ETH',
+        },
+      }).view,
+    );
+    expect(screen.getByText('Up to 0.0000004 ETH')).toBeOnTheScreen();
+    expect(screen.queryByText('0.0000004 ETH')).toBeNull();
+  });
+
   it('says 1 second, not 1 seconds', async () => {
     await render(
       setup({

@@ -48,7 +48,7 @@ import { Screen } from '../Screen';
 import { SecureScreen } from '../../shell/SecureScreen';
 import { AmountStep } from './AmountStep';
 import { ChecksStep, type ChecksSummary } from './ChecksStep';
-import { SuccessStep, type SuccessView } from './SuccessStep';
+import { SuccessStep, type SentConfirmation, type SuccessView } from './SuccessStep';
 import { AppText } from '../../components/AppText';
 import { WalletChip } from '../../components/WalletChip';
 import { RecipientStep } from './RecipientStep';
@@ -506,6 +506,21 @@ export function SendScreen({
     return fiat === null ? {} : { trailing: fiat };
   }
 
+  function confirmationOf(job: CheckJob): SentConfirmation | null {
+    if (confirmation === null) return null;
+    const jobChain = job.draft.chain;
+    const price = priceOf(null, jobChain);
+    return {
+      kind: confirmation.kind,
+      blockNumber: confirmation.blockNumber,
+      tookSeconds: confirmation.tookSeconds,
+      feeExact: `${formatFeeCeiling(confirmation.feePaid, 18)} ${nativeInfo(jobChain).symbol}`,
+      ...(price === null
+        ? {}
+        : { feeFiat: formatFiat(fiatValueE18(confirmation.feePaid, 18, price)) }),
+    };
+  }
+
   function summaryOf(job: CheckJob): ChecksSummary {
     // Everything shown comes from the draft that was prepared, not from what is picked now.
     const jobChain = job.draft.chain;
@@ -742,16 +757,7 @@ export function SendScreen({
             }}
             {...explorer(stage.job)}
             {...saveContact(stage.job.draft.recipient)}
-            confirmation={
-              confirmation === null
-                ? null
-                : {
-                    kind: confirmation.kind,
-                    blockNumber: confirmation.blockNumber,
-                    tookSeconds: confirmation.tookSeconds,
-                    feeExact: `${formatFeeCeiling(confirmation.feePaid, 18)} ${nativeInfo(stage.job.draft.chain).symbol}`,
-                  }
-            }
+            confirmation={confirmationOf(stage.job)}
             phase={broadcastPhase}
             onKeepWaiting={() => {
               setBroadcastAttempt((n) => n + 1);

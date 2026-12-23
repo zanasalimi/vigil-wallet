@@ -33,6 +33,8 @@ export interface SentConfirmation {
   tookSeconds: number;
   /** The fee actually paid, "0.0000031 ETH". */
   feeExact: string;
+  /** Its dollar value; absent where the network has no price. */
+  feeFiat?: string;
 }
 
 export interface SuccessStepProps {
@@ -60,6 +62,22 @@ export interface SuccessStepProps {
   confirmation?: SentConfirmation | null;
   /** Present for a recipient that is not in the address book yet, or was saved from this page. */
   contact?: { savedAs: string | null; onSave: () => void };
+}
+
+/** One fee at a time: the estimate until the chain answers, then what was actually paid. */
+function feeValues(
+  fee: NetworkFeeText,
+  confirmation: SentConfirmation | null,
+): { value: string; subValue?: string } {
+  if (confirmation !== null) {
+    return confirmation.feeFiat === undefined
+      ? { value: confirmation.feeExact }
+      : { value: confirmation.feeFiat, subValue: confirmation.feeExact };
+  }
+  // With no price the headline is the ceiling itself, so it is shown once and called a ceiling.
+  return fee.exact.endsWith(fee.headline)
+    ? { value: sendCopy.checks.feeValue(fee.exact) }
+    : { value: sendCopy.checks.feeValue(fee.headline), subValue: fee.exact };
 }
 
 /** Between the two marks of the shared ladder, the words change once more at five seconds. */
@@ -252,8 +270,7 @@ export function SuccessStep({
               <Icon name="gas" size={theme.size['icon-sm']} color={theme.color.text.primary} />
             </View>
           }
-          value={sendCopy.checks.feeValue(fee.headline)}
-          subValue={confirmation === null ? fee.exact : confirmation.feeExact}
+          {...feeValues(fee, confirmation)}
         />
       </View>
       <View style={styles.actions}>
