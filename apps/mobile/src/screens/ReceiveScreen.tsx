@@ -18,6 +18,7 @@ import { useSlowOp } from '../components/useSlowOp';
 import { settle } from '../components/motion';
 import { stampIn } from '../motion/rise';
 import { assetSheetCopy } from '../copy/assetSheet';
+import { chainById } from '../chains/chains';
 import { receiveAssets, receiveNote, receiveRows, receiveSections } from '../receive/assets';
 import { componentCopy } from '../copy/components';
 import { walletCopy } from '../copy/wallets';
@@ -41,6 +42,8 @@ export interface ReceiveScreenProps {
   vaultNote?: { title: string; message: string };
   /** The network to start on when the money is wanted on one; the active network otherwise. */
   chainId?: number;
+  /** A vault exists on one network only; the same address elsewhere is not the vault, so only this one is offered. */
+  onlyChainId?: number;
   onRetry?: () => void;
   onBackUp: () => void;
   onBack: () => void;
@@ -52,13 +55,18 @@ export function ReceiveScreen({
   watchOnly = false,
   vaultNote,
   chainId,
+  onlyChainId,
   onRetry,
   onBackUp,
   onBack,
 }: ReceiveScreenProps) {
   const wallet = useWallet();
   const chain = useActiveChain();
-  const chains = useEnabledChains();
+  const enabled = useEnabledChains();
+  const chains = useMemo(
+    () => (onlyChainId === undefined ? enabled : [chainById(onlyChainId)]),
+    [enabled, onlyChainId],
+  );
   const { width } = useWindowDimensions();
   const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const seen = useStore(wallet.persona, (data) => data.receiveBackupSheetSeen);
@@ -77,7 +85,9 @@ export function ReceiveScreen({
   // active network is the person's choice for Home and Send, and looking up an address must not move it.
   const asset =
     assets.find((entry) => entry.id === pickedId) ??
-    assets.find((entry) => entry.chainId === (chainId ?? chain.id) && entry.native) ??
+    assets.find(
+      (entry) => entry.chainId === (onlyChainId ?? chainId ?? chain.id) && entry.native,
+    ) ??
     assets[0];
   const [cheerful, setCheerful] = useState(false);
   const cheer = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -169,6 +169,19 @@ describe('ReceiveScreen', () => {
     expect(screen.getByText('Vault')).toBeOnTheScreen();
   });
 
+  it('offers a vault address only on the network the vault lives on', async () => {
+    const vault = { ...account, address: '0x8F3a91C2d1e07Bb4c2a9F0e11D3c4e2B8F3a91C2' as const };
+    await show(testServices(), true, undefined, {
+      account: vault,
+      vaultNote: { title: 'Vault', message: 'Waits 24 h.' },
+      onlyChainId: 84532,
+    });
+    expect(screen.getByLabelText('Choose asset, ETH on Base Sepolia')).toBeOnTheScreen();
+    await openSheet();
+    expect(screen.getByLabelText('USD Coin, USDC, Base Sepolia')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Wrapped Ether, WETH, Sepolia')).toBeNull();
+  });
+
   it('keeps the picker with one network, which still has tokens to choose', async () => {
     const services = testServices();
     services.settings.set((value) => ({ ...value, enabledChainIds: [11155111] }));

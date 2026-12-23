@@ -53,6 +53,7 @@ function ReceiveAccount({ onRetry, onBack }: { onRetry: () => void; onBack: () =
       {...(vault === undefined
         ? {}
         : {
+            onlyChainId: vault.vault.chainId,
             vaultNote: {
               title: walletCopy.vaultHome.receiveTitle,
               message: walletCopy.vaultHome.receiveNote(vault.delay === '48h' ? 48 : 24),
