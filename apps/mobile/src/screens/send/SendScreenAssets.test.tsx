@@ -190,7 +190,10 @@ describe('Send with a choice of asset and network', () => {
     expect(screen.getByLabelText('Choose asset, ETH on Base Sepolia')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('send-asset'));
     await settle();
+    await fireEvent.press(screen.getByTestId('asset-chip-all'));
     expect(screen.queryByTestId(`asset-row-${usdcRow}`)).toBeNull();
+    expect(screen.queryByTestId(`asset-row-${String(sepolia)}:native`)).toBeNull();
+    expect(screen.getByTestId(`asset-row-${baseEth}`)).toBeOnTheScreen();
   });
 
   it('clears the amount when the asset changes', async () => {

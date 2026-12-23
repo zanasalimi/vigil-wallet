@@ -226,7 +226,16 @@ export function SendScreen({
     () => (vaultChainId === null ? enabled : [chainById(vaultChainId)]),
     [enabled, vaultChainId],
   );
-  const sheetRows = useMemo(() => sendRows(model.rows, sheetChains), [model.rows, sheetChains]);
+  const sheetRows = useMemo(
+    () =>
+      sendRows(
+        vaultChainId === null
+          ? model.rows
+          : model.rows.filter((row) => row.chainId === vaultChainId),
+        sheetChains,
+      ),
+    [model.rows, sheetChains, vaultChainId],
+  );
   const sheetNetworks = useMemo(
     () => sheetChains.map((entry) => ({ id: entry.id, name: entry.name })),
     [sheetChains],
