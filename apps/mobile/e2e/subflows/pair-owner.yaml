@@ -11,5 +11,5 @@ appId: app.vigil.wallet
       OWNER_NAME: ${OWNER_NAME}
 - runFlow: pair-confirm.yaml
 - assertVisible: .* is your guardian
-- assertVisible: .*phone gets an alert and can stop it during the wait.
+- assertVisible: .*gets an alert and can stop it during the wait.
 - tapOn: Done

@@ -114,7 +114,7 @@ export const vaultFlowCopy = {
     confirmBody: 'Both phones agree. Setting up your vault.',
     doneOwner: (name: string) => `${name} is your guardian`,
     doneOwnerBody: (name: string) =>
-      `If money starts to leave your vault, ${name}'s phone gets an alert and can stop it during the wait.`,
+      `If money starts to leave your vault, ${name} gets an alert and can stop it during the wait.`,
     done: 'Done',
     stopTitle: 'Pairing stopped',
     offlineTitle: "You're offline",
