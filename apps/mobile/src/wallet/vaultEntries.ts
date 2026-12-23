@@ -15,6 +15,16 @@ export interface VaultEntry {
 
 const secondsPerHour = 3600;
 
+const defaultName = 'My vault';
+
+/** The name proposed for a new vault: one that no vault on this phone already carries. */
+export function freeVaultName(taken: readonly string[]): string {
+  const used = new Set(taken.map((name) => name.trim().toLowerCase()));
+  let name = defaultName;
+  for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `${defaultName} ${String(n)}`;
+  return name;
+}
+
 /**
  * The vaults this phone owns, as the Home menu lists them: owner pins from the signer's book, in its order.
  * A vault this phone only guards is never an entry, nor is one that was forgotten or handed over.

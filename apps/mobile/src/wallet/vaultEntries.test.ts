@@ -1,5 +1,5 @@
 import type { BookPairing, BookVault, PairingBook, WalletId } from '../../modules/signer';
-import { vaultEntriesOf } from './vaultEntries';
+import { freeVaultName, vaultEntriesOf } from './vaultEntries';
 
 const safe = (n: number) => `0x${String(n).repeat(40)}`;
 
@@ -107,5 +107,17 @@ describe('vaultEntriesOf', () => {
 
   it('is empty for an empty book', () => {
     expect(vaultEntriesOf(book([], []))).toEqual([]);
+  });
+});
+
+describe('freeVaultName', () => {
+  it('starts with My vault', () => {
+    expect(freeVaultName([])).toBe('My vault');
+  });
+
+  it('takes the first number nobody has, whatever the case', () => {
+    expect(freeVaultName(['my vault'])).toBe('My vault 2');
+    expect(freeVaultName(['My vault', 'My vault 2 '])).toBe('My vault 3');
+    expect(freeVaultName(['My vault 2'])).toBe('My vault');
   });
 });

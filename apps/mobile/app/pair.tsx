@@ -8,6 +8,8 @@ import type { WalletId } from '../src/signing/signer';
 import { PairingScreen } from '../src/vaultbook/pair/PairingScreen';
 import { WalletChoiceGate } from '../src/wallet/WalletChoiceGate';
 import { useWallet } from '../src/wallet/context';
+import { useVaultEntries } from '../src/wallet/useHomeSelection';
+import { freeVaultName } from '../src/wallet/vaultEntries';
 import { withParams } from '../src/nav/routes';
 import { useNav } from '../src/nav/useNav';
 
@@ -21,6 +23,7 @@ export default function PairRoute() {
     name?: string;
   }>();
   const owner = role !== 'guardian';
+  const vaults = useVaultEntries();
   // The waiting time comes from the choice made on the vault screen, never from a link or route
   // parameter, so opening this route directly cannot start a pairing for a delay nobody picked.
   const chosen = owner ? cooldownHandoff.peek() : null;
@@ -44,7 +47,11 @@ export default function PairRoute() {
         {...(chosen === null ? {} : { hours: chosen })}
         {...(walletId === null ? {} : { owner: walletId })}
         {...(entry === 'code' ? { entry: 'code' as const } : {})}
-        defaultVaultName={name === undefined || name === '' ? 'My vault' : name}
+        defaultVaultName={
+          name === undefined || name === ''
+            ? freeVaultName(vaults.map((entry) => entry.name))
+            : name
+        }
         permission={camera.permission}
         onRequestPermission={camera.request}
         onOpenSettings={() => {

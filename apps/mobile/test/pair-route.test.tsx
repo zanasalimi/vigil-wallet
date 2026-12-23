@@ -25,6 +25,10 @@ jest.mock('expo-camera', () => ({
   CameraView: () => null,
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }));
+let mockVaultNames: string[] = [];
+jest.mock('../src/wallet/useHomeSelection', () => ({
+  useVaultEntries: () => mockVaultNames.map((name) => ({ name })),
+}));
 jest.mock('../src/wallet/context', () => ({
   useWallet: () => ({ platform: { readText: jest.fn() } }),
 }));
@@ -39,9 +43,19 @@ jest.mock('../src/wallet/WalletChoiceGate', () => ({
   },
 }));
 jest.mock('../src/vaultbook/pair/PairingScreen', () => ({
-  PairingScreen: (props: { kind: string; hours?: number; owner?: string }) => {
+  PairingScreen: (props: {
+    kind: string;
+    hours?: number;
+    owner?: string;
+    defaultVaultName: string;
+  }) => {
     const { Text: Label } = jest.requireActual<typeof import('react-native')>('react-native');
-    return <Label>{`pairing:${props.kind}:${String(props.hours)}:${String(props.owner)}`}</Label>;
+    return (
+      <>
+        <Label>{`pairing:${props.kind}:${String(props.hours)}:${String(props.owner)}`}</Label>
+        <Label>{`vault:${props.defaultVaultName}`}</Label>
+      </>
+    );
   },
 }));
 
@@ -50,6 +64,15 @@ describe('pair route', () => {
     cooldownHandoff.clear();
     mockParams = {};
     mockScreen.mockClear();
+    mockVaultNames = [];
+  });
+
+  it('proposes a vault name that no vault on this phone has', async () => {
+    mockVaultNames = ['My vault'];
+    cooldownHandoff.put(48);
+    mockParams = { role: 'main' };
+    await render(<PairRoute />);
+    expect(screen.getByText('vault:My vault 2')).toBeTruthy();
   });
 
   it('does not start an owner pairing from a link that names the waiting time', async () => {
