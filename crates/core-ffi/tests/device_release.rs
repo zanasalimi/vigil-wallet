@@ -17,13 +17,14 @@ use wallets_support::{MAIN, wallets};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    Confirmation, Frame, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams,
-    KeyError, PairError, PairKey, PairParams, PairedRecord, Pairing, PolicyOutcome, ReasonCode,
-    ReleaseTicket, Requester, SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext,
-    SignError, SignRequest, SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef,
-    VaultRole, book_empty, book_forget, book_paired, book_provisional, frame_decode, frame_encode,
-    pair_release_reply, pair_sign_release_request, pair_verify_release_reply,
-    pair_verify_release_request, provision, safe_exec_call, safe_tx_hash, unlock, vault_plan,
+    Confirmation, DelayReads, FeeInput, Frame, GuardianError, HardwareBinding, HardwareError,
+    HardwareKind, KdfParams, KeyError, PairError, PairKey, PairParams, PairedRecord, Pairing,
+    PolicyOutcome, ReasonCode, ReleaseTicket, Requester, SafeOperation, SafeSignature, SafeTx,
+    Seed, Session, SignContext, SignError, SignRequest, SlotId, Summary, VaultConfig, VaultKey,
+    VaultParams, VaultRef, VaultRole, book_empty, book_forget, book_paired, book_provisional,
+    frame_decode, frame_encode, pair_release_reply, pair_sign_release_request,
+    pair_verify_release_reply, pair_verify_release_request, provision, safe_exec_call,
+    safe_tx_hash, unlock, vault_plan,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -293,6 +294,58 @@ fn a_withdrawal_both_owners_sign_is_summarised_alike_and_assembles() {
     )
     .unwrap();
     assert_eq!(call.to, pair.config.safe);
+}
+
+#[test]
+fn the_guardian_signs_its_own_stop_with_the_password_alone() {
+    let pair = paired(1, 2);
+    let word = |value: u8| {
+        let mut bytes = vec![0; 32];
+        bytes[31] = value;
+        bytes
+    };
+    let request = pair
+        .guardian
+        .guardian_cancel(
+            pair.guardian_book.clone(),
+            VaultKey {
+                chain_id: pair.config.chain_id,
+                safe: pair.config.safe.clone(),
+            },
+            "1".into(),
+            DelayReads {
+                tx_nonce: word(0),
+                queue_nonce: word(1),
+            },
+            FeeInput {
+                nonce: 0,
+                max_fee_per_gas: "2000000000".into(),
+                max_priority_fee_per_gas: "1000000".into(),
+                gas_limit: 150_000,
+            },
+        )
+        .unwrap();
+    let prepared = pair
+        .guardian
+        .guardian_prepare(request.clone(), vec![], context(&pair.config))
+        .unwrap();
+    // The guardian's stop comes from its own tap, so its sheet asks nothing the native sheet
+    // cannot answer, and the password is all the signature needs.
+    let signed = pair
+        .guardian
+        .guardian_sign(
+            pair.guardian_book.clone(),
+            request,
+            vec![],
+            context(&pair.config),
+            prepared.confirm_digest,
+            Confirmation::Password {
+                password: PASSWORD.to_vec(),
+            },
+            Arc::new(Android),
+        )
+        .unwrap();
+    assert!(!signed.is_empty());
 }
 
 #[test]

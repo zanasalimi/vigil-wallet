@@ -105,13 +105,19 @@ fn fee(fee: &FeeInput) -> Result<core::FeeInput, GuardianError> {
 
 impl GuardianRequest {
     /// The policy inputs for this request: only its own vault is known, and the wallet itself
-    /// is the requester, whatever the caller's context says.
+    /// is the requester, whatever the caller's context says. A transaction's intent is the one
+    /// the core derives from its bytes: the core built it from the guardian's own action on its
+    /// pin, so there is no outside request to question and the sheet asks nothing it cannot
+    /// answer. A release co-signs a Safe transaction, which has no derived intent.
     fn inputs(&self, verdicts: &[Verdict], context: &SignContext) -> Result<Inputs, SignError> {
         let mut context = vigil_core::policy::SignContext::try_from(context)?;
+        let request = self.inner.sign_request().clone();
         context.vaults = vec![self.vault];
         context.requester = vigil_core::policy::Requester::Wallet;
+        context.intent = matches!(request, vigil_core::policy::SignRequest::Transaction { .. })
+            .then_some(vigil_core::policy::Intent::Derived);
         Ok(Inputs {
-            request: self.inner.sign_request().clone(),
+            request,
             verdicts: verdicts.iter().map(Into::into).collect(),
             context,
         })
