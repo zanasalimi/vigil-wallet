@@ -102,6 +102,24 @@ describe('WithdrawScreen', () => {
     expect(startWithdraw).not.toHaveBeenCalled();
   });
 
+  it('goes back to the review without an error when the signature is rejected', async () => {
+    setReduceMotion(true);
+    const startWithdraw = jest.fn(() =>
+      Promise.resolve({ ok: false, reason: 'rejected' } as const),
+    );
+    const { ui } = setup({ startWithdraw });
+    await render(ui);
+    await fireEvent.press(await screen.findByRole('button', { name: '1' }));
+    await fireEvent.press(screen.getByText('Review'));
+    await screen.findByText('After the 48-hour wait');
+    await confirmHold('withdraw-hold');
+    await waitFor(() => {
+      expect(startWithdraw).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId('withdraw-start-error')).toBeNull();
+    expect(screen.getByTestId('withdraw-hold')).toBeOnTheScreen();
+  });
+
   it('shows the refusal when the quote fails', async () => {
     const { ui } = setup({
       quoteWithdraw: () => Promise.resolve({ ok: false, reason: 'offline' }),

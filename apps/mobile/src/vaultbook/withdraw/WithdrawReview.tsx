@@ -262,6 +262,7 @@ export function WithdrawReview(props: WithdrawReviewProps) {
           onConfirm={() => {
             props.onStart(value, to);
           }}
+          testID="withdraw-hold"
         />
         {props.onReleaseNow === null || props.guardianName === null ? null : (
           <Button

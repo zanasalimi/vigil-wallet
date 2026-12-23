@@ -94,6 +94,11 @@ export function WithdrawScreen(props: WithdrawScreenProps) {
       onStart={(value, to) => {
         setStart({ status: 'working' });
         void service.startWithdraw(vaultId, value, to).then((result) => {
+          // Turning the signature down is a choice, not a failure: the review is shown as it was.
+          if (!result.ok && result.reason === 'rejected') {
+            setStart({ status: 'idle' });
+            return;
+          }
           setStart(
             result.ok
               ? {
