@@ -38,8 +38,6 @@ export async function agreedCalls(
   }
 }
 
-const keyBatch = 8;
-
 // A free node turning a burst away fails one read; the pool rests it, so a fresh pair avoids it.
 const pairAttempts = 3;
 
@@ -54,31 +52,31 @@ async function judge(pair: ReaderPair, address: Address): Promise<boolean | null
 }
 
 /**
- * Whether each address has ever sent a transaction or holds a balance, so a guardian pairing
- * picks a key nobody has used. Both sources must have answered every question; a key that cannot
- * be judged on any pair is an error, never "unused".
+ * Whether each guardian key has ever sent a transaction or holds a balance, so a guardian pairing
+ * picks a key nobody has used. Keys are read in order, skipping `taken` (indexes the book already
+ * gives a pairing), and reading stops at the first one free on chain: the pairing takes the lowest
+ * free key, so every key after it is reported used rather than read. Free nodes turn a burst of
+ * reads for all keys away. Both sources must agree on every key read; a key that cannot be judged
+ * on any pair is an error, never "unused".
  */
 export async function usedOnChain(
   pairs: () => ReaderPair | null,
   addresses: readonly string[],
+  taken: ReadonlySet<number>,
 ): Promise<boolean[] | null> {
-  const used: boolean[] = [];
-  for (let start = 0; start < addresses.length; start += keyBatch) {
-    const batch = addresses.slice(start, start + keyBatch) as Address[];
-    const answers = await Promise.all(
-      batch.map(async (address) => {
-        for (let attempt = 0; attempt < pairAttempts; attempt += 1) {
-          const pair = pairs();
-          if (pair === null) return null;
-          const answer = await judge(pair, address);
-          if (answer !== null) return answer;
-        }
-        return null;
-      }),
-    );
-    for (const answer of answers) {
-      if (answer === null) return null;
-      used.push(answer);
+  const used: boolean[] = addresses.map(() => true);
+  for (let index = 0; index < addresses.length; index += 1) {
+    if (taken.has(index)) continue;
+    let answer: boolean | null = null;
+    for (let attempt = 0; attempt < pairAttempts && answer === null; attempt += 1) {
+      const pair = pairs();
+      if (pair === null) return null;
+      answer = await judge(pair, addresses[index] as Address);
+    }
+    if (answer === null) return null;
+    if (!answer) {
+      used[index] = false;
+      return used;
     }
   }
   return used;

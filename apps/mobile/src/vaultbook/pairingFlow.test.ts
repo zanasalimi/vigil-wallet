@@ -346,7 +346,15 @@ describe('guardian pairing', () => {
   function guardianVault(extra: Record<string, unknown> = {}) {
     const calls: string[] = [];
     const deps = adapterDeps({
-      book: bookOf([pairingOf({ role: 'guardian' })], [vaultOf({ role: 'guardian' })]),
+      book: bookOf(
+        [
+          pairingOf({
+            role: 'guardian',
+            key: { kind: 'guardian', address: guardianKey, index: 0 },
+          }),
+        ],
+        [vaultOf({ role: 'guardian' })],
+      ),
       readers: [
         adapterReader('a', { balance: () => Promise.resolve(0n) }),
         adapterReader('b', { balance: () => Promise.resolve(0n) }),
@@ -378,7 +386,8 @@ describe('guardian pairing', () => {
     const changed = hooks();
     const flow = createPairingFlow(deps, { kind: 'guardian' }, changed);
     await until(flow, 'scan');
-    expect(calls).toEqual(['begin:Test phone:false,false']);
+    // Key 0 belongs to the pairing already in the book, so key 1 is the first one read.
+    expect(calls).toEqual(['begin:Test phone:true,false']);
     flow.feed(part(1, 1));
     expect(await until(flow, 'show')).toMatchObject({ frame: 'reply' });
     flow.next();

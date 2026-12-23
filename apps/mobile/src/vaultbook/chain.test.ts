@@ -44,16 +44,33 @@ describe('agreedCalls', () => {
 describe('usedOnChain', () => {
   it('marks a key used when it has a nonce or a balance', async () => {
     const keys = [address(1), address(2), address(3)];
-    const nonceFor = (a: string) => Promise.resolve(a === keys[1] ? 3 : 0);
-    const balanceFor = (a: string) => Promise.resolve(a === keys[2] ? 5n : 0n);
+    const nonceFor = (a: string) => Promise.resolve(a === keys[0] ? 3 : 0);
+    const balanceFor = (a: string) => Promise.resolve(a === keys[1] ? 5n : 0n);
     const make = (url: string) => reader(url, { transactionCount: nonceFor, balance: balanceFor });
-    expect(await usedOnChain(() => [make('a'), make('b')], keys)).toEqual([false, true, true]);
+    expect(await usedOnChain(() => [make('a'), make('b')], keys, new Set())).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 
   it('fails closed when a key cannot be judged', async () => {
     const down = reader('b', { balance: () => Promise.reject(new Error('down')) });
-    expect(await usedOnChain(() => [reader('a'), down], [address(1)])).toBeNull();
-    expect(await usedOnChain(() => null, [address(1)])).toBeNull();
+    expect(await usedOnChain(() => [reader('a'), down], [address(1)], new Set())).toBeNull();
+    expect(await usedOnChain(() => null, [address(1)], new Set())).toBeNull();
+  });
+
+  it('stops at the first key free on chain and in the book, counting the rest as used', async () => {
+    const keys = [address(1), address(2), address(3), address(4)];
+    const asked: string[] = [];
+    const nonceFor = (a: string) => {
+      asked.push(a);
+      return Promise.resolve(a === keys[0] ? 1 : 0);
+    };
+    const make = (url: string) => reader(url, { transactionCount: nonceFor });
+    const used = await usedOnChain(() => [make('a'), make('b')], keys, new Set([1]));
+    expect(used).toEqual([true, true, false, true]);
+    expect(new Set(asked)).toEqual(new Set([keys[0], keys[2]]));
   });
 
   it('asks another pair of sources when one turns a read away', async () => {
@@ -61,7 +78,7 @@ describe('usedOnChain', () => {
     const pairs = [[reader('a'), limited] as const, [reader('a'), reader('c')] as const];
     let asked = 0;
     const next = () => pairs[Math.min(asked++, 1)] ?? null;
-    expect(await usedOnChain(next, [address(1)])).toEqual([false]);
+    expect(await usedOnChain(next, [address(1)], new Set())).toEqual([false]);
     expect(asked).toBe(2);
   });
 });

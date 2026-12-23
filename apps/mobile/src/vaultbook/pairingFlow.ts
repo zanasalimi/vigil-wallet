@@ -150,7 +150,13 @@ export function createPairingFlow(
       return;
     }
     const addresses = await deps.vault.guardianKeyAddresses();
-    const used = await usedOnChain(() => vaultPair(deps.access), addresses);
+    const { book } = await deps.book.refresh();
+    const taken = new Set(
+      book.pairings.flatMap(({ key }) =>
+        key.kind === 'guardian' && key.index !== null ? [key.index] : [],
+      ),
+    );
+    const used = await usedOnChain(() => vaultPair(deps.access), addresses, taken);
     if (used === null) {
       stop('offline');
       return;
