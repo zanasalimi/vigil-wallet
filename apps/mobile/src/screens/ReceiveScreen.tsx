@@ -18,7 +18,7 @@ import { useSlowOp } from '../components/useSlowOp';
 import { settle } from '../components/motion';
 import { stampIn } from '../motion/rise';
 import { assetSheetCopy } from '../copy/assetSheet';
-import { chainById } from '../chains/chains';
+import { supportedChains } from '../chains/chains';
 import { receiveAssets, receiveNote, receiveRows, receiveSections } from '../receive/assets';
 import { componentCopy } from '../copy/components';
 import { walletCopy } from '../copy/wallets';
@@ -50,8 +50,8 @@ export interface ReceiveScreenProps {
 }
 
 export function ReceiveScreen({
-  account,
-  failed = false,
+  account: given,
+  failed: givenFailed = false,
   watchOnly = false,
   vaultNote,
   chainId,
@@ -64,9 +64,17 @@ export function ReceiveScreen({
   const chain = useActiveChain();
   const enabled = useEnabledChains();
   const chains = useMemo(
-    () => (onlyChainId === undefined ? enabled : [chainById(onlyChainId)]),
+    () =>
+      onlyChainId === undefined
+        ? enabled
+        : supportedChains.filter((entry) => entry.id === onlyChainId),
     [enabled, onlyChainId],
   );
+  // A vault on a network this build does not know shows no address: under any other network it
+  // would not be the vault.
+  const unknownChain = onlyChainId !== undefined && chains.length === 0;
+  const account = unknownChain ? null : given;
+  const failed = givenFailed || unknownChain;
   const { width } = useWindowDimensions();
   const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
   const seen = useStore(wallet.persona, (data) => data.receiveBackupSheetSeen);

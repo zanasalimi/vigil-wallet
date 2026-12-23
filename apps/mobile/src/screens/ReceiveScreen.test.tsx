@@ -182,6 +182,15 @@ describe('ReceiveScreen', () => {
     expect(screen.queryByLabelText('Wrapped Ether, WETH, Sepolia')).toBeNull();
   });
 
+  it('offers no network for a vault on one this build does not know', async () => {
+    await show(testServices(), true, undefined, {
+      vaultNote: { title: 'Vault', message: 'Waits 24 h.' },
+      onlyChainId: 999_999,
+    });
+    expect(screen.queryByTestId('receive-network-picker')).toBeNull();
+    expect(screen.queryByTestId('receive-qr')).toBeNull();
+  });
+
   it('keeps the picker with one network, which still has tokens to choose', async () => {
     const services = testServices();
     services.settings.set((value) => ({ ...value, enabledChainIds: [11155111] }));
