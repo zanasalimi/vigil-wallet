@@ -150,18 +150,25 @@ export function createPairingFlow(
       return;
     }
     const addresses = await deps.vault.guardianKeyAddresses();
-    const { book } = await deps.book.refresh();
-    const taken = new Set(
-      book.pairings.flatMap(({ key }) =>
-        key.kind === 'guardian' && key.index !== null ? [key.index] : [],
-      ),
-    );
-    const used = await usedOnChain(() => vaultPair(deps.access), addresses, taken);
-    if (used === null) {
+    const begin = async () => {
+      const { book } = await deps.book.refresh();
+      const taken = new Set(
+        book.pairings.flatMap(({ key }) =>
+          key.kind === 'guardian' && key.index !== null ? [key.index] : [],
+        ),
+      );
+      const used = await usedOnChain(() => vaultPair(deps.access), addresses, taken);
+      return used === null ? null : deps.vault.pairBeginGuardian(label(), used);
+    };
+    let started = await begin();
+    // The free key can be taken between the read and the start; one fresh read settles it.
+    if (started?.status === 'failed' && started.reason === 'keys_exhausted') {
+      started = await begin();
+    }
+    if (started === null) {
       stop('offline');
       return;
     }
-    const started = await deps.vault.pairBeginGuardian(label(), used);
     if (started.status === 'cancelled') {
       stop('words-cancelled');
       return;

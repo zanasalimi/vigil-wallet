@@ -426,6 +426,36 @@ describe('guardian pairing', () => {
     expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'guarding-full' });
   });
 
+  it('reads the keys again once when the free key was taken in the meantime', async () => {
+    const answers = [
+      { status: 'failed', reason: 'keys_exhausted' } as const,
+      { status: 'ok' } as const,
+    ];
+    const tries: string[] = [];
+    const { deps } = guardianVault({
+      pairBeginGuardian: (_label: string, used: readonly boolean[]) => {
+        tries.push(used.join(','));
+        return Promise.resolve(answers.shift() ?? { status: 'failed', reason: 'keys_exhausted' });
+      },
+    });
+    const flow = createPairingFlow(deps, { kind: 'guardian' }, hooks());
+    await until(flow, 'scan');
+    expect(tries).toEqual(['true,false', 'true,false']);
+  });
+
+  it('reports a full phone when the keys are still exhausted after reading them again', async () => {
+    let tries = 0;
+    const { deps } = guardianVault({
+      pairBeginGuardian: () => {
+        tries += 1;
+        return Promise.resolve({ status: 'failed', reason: 'keys_exhausted' });
+      },
+    });
+    const flow = createPairingFlow(deps, { kind: 'guardian' }, hooks());
+    expect(await until(flow, 'stopped')).toEqual({ step: 'stopped', reason: 'guarding-full' });
+    expect(tries).toBe(2);
+  });
+
   it('refuses a part once the invite has expired', async () => {
     const clock = { now: 1_800_000_000_000 };
     const { deps } = guardianVault();
