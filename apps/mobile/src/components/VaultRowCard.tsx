@@ -41,6 +41,17 @@ export interface VaultRowCardProps {
   testID?: string;
 }
 
+// The status, its word and the badge often carry the same fact; a screen reader should hear it once.
+function spokenOnce(parts: readonly (string | undefined)[]): string {
+  const said: string[] = [];
+  for (const part of parts) {
+    if (part === undefined) continue;
+    const text = part.toLowerCase();
+    if (!said.some((earlier) => earlier.toLowerCase().includes(text))) said.push(part);
+  }
+  return said.join('. ');
+}
+
 /** One vault in a list: who it belongs to, how it is doing, and how many requests wait on this phone. */
 export function VaultRowCard({
   name,
@@ -76,9 +87,14 @@ export function VaultRowCard({
   const shown = displayVaultName(name);
   const disabled = state === 'disabled';
   const count = waiting > 0 ? componentCopy.vault.waiting(waiting) : undefined;
-  const spoken = [vaultSpoken(shown, role), subtitle, balance, status, statusWord, count]
-    .filter((part) => part !== undefined)
-    .join('. ');
+  const spoken = spokenOnce([
+    vaultSpoken(shown, role),
+    subtitle,
+    balance,
+    status,
+    statusWord,
+    count,
+  ]);
   const press = () => {
     haptic('selection');
     onPress?.();

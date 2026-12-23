@@ -164,3 +164,35 @@ describe('VaultRowCard', () => {
     expect(screen.getByText('A long vault name here')).not.toHaveProp('numberOfLines', 1);
   });
 });
+
+describe('VaultRowCard spoken label', () => {
+  const spoken = async (status: string, statusWord: string, waiting: number) => {
+    await render(
+      <VaultRowCard
+        name="Ana"
+        role="guardian"
+        status={status}
+        statusIcon="timer"
+        statusWord={statusWord}
+        waiting={waiting}
+      />,
+    );
+    return String(screen.getByTestId('vault-row').props['accessibilityLabel']);
+  };
+
+  it('says the waiting count once', async () => {
+    const label = await spoken('1 waiting', 'Waiting', 1);
+    expect(label.match(/waiting/giu)).toHaveLength(1);
+    expect(label.endsWith('1 waiting')).toBe(true);
+  });
+
+  it('does not repeat a count the status already carries', async () => {
+    const label = await spoken('2 waiting \u00b7 31h left', 'Waiting', 2);
+    expect(label.match(/waiting/giu)).toHaveLength(1);
+  });
+
+  it('keeps a status word that adds something', async () => {
+    const label = await spoken('Settings changed', 'Check', 1);
+    expect(label).toContain('Settings changed. Check. 1 waiting');
+  });
+});
