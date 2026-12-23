@@ -99,6 +99,15 @@ describe('PairingView', () => {
     expect(screen.queryByText('Enter the invite code')).toBeNull();
   });
 
+  it('guardian expired: says it took too long, not that an invite of theirs expired', async () => {
+    await render(setup({ step: 'stopped', reason: 'expired' }, { kind: 'guardian' }).ui);
+    expect(screen.getByText('That took too long')).toBeOnTheScreen();
+    expect(
+      screen.getByText("Nothing was shared. You're not guarding their vault."),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/invite expired/)).toBeNull();
+  });
+
   it.each(['owner', 'guardian'] as const)(
     '%s: the counter moves on once the invite has been read',
     async (kind) => {

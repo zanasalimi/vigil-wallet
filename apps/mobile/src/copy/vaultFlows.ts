@@ -122,6 +122,8 @@ export const vaultFlowCopy = {
       `The codes didn't match, so nothing was shared. Someone nearby may have tried to pair instead. Start again in person, close to ${name}.`,
     stopLost: 'Keep both phones online and close together, then start again. Nothing was shared.',
     lostTitle: 'Lost the other phone',
+    guardianLateTitle: 'That took too long',
+    guardianLate: "Nothing was shared. You're not guarding their vault.",
     scanTitle: "Scan the owner's invite",
     scanHint: 'Scan the code on their phone',
     scanProgress: (have: number, total: number) =>

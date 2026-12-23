@@ -483,6 +483,10 @@ function Stopped(props: PairingViewProps & { reason: string; other: string }) {
   const known: Record<string, { title: string; body: string }> = {
     mismatch: { title: text.stopTitle, body: text.stopMismatch(other) },
     lost: { title: text.lostTitle, body: text.stopLost },
+    // The guardian never made an invite, so "that invite expired" would be addressed to the owner.
+    ...(props.kind === 'guardian'
+      ? { expired: { title: text.guardianLateTitle, body: text.guardianLate } }
+      : {}),
   };
   const found = known[reason];
   const failure = found ?? {
