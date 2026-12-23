@@ -57,7 +57,7 @@ export interface PairingViewProps {
 
 const frameStep: Record<PairingFrame, number> = {
   invite: 1,
-  reply: 1,
+  reply: 2,
   reveal: 2,
   plan: 4,
   release: 4,

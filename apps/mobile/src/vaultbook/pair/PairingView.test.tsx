@@ -72,6 +72,16 @@ describe('PairingView', () => {
     expect(calls.restart).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['owner', 'guardian'] as const)(
+    '%s: the counter moves on once the invite has been read',
+    async (kind) => {
+      const view = await render(setup(shown('reply'), { kind }).ui);
+      expect(screen.getByText('Step 2 of 5')).toBeOnTheScreen();
+      await view.rerender(setup({ step: 'scan', frame: 'reply', have: 0, frames: 0 }, { kind }).ui);
+      expect(screen.getByText('Step 2 of 5')).toBeOnTheScreen();
+    },
+  );
+
   it('owner invite: the code, its parts, the expiry and the step', async () => {
     const { calls, ui } = setup(shown('invite'));
     await render(ui);
