@@ -329,6 +329,15 @@ describe('vaultsWithOpenAlerts', () => {
     expect(vaultsWithOpenAlerts(data).size).toBe(0);
   });
 
+  it('leaves a queued withdrawal to the queue read from the chain', () => {
+    const queued = change('7', {
+      key: 'vault_withdrawal_queued|1|0xv|7',
+      kind: 'vault_withdrawal_queued',
+    });
+    const data = applyDrafts(emptyAlerts, [queued], 1000).data;
+    expect(vaultsWithOpenAlerts(data).size).toBe(0);
+  });
+
   it('ignores alerts that are not about a vault', () => {
     const data = applyDrafts(emptyAlerts, [draft()], 1000).data;
     expect(vaultsWithOpenAlerts(data).size).toBe(0);

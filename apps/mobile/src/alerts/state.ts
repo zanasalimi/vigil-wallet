@@ -218,7 +218,14 @@ export function openVaultAlert(
 export function vaultsWithOpenAlerts(data: AlertsData): ReadonlySet<string> {
   return new Set(
     data.items
-      .filter((alert) => alert.state === 'open' && alert.role === 'vault')
+      // A queued withdrawal is already on the card as the queue read from the chain; calling
+      // it a settings change would name the wrong thing.
+      .filter(
+        (alert) =>
+          alert.state === 'open' &&
+          alert.role === 'vault' &&
+          alert.kind !== 'vault_withdrawal_queued',
+      )
       .map((alert) => vaultAlertKey(alert.chainId, alert.address)),
   );
 }
