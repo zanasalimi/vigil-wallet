@@ -127,11 +127,14 @@ const GENEROUS_GRANTS: [ReasonCode; 3] = [
 /// What the risk engine says about the quality of a contract's own code. For the Delay of a
 /// vault this install owns the core has pinned that code by hash, which is a stronger check
 /// than any of these, so they are not shown for it.
-const CONTRACT_QUALITY: [ReasonCode; 4] = [
+const CONTRACT_QUALITY: [ReasonCode; 5] = [
     ReasonCode::UnverifiedContract,
     ReasonCode::EnvOpcodeOnValuePath,
     ReasonCode::HackFlagCaution,
     ReasonCode::UpgradeableContract,
+    // The contract's age or source could not be read, which says nothing about a Delay whose
+    // code was pinned when the vault was paired.
+    ReasonCode::RiskIncomplete,
 ];
 
 /// What the risk engine says about a spender it cannot vouch for.

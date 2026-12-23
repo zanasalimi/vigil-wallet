@@ -1449,6 +1449,7 @@ fn an_owned_vaults_delay_does_not_raise_contract_cautions() {
             "unverified_contract",
             "env_opcode_on_value_path",
             "hack_flag_caution",
+            "risk_incomplete",
         ],
     );
     let prepared = prepared_with(&request, &held_vault(), &[noisy]);
@@ -1471,6 +1472,7 @@ fn the_same_cautions_stay_where_the_core_cannot_prove_the_vault_is_the_users() {
             "unverified_contract",
             "env_opcode_on_value_path",
             "hack_flag_caution",
+            "risk_incomplete",
         ],
     );
     for context in [context(), guarded_vault()] {
