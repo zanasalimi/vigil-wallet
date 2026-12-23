@@ -333,6 +333,12 @@ async fn find_items(
         if logs.len() > MAX_ITEMS {
             break;
         }
+        // Every nonce asked for is queued at or after the start, so once all are found the
+        // blocks up to the head hold nothing more, and reading them would only spend the budget.
+        if U256::from(logs.len()) >= queue_nonce.saturating_sub(from_nonce) {
+            next = head.saturating_add(1);
+            break;
+        }
     }
     let more = logs.len() > MAX_ITEMS;
     Ok(Found {
@@ -589,6 +595,56 @@ mod tests {
             "{}",
             chain.block_times_read()
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_scan_stops_once_every_queued_item_is_found() {
+        // One item queued far behind the head: reading on to the head in small chunks would run
+        // out of requests and leave the answer incomplete.
+        let head = 1_000_000;
+        let queued_at = 1_000_000 + 2 * 500_000;
+        let added = ChainLog {
+            address: MODULE,
+            topics: vec![
+                TransactionAdded::SIGNATURE_HASH,
+                B256::from(U256::from(4)),
+                B256::ZERO,
+            ],
+            data: Bytes::new(),
+            block_number: 500_000,
+            tx_hash: B256::repeat_byte(1),
+            log_index: 0,
+        };
+        let chain = FixtureChain::new()
+            .with_head(1, head)
+            .with_clock(1, 1_000_000, 2)
+            .with_call(
+                1,
+                MODULE,
+                call_of(&txCreatedAtCall {
+                    nonce: U256::from(4),
+                }),
+                word(queued_at),
+            )
+            .with_logs(1, vec![added]);
+        let settings = ScanSettings {
+            chunk_blocks: 10,
+            budget: Duration::from_secs(5),
+        };
+        let found = find_items(
+            &chain,
+            1,
+            MODULE,
+            U256::from(4),
+            U256::from(5),
+            head,
+            &settings,
+        )
+        .await
+        .unwrap();
+        assert_eq!(found.logs.len(), 1);
+        assert!(found.complete);
+        assert!(!found.more);
     }
 
     #[tokio::test(flavor = "current_thread")]
