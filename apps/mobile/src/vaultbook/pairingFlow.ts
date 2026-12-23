@@ -149,13 +149,8 @@ export function createPairingFlow(
       await show('invite');
       return;
     }
-    const pair = vaultPair(deps.access);
-    if (pair === null) {
-      stop('offline');
-      return;
-    }
     const addresses = await deps.vault.guardianKeyAddresses();
-    const used = await usedOnChain(pair, addresses);
+    const used = await usedOnChain(() => vaultPair(deps.access), addresses);
     if (used === null) {
       stop('offline');
       return;

@@ -40,13 +40,26 @@ export async function agreedCalls(
 
 const keyBatch = 8;
 
+// A free node turning a burst away fails one read; the pool rests it, so a fresh pair avoids it.
+const pairAttempts = 3;
+
+async function judge(pair: ReaderPair, address: Address): Promise<boolean | null> {
+  const [nonce, balance] = await Promise.all([
+    readNonce(pair, address),
+    readBalance(pair, address),
+  ]);
+  if (nonce.kind === 'unavailable' || balance.kind === 'unavailable') return null;
+  if (balance.kind === 'single') return null;
+  return nonce.value > 0 || balance.value > 0n;
+}
+
 /**
  * Whether each address has ever sent a transaction or holds a balance, so a guardian pairing
  * picks a key nobody has used. Both sources must have answered every question; a key that cannot
- * be judged is an error, never "unused".
+ * be judged on any pair is an error, never "unused".
  */
 export async function usedOnChain(
-  pair: ReaderPair,
+  pairs: () => ReaderPair | null,
   addresses: readonly string[],
 ): Promise<boolean[] | null> {
   const used: boolean[] = [];
@@ -54,13 +67,13 @@ export async function usedOnChain(
     const batch = addresses.slice(start, start + keyBatch) as Address[];
     const answers = await Promise.all(
       batch.map(async (address) => {
-        const [nonce, balance] = await Promise.all([
-          readNonce(pair, address),
-          readBalance(pair, address),
-        ]);
-        if (nonce.kind === 'unavailable' || balance.kind === 'unavailable') return null;
-        if (balance.kind === 'single') return null;
-        return nonce.value > 0 || balance.value > 0n;
+        for (let attempt = 0; attempt < pairAttempts; attempt += 1) {
+          const pair = pairs();
+          if (pair === null) return null;
+          const answer = await judge(pair, address);
+          if (answer !== null) return answer;
+        }
+        return null;
       }),
     );
     for (const answer of answers) {

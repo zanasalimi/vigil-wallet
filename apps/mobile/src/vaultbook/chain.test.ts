@@ -47,12 +47,22 @@ describe('usedOnChain', () => {
     const nonceFor = (a: string) => Promise.resolve(a === keys[1] ? 3 : 0);
     const balanceFor = (a: string) => Promise.resolve(a === keys[2] ? 5n : 0n);
     const make = (url: string) => reader(url, { transactionCount: nonceFor, balance: balanceFor });
-    expect(await usedOnChain([make('a'), make('b')], keys)).toEqual([false, true, true]);
+    expect(await usedOnChain(() => [make('a'), make('b')], keys)).toEqual([false, true, true]);
   });
 
   it('fails closed when a key cannot be judged', async () => {
     const down = reader('b', { balance: () => Promise.reject(new Error('down')) });
-    expect(await usedOnChain([reader('a'), down], [address(1)])).toBeNull();
+    expect(await usedOnChain(() => [reader('a'), down], [address(1)])).toBeNull();
+    expect(await usedOnChain(() => null, [address(1)])).toBeNull();
+  });
+
+  it('asks another pair of sources when one turns a read away', async () => {
+    const limited = reader('b', { balance: () => Promise.reject(new Error('429')) });
+    const pairs = [[reader('a'), limited] as const, [reader('a'), reader('c')] as const];
+    let asked = 0;
+    const next = () => pairs[Math.min(asked++, 1)] ?? null;
+    expect(await usedOnChain(next, [address(1)])).toEqual([false]);
+    expect(asked).toBe(2);
   });
 });
 
