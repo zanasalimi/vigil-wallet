@@ -91,10 +91,12 @@ const PUSH_LIMIT: Limit = Limit {
 /// Registering costs the server a chain read and a table row, so it asks for four times the
 /// work of a lookup: 22 bits at the default of 20.
 const VAULT_WATCH_EXTRA_DIFFICULTY: u8 = 2;
-/// The queue read costs a few chain reads and a log scan.
+/// The queue read costs a few chain reads and a log scan. An open app reads every vault slot,
+/// decoys included, twice a minute: 24 reads from one phone, more from phones sharing an address.
+/// The log scans behind it have their own, tighter budget.
 const QUEUE_LIMIT: Limit = Limit {
-    per_ip: 20,
-    global: 300,
+    per_ip: 120,
+    global: 6_000,
     window: WINDOW,
 };
 const QUEUE_BODY_BYTES: usize = 1024;
