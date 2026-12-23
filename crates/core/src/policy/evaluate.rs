@@ -1066,11 +1066,15 @@ impl<'a> Builder<'a> {
                         // shape of a disguised drain, not a risky choice for the user.
                         self.reasons.block(ReasonCode::DeltaMismatch);
                     }
-                } else if matches!(*send, Send::Invalidate { .. } | Send::Stop) {
+                } else if matches!(*send, Send::Invalidate { .. } | Send::Stop)
+                    // Queueing into the Delay of a vault this install owns only records the
+                    // item; the money moves after the wait, which the guardian can stop.
+                    || (matches!(*send, Send::Contract) && self.owned_queue_target)
+                {
                     if sim.deltas.is_empty() && sim.approvals.is_empty() {
                         self.verified_send = true;
                     } else {
-                        // A cancellation that moves or grants anything is not one.
+                        // A cancellation or a queueing that moves or grants anything is not one.
                         self.reasons.block(ReasonCode::DeltaMismatch);
                     }
                 } else if let Some(expected) = self.expected_delta(send) {

@@ -1494,6 +1494,26 @@ fn the_same_cautions_stay_where_the_core_cannot_prove_the_vault_is_the_users() {
 }
 
 #[test]
+fn an_owned_queue_that_moves_nothing_now_is_allowed() {
+    // Queueing only records the item; the money moves after the wait, when the guardian could
+    // have stopped it. With nothing left to flag the sheet must not invent a reason.
+    let request = queue_request(FRIEND, 1, vec![]);
+    let quiet = simulation_with_risk(&request, &["unverified_contract", "risk_incomplete"]);
+    let prepared = prepared_with(&request, &held_vault(), &[quiet]);
+    assert_eq!(prepared.outcome, PolicyOutcome::Allowed);
+}
+
+#[test]
+fn an_owned_queue_that_moves_anything_now_is_blocked() {
+    let request = queue_request(FRIEND, 1, vec![]);
+    let mut body = body_for(&request, serde_json::json!([native_delta("-1")]));
+    body["from"] = serde_json::json!(OWNER.to_checksum(None));
+    let moving = verdict_with(&body, &header(84_532), REQUEST_HASH);
+    let prepared = prepared_with(&request, &held_vault(), &[moving]);
+    assert!(matches!(prepared.outcome, PolicyOutcome::Blocked { .. }));
+}
+
+#[test]
 fn an_owned_queue_still_shows_red_findings_and_the_risk_of_what_it_pays() {
     let request = queue_request(FRIEND, 1, vec![]);
     let flagged = simulation_with_risk(&request, &["hack_flag_red", "unverified_contract"]);
