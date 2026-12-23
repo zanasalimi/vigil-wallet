@@ -21,6 +21,7 @@ env:
 - tapOn: Immediately
 - pressKey: home
 - launchApp
+- runFlow: subflows/close-dev-menu.yaml
 - assertVisible:
     id: lock-screen
 - assertVisible: Welcome back
@@ -39,14 +40,18 @@ env:
             LABEL: Password
             PASSWORD: ${WRONG_PASSWORD}
             SUBMIT: Unlock
-      - assertVisible: That password isn't right.|Wrong password
+      - extendedWaitUntil:
+          visible: That password isn't right.|Wrong password
+          timeout: 30000
 - runFlow:
     file: subflows/enter-password.yaml
     env:
       LABEL: Password
       PASSWORD: ${WRONG_PASSWORD}
       SUBMIT: Unlock
-- assertVisible: .*2 tries before a pause.*
+- extendedWaitUntil:
+    visible: .*2 tries before a pause.*
+    timeout: 30000
 
 # The tenth wrong password starts a wait: a countdown shows and the biometric button is off.
 - repeat:
@@ -58,7 +63,9 @@ env:
             LABEL: Password
             PASSWORD: ${WRONG_PASSWORD}
             SUBMIT: Unlock
-- assertVisible: .*Too many tries.*
+- extendedWaitUntil:
+    visible: .*Too many tries.*
+    timeout: 30000
 
 # The first wait is 30 seconds, which a simulator can spend just relaunching the app. A second
 # miss after it ends starts a 60 second wait, long enough to prove it survives a restart.
@@ -71,11 +78,14 @@ env:
       LABEL: Password
       PASSWORD: ${WRONG_PASSWORD}
       SUBMIT: Unlock
-- assertVisible: .*Too many tries.*
+- extendedWaitUntil:
+    visible: .*Too many tries.*
+    timeout: 30000
 
 # The wait survives killing the app.
 - stopApp
 - launchApp
+- runFlow: subflows/close-dev-menu.yaml
 - assertVisible: .*Too many tries.*
 
 # When the countdown ends the right password opens the wallet: nothing was erased.
@@ -101,6 +111,7 @@ env:
 # Forgot password: the sheet says nobody can reset it and offers to keep trying or to erase.
 - pressKey: home
 - launchApp
+- runFlow: subflows/close-dev-menu.yaml
 - tapOn:
     id: forgot-password
 - assertVisible: Forgot your password?

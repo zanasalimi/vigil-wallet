@@ -9,6 +9,12 @@ appId: app.vigil.wallet
       LABEL: Password
       PASSWORD: ${PASSWORD}
       SUBMIT: Unlock
+# The app opens on the tab it was left on, so Home is chosen before it is checked.
+- extendedWaitUntil:
+    visible:
+      id: tab-home
+- tapOn:
+    id: tab-home
 - extendedWaitUntil:
     visible:
       id: home-balance

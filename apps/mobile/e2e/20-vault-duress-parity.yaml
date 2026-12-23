@@ -18,7 +18,8 @@ env:
 - tapOn:
     id: settings-auto-lock
 - tapOn: Immediately
-- tapOn: Done
+- tapOn:
+    id: sheet-close
 
 # The real wallet, before any second password exists.
 - runFlow: subflows/assert-vault-explainer.yaml
@@ -30,14 +31,15 @@ env:
     id: settings-advanced-security
 - tapOn:
     id: advanced-second-password
-- assertVisible: A second password opens a different wallet on this phone.
-- assertVisible: Setting or removing a second password erases the other wallet.s data on this phone.*
+- assertVisible: Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.
+- assertVisible: Nothing on this phone shows which password opened it
 - pressKey: back
 - runFlow: subflows/assert-second-wallet-rows.yaml
 
 # The decoy opens with the second password and shows the same Vault tab and the same Settings rows.
 - launchApp:
     stopApp: true
+- runFlow: subflows/close-dev-menu.yaml
 - runFlow:
     file: subflows/unlock.yaml
     env:
@@ -65,7 +67,7 @@ env:
     id: settings-advanced-security
 - tapOn:
     id: advanced-second-password
-- assertVisible: A second password opens a different wallet on this phone.
-- assertVisible: Setting or removing a second password erases the other wallet.s data on this phone.*
+- assertVisible: Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.
+- assertVisible: Nothing on this phone shows which password opened it
 - pressKey: back
 - assertNotVisible: .*[Dd]ecoy.*

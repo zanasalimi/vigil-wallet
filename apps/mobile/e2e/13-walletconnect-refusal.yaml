@@ -20,11 +20,16 @@ env:
     visible:
       id: wc-refusal-sheet
     timeout: 60000
-- assertVisible: Vigil won't sign blind messages
-- assertVisible: This request would let an app sign anything, even a transfer you can't see.
+- assertVisible: Vigil never signs eth_sign
+- assertVisible: This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4200}
@@ -66,6 +71,11 @@ env:
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4200}
@@ -79,6 +89,11 @@ env:
     visible: app.example.org asked for something Vigil doesn't support. Nothing was signed.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 
 # A chain Vigil does not support, with the dapp's own RPC, is refused and never added.
 - runFlow:
@@ -89,6 +104,11 @@ env:
     visible: Vigil doesn't support that network yet
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4902}
@@ -102,6 +122,11 @@ env:
     visible: The app asked to use an account that isn't connected. Nothing was signed.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 
 # Vigil does not deploy contracts.
 - runFlow:
@@ -112,5 +137,10 @@ env:
     visible: Vigil doesn't deploy contracts. Nothing was signed.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - assertNotVisible:
     id: sign-sheet

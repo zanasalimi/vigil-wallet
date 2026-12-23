@@ -24,10 +24,13 @@ env:
 - assertVisible:
     id: sign-requester
     text: app.example.org
+# A message asks what the person expects before it shows a verdict; "Not sure" keeps Caution.
+- tapOn:
+    id: intent-chip-not_sure
 - extendedWaitUntil:
     visible:
       id: sign-badge
-      text: Couldn't be sure. Your call.
+      text: Only sign if you started this
     timeout: 10000
 - assertVisible: 'Signs this message: ${MESSAGE}'
 - assertVisible: ${MESSAGE}

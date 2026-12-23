@@ -46,7 +46,14 @@ env:
     when:
       platform: Android
     commands:
+      # An open keyboard takes the first Back for itself.
       - back
+      - runFlow:
+          when:
+            notVisible:
+              id: leave-dialog
+          commands:
+            - back
       - assertVisible:
           id: leave-dialog
       - tapOn:
@@ -102,6 +109,7 @@ env:
 # A killed app comes back to the lock screen, not to Welcome: the wallet exists now.
 - stopApp
 - launchApp
+- runFlow: subflows/close-dev-menu.yaml
 - assertVisible:
     id: lock-screen
 - assertVisible: Welcome back

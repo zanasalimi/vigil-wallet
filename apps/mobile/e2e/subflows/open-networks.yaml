@@ -1,0 +1,22 @@
+# Opens Settings and then the Networks page. Settings keeps its scroll position between visits,
+# so the row is looked for upwards first and downwards if it is not above.
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-networks
+    direction: UP
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: settings-networks
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: settings-networks
+- tapOn:
+    id: settings-networks

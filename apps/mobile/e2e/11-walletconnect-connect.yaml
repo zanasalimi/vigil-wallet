@@ -27,9 +27,7 @@ env:
     id: wc-domain
     text: app.example.org
 - assertVisible: Couldn't confirm the domain. The request may not come from this site.
-- assertVisible: See your address and balances
-- assertVisible: Ask you to approve transactions
-- assertVisible: Never move funds without asking
+- assertVisible: It will see your address and balances and can ask you to sign. It can't move anything without your approval.
 - assertVisible: Hold to connect
 - assertNotVisible:
     id: wc-connect
@@ -42,18 +40,26 @@ env:
       id: wc-connect-sheet
     timeout: 60000
 
-# The session is listed and can be disconnected.
+# The session is listed and can be disconnected. A tap during the sheet's exit can be lost,
+# so the tab is tapped again if Settings did not open.
 - tapOn:
     id: tab-settings
+- runFlow:
+    when:
+      notVisible:
+        id: settings-scroll
+    commands:
+      - tapOn:
+          id: tab-settings
 # The row sits below the fold on a short screen.
 - scrollUntilVisible:
     element: Connected apps
     direction: DOWN
 - tapOn: Connected apps
 - assertVisible: app.example.org
-- tapOn: app.example.org
-- assertVisible: Disconnect
-- tapOn: Disconnect
+# Each app row carries its own unlink button, named "Disconnect <app>".
+- tapOn:
+    id: disconnect-.*
 # The question comes first and nothing is disconnected until it is answered.
 - assertVisible: Disconnect app.example.org?
 - assertVisible: It can't see your address or ask you to sign until you connect again.

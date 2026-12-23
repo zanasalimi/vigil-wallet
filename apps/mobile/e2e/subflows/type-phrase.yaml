@@ -6,4 +6,9 @@ appId: app.vigil.wallet
 - tapOn:
     id: phrase-entry
 - inputText: '${MNEMONIC} '
-- assertVisible: ${WORD_COUNT} / ${WORD_COUNT} words
+# The count sits under the 24 chips, below the visible part of the page while the keyboard is up,
+# so the page is scrolled to it; with 12 words it is already in view.
+- scrollUntilVisible:
+    element:
+      text: ${WORD_COUNT} / ${WORD_COUNT} words
+    timeout: 30000

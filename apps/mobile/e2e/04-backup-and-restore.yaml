@@ -18,10 +18,17 @@ env:
     id: banner-backup
 - tapOn:
     id: tile-receive
-# A tap on a Home that has only just appeared can be dropped, so ask once more if nothing opened.
+# A tap on a Home that has only just appeared can be dropped, so ask once more if no Receive screen
+# opened. The warning slides in over it, so its absence alone is not a dropped tap: a second tap
+# would land on the sheet's backdrop and dismiss it.
+- extendedWaitUntil:
+    visible: Back up before you receive
+    timeout: 8000
+    optional: true
 - runFlow:
     when:
-      notVisible: Back up before you receive
+      notVisible:
+        id: receive-qr
     commands:
       - tapOn:
           id: tile-receive
@@ -39,16 +46,16 @@ env:
     id: nav-back
 
 # The banner opens the backup screen; the phrase row starts the reveal and the check.
-- tapOn: Back up now
+- tapOn:
+    id: banner-backup
 - tapOn:
     id: backup-phrase
 # Showing the phrase asks for the password first.
-- runFlow:
-    file: subflows/enter-password.yaml
-    env:
-      LABEL: Password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Continue
+# This one is a sheet, and the drag that closes the keyboard on a page would close it too.
+- tapOn: Current password
+- inputText: ${PASSWORD}
+- tapOn: Continue
+- runFlow: subflows/system-credential.yaml
 - assertVisible: Your 12 words
 - assertVisible: Hidden · screenshots blocked
 - assertNotVisible:
@@ -77,9 +84,9 @@ env:
     id: check-chip-${output.words[output.positions[1] - 1]}
 - tapOn:
     id: check-chip-${output.words[output.positions[2] - 1]}
-# A passed check closes the words, and the backup screen records it.
+# A passed check closes the words, and the backup screen records the day they were written down.
 - extendedWaitUntil:
-    visible: Checked.*
+    visible: Written down.*
 - tapOn:
     id: nav-back
 - assertNotVisible:

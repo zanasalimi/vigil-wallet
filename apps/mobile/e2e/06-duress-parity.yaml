@@ -19,16 +19,20 @@ env:
 - tapOn:
     id: settings-auto-lock
 - tapOn: Immediately
-- tapOn: Done
+- tapOn:
+    id: sheet-close
 - pressKey: home
 - launchApp
+- runFlow: subflows/close-dev-menu.yaml
 - runFlow:
     file: subflows/enter-password.yaml
     env:
       LABEL: Password
       PASSWORD: ${UNSET_PASSWORD}
       SUBMIT: Unlock
-- assertVisible: That password isn.t right.
+- extendedWaitUntil:
+    visible: That password isn.t right.|Wrong password
+    timeout: 30000
 - assertNotVisible: .*[Dd]uress.*
 - assertNotVisible: .*[Dd]ecoy.*
 - assertNotVisible: .*[Ss]lot.*
@@ -55,14 +59,14 @@ env:
     file: subflows/enter-password.yaml
     env:
       LABEL: New password
-      PASSWORD: password1234
+      PASSWORD: abc12345
       SUBMIT: Next
 - assertVisible: Too easy to guess.*
 
 # The Advanced security row is always present and reads the same: no setting, label or
 # accessible text names the decoy.
-# The sheet stays open after the refusal; Cancel is its only way out.
-- tapOn: Cancel
+# The page stays open after the refusal; Back is its only way out.
+- tapOn: Back
 - runFlow: subflows/assert-second-wallet-rows.yaml
 
 # With a second password configured, both passwords reach a Home with identical chrome and timing.
@@ -72,6 +76,7 @@ env:
     commands:
       - pressKey: home
       - launchApp
+      - runFlow: subflows/close-dev-menu.yaml
       - runFlow:
           file: subflows/unlock.yaml
           env:

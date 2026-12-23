@@ -7,7 +7,7 @@ appId: app.vigil.wallet
 - extendedWaitUntil:
     visible: Set up a vault
 - assertVisible: Vault name
-- assertVisible: Waiting time
+- assertVisible: A withdrawal waits this long, so your guardian can stop it.
 - assertVisible: 24 hours
 - assertVisible: 48 hours
 - assertVisible: Before you start

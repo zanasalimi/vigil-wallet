@@ -4,16 +4,18 @@
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
-    visible: We found these vaults
+    visible: We found these vaults|Check your vaults
     timeout: 20000
     optional: true
 - runFlow:
     when:
-      visible: We found these vaults
+      visible: We found these vaults|Check your vaults
     commands:
+      # The search ends in the list (Done) or, offline or after a failed look, in Later.
       - extendedWaitUntil:
-          notVisible: Looking for your vaults.*
+          visible: Done|Later
           timeout: 90000
+          optional: true
       - runFlow:
           when:
             visible: Done

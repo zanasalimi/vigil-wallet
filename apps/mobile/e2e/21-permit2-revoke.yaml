@@ -24,6 +24,11 @@ env:
     visible:
       id: approvals-list
     timeout: 60000
+# The list is read from the indexer, which can take a while on a slow connection.
+- extendedWaitUntil:
+    visible:
+      id: approval-[0-9]+.*
+    timeout: 120000
 - tapOn:
     id: approval-[0-9]+.*
 

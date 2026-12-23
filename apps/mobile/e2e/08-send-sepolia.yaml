@@ -41,24 +41,26 @@ env:
 - eraseText: 100
 - inputText: ${FRIEND_TYPO}
 - assertVisible: This address has a typo. Check it and try again.
-- assertVisible:
+# A refused address offers no Continue at all.
+- assertNotVisible:
     id: send-continue
-    enabled: false
 - tapOn:
     id: send-recipient-input
     point: 99%,50%
 - eraseText: 100
 - inputText: ${BURN}
-- assertVisible: This address can't receive funds you can get back.
-- assertVisible:
+- assertVisible: .*This address can't receive funds you can get back.*
+# A refused address offers no Continue at all.
+- assertNotVisible:
     id: send-continue
-    enabled: false
 - tapOn:
     id: send-recipient-input
     point: 99%,50%
 - eraseText: 100
 - inputText: ${FRIEND}
 - assertVisible: .*First time sending here.*
+# The keyboard hides the button on a short screen.
+- hideKeyboard
 - assertVisible:
     id: send-continue
     enabled: true

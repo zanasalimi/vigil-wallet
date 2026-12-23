@@ -7,6 +7,8 @@ appId: app.vigil.wallet
 - scrollUntilVisible:
     element:
       id: settings-advanced-security
+    # Without centring the row can stop under the tab bar, which then takes the tap.
+    centerElement: true
 - assertVisible: Advanced security
 - assertVisible: More password and wallet options
 - assertNotVisible: Second wallet

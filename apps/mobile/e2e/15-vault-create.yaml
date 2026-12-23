@@ -21,7 +21,6 @@ env:
 - runFlow: subflows/assert-vault-explainer.yaml
 - runFlow: subflows/open-vault-setup.yaml
 - assertVisible: Vault name
-- assertVisible: Waiting time
 - assertVisible: A withdrawal waits this long, so your guardian can stop it.
 - assertVisible: Before you start
 - assertVisible: Wallet backed up

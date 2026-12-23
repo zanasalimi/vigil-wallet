@@ -14,6 +14,7 @@ appId: app.vigil.wallet
       LABEL: Password
       PASSWORD: ${PASSWORD}
       SUBMIT: Continue
+- runFlow: system-credential.yaml
 - extendedWaitUntil:
     notVisible:
       id: sign-sheet

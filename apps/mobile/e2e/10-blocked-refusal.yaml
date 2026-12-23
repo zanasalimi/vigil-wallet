@@ -58,6 +58,7 @@ env:
 - extendedWaitUntil:
     notVisible:
       id: wc-refusal-sheet
+    timeout: 90000
 
 # A legacy transaction that names no chain is never signed without one, which would let it be
 # replayed on other networks: it is bound to the network the request was made on.

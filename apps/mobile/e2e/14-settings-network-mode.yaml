@@ -26,13 +26,15 @@ env:
 - assertVisible: 5 minutes
 - assertVisible: 15 minutes
 - tapOn:
-    id: auto-lock-done
+    id: sheet-close
 
 # The second password sits behind one constant row, with no state shown.
 - runFlow: subflows/assert-second-wallet-rows.yaml
 - scrollUntilVisible:
     element:
       id: settings-networks
+    # Advanced security is the last row, so the list is left scrolled past Networks.
+    direction: UP
 
 # Test mode is the default and shows no real-money warning.
 - tapOn:
@@ -61,17 +63,13 @@ env:
     id: nav-back
 - tapOn:
     id: tab-home
-- assertVisible: Mainnet · not audited
+# Home drops its Test mode chip on real money; it no longer shows a separate mainnet banner.
+- assertNotVisible:
+    id: test-mode-chip
 - assertVisible: Ethereum
 
 # Back to test mode in one step, with no balance of the other mode left on screen.
-- tapOn:
-    id: tab-settings
-- scrollUntilVisible:
-    element:
-      id: settings-networks
-- tapOn:
-    id: settings-networks
+- runFlow: subflows/open-networks.yaml
 - tapOn:
     id: networks-test
 - assertVisible: Back in test mode
@@ -82,24 +80,34 @@ env:
     id: tab-home
 - assertVisible: Sepolia.*
 
-# Per-network switches live behind Advanced, and at least one network must stay on.
+# Each network's page has its own Show on Home switch, and at least one network must stay on.
+- runFlow: subflows/open-networks.yaml
 - tapOn:
-    id: tab-settings
-- scrollUntilVisible:
-    element:
-      id: settings-networks
+    id: network-row-11155420
 - tapOn:
-    id: settings-networks
+    id: network-show
 - tapOn:
-    id: networks-advanced
+    id: nav-back
 - tapOn:
-    id: network-toggle-11155420
+    id: network-row-421614
 - tapOn:
-    id: network-toggle-421614
+    id: network-show
 - tapOn:
-    id: network-toggle-84532
+    id: nav-back
 - tapOn:
-    id: network-toggle-80002
+    id: network-row-84532
 - tapOn:
-    id: network-toggle-11155111
+    id: network-show
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: network-row-80002
+- tapOn:
+    id: network-show
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: network-row-11155111
+- tapOn:
+    id: network-show
 - assertVisible: Keep at least one network on.
