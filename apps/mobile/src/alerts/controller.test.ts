@@ -535,6 +535,29 @@ describe('a persona that is behind the cache', () => {
       await parts.controller.refresh('start');
       expect(queuedState(parts)).toBe('open');
     });
+
+    const queuedOnly: PersonaData = {
+      ...emptyPersona,
+      alerts: applyDrafts(emptyAlerts, [queued], 1).data,
+    };
+
+    it("closes it after this phone's own stop, which brings no stop alert", async () => {
+      const parts = setup({ persona: queuedOnly, vaults: [vault], access: chain(4n, 4n) });
+      await parts.controller.stoppedHere(vault.chainId, safe);
+      expect(queuedState(parts)).toBe('resolved');
+    });
+
+    it("keeps it open after this phone's own stop while the chain still holds it", async () => {
+      const parts = setup({ persona: queuedOnly, vaults: [vault], access: chain(3n, 4n) });
+      await parts.controller.stoppedHere(vault.chainId, safe);
+      expect(queuedState(parts)).toBe('open');
+    });
+
+    it('closes nothing on a chain read without a stop from anywhere', async () => {
+      const parts = setup({ persona: queuedOnly, vaults: [vault], access: chain(4n, 4n) });
+      await parts.controller.rescanNow();
+      expect(queuedState(parts)).toBe('open');
+    });
   });
 
   describe('the reads a rescan makes', () => {

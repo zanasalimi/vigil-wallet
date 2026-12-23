@@ -21,6 +21,7 @@ import {
   openAlerts,
   resolveAlert,
   undoExpected as undoAlertExpected,
+  vaultAlertKey,
   vaultsToSettle,
 } from './state';
 import type { Alert, AlertDraft, FlagMatcher, WatchedVault } from './types';
@@ -72,6 +73,8 @@ export interface AlertsController {
   refresh(reason: RefreshReason): Promise<void>;
   /** Reads the vaults' queues from the chain now, whatever the cache says. Part of the first-launch plan. */
   rescanNow(): Promise<void>;
+  /** After this phone's own stop went through: reads the vault's counter and closes what it took out. */
+  stoppedHere(chainId: number | bigint, address: string): Promise<void>;
   /** Matches the cache this install already holds against the open persona, without a request. */
   match(): void;
   /** Adds alerts the phone worked out itself, such as a new unlimited approval. True if any was new. */
@@ -104,6 +107,8 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   // The cache gap a finished rescan already covered. The same gap stays true until a newer flag
   // arrives, and reading every vault's queue again for it on each poll would only repeat itself.
   let coveredThrough = 0n;
+  // Vaults this phone stopped itself since launch. Kept in memory only, so it leaves no trace.
+  const stoppedHere = new Set<string>();
 
   function counts(): Pick<AlertsState, 'openCount' | 'redOpen'> {
     // Counted as the list shows them, or Home would say 7 where Alerts lists one card.
@@ -156,7 +161,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     const drafts = found.drafts.filter((draft) => !known.has(draft.key));
     const before = deps.persona.get().alerts;
     const after = found.counters.reduce(
-      (alerts, counter) => closeStopped(alerts, counter, now),
+      (alerts, counter) => closeStopped(alerts, counter, now, stoppedHere),
       drafts.length > 0 ? applyDrafts(before, drafts, now).data : before,
     );
     // Every persona write is seen by every screen, so an unchanged read writes nothing.
@@ -230,7 +235,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     const { ok } = result;
     let { matched } = result;
     // A stop alert is a reason to read the queues, never a reason by itself to close anything.
-    const settle = vaultsToSettle(deps.persona.get().alerts).size > 0;
+    const settle = vaultsToSettle(deps.persona.get().alerts, stoppedHere).size > 0;
     if (ok && (rescanPending || settle) && (await rescan())) matched = true;
     if (reason === 'wake') remember(matched);
     if (!ok) {
@@ -267,6 +272,11 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     refresh,
     async rescanNow() {
       await rescan();
+    },
+    async stoppedHere(chainId, address) {
+      stoppedHere.add(vaultAlertKey(chainId, address));
+      await rescan();
+      publish({});
     },
     addDrafts(drafts) {
       const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));

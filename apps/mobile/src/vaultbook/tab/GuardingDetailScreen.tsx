@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { openVaultAlert } from '../../alerts/state';
-import { useAlerts } from '../../alerts/useAlerts';
+import { alertsController, useAlerts } from '../../alerts/useAlerts';
 import { useSlowOp } from '../../components/useSlowOp';
 import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
@@ -58,6 +58,9 @@ export function GuardingDetailScreen({
     void service.stop({ vaultId, target }, setStep).then((result) => {
       setStopping(result.ok ? 'idle' : 'failed');
       reload();
+      if (result.ok && vault !== undefined) {
+        void alertsController(wallet).stoppedHere(vault.key.chainId, vault.key.safe);
+      }
     });
   };
 

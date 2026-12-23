@@ -93,10 +93,14 @@ const isStop = (alert: Alert): boolean =>
  * Whether a vault has open queued-withdrawal alerts and a stop alert, so its Delay counters are
  * worth reading from the chain: only that read may close the queued ones.
  */
-export function vaultsToSettle(data: AlertsData): ReadonlySet<string> {
-  const stopped = new Set(
-    data.items.filter(isStop).map((alert) => vaultAlertKey(alert.chainId, alert.address)),
-  );
+export function vaultsToSettle(
+  data: AlertsData,
+  stoppedHere: ReadonlySet<string> = new Set(),
+): ReadonlySet<string> {
+  const stopped = new Set([
+    ...stoppedHere,
+    ...data.items.filter(isStop).map((alert) => vaultAlertKey(alert.chainId, alert.address)),
+  ]);
   return new Set(
     data.items
       .filter((alert) => alert.kind === 'vault_withdrawal_queued' && alert.state === 'open')
@@ -110,15 +114,17 @@ export function vaultsToSettle(data: AlertsData): ReadonlySet<string> {
  * stop alert only says a stop happened, and a server could forge its number; the counter that
  * decides is `txNonce`, read from the chain and agreed by two sources. Without a stop alert
  * nothing closes: an item that left the queue on its own may have been paid out, and that must
- * stay in front of the owner.
+ * stay in front of the owner. `stoppedHere` holds the vaults this phone stopped itself: a
+ * guardian's own stop brings it no stop alert.
  */
 export function closeStopped(
   data: AlertsData,
   vault: { chainId: number; address: string; txNonce: bigint },
   nowMs: number,
+  stoppedHere: ReadonlySet<string> = new Set(),
 ): AlertsData {
   const key = vaultAlertKey(vault.chainId, vault.address);
-  if (!vaultsToSettle(data).has(key)) return data;
+  if (!vaultsToSettle(data, stoppedHere).has(key)) return data;
   const items = data.items.map((alert) => {
     if (alert.kind !== 'vault_withdrawal_queued' || alert.state !== 'open') return alert;
     if (vaultAlertKey(alert.chainId, alert.address) !== key || !/^\d+$/.test(alert.nonce)) {
