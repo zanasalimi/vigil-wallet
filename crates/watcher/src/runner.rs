@@ -101,8 +101,8 @@ pub async fn run<T: FlagStore + 'static, W: WakeSink>(store: T, wake: W) -> anyh
                 }
             }
             let source = FallbackSource::new(
-                AlloyChainSource::new(primary, RetryPolicy::default()),
-                AlloyChainSource::new(fallback, RetryPolicy::default()),
+                AlloyChainSource::new(primary, RetryPolicy::default())?,
+                AlloyChainSource::new(fallback, RetryPolicy::default())?,
             );
             Watcher::new(&config, source, store, wake)?
                 .run(shutdown)

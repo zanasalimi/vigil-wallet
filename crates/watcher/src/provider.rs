@@ -11,12 +11,19 @@ use alloy_primitives::{Address, B256, Bytes, U64, U256};
 use alloy_rpc_client::{ClientBuilder, RpcClient};
 use alloy_rpc_types_eth::{BlockNumberOrTag, Filter, Log, TransactionRequest};
 use alloy_transport::TransportErrorKind;
+use alloy_transport_http::reqwest::{Client, redirect};
+use alloy_transport_http::{Http, HttpTransportSettings};
 use serde::Deserialize;
 use url::Url;
 
 use crate::error::SourceError;
 use crate::source::{ChainSource, LogQuery, TxInfo};
 use crate::types::{ChainId, RawLog};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// One block of `Transfer` logs on a busy chain runs to tens of megabytes, and a block over
+/// the cap can never be scanned, so this only bounds what a broken endpoint can make us hold.
+const MAX_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
@@ -92,6 +99,14 @@ pub fn classify(error: &RpcError<TransportErrorKind>) -> SourceError {
     match error {
         RpcError::ErrorResp(payload) => classify_payload(payload),
         RpcError::DeserError { .. } | RpcError::NullResp => SourceError::Malformed,
+        // An answer over the size cap is asked for again over fewer blocks. The transport has
+        // no type for it, only this text, so the match holds for the pinned transport version;
+        // `an_answer_over_the_cap_is_refused_as_too_large_a_range` fails if it changes.
+        RpcError::Transport(TransportErrorKind::Custom(cause))
+            if cause.to_string().starts_with("response body exceeds") =>
+        {
+            SourceError::RangeTooLarge
+        }
         RpcError::Transport(_)
         | RpcError::SerError(_)
         | RpcError::UnsupportedFeature(_)
@@ -157,6 +172,24 @@ pub fn alchemy_url(chain_id: ChainId, api_key: &str) -> Option<Url> {
     .ok()
 }
 
+/// A JSON-RPC client that follows no redirect, so the request and the key in its URL stay with
+/// the configured endpoint, and that stops reading an answer at `max_response_bytes`.
+///
+/// # Errors
+///
+/// `ClientUnavailable` when the HTTP client cannot be built.
+pub fn rpc_client(url: Url, max_response_bytes: usize) -> Result<RpcClient, SourceError> {
+    let http = Client::builder()
+        .redirect(redirect::Policy::none())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .build()
+        .map_err(|_| SourceError::ClientUnavailable)?;
+    let transport = Http::with_client(http, url)
+        .with_settings(HttpTransportSettings::new().with_max_response_size(max_response_bytes));
+    let is_local = transport.guess_local();
+    Ok(ClientBuilder::default().transport(transport, is_local))
+}
+
 pub struct AlloyChainSource {
     clients: HashMap<ChainId, RpcClient>,
     policy: RetryPolicy,
@@ -182,12 +215,18 @@ struct HeaderTime {
 }
 
 impl AlloyChainSource {
-    pub fn new(endpoints: impl IntoIterator<Item = (ChainId, Url)>, policy: RetryPolicy) -> Self {
+    /// # Errors
+    ///
+    /// `ClientUnavailable` when the HTTP client cannot be built.
+    pub fn new(
+        endpoints: impl IntoIterator<Item = (ChainId, Url)>,
+        policy: RetryPolicy,
+    ) -> Result<Self, SourceError> {
         let clients = endpoints
             .into_iter()
-            .map(|(chain_id, url)| (chain_id, ClientBuilder::default().http(url)))
-            .collect();
-        Self { clients, policy }
+            .map(|(chain_id, url)| Ok((chain_id, rpc_client(url, MAX_RESPONSE_BYTES)?)))
+            .collect::<Result<_, SourceError>>()?;
+        Ok(Self { clients, policy })
     }
 
     fn client(&self, chain_id: ChainId) -> Result<&RpcClient, SourceError> {
@@ -359,6 +398,9 @@ impl ChainSource for AlloyChainSource {
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
     use super::*;
 
     fn payload(code: i64, message: &str) -> RpcError<TransportErrorKind> {
@@ -434,9 +476,69 @@ mod tests {
                 Url::parse("https://eth-mainnet.g.alchemy.com/v2/secretkey").unwrap(),
             )],
             RetryPolicy::default(),
-        );
+        )
+        .unwrap();
         let shown = format!("{source:?}");
         assert!(!shown.contains("secretkey") && !shown.contains("alchemy"));
+    }
+
+    /// Answers every connection with `response`.
+    async fn node(response: String) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0_u8; 4096];
+                let _ = socket.read(&mut buffer).await;
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        url.parse().unwrap()
+    }
+
+    fn answer(body: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    async fn block_number(url: Url, max_response_bytes: usize) -> Result<U64, SourceError> {
+        rpc_client(url, max_response_bytes)
+            .unwrap()
+            .request_noparams("eth_blockNumber")
+            .await
+            .map_err(|e| classify(&e))
+    }
+
+    const HEAD: &str = r#"{"jsonrpc":"2.0","id":0,"result":"0x7"}"#;
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let elsewhere = node(answer(HEAD)).await;
+        let redirect = node(format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nlocation: {elsewhere}\r\n\
+             content-length: 0\r\nconnection: close\r\n\r\n"
+        ))
+        .await;
+        assert_eq!(
+            block_number(redirect, HEAD.len()).await,
+            Err(SourceError::Transport)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_over_the_cap_is_refused_as_too_large_a_range() {
+        let url = node(answer(HEAD)).await;
+        assert_eq!(
+            block_number(url.clone(), HEAD.len()).await,
+            Ok(U64::from(7))
+        );
+        assert_eq!(
+            block_number(url, HEAD.len() - 1).await,
+            Err(SourceError::RangeTooLarge)
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -143,7 +143,9 @@ impl RpcChain {
 
 fn convert(error: SourceError) -> ChainError {
     match error {
-        SourceError::Timeout | SourceError::Transport => ChainError::Unavailable,
+        SourceError::Timeout | SourceError::Transport | SourceError::ClientUnavailable => {
+            ChainError::Unavailable
+        }
         SourceError::RangeTooLarge => ChainError::RangeTooLarge,
         SourceError::Malformed => ChainError::Malformed,
         SourceError::Rejected => ChainError::Rejected,
