@@ -68,7 +68,7 @@ export function GuardianScreen({
           <RoleChip role="guardian" />
         </View>
         <AppText variant="body" color="secondary" style={styles.explain}>
-          {text.explain(name)}
+          {text.explain}
         </AppText>
         <Button label={text.choose} width="full" onPress={onChoose} testID="guardian-choose" />
       </ScreenScroll>

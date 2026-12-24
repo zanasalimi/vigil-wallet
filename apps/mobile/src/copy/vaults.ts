@@ -182,8 +182,9 @@ export const vaultTabCopy = {
   },
   guardian: {
     title: 'Guardian',
-    explain: (name: string) =>
-      `Lost ${inSentence(name)}'s phone, or want someone else? ${name} approves the change once, from their phone or after restoring their guardian words on a new one. Nothing changes without that approval.`,
+    // The name above is the guardian's phone, so the sentence speaks of the guardian instead.
+    explain:
+      "Lost your guardian's phone, or want someone else? Your guardian approves the change once, from their phone or after restoring their guardian words on a new one. Nothing changes without that approval.",
     choose: 'Choose a new guardian',
   },
   detail: {

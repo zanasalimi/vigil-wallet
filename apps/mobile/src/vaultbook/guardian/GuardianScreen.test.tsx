@@ -44,7 +44,10 @@ describe('GuardianScreen', () => {
     await setup();
     expect(screen.getByText('Sam')).toBeOnTheScreen();
     expect(screen.getByTestId('role-chip')).toBeOnTheScreen();
-    expect(screen.getByText(text.explain('Sam'))).toBeOnTheScreen();
+    // The label is the guardian's phone ("Android phone", "iPhone"), not a person, so the
+    // explanation does not build a sentence around it.
+    expect(screen.getAllByText('Sam')).toHaveLength(1);
+    expect(screen.getByText(text.explain)).toBeOnTheScreen();
   });
 
   it('starts choosing a new guardian only when asked', async () => {

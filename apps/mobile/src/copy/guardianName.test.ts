@@ -23,16 +23,16 @@ describe('a stand-in name inside a sentence', () => {
     expect(vaultFlowCopy.earlyRelease.askTitle('Sam')).toBe('Ask Sam yourself');
   });
 
-  it('reads naturally in the guardian explanation', () => {
-    expect(vaultTabCopy.guardian.explain(yourGuardian)).toMatch(
+  it('speaks of the guardian, not their phone label, in the guardian explanation', () => {
+    // The guardian's label is its platform ("Android phone"), which reads wrong as a person.
+    expect(vaultTabCopy.guardian.explain).toMatch(
       /^Lost your guardian's phone, or want someone else\?/,
     );
-    expect(vaultTabCopy.guardian.explain('Sam')).toMatch(/^Lost Sam's phone/);
   });
 
   it('asks for the current guardian, as the replacement does, and promises no wait', () => {
-    const text = vaultTabCopy.guardian.explain('Sam');
-    expect(text).toContain('Sam approves the change once');
+    const text = vaultTabCopy.guardian.explain;
+    expect(text).toContain('Your guardian approves the change once');
     expect(text).not.toMatch(/wait|can stop/);
   });
 
