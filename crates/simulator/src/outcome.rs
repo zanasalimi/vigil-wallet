@@ -121,6 +121,13 @@ pub enum Approval {
         operator: Address,
         approved: bool,
     },
+    /// An allowance held by Permit2 for `token`, not by the token contract itself.
+    Permit2 {
+        token: Address,
+        owner: Address,
+        spender: Address,
+        amount: U256,
+    },
 }
 
 /// Opcodes whose result differs between simulation and inclusion, which a contract can use

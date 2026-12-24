@@ -313,7 +313,7 @@ fn grant(json: &ApprovalJson) -> Option<Grant> {
         return None;
     }
     let (amount, kind) = match json.standard {
-        "erc20" => (json.amount.as_deref()?.parse().ok()?, GrantKind::Allowance),
+        "erc20" | "permit2" => (json.amount.as_deref()?.parse().ok()?, GrantKind::Allowance),
         "erc721_all" | "erc1155_all" => (U256::MAX, GrantKind::OperatorForAll),
         // One token of an NFT collection.
         _ => (U256::ONE, GrantKind::Allowance),
@@ -499,6 +499,15 @@ mod tests {
     fn a_revoke_is_not_a_grant() {
         let body = body(vec![], vec![allowance(WALLET, U256::ZERO, false)]);
         assert!(found(&state(), &call(Some(TOKEN), &[], None), &body).is_empty());
+    }
+
+    #[test]
+    fn a_permit2_grant_keeps_its_amount() {
+        let json = ApprovalJson {
+            standard: "permit2",
+            ..allowance(BOB, U256::from(u128::MAX), true)
+        };
+        assert_eq!(grant(&json).map(|g| g.amount), Some(U256::from(u128::MAX)));
     }
 
     #[test]

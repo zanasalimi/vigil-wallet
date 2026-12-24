@@ -173,7 +173,10 @@ Rust core; the app offers it only for a grant the chain confirms as a token allo
 tap is offered only for a revoke the wallet built, on a listed token or, for NFT approvals, a
 contract with a clean counted verdict, within a gas limit of 100,000 (80,000 for Permit2), whose
 simulation shows exactly that one permission removed. A revoke whose simulation shows anything
-else is blocked; one that fails the token or gas condition needs the hold.
+else is blocked; one that fails the token or gas condition needs the hold. The simulator trusts a
+Permit2 `Approval` event only when the canonical Permit2 address emits it; that address is bound
+to Permit2's code by CREATE2 through the keyless deployer, and where Permit2 is not deployed the
+call emits nothing and the revoke is blocked.
 
 ### V. Vault (Safe with Zodiac Delay)
 
@@ -378,6 +381,7 @@ Known, recorded, and not mitigated further in this version.
 | R53 | The intent question is asked only for requests the core can describe: a vault request is built by the core itself and gets none, and for a request the core cannot compare (a message, a marketplace order, a batch permit, a multicall, an unknown call) the question is only acknowledged and never matched | The only option for such a request is the core's own "Something else" line, written from the request's bytes, so a pick says nothing the sheet below does not show. The decoys still block, "Not sure" still needs the hold, and `sign` refuses a request that has options unless the derived option or "Not sure" was picked |
 | R54 | Erase, from either persona, wipes both slots, the guardian keys and the imported keys. The Erase screen shows only the open persona's backup status, so it cannot warn about the other persona | Showing the other persona's state would break duress parity, so the screen reads the open persona alone and the wording does not name personas. Imported keys come back only from their own private keys or from a backup file saved after the import; the wallet words never restore them, and the screen says so and leads with Back up first when such a key has no newer file |
 | R55 | Presence keys are per slot and rebuilt on that slot's first password signature after a keystore or screen-lock reset; until then the unused persona confirms with the password | Accepted: reveals only that a persona has not signed since the reset. The password pad uses the same neutral words as every other password route, so the text itself says nothing about a reset |
+| R56 | An allowance granted by submitting an earlier signature to `Permit2.permit` does not show in the simulation of that transaction | The point of consent is the typed-data signature, which the core decodes and checks against the on-chain Permit2 nonce before it is signed. Reading `Permit` events would make every swap that carries a permit fail the swap check |
 
 ## 8. Out of scope
 

@@ -732,6 +732,19 @@ fn approvals(simulation: &Simulation, from: Address) -> Vec<ApprovalJson> {
                 amount: Some(amount.to_string()),
                 granted: *amount != U256::ZERO,
             }),
+            Approval::Permit2 {
+                token,
+                owner,
+                spender,
+                amount,
+            } if *owner == from => Some(ApprovalJson {
+                standard: "permit2",
+                token: token.to_checksum(None),
+                spender: spender.to_checksum(None),
+                token_id: None,
+                amount: Some(amount.to_string()),
+                granted: *amount != U256::ZERO,
+            }),
             Approval::Erc721 {
                 token,
                 owner,
@@ -770,6 +783,45 @@ fn approvals(simulation: &Simulation, from: Address) -> Vec<ApprovalJson> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permit2_approvals_are_the_senders_own_and_granted_by_amount() {
+        let (me, other, token, spender) = (
+            Address::repeat_byte(1),
+            Address::repeat_byte(2),
+            Address::repeat_byte(3),
+            Address::repeat_byte(4),
+        );
+        let permit2 = |owner, amount: u64| Approval::Permit2 {
+            token,
+            owner,
+            spender,
+            amount: U256::from(amount),
+        };
+        let simulation = Simulation {
+            block_number: 1,
+            status: vigil_simulator::Status::Success,
+            gas_used: 0,
+            fee: U256::ZERO,
+            native_changes: vec![],
+            token_flows: vec![],
+            sender_balances: vec![],
+            approvals: vec![permit2(me, 0), permit2(other, 9), permit2(me, 7)],
+            env_reads: vec![],
+            proxies: vec![],
+        };
+        let found: Vec<_> = approvals(&simulation, me)
+            .into_iter()
+            .map(|a| (a.standard, a.amount, a.granted))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("permit2", Some("0".to_owned()), false),
+                ("permit2", Some("7".to_owned()), true),
+            ]
+        );
+    }
 
     #[test]
     fn signed_amounts_have_one_sign_and_no_zero() {
