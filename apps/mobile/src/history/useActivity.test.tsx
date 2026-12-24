@@ -101,6 +101,20 @@ describe('useActivity', () => {
     expect(result.current.failedChains).toContain('Sepolia');
   });
 
+  it('still lists what was sent from this install when no network answers', async () => {
+    const services = testServices({ access: accessWith([fakeReader('a')]) });
+    services.persona.set((data) => recordSend(data, pending));
+    const { result } = await renderHook(() => useActivity(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.status).toBe('ready');
+    expect(result.current.failedChains).toContain('Sepolia');
+    expect(result.current.entries.map((entry) => entry.hash)).toEqual([pending.hash]);
+  });
+
   it('words a token it cannot name instead of showing a question mark', async () => {
     const unknown = '0x3333333333333333333333333333333333333333';
     const services = testServices({

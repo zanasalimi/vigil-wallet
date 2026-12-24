@@ -241,7 +241,10 @@ export function useActivity(account: Address): Activity {
   const failedChains = chains
     .filter((chain) => slices[chain.id]?.failed === true)
     .map((chain) => chain.name);
-  const allFailed = chains.length > 0 && failedChains.length === chains.length;
+  // Sends recorded on this phone are still worth showing when no network answers; the list then
+  // says which networks it could not read.
+  const allFailed =
+    chains.length > 0 && failedChains.length === chains.length && built.visible.length === 0;
   const status: ActivityStatus =
     loading && Object.keys(slices).length < chains.length
       ? 'loading'
