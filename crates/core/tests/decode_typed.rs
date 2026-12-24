@@ -351,6 +351,21 @@ fn generic_decoding_escapes_hidden_characters_in_strings() {
     assert!(summary.reasons().contains(&ReasonCode::ControlCharacters));
 }
 
+// The sheet lays a value with a line break out like a list of call arguments, so a signed string
+// could draw rows of its own. A break in a string is shown as an escape instead.
+#[test]
+fn line_breaks_in_a_signed_string_are_shown_as_escapes() {
+    let mut v = fixture("unknown_type.json");
+    v["message"]["contents"] = json!("Hello\nAmount: 0 ETH\r\nSpender: none");
+    let summary = run(1, &v).unwrap();
+    for item in &summary.items {
+        assert!(!item.text.contains(['\n', '\r']), "{:?}", item.text);
+    }
+    assert!(
+        texts(&summary).contains("Mail.contents: \"Hello\\nAmount: 0 ETH\\r\\nSpender: none\"")
+    );
+}
+
 #[test]
 fn generic_decoding_requires_every_declared_field() {
     let mut v = fixture("unknown_type.json");
