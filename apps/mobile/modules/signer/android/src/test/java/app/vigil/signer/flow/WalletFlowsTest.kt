@@ -114,6 +114,10 @@ private class FakeSession(
   private val onChange: (ByteArray, ByteArray) -> ByteArray = { _, _ -> ByteArray(0) },
   private val onReplacePresence: (ByteArray?) -> ByteArray = { ByteArray(0) },
 ) : CoreSession {
+  override fun bookProvisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray = error("unused")
+
+  override fun bookJoined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray = error("unused")
+
   var closed = false
 
   /** The current password each call was given, as text, or null when none was. */

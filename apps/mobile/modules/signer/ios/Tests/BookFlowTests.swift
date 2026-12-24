@@ -49,9 +49,6 @@ private final class FakeBookCore: BookCore {
   }
   func slotPlan(_ book: Data, chainId: UInt64) throws -> SlotPlanData { throw Unexpected(name: "slotPlan") }
   func planned(_ book: Data, pairing: Data, salt: Data) throws -> Data { try next("planned", [book, pairing, salt]) }
-  func provisional(_ book: Data, pairing: Data, pin: VaultPin) throws -> Data {
-    try next("provisional", [book, pairing, pin])
-  }
   func verified(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data { try next("verified", [book, vault, reads]) }
   func staged(_ book: Data, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String) throws
     -> Data
@@ -63,9 +60,6 @@ private final class FakeBookCore: BookCore {
   }
   func cosigned(_ book: Data, vault: VaultKey) throws -> Data { try next("cosigned", [book, vault]) }
   func replaced(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data { try next("replaced", [book, vault, reads]) }
-  func joined(_ book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data {
-    try next("joined", [book, pairing, moved, reads])
-  }
   func forget(_ book: Data, vault: VaultKey) throws -> Data { try next("forget", [book, vault]) }
   func abandon(_ book: Data) throws -> Data { try next("abandon", [book]) }
   func renamed(_ book: Data, pairing: Data, name: String) throws -> Data { try next("renamed", [book, pairing, name]) }
@@ -131,7 +125,22 @@ private final class FakeSession: PairingSession {
   func beginGuardian(label: String, book: Data, usedOnChain: [Bool]) throws -> CorePairing {
     throw Unexpected(name: "beginGuardian")
   }
-  func readPlan(record: PairingRecord, _ parts: [String]) throws -> PlannedVault { throw Unexpected(name: "readPlan") }
+  var plan: PlannedVault?
+  var bookRefusal: BookFailure?
+  var provisionalArgs: (pairing: Data, pin: VaultPin)?
+  func bookProvisional(book: Data, pairing: Data, pin: VaultPin) throws -> Data {
+    if let bookRefusal { throw bookRefusal }
+    provisionalArgs = (pairing, pin)
+    return FakeBookCore.accepted
+  }
+  func bookJoined(book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data {
+    if let bookRefusal { throw bookRefusal }
+    return FakeBookCore.accepted
+  }
+  func readPlan(record: PairingRecord, _ parts: [String]) throws -> PlannedVault {
+    guard let plan else { throw Unexpected(name: "readPlan") }
+    return plan
+  }
   func signPlan(account: UInt32, record: PairingRecord, salt: Data) throws -> [String] {
     try signPlanFrames.get()
   }
@@ -299,9 +308,10 @@ final class BookFlowTests: XCTestCase {
       chainId: 11_155_111, owner: owner, guardian: upper, cooldownSecs: 86_400, expirationSecs: 604_800, safe: safe,
       delay: delayModule, canceller: canceller)
 
-    try BookFlow(core: core, session: FakeSession(), store: store).pinOwn(planned)
+    let session = FakeSession()
+    try BookFlow(core: core, session: session, store: store).pinOwn(planned)
 
-    XCTAssertEqual(core.args["provisional"]?[1] as? Data, ownerId)
+    XCTAssertEqual(session.provisionalArgs?.pairing, ownerId)
     XCTAssertEqual(store.book, FakeBookCore.accepted)
   }
 
@@ -539,5 +549,41 @@ final class BookFlowTests: XCTestCase {
     let flow = BookFlow(core: FakeBookCore(bookView()), session: FakeSession(), store: MemoryBook(stored))
 
     await expectFailure(.notAvailable) { _ = try flow.frames() }
+  }
+
+  private func guardedPins(_ safes: [String]) -> BookView {
+    bookView(
+      safes.map {
+        BookVault(
+          pairing: guardianId, role: .guardian, state: .provisional,
+          pin: VaultPin(
+            role: .guardian, chainId: 11_155_111, safe: $0, delay: delayModule, canceller: canceller,
+            guardian: guardianAddress, owner: owner),
+          legacyKey: false)
+      },
+      pairings: [pairing(guardianId, .guardian, own: guardianAddress, peer: owner)])
+  }
+
+  private func planSession() -> FakeSession {
+    let session = FakeSession()
+    session.plan = PlannedVault(
+      chainId: 11_155_111, owner: owner, guardian: guardianAddress, cooldownSecs: 86_400, expirationSecs: 604_800,
+      safe: newGuardian, delay: delayModule, canceller: canceller)
+    return session
+  }
+
+  func testAGuardianKeyThisPhoneNoLongerDerivesJoinsNothing() async {
+    let joins: [(BookFlow) throws -> Void] = [
+      { _ = try $0.join(pairing: guardianId, parts: []) },
+      { _ = try $0.joinMoved(pairing: guardianId, parts: [], reads: []) },
+    ]
+    for join in joins {
+      let store = MemoryBook(stored)
+      let session = planSession()
+      session.bookRefusal = BookFailure(code: .noMatchingKey)
+      let flow = BookFlow(core: FakeBookCore(guardedPins([safe])), session: session, store: store)
+      await expectFailure(.noMatchingKey) { try join(flow) }
+      XCTAssertEqual(store.writes, 0)
+    }
   }
 }

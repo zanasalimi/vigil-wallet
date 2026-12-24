@@ -198,6 +198,15 @@ interface CoreSession : AutoCloseable, FilterSession, WalletSession {
    */
   fun readPlan(record: PairingRecord, parts: List<String>): PlannedVault
 
+  /**
+   * The book with [pin] held unchecked under [pairing]. Throws [BookFailure], with `NoMatchingKey` for a guardian
+   * pairing whose key this session no longer derives.
+   */
+  fun bookProvisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray
+
+  /** As [bookProvisional], for the vault a move frame hands over; [moved] is that frame's text. */
+  fun bookJoined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray
+
   /** The text parts of the signed plan frame for [record] and a 32-byte [salt], signed by [account]. Throws [PairFailure]. */
   fun signPlan(account: UInt, record: PairingRecord, salt: ByteArray): List<String>
 

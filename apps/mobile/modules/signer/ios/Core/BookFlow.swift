@@ -100,14 +100,14 @@ final class BookFlow {
   func join(pairing: Data, parts: [String]) throws -> VaultPin {
     let book = try store.read()
     let pin = try session.readPlan(record: try record(book, pairing), parts).pin(role: .guardian)
-    try store.write(try transition { try core.provisional(book, pairing: pairing, pin: pin) })
+    try store.write(try transition { try session.bookProvisional(book: book, pairing: pairing, pin: pin) })
     return pin
   }
 
   /// Guardian: a vault its owner handed over after replacing its old guardian with this phone.
   func joinMoved(pairing: Data, parts: [String], reads: [Data]) throws -> VaultPin {
     let book = try store.read()
-    let next = try transition { try core.joined(book, pairing: pairing, moved: parts, reads: reads) }
+    let next = try transition { try session.bookJoined(book: book, pairing: pairing, moved: parts, reads: reads) }
     try store.write(next)
     guard let pin = try transition({ try core.view(next) }).vaults.last(where: { $0.pairing == pairing })?.pin else {
       throw PairFailure(code: .internal)
@@ -124,7 +124,7 @@ final class BookFlow {
         && $0.own.lowercased() == planned.owner.lowercased()
     }
     guard let pairing = held else { throw PairFailure(code: .notPaired) }
-    try store.write(try transition { try core.provisional(book, pairing: pairing.id, pin: planned.pin(role: .owner)) })
+    try store.write(try transition { try session.bookProvisional(book: book, pairing: pairing.id, pin: planned.pin(role: .owner)) })
   }
 
   /// The guardian of the vault a creation names, as the book holds it, for the sheet.

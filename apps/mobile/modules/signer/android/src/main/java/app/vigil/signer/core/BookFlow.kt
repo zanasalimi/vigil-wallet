@@ -110,14 +110,14 @@ class BookFlow(
   fun join(pairing: ByteArray, parts: List<String>): VaultPin {
     val book = store.read()
     val pin = session.readPlan(record(book, pairing), parts).pin(VaultRole.Guardian)
-    store.write(transition { core.provisional(book, pairing, pin) })
+    store.write(transition { session.bookProvisional(book, pairing, pin) })
     return pin
   }
 
   /** Guardian: a vault its owner handed over after replacing its old guardian with this phone. */
   fun joinMoved(pairing: ByteArray, parts: List<String>, reads: List<ByteArray>): VaultPin {
     val book = store.read()
-    val next = transition { core.joined(book, pairing, parts, reads) }
+    val next = transition { session.bookJoined(book, pairing, parts, reads) }
     store.write(next)
     return core.view(next).vaults.lastOrNull { it.pairing.contentEquals(pairing) }?.pin ?: throw PairFailure(PairFailureCode.Internal)
   }
@@ -131,7 +131,7 @@ class BookFlow(
     val pairing = core.view(book).pairings.firstOrNull {
       it.role == VaultRole.Owner && it.peer.equals(planned.guardian, ignoreCase = true) && it.own.equals(planned.owner, ignoreCase = true)
     } ?: throw PairFailure(PairFailureCode.NotPaired)
-    store.write(transition { core.provisional(book, pairing.id, planned.pin(VaultRole.Owner)) })
+    store.write(transition { session.bookProvisional(book, pairing.id, planned.pin(VaultRole.Owner)) })
   }
 
   /** The guardian of the vault a creation names, as the book holds it, for the sheet. */

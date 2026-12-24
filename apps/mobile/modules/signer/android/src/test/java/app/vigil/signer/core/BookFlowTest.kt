@@ -103,8 +103,6 @@ private class Core(private val shown: BookView, private val refuse: Set<String> 
 
     override fun planned(book: ByteArray, pairing: ByteArray, salt: ByteArray) = next("planned", book, pairing, salt)
 
-    override fun provisional(book: ByteArray, pairing: ByteArray, pin: VaultPin) = next("provisional", book, pairing, pin)
-
     override fun verified(book: ByteArray, vault: VaultKey, reads: List<ByteArray>) = next("verified", book, vault, reads)
 
     override fun staged(book: ByteArray, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String) =
@@ -116,9 +114,6 @@ private class Core(private val shown: BookView, private val refuse: Set<String> 
     override fun cosigned(book: ByteArray, vault: VaultKey) = next("cosigned", book, vault)
 
     override fun replaced(book: ByteArray, vault: VaultKey, reads: List<ByteArray>) = next("replaced", book, vault, reads)
-
-    override fun joined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>) =
-      next("joined", book, pairing, moved, reads)
 
     override fun forget(book: ByteArray, vault: VaultKey) = next("forget", book, vault)
 
@@ -234,9 +229,10 @@ class BookFlowTest {
     val core = Core(view(pairings = listOf(other, pairing(OWNER_ID, VaultRole.Owner, OWNER, GUARDIAN))))
     val store = MemoryBook(STORED)
     val planned = PlannedVault(11155111u, OWNER, GUARDIAN.uppercase().replace("0X", "0x"), 86_400u, 604_800u, SAFE, PIN.delay, PIN.canceller)
-    BookFlow(core.book, session(), store).pinOwn(planned)
-    assertArrayEquals(OWNER_ID, core.args.getValue("provisional")[1] as ByteArray)
-    assertEquals(VaultRole.Owner, (core.args.getValue("provisional")[2] as VaultPin).role)
+    var pinned: List<Any?> = emptyList()
+    BookFlow(core.book, session { name, args -> if (name == "bookProvisional") NEXT.also { pinned = args } else error(name) }, store).pinOwn(planned)
+    assertArrayEquals(OWNER_ID, pinned[1] as ByteArray)
+    assertEquals(VaultRole.Owner, (pinned[2] as VaultPin).role)
     assertArrayEquals(NEXT, store.book)
   }
 
@@ -460,5 +456,34 @@ class BookFlowTest {
   fun `a step with no exchange in progress is refused`() {
     val failure = assertThrows(PairFailure::class.java) { BookFlow(Core(view()).book, session(), MemoryBook(STORED)).frames() }
     assertEquals(PairFailureCode.NotAvailable, failure.code)
+  }
+
+  private val guarded = listOf(pairing(GUARDIAN_ID, VaultRole.Guardian, GUARDIAN, OWNER))
+  private val older = held(VaultRole.Guardian, PinStatus.Provisional)
+
+  private fun planSession() = session { name, _ ->
+    when (name) {
+      "readPlan" -> PlannedVault(11155111u, OWNER, GUARDIAN, 86_400u, 604_800u, NEW_GUARDIAN, PIN.delay, PIN.canceller)
+      "bookProvisional", "bookJoined" -> NEXT
+      else -> error(name)
+    }
+  }
+
+  @Test
+  fun `a guardian key this phone no longer derives joins nothing`() {
+    // Written out, because a proxy wraps the core's refusals in an undeclared-exception error.
+    val refusing = object : CoreSession by planSession() {
+      override fun bookProvisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray = throw BookFailure(BookFailureCode.NoMatchingKey)
+
+      override fun bookJoined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray =
+        throw BookFailure(BookFailureCode.NoMatchingKey)
+    }
+    val core = Core(view(older, pairings = guarded))
+    for (join in listOf<BookFlow.() -> Unit>({ join(GUARDIAN_ID, emptyList()) }, { joinMoved(GUARDIAN_ID, emptyList(), emptyList()) })) {
+      val store = MemoryBook(STORED)
+      val failure = assertThrows(PairFailure::class.java) { BookFlow(core.book, refusing, store).join() }
+      assertEquals(PairFailureCode.NoMatchingKey, failure.code)
+      assertEquals(0, store.writes)
+    }
   }
 }

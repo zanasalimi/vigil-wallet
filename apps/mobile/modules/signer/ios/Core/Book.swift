@@ -164,15 +164,12 @@ protocol BookCore {
   func record(_ book: Data, pairing: Data) throws -> PairingRecord
   func slotPlan(_ book: Data, chainId: UInt64) throws -> SlotPlanData
   func planned(_ book: Data, pairing: Data, salt: Data) throws -> Data
-  func provisional(_ book: Data, pairing: Data, pin: VaultPin) throws -> Data
   func verified(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data
   func staged(_ book: Data, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String) throws
     -> Data
   func handingOver(_ book: Data, vault: VaultKey, replacement: VaultPin, safeNonce: String) throws -> Data
   func cosigned(_ book: Data, vault: VaultKey) throws -> Data
   func replaced(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data
-  /// `moved` is the text of the move frame, which the core verifies against `pairing`.
-  func joined(_ book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data
   func forget(_ book: Data, vault: VaultKey) throws -> Data
   func abandon(_ book: Data) throws -> Data
   func renamed(_ book: Data, pairing: Data, name: String) throws -> Data

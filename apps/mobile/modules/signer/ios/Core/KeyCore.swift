@@ -203,6 +203,11 @@ protocol PairingSession: AnyObject {
   /// The vault a plan frame describes, with the addresses the core computes for it, once the frame's
   /// signature checks out against `record`'s key and transcript. Throws `PairFailure`.
   func readPlan(record: PairingRecord, _ parts: [String]) throws -> PlannedVault
+  /// The book with `pin` held unchecked under `pairing`. Throws `BookFailure`, with `.noMatchingKey` for a guardian
+  /// pairing whose key this session no longer derives.
+  func bookProvisional(book: Data, pairing: Data, pin: VaultPin) throws -> Data
+  /// As `bookProvisional`, for the vault a move frame hands over; `moved` is that frame's text.
+  func bookJoined(book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data
   /// The text parts of the signed plan frame for `record` and a 32-byte salt, signed by `account`.
   func signPlan(account: UInt32, record: PairingRecord, salt: Data) throws -> [String]
   /// The text parts of the signed frame that hands `pin`'s vault to the guardian of `record`.

@@ -125,8 +125,6 @@ interface BookCore {
 
   fun planned(book: ByteArray, pairing: ByteArray, salt: ByteArray): ByteArray
 
-  fun provisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray
-
   fun verified(book: ByteArray, vault: VaultKey, reads: List<ByteArray>): ByteArray
 
   fun staged(book: ByteArray, vault: VaultKey, replacement: VaultPin, successor: PairingRecord, safeNonce: String): ByteArray
@@ -136,9 +134,6 @@ interface BookCore {
   fun cosigned(book: ByteArray, vault: VaultKey): ByteArray
 
   fun replaced(book: ByteArray, vault: VaultKey, reads: List<ByteArray>): ByteArray
-
-  /** [moved] is the text of the move frame, which the core verifies against [pairing]. */
-  fun joined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray
 
   fun forget(book: ByteArray, vault: VaultKey): ByteArray
 

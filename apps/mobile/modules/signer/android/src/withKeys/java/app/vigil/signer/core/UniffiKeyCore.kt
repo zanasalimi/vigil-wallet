@@ -24,9 +24,7 @@ import uniffi.vigil_core_ffi.bookEmpty
 import uniffi.vigil_core_ffi.bookForget
 import uniffi.vigil_core_ffi.bookFromRecordJson
 import uniffi.vigil_core_ffi.bookHandingOver
-import uniffi.vigil_core_ffi.bookJoined
 import uniffi.vigil_core_ffi.bookPlanned
-import uniffi.vigil_core_ffi.bookProvisional
 import uniffi.vigil_core_ffi.bookRecord
 import uniffi.vigil_core_ffi.bookRenamed
 import uniffi.vigil_core_ffi.bookReplaceGuardian
@@ -322,6 +320,19 @@ class UniffiKeyCore : KeyCore {
 
     override fun readPlan(record: PairingRecord, parts: List<String>): PlannedVault =
       guardPair { planned(pairVerifyPlan(record.toFfi(), frameDecode(parts, nowSeconds()))) }
+
+    override fun bookProvisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray =
+      guardBook { session.bookProvisional(book, pairing, pin.toFfi()) }
+
+    override fun bookJoined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray =
+      guardBook {
+        val frame = try {
+          frameDecode(moved, nowSeconds())
+        } catch (_: FrameException) {
+          throw BookFailure(BookFailureCode.Mismatch)
+        }
+        session.bookJoined(book, pairing, frame, VaultSnapshot(reads))
+      }
 
     override fun signMove(account: UInt, record: PairingRecord, pin: VaultPin): List<String> =
       guardPair { frameEncode(pairSignMove(session, account, record.toFfi(), pin.safe, pin.delay, pin.canceller)) }
@@ -896,8 +907,6 @@ private object UniffiBookCore : BookCore {
 
   override fun planned(book: ByteArray, pairing: ByteArray, salt: ByteArray): ByteArray = guardBook { bookPlanned(book, pairing, salt) }
 
-  override fun provisional(book: ByteArray, pairing: ByteArray, pin: VaultPin): ByteArray = guardBook { bookProvisional(book, pairing, pin.toFfi()) }
-
   override fun verified(book: ByteArray, vault: VaultKey, reads: List<ByteArray>): ByteArray =
     guardBook { bookVerified(book, vault.toFfi(), VaultSnapshot(reads)) }
 
@@ -911,16 +920,6 @@ private object UniffiBookCore : BookCore {
 
   override fun replaced(book: ByteArray, vault: VaultKey, reads: List<ByteArray>): ByteArray =
     guardBook { bookReplaced(book, vault.toFfi(), VaultSnapshot(reads)) }
-
-  override fun joined(book: ByteArray, pairing: ByteArray, moved: List<String>, reads: List<ByteArray>): ByteArray =
-    guardBook {
-      val frame = try {
-        frameDecode(moved, nowSeconds())
-      } catch (_: FrameException) {
-        throw BookFailure(BookFailureCode.Mismatch)
-      }
-      bookJoined(book, pairing, frame, VaultSnapshot(reads))
-    }
 
   override fun forget(book: ByteArray, vault: VaultKey): ByteArray = guardBook { bookForget(book, vault.toFfi()) }
 

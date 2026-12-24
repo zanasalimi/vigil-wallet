@@ -290,6 +290,20 @@ private final class AdapterSession: CoreSession {
     }
   }
 
+  func bookProvisional(book: Data, pairing: Data, pin: VaultPin) throws -> Data {
+    try guardBook { try session.bookProvisional(book: book, pairing: pairing, pin: ffiPin(pin)) }
+  }
+
+  func bookJoined(book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data {
+    let frame: CoreFfi.Frame
+    do {
+      frame = try CoreFfi.frameDecode(parts: moved, now: nowSeconds())
+    } catch { throw BookFailure(code: .mismatch) }
+    return try guardBook {
+      try session.bookJoined(book: book, pairing: pairing, moved: frame, reads: CoreFfi.VaultSnapshot(results: reads))
+    }
+  }
+
   func readPlan(record: PairingRecord, _ parts: [String]) throws -> PlannedVault {
     try guardPair {
       try plannedVault(
@@ -1447,10 +1461,6 @@ private struct UniffiBookCore: BookCore {
     try guardBook { try CoreFfi.bookPlanned(book: book, pairing: pairing, salt: salt) }
   }
 
-  func provisional(_ book: Data, pairing: Data, pin: VaultPin) throws -> Data {
-    try guardBook { try CoreFfi.bookProvisional(book: book, pairing: pairing, pin: ffiPin(pin)) }
-  }
-
   func verified(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data {
     try guardBook {
       try CoreFfi.bookVerified(book: book, vault: ffiVaultKey(vault), reads: CoreFfi.VaultSnapshot(results: reads))
@@ -1481,16 +1491,6 @@ private struct UniffiBookCore: BookCore {
   func replaced(_ book: Data, vault: VaultKey, reads: [Data]) throws -> Data {
     try guardBook {
       try CoreFfi.bookReplaced(book: book, vault: ffiVaultKey(vault), reads: CoreFfi.VaultSnapshot(results: reads))
-    }
-  }
-
-  func joined(_ book: Data, pairing: Data, moved: [String], reads: [Data]) throws -> Data {
-    let frame: CoreFfi.Frame
-    do {
-      frame = try CoreFfi.frameDecode(parts: moved, now: nowSeconds())
-    } catch { throw BookFailure(code: .mismatch) }
-    return try guardBook {
-      try CoreFfi.bookJoined(book: book, pairing: pairing, moved: frame, reads: CoreFfi.VaultSnapshot(results: reads))
     }
   }
 
