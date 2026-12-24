@@ -260,6 +260,32 @@ describe('stopGuarding', () => {
     expect(calls).toEqual(['forget']);
   });
 
+  it('leaves room for the layer-one data fee the node adds on an OP Stack chain', async () => {
+    const { deps, actions } = setup();
+    const withL1 = (url: string) => adapterReader(url, { l1Fee: () => Promise.resolve(1000n) });
+    deps.access = adapterDeps({ readers: [withL1('a'), withL1('b')] }).access;
+    const sweeps: string[] = [];
+    deps.vault.guardianSweep = (_c, _s, _to, balance) => {
+      sweeps.push(balance);
+      return Promise.resolve({ status: 'signed', signedTx: 'f8' });
+    };
+    expect(await actions.stopGuarding(pairingA)).toEqual({ ok: true, value: undefined });
+    // The estimate carries the same quarter margin a send does.
+    expect(sweeps).toEqual([(10n ** 18n - 1250n).toString()]);
+  });
+
+  it('keeps the vault when the layer-one fee cannot be read', async () => {
+    const { deps, actions, calls } = setup();
+    const failing = (url: string) =>
+      adapterReader(url, { l1Fee: () => Promise.reject(new Error('timeout')) });
+    deps.access = adapterDeps({ readers: [failing('a'), failing('b')] }).access;
+    const sweep = jest.fn();
+    deps.vault.guardianSweep = sweep;
+    expect(await actions.stopGuarding(pairingA)).toEqual({ ok: false, reason: 'offline' });
+    expect(sweep).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it('forgets without a sweep when the key holds nothing worth moving', async () => {
     const { deps, actions, calls } = setup({ balance: 0n });
     const sweep = jest.fn();

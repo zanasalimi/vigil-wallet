@@ -3,7 +3,14 @@ import type { Hex } from 'viem';
 import type { GuardianTxResult } from '../../modules/signer';
 import { awaitReceipt } from '../vaults/chainRead';
 import { broadcastTransaction } from '../send/broadcast';
-import { agreedCalls, onFreshPairs, readGuardianFee, vaultChain, vaultPair } from './chain';
+import {
+  agreedCalls,
+  onFreshPairs,
+  readGuardianFee,
+  readSweepL1Reserve,
+  vaultChain,
+  vaultPair,
+} from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, operationFailure } from './failures';
 import {
@@ -117,12 +124,16 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
       (fresh) => readGuardianFee(fresh, held.config.guardian, transferGasLimit),
     );
     if (priced === null) return fail('offline');
-    if (priced.balance <= transferGasLimit * priced.maxFeePerGas) return ok('nothing');
+    const l1Reserve = await readSweepL1Reserve(pair, to.address, priced);
+    if (l1Reserve === null) return fail('offline');
+    // The node refuses a transfer whose value and fees, the layer-one data fee included, exceed the balance.
+    const spendable = priced.balance - l1Reserve;
+    if (spendable <= transferGasLimit * priced.maxFeePerGas) return ok('nothing');
     const signed = await deps.vault.guardianSweep(
       String(vaultChainId),
       held.config.safe,
       to.walletId,
-      priced.balance.toString(),
+      spendable.toString(),
       priced.fee,
     );
     if (signed.status === 'stale') return fail('unknown');

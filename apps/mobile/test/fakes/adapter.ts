@@ -86,6 +86,7 @@ export function adapterReader(url: string, extra: Partial<ChainReader> = {}): Ch
     balance: () => Promise.resolve(10n ** 18n),
     transactionCount: () => Promise.resolve(0),
     code: () => Promise.resolve('0x'),
+    l1Fee: () => Promise.resolve(0n),
     ...extra,
   });
 }

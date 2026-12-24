@@ -4,7 +4,8 @@ import type { ChainCall, GuardianFee } from '../../modules/signer';
 import { chainById, type SupportedChain } from '../chains/chains';
 import type { ChainAccess, ReadLane, ReaderPair } from '../rpc/access';
 import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
-import { maxFeePerGas as feeCap } from '../send/fees';
+import { bufferL1Fee, maxFeePerGas as feeCap } from '../send/fees';
+import { buildUnsignedTransaction } from '../send/transaction';
 import { vaultChainId } from './network';
 
 export function vaultChain(): SupportedChain {
@@ -123,4 +124,32 @@ export async function readGuardianFee(
     balance: balance.value,
     maxFeePerGas,
   };
+}
+
+/**
+ * What an OP Stack node adds on top of the gas for a sweep of the whole balance to `to`, with the
+ * margin a send carries. Zero on a chain without that fee; null when it cannot be read.
+ */
+export async function readSweepL1Reserve(
+  pair: ReaderPair,
+  to: string,
+  priced: FeeRead,
+): Promise<bigint | null> {
+  const chain = vaultChain();
+  if (chain.feeModel !== 'op-stack') return 0n;
+  const unsigned = buildUnsignedTransaction({
+    chainId: chain.id,
+    nonce: Number(priced.fee.nonce),
+    call: { to: to as Address, value: priced.balance, data: '0x' },
+    gas: BigInt(priced.fee.gasLimit),
+    fees: {
+      maxFeePerGas: priced.maxFeePerGas,
+      maxPriorityFeePerGas: BigInt(priced.fee.maxPriorityFeePerGas),
+    },
+  });
+  try {
+    return bufferL1Fee(await pair[0].l1Fee(unsigned));
+  } catch {
+    return null;
+  }
 }
