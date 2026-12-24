@@ -1,6 +1,7 @@
 import type { Address, Hex } from 'viem';
 
 import { findLookalike, sameAddress, type KnownAddress } from '../address/address';
+import { chainById, nativeInfo } from '../chains/chains';
 import type { TransferLog } from '../rpc/reader';
 import type { ApprovalEvent, SentRecord, SentStatus } from '../store/persona';
 
@@ -124,7 +125,7 @@ function hiddenReason(
 }
 
 /**
- * Merges what this install sent with token transfers found in logs, and separates entries
+ * Merges what this install sent with transfers found in logs, and separates entries
  * that look planted: they are kept apart, never offered as Recent or Save.
  */
 export function buildHistory(input: HistoryInput): HistoryResult {
@@ -144,7 +145,10 @@ export function buildHistory(input: HistoryInput): HistoryResult {
     const incoming = sameAddress(log.to, input.account);
     if (!outgoing && !incoming) continue;
     if (localHashes.has(log.transactionHash.toLowerCase())) continue;
-    const facts = input.tokenInfo(input.chainId, log.token);
+    const facts =
+      log.token === null
+        ? { ...nativeInfo(chainById(input.chainId)), spam: false }
+        : input.tokenInfo(input.chainId, log.token);
     entries.push({
       id: `${log.transactionHash}:${String(log.logIndex)}`,
       chainId: input.chainId,

@@ -74,6 +74,32 @@ function local(overrides: Partial<SentRecord> = {}): SentRecord {
 }
 
 describe('buildHistory', () => {
+  it('shows an ETH transfer read from the chain as ETH, sent or received', () => {
+    const result = buildHistory({
+      ...base,
+      logs: [
+        seen(log({ token: null, from: me, to: stranger, value: 1_001_000_000_000_000n }), {
+          atMs: 2,
+        }),
+        seen(log({ token: null, value: 7n, transactionHash: txHash(2) }), { atMs: 1 }),
+      ],
+      tokenInfo: () => ({ symbol: 'Unknown', decimals: 0, spam: true }),
+    });
+    expect(result.hidden).toEqual([]);
+    expect(
+      result.visible.map((entry) => [
+        entry.direction,
+        entry.token,
+        entry.symbol,
+        entry.decimals,
+        entry.amount,
+      ]),
+    ).toEqual([
+      ['sent', null, 'ETH', 18, 1_001_000_000_000_000n],
+      ['received', null, 'ETH', 18, 7n],
+    ]);
+  });
+
   it('lists received transfers and what Vigil sent, newest first', () => {
     const result = buildHistory({ ...base, sent: [local()], logs: [seen(log())] });
     expect(result.visible.map((entry) => [entry.direction, entry.symbol, entry.amount])).toEqual([

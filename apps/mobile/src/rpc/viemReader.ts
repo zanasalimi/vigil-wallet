@@ -33,6 +33,10 @@ const transactionAddedEvent = parseAbiItem(
   'event TransactionAdded(uint256 indexed queueNonce, bytes32 indexed txHash, address to, uint256 value, bytes data, uint8 operation)',
 );
 
+// Since EIP-7708 a plain ETH transfer emits an ERC-20 shaped log from this system address. It
+// holds no code, so no token contract can emit from it.
+const nativeEmitter: Address = '0xfffffffffffffffffffffffffffffffffffffffe';
+
 async function limitedCall(
   client: PublicClient,
   token: Address,
@@ -160,7 +164,7 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({
-          token: getAddress(log.address),
+          token: log.address.toLowerCase() === nativeEmitter ? null : getAddress(log.address),
           from: getAddress(log.args.from),
           to: getAddress(log.args.to),
           value: log.args.value,

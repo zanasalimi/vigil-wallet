@@ -199,6 +199,35 @@ describe('viemReader', () => {
     ]);
   });
 
+  it('reports the log a node emits for a plain ETH transfer as the native coin', async () => {
+    const hash = `0x${'7'.repeat(64)}`;
+    const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+    const emitted = (address: string, logIndex: number) => ({
+      address,
+      topics: [
+        toEventSelector('Transfer(address,address,uint256)'),
+        pad(account),
+        pad('0x0000000000000000000000000000000000000B0b'),
+      ],
+      data: pad(toHex(1_001_000_000_000_000n)),
+      blockNumber: toHex(100),
+      transactionHash: hash,
+      transactionIndex: toHex(0),
+      blockHash: `0x${'1'.repeat(64)}`,
+      logIndex: toHex(logIndex),
+      removed: false,
+    });
+    const { reader } = readerFor(() => [
+      emitted('0xfffffffffffffffffffffffffffffffffffffffe', 0),
+      emitted(usdc.toLowerCase(), 1),
+    ]);
+    const logs = await reader.transferLogs(account, 1n, 100n);
+    expect(logs.map((log) => [log.token, log.value])).toEqual([
+      [null, 1_001_000_000_000_000n],
+      [usdc, 1_001_000_000_000_000n],
+    ]);
+  });
+
   it('reads what a Safe ran for one module from its logs', async () => {
     const safe = '0x1111111111111111111111111111111111111111';
     const module = '0x2222222222222222222222222222222222222222';

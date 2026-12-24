@@ -14,7 +14,8 @@ export interface TokenMetadata {
 }
 
 export interface TransferLog {
-  token: Address;
+  /** Null for the chain's own coin. */
+  token: Address | null;
   from: Address;
   to: Address;
   value: bigint;
