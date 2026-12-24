@@ -148,6 +148,16 @@ describe('preparing the request', () => {
     expect(await setup().replacement.prepare()).toEqual({ ok: false, reason: 'offline' });
   });
 
+  it('reads again when one look at the chain fails, since a restart would mean pairing again', async () => {
+    // Trying again from the stop screen starts a new pairing with the new guardian, so a public
+    // node that turns one burst away must not end the replacement.
+    lists.mockResolvedValueOnce(null);
+    nonce.mockResolvedValueOnce(null);
+    hasCode.mockResolvedValueOnce(null);
+    const prepared = await setup().replacement.prepare();
+    expect(prepared.ok).toBe(true);
+  });
+
   it('stops when the chain does not show the vault as agreed', async () => {
     verify.mockResolvedValue({ kind: 'mismatch', field: 'owners' });
     expect(await setup().replacement.prepare()).toEqual({ ok: false, reason: 'mismatch' });
