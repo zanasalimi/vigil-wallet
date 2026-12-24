@@ -879,3 +879,86 @@ fn a_revoke_is_offered_as_one() {
     );
     assert!(derived_label(&lookalike).starts_with("Something else: call "));
 }
+
+#[test]
+fn a_call_that_only_looks_like_a_revoke_is_not_offered_as_one() {
+    let zero = common::word_u(U256::ZERO);
+    let (usdc, bob) = (common::word_addr(USDC), common::word_addr(BOB));
+    let approve = "approve(address,address,uint160,uint48)";
+    let invalidate = "invalidateNonces(address,address,uint48)";
+    let with_value = |to: Address, data: Vec<u8>| SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(to), 1u64, &data, 90_000, 3_000_000_000u64),
+    };
+    let permit2_data = common::call(
+        common::selector(approve),
+        &[usdc.clone(), bob.clone(), zero.clone(), zero.clone()],
+    );
+    let mut extra = permit2_data.clone();
+    extra.extend_from_slice(&[0u8; 32]);
+    let delegated = {
+        let tuple = common::rlp_list(&[
+            common::rlp_u(CHAIN),
+            common::rlp_bytes(BOB.as_slice()),
+            common::rlp_u(0u64),
+            common::rlp_u(0u64),
+            common::rlp_u(1u64),
+            common::rlp_u(1u64),
+        ]);
+        let body = common::rlp_list(&[
+            common::rlp_u(CHAIN),
+            common::rlp_u(7u64),
+            common::rlp_u(1_000_000_000u64),
+            common::rlp_u(3_000_000_000u64),
+            common::rlp_u(90_000u64),
+            common::rlp_bytes(PERMIT2.as_slice()),
+            common::rlp_u(0u64),
+            common::rlp_bytes(&permit2_data),
+            common::rlp_list(&[]),
+            common::rlp_list(&[tuple]),
+        ]);
+        SignRequest::Transaction {
+            signer: SIGNER,
+            chain_id: CHAIN,
+            tx: [&[0x04u8][..], &body].concat(),
+        }
+    };
+    let cases = [
+        permit2_call(
+            PERMIT2,
+            approve,
+            &[
+                usdc.clone(),
+                bob.clone(),
+                common::word_u(U256::from(5u8)),
+                zero.clone(),
+            ],
+        ),
+        permit2_call(
+            PERMIT2,
+            approve,
+            &[
+                usdc.clone(),
+                bob.clone(),
+                zero.clone(),
+                common::word_u(U256::from(1u8)),
+            ],
+        ),
+        with_value(PERMIT2, permit2_data),
+        SignRequest::Transaction {
+            signer: SIGNER,
+            chain_id: CHAIN,
+            tx: common::eip1559_tx(CHAIN, Some(PERMIT2), 0u64, &extra, 90_000, 3_000_000_000u64),
+        },
+        permit2_call(BOB, invalidate, &[usdc.clone(), bob.clone(), zero.clone()]),
+        delegated,
+    ];
+    for request in cases {
+        let label = derived_label(&request);
+        assert!(
+            !label.starts_with("Remove") && !label.starts_with("Cancel"),
+            "{label}"
+        );
+    }
+}

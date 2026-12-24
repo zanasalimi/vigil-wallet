@@ -248,9 +248,14 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
             },
         ));
     }
-    if !fields.value.is_zero() {
+    // A delegation rides along with whatever call this is, so the call alone does not say what
+    // signing does; it falls through to "Something else".
+    if !fields.value.is_zero() || fields.has_authorizations {
         return None;
     }
+    // The revoke shapes match only their exact length, as the policy reads them: extra calldata
+    // is something a contract could read.
+    let len = fields.data.len();
     match call {
         Call::Transfer {
             to: recipient,
@@ -265,7 +270,9 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
                 amount,
             },
         )),
-        Call::Approve { spender, value } if !spender.is_zero() && value.is_zero() => {
+        Call::Approve { spender, value }
+            if !spender.is_zero() && value.is_zero() && len == 4 + 64 =>
+        {
             let mut derived = spend(chain_id, to, spender, value);
             let (who, token) = (party(chain_id, spender), token_name(chain_id, to));
             derived.label = format!("Remove the allowance of {who} for {token}");
@@ -282,8 +289,8 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
             token,
             spender,
             amount,
-            ..
-        } if to == crate::decode::PERMIT2 && amount.is_zero() => {
+            expiration: 0,
+        } if to == crate::decode::PERMIT2 && amount.is_zero() && len == 4 + 128 => {
             let (who, token) = (party(chain_id, spender), token_name(chain_id, token));
             Some(Derived {
                 label: format!("Remove the Permit2 allowance of {who} for {token}"),
@@ -292,7 +299,9 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
                 basis: Basis::Other { signs_in: false },
             })
         }
-        Call::Permit2InvalidateNonces { token, spender, .. } if to == crate::decode::PERMIT2 => {
+        Call::Permit2InvalidateNonces { token, spender, .. }
+            if to == crate::decode::PERMIT2 && len == 4 + 96 =>
+        {
             let (who, token) = (party(chain_id, spender), token_name(chain_id, token));
             Some(Derived {
                 label: format!("Cancel the permits you signed for {who} on {token}"),
