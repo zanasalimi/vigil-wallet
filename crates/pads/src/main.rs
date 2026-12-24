@@ -32,7 +32,8 @@ async fn run() -> Result<(), String> {
         .ok_or("VIGIL_PADS_RPC_URL must be an https URL")?;
     // The key is read before any network use, so a missing or wrong file stops the run early.
     let key = read_key(&path).map_err(|e| e.to_string())?;
-    let chain = RpcChain::with_endpoints([(BASE_SEPOLIA, url.clone())], RpcSettings::default());
+    let chain = RpcChain::with_endpoints([(BASE_SEPOLIA, url.clone())], RpcSettings::default())
+        .map_err(|e| e.to_string())?;
     let node = RpcNode::new(url, key.clone());
     deploy(&node, &chain, &key)
         .await

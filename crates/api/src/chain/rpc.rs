@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, Bytes, U64, U256};
-use alloy_rpc_client::{ClientBuilder, RpcClient, Waiter};
+use alloy_rpc_client::{RpcClient, Waiter};
 use alloy_rpc_types_eth::{BlockNumberOrTag, Filter, Log, TransactionRequest};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -20,10 +20,14 @@ use vigil_simulator::{
     blob_base_fee, next_base_fee,
 };
 use vigil_watcher::error::SourceError;
-use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, with_retry};
+use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, rpc_client, with_retry};
 
 use super::{BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState, SUPPORTED_CHAINS};
 use crate::concurrent::join_all;
+
+/// Contract code and one owner's logs are far below this; a longer answer is a broken or
+/// hostile endpoint, and a log read that reaches it is asked for again over fewer blocks.
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RpcSettings {
@@ -85,46 +89,48 @@ impl RpcChain {
                     .ok_or(ChainError::Rejected)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self::with_endpoints(endpoints, settings))
+        Self::with_endpoints(endpoints, settings)
     }
 
+    /// # Errors
+    ///
+    /// `Unavailable` when the HTTP client cannot be built.
     pub fn with_endpoints(
         endpoints: impl IntoIterator<Item = (u64, Url)>,
         settings: RpcSettings,
-    ) -> Self {
-        let clients = endpoints
-            .into_iter()
-            .map(|(chain_id, url)| (chain_id, ClientBuilder::default().http(url)))
-            .collect();
-        Self {
-            clients,
+    ) -> Result<Self, ChainError> {
+        Ok(Self {
+            clients: clients(endpoints)?,
             simulation: HashMap::new(),
             settings,
-        }
+        })
     }
 
     /// Puts the given endpoints in place of the ones for their chains.
-    #[must_use]
-    pub fn with_overrides(mut self, endpoints: impl IntoIterator<Item = (u64, Url)>) -> Self {
-        for (chain_id, url) in endpoints {
-            self.clients
-                .insert(chain_id, ClientBuilder::default().http(url));
-        }
-        self
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the HTTP client cannot be built.
+    pub fn with_overrides(
+        mut self,
+        endpoints: impl IntoIterator<Item = (u64, Url)>,
+    ) -> Result<Self, ChainError> {
+        self.clients.extend(clients(endpoints)?);
+        Ok(self)
     }
 
     /// Makes the simulator, and its probe, read state from the given endpoints. Logs and every
     /// other read keep the main endpoint of the chain.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the HTTP client cannot be built.
     pub fn with_simulation_overrides(
         mut self,
         endpoints: impl IntoIterator<Item = (u64, Url)>,
-    ) -> Self {
-        for (chain_id, url) in endpoints {
-            self.simulation
-                .insert(chain_id, ClientBuilder::default().http(url));
-        }
-        self
+    ) -> Result<Self, ChainError> {
+        self.simulation.extend(clients(endpoints)?);
+        Ok(self)
     }
 
     fn simulation_client(&self, chain_id: u64) -> Result<&RpcClient, ChainError> {
@@ -139,6 +145,18 @@ impl RpcChain {
             .get(&chain_id)
             .ok_or(ChainError::UnsupportedChain)
     }
+}
+
+fn clients(
+    endpoints: impl IntoIterator<Item = (u64, Url)>,
+) -> Result<HashMap<u64, RpcClient>, ChainError> {
+    endpoints
+        .into_iter()
+        .map(|(chain_id, url)| {
+            let client = rpc_client(url, MAX_RESPONSE_BYTES).map_err(convert)?;
+            Ok((chain_id, client))
+        })
+        .collect()
 }
 
 fn convert(error: SourceError) -> ChainError {
@@ -972,7 +990,7 @@ mod tests {
     }
 
     fn chain_on(url: Url) -> RpcChain {
-        RpcChain::with_endpoints([(1, url)], RpcSettings::default())
+        RpcChain::with_endpoints([(1, url)], RpcSettings::default()).unwrap()
     }
 
     fn transaction() -> Transaction {
@@ -998,7 +1016,8 @@ mod tests {
         let main = Counts::default();
         let sim = Counts::default();
         let chain = chain_on(node(Arc::clone(&main), false, Duration::ZERO).await)
-            .with_simulation_overrides([(1, node(Arc::clone(&sim), false, Duration::ZERO).await)]);
+            .with_simulation_overrides([(1, node(Arc::clone(&sim), false, Duration::ZERO).await)])
+            .unwrap();
         let state = chain.pin_for(1, &transaction()).await.unwrap();
         drop(state);
         assert!(total(&sim, "eth_getBlockByNumber") >= 1);
@@ -1007,6 +1026,27 @@ mod tests {
         chain.block_time(1, 5).await.unwrap();
         assert_eq!(total(&main, "eth_getBlockByNumber"), 1);
         assert_eq!(total(&sim, "eth_getBlockByNumber"), 1);
+    }
+
+    #[tokio::test]
+    async fn a_node_that_redirects_is_not_followed() {
+        let elsewhere = Counts::default();
+        let target = node(Arc::clone(&elsewhere), false, Duration::ZERO).await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0_u8; 4096];
+                let _ = socket.read(&mut buffer).await;
+                let reply = format!(
+                    "HTTP/1.1 307 Temporary Redirect\r\nlocation: {target}\r\n\
+                     content-length: 0\r\nconnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        assert_eq!(chain_on(url).head(1).await, Err(ChainError::Unavailable));
+        assert_eq!(total(&elsewhere, REQUESTS), 0);
     }
 
     #[tokio::test]
