@@ -201,6 +201,7 @@ export async function verifyVault(
   pair: ReaderPair,
   vault: Pick<VaultCore, 'readCalls' | 'verify'>,
   config: VaultConfig,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<VaultVerification> {
   const calls = vault.readCalls(config);
   const read = async (reader: ReaderPair[number]): Promise<Hex[]> =>
@@ -209,11 +210,14 @@ export async function verifyVault(
         call.data === null ? reader.code(call.to) : reader.call(call.to, call.data),
       ),
     );
-  const results = await agreed(
-    pair,
-    read,
-    (a, b) => a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? '')),
-  );
+  const same = (a: Hex[], b: Hex[]): boolean =>
+    a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? ''));
+  // The reads go out together, and a public node turns such a burst away for a few seconds.
+  let results = await agreed(pair, read, same);
+  for (let retry = 0; retry < stateRetries && results === null; retry += 1) {
+    await wait(receiptPollMs);
+    results = await agreed(pair, read, same);
+  }
   if (results === null) return { kind: 'unavailable' };
   const check = vault.verify(
     config,

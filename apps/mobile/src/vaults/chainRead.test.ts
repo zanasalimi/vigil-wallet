@@ -234,6 +234,8 @@ describe('verifyVault', () => {
       },
     });
 
+  const noWait = () => Promise.resolve();
+
   it('hands the core what both sources returned, in order, and says protected only on a pass', async () => {
     const pass = core({ kind: 'protected' });
     const result = await verifyVault(pairOf(reads('0x6080', '0x01')), pass, config);
@@ -259,6 +261,7 @@ describe('verifyVault', () => {
       pairOf(reads('0x6080', '0x01'), reads('0x6080', '0x02')),
       pass,
       config,
+      noWait,
     );
     expect(result).toEqual({ kind: 'unavailable' });
     expect(pass.verify).not.toHaveBeenCalled();
@@ -266,12 +269,36 @@ describe('verifyVault', () => {
 
   it('is unavailable when a read fails, and when the core itself errors', async () => {
     const failing = fakeReader('https://b.example');
-    expect(await verifyVault(pairOf(failing), core({ kind: 'protected' }), config)).toEqual({
-      kind: 'unavailable',
-    });
+    expect(await verifyVault(pairOf(failing), core({ kind: 'protected' }), config, noWait)).toEqual(
+      { kind: 'unavailable' },
+    );
     expect(
-      await verifyVault(pairOf(reads('0x6080', '0x01')), core({ kind: 'error' }), config),
+      await verifyVault(pairOf(reads('0x6080', '0x01')), core({ kind: 'error' }), config, noWait),
     ).toEqual({ kind: 'unavailable' });
+  });
+
+  it('reads again when a public node turns a burst away, and still passes only on agreement', async () => {
+    let refused = 0;
+    const good = reads('0x6080', '0x01');
+    const flaky: ChainReader = {
+      ...good,
+      call: (to, data) => {
+        if (refused < 1) {
+          refused += 1;
+          return Promise.reject(new Error('429'));
+        }
+        return good.call(to, data);
+      },
+    };
+    const waits: number[] = [];
+    const wait = (ms: number) => {
+      waits.push(ms);
+      return Promise.resolve();
+    };
+    const pass = core({ kind: 'protected' });
+    const result = await verifyVault(pairOf(flaky, good), pass, config, wait);
+    expect(result).toEqual({ kind: 'protected', evidence: ['0x6080', '0x01'] });
+    expect(waits).toHaveLength(1);
   });
 
   it('treats an account with no code as a vault that is not deployed yet', async () => {

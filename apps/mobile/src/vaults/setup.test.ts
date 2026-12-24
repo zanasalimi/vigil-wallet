@@ -280,7 +280,15 @@ describe('checkDeployed', () => {
       readers: [down, down],
       core: core({ readCalls: () => [{ to: config.safe, data: null }] }),
     });
-    expect(await checkDeployed(deps, config)).toEqual({ kind: 'pending' });
+    // The reads are tried again a few seconds apart before the chain counts as unreadable.
+    jest.useFakeTimers();
+    try {
+      const result = checkDeployed(deps, config);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(await result).toEqual({ kind: 'pending' });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('is protected only from the core, and records the block the Safe appeared in', async () => {
