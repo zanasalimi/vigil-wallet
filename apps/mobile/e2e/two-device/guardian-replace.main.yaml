@@ -1,5 +1,5 @@
-# Three phones, this is the main one. Replace the guardian: pair the new phone, then show it the
-# handover code until it has joined. Run it with guardian-replace.old-guardian.yaml and
+# Three phones, this is the main one. Replace the guardian: pair the new phone, have the old one
+# approve the change, then show the new one the handover code until it has joined. Run it with guardian-replace.old-guardian.yaml and
 # guardian-replace.new-guardian.yaml at the same time, on phones that already hold the vault
 # from vault-create (the old guardian is the phone that joined it there).
 appId: app.vigil.wallet
@@ -23,38 +23,86 @@ env:
 - tapOn:
     id: tab-vault
 - runFlow: ../subflows/open-owned-vault.yaml
-- scrollUntilVisible:
-    element: More
-    direction: DOWN
-    centerElement: true
-- tapOn: More
-- assertVisible: Replace guardian
-- tapOn: Replace guardian
+# With no handover pending, the guardian row says who guards the vault and leads to the change.
+- tapOn:
+    id: vault-guardian
+- extendedWaitUntil:
+    visible:
+      id: guardian-card
+    timeout: 30000
+- tapOn:
+    id: guardian-choose
+- assertVisible: Replace your guardian
 
 # The new phone pairs the way the first guardian did; the vault keeps its name.
 - runFlow:
-    file: ../subflows/pair-owner.yaml
+    file: ../subflows/pair-exchange-owner.yaml
     env:
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
       OWNER_NAME: ${OWNER_NAME}
 
-# A replaced guardian has not joined the vault yet, so the next screen is the code to give it.
-- extendedWaitUntil:
-    visible: Give this code to your new guardian
-    timeout: 60000
-- assertVisible: It works once.*
-- assertVisible: Only for your new guardian
-- assertVisible:
-    id: handover-words
-- copyTextFrom:
-    id: handover-words
-- runScript:
-    file: ../scripts/relay.js
+# This phone signs the change first, then asks the current guardian to approve it.
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
     env:
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
+      id: pair-show-release
+    timeout: 60000
+- assertVisible: Ask your current guardian
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-release
       RELAY_URL: ${RELAY_URL}
-      RELAY_SLOT: ${RUN}-handover
-      RELAY_BODY: ${maestro.copiedText}
+- runFlow:
+    file: ../subflows/signal.yaml
+    env:
+      SLOT: ${RUN}-release-shown
+      RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
+- tapOn:
+    id: pair-next
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-answer
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+
+# With both signatures this phone sends the change.
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
+      id: pair-done
+    timeout: 180000
+- assertVisible: Guardian replaced
+
+# A replaced guardian has not joined the vault yet, so the next screen is the code to give it.
+- tapOn: Show the vault code
+- extendedWaitUntil:
+    visible:
+      id: handover-qr
+    timeout: 60000
+- assertVisible: Give this code to your new guardian
+- assertVisible: .*It works once\.
+- assertVisible: Only for your new guardian
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-handover
+      RELAY_URL: ${RELAY_URL}
 - runFlow:
     file: ../subflows/signal.yaml
     env:
@@ -72,4 +120,6 @@ env:
 - extendedWaitUntil:
     visible:
       id: vault-dashboard
-- assertVisible: 'Guardian: .*'
+- assertVisible:
+    id: vault-guardian
+    text: Guardian, .*

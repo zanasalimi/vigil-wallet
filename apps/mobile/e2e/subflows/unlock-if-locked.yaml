@@ -12,8 +12,14 @@ appId: app.vigil.wallet
       true: ${COLD == 'true'}
     commands:
       - extendedWaitUntil:
-          visible: Welcome back
+          visible: '(Welcome back|Runtime version: .*)'
           timeout: 120000
+# A development build can open its developer menu over the app on a cold start; close it.
+- runFlow:
+    when:
+      visible: 'Runtime version: .*'
+    commands:
+      - tapOn: Close
 - extendedWaitUntil:
     visible: Welcome back
     timeout: 20000

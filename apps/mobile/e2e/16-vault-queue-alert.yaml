@@ -20,8 +20,9 @@ env:
 - tapOn:
     id: tab-vault
 - runFlow: subflows/open-owned-vault.yaml
-- assertVisible: 'Guardian: .*'
-- assertVisible: Fees come from this wallet.
+- assertVisible:
+    id: vault-guardian
+    text: Guardian, .*
 - runFlow: subflows/assert-ios-delay-note.yaml
 
 # The dashboard redraws as its reads land, and Withdraw wakes up once they have.
@@ -43,15 +44,27 @@ env:
     enabled: false
 
 # Review stays off at zero and turns on once an amount is keyed in on the pad.
-- tapOn: '0'
+- tapOn:
+    text: '0'
+    below: Max
 - assertVisible:
     text: Review
     enabled: false
-- tapOn: Decimal point
-- tapOn: '0'
-- tapOn: '0'
-- tapOn: '0'
-- tapOn: '1'
+- tapOn:
+    text: Decimal point
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '1'
+    below: Max
 - assertVisible:
     text: Review
     enabled: true
@@ -66,9 +79,10 @@ env:
     timeout: 60000
 - assertVisible: Arrives
 - assertVisible: Network fee
-- assertVisible: .* can stop it until then
-- assertVisible: to your wallet.*
-- longPressOn: Hold to start the wait
+- assertVisible: .* can stop it
+- assertVisible: Goes to your own wallet
+# A failed simulation leaves the start possible, with a hold that says so.
+- longPressOn: Hold to (start the wait|sign anyway)
 
 # Starting is Caution where the core asks this phone to sign: the sheet takes a hold.
 - extendedWaitUntil:
@@ -81,11 +95,15 @@ env:
       visible:
         id: sign-sheet
     commands:
-      - extendedWaitUntil:
-          visible:
-            id: sign-badge
-            text: Couldn't be sure. Your call.
-          timeout: 10000
+      # The sheet asks what the withdrawal is for; the honest answer names it.
+      - scrollUntilVisible:
+          element:
+            id: intent-chip-derived
+      - assertVisible:
+          id: intent-chip-derived
+          text: Withdraw 0\.0001 ETH from your vault
+      - tapOn:
+          id: intent-chip-derived
       - runFlow:
           file: subflows/confirm-hold.yaml
           env:
@@ -95,16 +113,19 @@ env:
       id: withdraw-done
     timeout: 120000
 - assertVisible: The wait has started
-- assertVisible: Ready in .*\. .* can stop it until then\.
+- assertVisible: .* reaches .* on .* at .*\. .* can stop it until then\.
 - tapOn: Done
 
 # The item waits in the queue. This phone has nothing that stops it: only the guardian can.
 - runFlow: subflows/find-vault-item.yaml
-- assertVisible: Ready in .*
+- assertVisible: Queued
 - assertNotVisible: Cancel.*
 - assertNotVisible: Stop.*
 
 # The watcher flags the queued withdrawal. The alert opens to its own detail, in plain words.
+# The vault is a screen of its own, so the tabs are one step back.
+- tapOn:
+    id: nav-back
 - tapOn:
     id: tab-home
 - extendedWaitUntil:
@@ -117,14 +138,14 @@ env:
     visible:
       id: alert-card-.*
     timeout: 60000
-- assertVisible: Withdrawal queued
+- assertVisible: (Vault w|W)ithdrawal queued
 # The card opens from its heading. The newest alert sorts first; earlier runs can leave more of
 # the same kind below it.
 - tapOn:
-    text: Withdrawal queued
+    text: (Vault w|W)ithdrawal queued
     index: 0
-- assertVisible: Withdrawal queued
-- assertVisible: A withdrawal was queued from your vault. Not you\? Cancel it with your guardian phone.
+- assertVisible: (Vault w|W)ithdrawal queued
+- assertVisible: .*Not you\? Stop it from your guardian phone\.
 - assertNotVisible:
     id: alert-revoke
 - assertNotVisible:

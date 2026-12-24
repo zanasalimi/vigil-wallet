@@ -10,7 +10,6 @@ env:
   PASSWORD: 'vigil e2e password 1'
   RELAY_URL: http://127.0.0.1:8787
   RUN: vault-queue-and-cancel
-  RECIPIENT: '0x0000000000000000000000000000000000000B0b'
 ---
 # A fresh start, so nothing an earlier run typed is still in a form.
 - stopApp
@@ -35,16 +34,29 @@ env:
           visible:
             id: withdraw-form
           timeout: 10000
+# A withdrawal goes back to the owner, so the amount is all there is to enter. The pad's keys
+# sit below the presets; the odometer above holds digits of its own.
 - tapOn:
-    id: text-field-box
-    index: 0
-- inputText: '0.0001'
+    text: '0'
+    below: Max
 - tapOn:
-    id: text-field-box
-    index: 1
-- inputText: ${RECIPIENT}
-# Back would leave the screen, so the keyboard is put away by tapping the heading.
-- tapOn: Start a withdrawal
+    text: Decimal point
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '1'
+    below: Max
+- assertVisible:
+    id: amount-value
+    text: 0\.0001 ETH
 - tapOn: Review
 - extendedWaitUntil:
     visible: You withdraw
@@ -60,6 +72,15 @@ env:
       visible:
         id: sign-sheet
     commands:
+      # The sheet asks what the withdrawal is for; the honest answer names it.
+      - scrollUntilVisible:
+          element:
+            id: intent-chip-derived
+      - assertVisible:
+          id: intent-chip-derived
+          text: Withdraw 0\.0001 ETH from your vault
+      - tapOn:
+          id: intent-chip-derived
       - runFlow:
           file: ../subflows/confirm-hold.yaml
           env:
@@ -92,13 +113,26 @@ env:
           file: ../subflows/refresh-app.yaml
           env:
             PASSWORD: ${PASSWORD}
-      - tapOn:
-          id: tab-vault
+      # The app comes back where it was left, which may be the dashboard without the tab bar.
+      - runFlow:
+          when:
+            visible:
+              id: tab-vault
+          commands:
+            - tapOn:
+                id: tab-vault
+      - runFlow: ../subflows/open-owned-vault.yaml
+      # An empty queue draws nothing, so the stopped withdrawal is gone once its row is.
       - extendedWaitUntil:
-          visible: No withdrawals waiting
+          visible:
+            id: vault-held
           timeout: 60000
-- assertNotVisible:
-    id: queue-[0-9]+
+      - extendedWaitUntil:
+          notVisible:
+            id: queue-[0-9]+
+          timeout: 60000
+- tapOn:
+    id: nav-back
 - tapOn:
     id: tab-home
 - extendedWaitUntil:

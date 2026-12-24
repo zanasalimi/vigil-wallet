@@ -1,5 +1,5 @@
-# Three phones, this is the guardian being replaced. Once the main phone has replaced it, the
-# vault says so and offers to remove itself from this phone. Run it with
+# Three phones, this is the guardian being replaced. It approves the change the main phone asks
+# for; once the change is made, the vault says so and offers to remove itself from this phone. Run it with
 # guardian-replace.main.yaml and guardian-replace.new-guardian.yaml at the same time.
 appId: app.vigil.wallet
 tags:
@@ -18,6 +18,51 @@ env:
     env:
       PASSWORD: ${PASSWORD}
       COLD: 'true'
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-release-shown
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- extendedWaitUntil:
+    visible: .*All quiet.*
+    timeout: 120000
+- tapOn: .*All quiet.*
+- scrollUntilVisible:
+    element:
+      id: release-open
+    direction: DOWN
+- tapOn:
+    id: release-open
+- runFlow:
+    file: ../subflows/frame-in.yaml
+    env:
+      SLOT: ${RUN}-release
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: release-scan-paste
+- extendedWaitUntil:
+    visible: Approve a new guardian\?
+    timeout: 60000
+- longPressOn:
+    id: release-hold
+- runFlow:
+    file: ../subflows/confirm-hold.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible: Show this to their phone
+    timeout: 60000
+- runFlow:
+    file: ../subflows/frame-out.yaml
+    env:
+      SLOT: ${RUN}-answer
+      RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element: Done
+    direction: DOWN
+- tapOn: Done
 - runFlow:
     file: ../subflows/await-signal.yaml
     env:

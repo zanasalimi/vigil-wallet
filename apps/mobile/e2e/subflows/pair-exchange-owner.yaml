@@ -1,6 +1,7 @@
-# The main phone's side of showing the invite: from the step that names the guardian to the
-# invite on screen and its text handed to the other phone. Used by setting up a vault and by
-# replacing its guardian. The other phone runs pair-exchange-guardian.yaml.
+# The main phone's side of trading codes with the new guardian phone: from the step that names the
+# guardian, through the four codes (invite out, reply in, reveal out), to the six digits both
+# confirm. Used by setting up a vault and by replacing its guardian. The other phone runs
+# pair-exchange-guardian.yaml.
 # Pass RUN (the prefix of the mailbox slots), RELAY_URL and OWNER_NAME.
 appId: app.vigil.wallet
 ---
@@ -16,8 +17,8 @@ appId: app.vigil.wallet
 - tapOn: Show my code
 - extendedWaitUntil:
     visible:
-      id: pair-invite
-    timeout: 60000
+      id: pair-show-invite
+    timeout: 120000
 - assertVisible: Your code
 - assertVisible:
     id: pair-expiry
@@ -26,3 +27,34 @@ appId: app.vigil.wallet
     env:
       SLOT: ${RUN}-invite
       RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
+- tapOn:
+    id: pair-next
+- extendedWaitUntil:
+    visible:
+      id: pair-scan
+- runFlow:
+    file: frame-in.yaml
+    env:
+      SLOT: ${RUN}-reply
+      RELAY_URL: ${RELAY_URL}
+      PASTE_ID: pair-paste
+- extendedWaitUntil:
+    visible:
+      id: pair-show-reveal
+    timeout: 60000
+- runFlow:
+    file: frame-out.yaml
+    env:
+      SLOT: ${RUN}-reveal
+      RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
+- tapOn:
+    id: pair-next
+- runFlow: pair-confirm.yaml

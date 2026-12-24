@@ -9,6 +9,8 @@ appId: app.vigil.wallet
       LABEL: Password
       PASSWORD: ${PASSWORD}
       SUBMIT: Unlock
+# A vault check that was left for later on import picks up again after the next unlock.
+- runFlow: skip-recovery-review.yaml
 # The app opens on the tab it was left on, so Home is chosen before it is checked.
 - extendedWaitUntil:
     visible:

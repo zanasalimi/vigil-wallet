@@ -15,6 +15,7 @@ appId: app.vigil.wallet
       LABEL: Password
       PASSWORD: ${PASSWORD}
       SUBMIT: Continue
+      KEEP_KEYBOARD: 'true'
 - runFlow: system-credential.yaml
 # A request made of two transactions opens the next sheet at once, so its caller sets NEXT_SHEET
 # and waits for that sheet instead.

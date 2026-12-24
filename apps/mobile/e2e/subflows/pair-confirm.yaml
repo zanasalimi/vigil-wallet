@@ -1,24 +1,12 @@
-# The part both phones share once the invite was taken: the six digits, "They match", the hold
-# that finishes and the done screen. Pass nothing; each side then asserts its own done words.
+# The part both phones share once the codes were traded: the signer's window with the six digits
+# and "They match". Pass nothing; each side then carries on with its own next step.
 appId: app.vigil.wallet
 ---
+# The window covers the app, so only what is in it can be waited for.
 - extendedWaitUntil:
     visible:
-      id: pair-compare
+      id: pair-code
     timeout: 90000
 - assertVisible: Check the code
-- assertVisible:
-    id: pair-code
 - tapOn:
     id: pair-matches
-# The other phone's answer arrives over the network; the hold is offered when both agree.
-- extendedWaitUntil:
-    visible:
-      id: pair-confirm
-    timeout: 90000
-- assertVisible: Finishing up
-- longPressOn: Hold to finish
-- extendedWaitUntil:
-    visible:
-      id: pair-done
-    timeout: 90000

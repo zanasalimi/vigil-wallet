@@ -38,7 +38,9 @@ env:
       - extendedWaitUntil:
           visible: .* waiting.*
           timeout: 120000
-- tapOn: .* waiting.*
+# The card, not the tab's badge, which says the same.
+- tapOn:
+    id: vault-[0-9a-f]{64}
 
 # The detail shows what will leave, from the chain, before anything is stopped.
 - extendedWaitUntil:

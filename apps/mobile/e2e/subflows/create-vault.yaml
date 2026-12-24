@@ -1,31 +1,29 @@
 # From the filled-in setup form to the step that names the guardian: choose the waiting time, press
-# Create vault, follow the two named steps and sign if the core asks for it. Pass PASSWORD and
-# DELAY_HOURS ('24' or '48'). The vault exists once this ends; pairing the guardian is next.
+# Create vault. Pass DELAY_HOURS ('24' or '48'). Nothing is created yet: the vault is made and
+# signed at the end of pairing the guardian, which is next.
 appId: app.vigil.wallet
 ---
 - tapOn:
     text: ${DELAY_HOURS} hours
-- assertVisible:
-    text: Create vault
-    enabled: true
-- tapOn: Create vault
-# The signing sheet shows only where the vault creation needs this phone's own signature.
+# A public node that drops one read leaves the fee unchecked and the button off until it is
+# asked again. The check has to finish before either answer shows.
 - extendedWaitUntil:
-    visible:
-      id: sign-sheet
+    visible: Enough for the fee, (Done|Couldn't check)
     timeout: 30000
-    optional: true
-- runFlow:
-    when:
-      visible:
-        id: sign-sheet
+- repeat:
+    while:
+      visible: Couldn't check your balance for the fee\.
+    times: 5
     commands:
-      - runFlow:
-          file: confirm-hold.yaml
-          env:
-            PASSWORD: ${PASSWORD}
-# The progress screens can pass faster than a step reads the screen, so only the step that
-# follows them is awaited.
+      - tapOn: Check again
+      - extendedWaitUntil:
+          notVisible: Couldn't check your balance for the fee\.
+          timeout: 15000
+          optional: true
+# The button's own label reads as enabled even while the button is off, so what is still
+# missing is what proves it can be pressed.
+- assertNotVisible: 'Needs: .*'
+- tapOn: Create vault
 - extendedWaitUntil:
     visible: Your name for your guardian
-    timeout: 120000
+    timeout: 30000

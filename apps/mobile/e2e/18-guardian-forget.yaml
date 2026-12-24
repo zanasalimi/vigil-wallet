@@ -19,11 +19,12 @@ env:
 - tapOn:
     id: tab-vault
 - tapOn: Guarding.*
+# The row's status gives way to an open alert, so it is found by the role it names.
 - extendedWaitUntil:
-    visible: .*All quiet.*|.* waiting.*
+    visible: .*, you are a guardian\..*
     timeout: 90000
 - assertNotVisible: You're not guarding anyone yet
-- tapOn: .*All quiet.*
+- tapOn: .*, you are a guardian\..*
 
 # The detail: the owner, the network, the wait and the vault's own code.
 - extendedWaitUntil:
@@ -48,23 +49,39 @@ env:
 - assertNotVisible: Stop guarding .*\?
 - assertVisible: Details
 
-# Confirming asks once more where this phone has to prove it is the person holding it; on others
-# it goes straight through.
+# Confirming first sends what the guardian key still holds back to this phone's wallet, signed on
+# the sheet, then asks once more before this phone forgets the vault.
 - tapOn: Stop guarding
 - extendedWaitUntil:
     visible: Stop guarding .*\?
 - tapOn:
     id: dialog-confirm
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+    optional: true
 - runFlow:
     when:
-      visible: Enter your password.*
+      visible:
+        id: sign-sheet
     commands:
+      - assertVisible: You send
       - runFlow:
-          file: subflows/enter-password.yaml
+          file: subflows/confirm-hold.yaml
           env:
-            LABEL: Password
             PASSWORD: ${PASSWORD}
-            SUBMIT: Continue
+- extendedWaitUntil:
+    visible: Forget this vault\?
+    timeout: 120000
+- assertVisible: .*To stop being a guardian, replace it from the main phone first\.
+- tapOn: Forget
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: (Current p|P)assword
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
 - extendedWaitUntil:
     visible: You're not guarding anyone yet
     timeout: 60000

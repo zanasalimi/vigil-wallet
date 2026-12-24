@@ -1,6 +1,6 @@
-# The main phone's half of pairing a guardian, from the step that names it to "is your guardian".
-# The other phone runs pair-guardian.yaml. Pass RUN (the prefix of the mailbox slots),
-# RELAY_URL and OWNER_NAME.
+# The main phone's half of pairing a new vault's guardian, from the step that names it to "is your
+# guardian". The other phone runs pair-guardian.yaml. Pass RUN (the prefix of the mailbox slots),
+# RELAY_URL, OWNER_NAME and PASSWORD.
 appId: app.vigil.wallet
 ---
 - runFlow:
@@ -9,7 +9,35 @@ appId: app.vigil.wallet
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
       OWNER_NAME: ${OWNER_NAME}
-- runFlow: pair-confirm.yaml
+- extendedWaitUntil:
+    visible:
+      id: pair-show-plan
+    timeout: 90000
+- runFlow:
+    file: frame-out.yaml
+    env:
+      SLOT: ${RUN}-plan
+      RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
+- tapOn:
+    id: pair-next
+# The hold creates the vault, which this phone signs for.
+- extendedWaitUntil:
+    visible:
+      id: pair-confirm
+- assertVisible: Finishing up
+- longPressOn: Hold to finish
+- runFlow:
+    file: confirm-hold.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
+      id: pair-done
+    timeout: 180000
 - assertVisible: .* is your guardian
 - assertVisible: .*'s phone gets an alert and can stop it during the wait.
 - tapOn: Done

@@ -1,5 +1,5 @@
 # Three phones, this is the new guardian. It pairs with the main phone, then takes the handover
-# code and joins the vault. Run it with guardian-replace.main.yaml and
+# code and starts guarding the vault. Run it with guardian-replace.main.yaml and
 # guardian-replace.old-guardian.yaml at the same time.
 appId: app.vigil.wallet
 tags:
@@ -15,15 +15,26 @@ env:
     file: ../subflows/create-wallet.yaml
     env:
       PASSWORD: ${PASSWORD}
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- tapOn: Join someone's vault
 - runFlow:
-    file: ../subflows/pair-guardian.yaml
+    file: ../subflows/pair-exchange-guardian.yaml
     env:
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
       PASSWORD: ${PASSWORD}
 
-# After pairing this phone asks for the code the main phone shows. It is typed in as words,
-# the way a user without a camera enters it.
+# The pairing is saved once the digits match. The vault itself comes as a handover code, which the
+# join screens cannot read (they expect a new vault), so this phone leaves them and reads it
+# through "Guard again".
+- extendedWaitUntil:
+    visible: Enter the owner's vault code
+    timeout: 60000
+- tapOn:
+    id: pair-close
+- tapOn: Leave
 - runFlow:
     file: ../subflows/await-signal.yaml
     env:
@@ -32,32 +43,22 @@ env:
 - tapOn:
     id: tab-vault
 - tapOn: Guarding.*
-- tapOn: Join someone's vault
-- extendedWaitUntil:
-    visible:
-      id: join-enter
-- tapOn:
-    id: join-enter
-- extendedWaitUntil:
-    visible:
-      id: pair-scan
-    timeout: 60000
+- tapOn: New phone\? Guard again
 - runFlow:
     file: ../subflows/frame-in.yaml
     env:
       SLOT: ${RUN}-handover
       RELAY_URL: ${RELAY_URL}
-      PASTE_ID: pair-paste
+      PASTE_ID: restore-scan-paste
 - extendedWaitUntil:
-    visible:
-      id: pair-done
+    visible: You're guarding .*'s vault again
     timeout: 90000
 - runFlow:
     file: ../subflows/signal.yaml
     env:
       SLOT: ${RUN}-joined
       RELAY_URL: ${RELAY_URL}
-- tapOn: Back to Vault
+- tapOn: Done
 
 # The first read of the vault comes from the network, which a public node can take a while to answer.
 - tapOn: Guarding.*

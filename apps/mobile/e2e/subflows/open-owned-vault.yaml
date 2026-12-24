@@ -1,5 +1,6 @@
 # The Vault tab lists every owned vault as a card; the dashboard opens from the first one.
 # Already on the dashboard is fine too, so callers need not know where they were left.
+# The card is found by the role it speaks: its status line gives way to an open alert.
 appId: app.vigil.wallet
 ---
 - runFlow:
@@ -8,9 +9,9 @@ appId: app.vigil.wallet
         id: vault-dashboard
     commands:
       - extendedWaitUntil:
-          visible: Base Sepolia · test network
-          timeout: 60000
-      - tapOn: Base Sepolia · test network
+          visible: .*, you are the owner\..*
+          timeout: 120000
+      - tapOn: .*, you are the owner\..*
 - extendedWaitUntil:
     visible:
       id: vault-dashboard
