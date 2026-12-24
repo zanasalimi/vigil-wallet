@@ -247,6 +247,34 @@ describe('discovery', () => {
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
+  it('reads every candidate at once, so a slow node does not add up across them', async () => {
+    const { deps, actions } = setup();
+    stage(deps);
+    decoys.mockReturnValue({
+      checked: [
+        { chainId: 84532, safe: safeB },
+        { chainId: 84532, safe: safeA },
+      ],
+      real: 1,
+    });
+    const release: (() => void)[] = [];
+    lists.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release.push(() => {
+            resolve(null);
+          });
+        }),
+    );
+    const done = actions.discoverVaults();
+    for (let tick = 0; tick < 20 && release.length < 2; tick += 1) await Promise.resolve();
+    expect(release).toHaveLength(2);
+    release.forEach((go) => {
+      go();
+    });
+    await done;
+  });
+
   it('finds one vault by its scanned address when this wallet owns it', async () => {
     const { deps, actions } = setup();
     stage(deps);

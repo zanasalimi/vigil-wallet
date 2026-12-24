@@ -173,13 +173,12 @@ export function createRecoveryActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     );
     // Every persona checks the same number of candidates; the answers for the pads are dropped.
     const { checked, real } = withDecoyCandidates(stored, vaultChainId);
-    const listed: RecoveryCandidate[] = [];
-    let unreadable = false;
-    for (const [at, candidate] of checked.entries()) {
-      const result = await checkCandidate(pair, candidate, at >= real);
-      if (result.kind === 'unreadable') unreadable = true;
-      if (result.kind === 'listed') listed.push(result.entry);
-    }
+    // Read side by side: one at a time, a slow public node adds up past the screen's patience.
+    const results = await Promise.all(
+      checked.map((candidate, at) => checkCandidate(pair, candidate, at >= real)),
+    );
+    const listed = results.flatMap((result) => (result.kind === 'listed' ? [result.entry] : []));
+    const unreadable = results.some((result) => result.kind === 'unreadable');
     return listed.length === 0 && unreadable ? fail('offline') : ok(listed);
   }
 
