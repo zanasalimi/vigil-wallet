@@ -172,6 +172,11 @@ cargo run -p vigil-api --bin vigil-api -- key generate secrets/signing.key
 just dev                    # Postgres, Redis, migrations and the API, waits until healthy
 ```
 
+Rate limits count the address of the TCP peer and ignore forwarding headers, so do not put a
+reverse proxy or load balancer that opens its own connections in front of the API: all clients
+would share one limit and any one of them could use it up. The API speaks plain HTTP, so
+whatever adds TLS in a public deployment has to pass the client's source address through.
+
 The API listens on `127.0.0.1:8080`. Without `ALCHEMY_API_KEY`, simulation, approvals and
 contract watching answer `unavailable`, and the app treats that as "could not check". The signing
 key file stays out of Git; `vigil-api key show` prints the public key and fingerprint of the
