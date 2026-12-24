@@ -27,9 +27,13 @@ private final class FakeBookCore: BookCore {
   var calls: [String] = []
   var args: [String: [Any]] = [:]
 
-  init(_ shown: BookView, refuse: Set<String> = []) {
+  /// What the book a transition returned shows, when the transition changes the vaults.
+  let changed: BookView
+
+  init(_ shown: BookView, refuse: Set<String> = [], changed: BookView? = nil) {
     self.shown = shown
     self.refuse = refuse
+    self.changed = changed ?? shown
   }
 
   private func call<T>(_ name: String, _ given: [Any], _ answer: () -> T) throws -> T {
@@ -42,7 +46,7 @@ private final class FakeBookCore: BookCore {
   private func next(_ name: String, _ given: [Any]) throws -> Data { try call(name, given) { Self.accepted } }
 
   func empty() -> Data { Self.accepted }
-  func view(_ book: Data) throws -> BookView { try call("view", [book]) { shown } }
+  func view(_ book: Data) throws -> BookView { try call("view", [book]) { book == Self.accepted ? changed : shown } }
   func fromRecordJson(_ json: Data, accounts: [String]) throws -> Data { try next("fromRecordJson", [json, accounts]) }
   func record(_ book: Data, pairing: Data) throws -> PairingRecord {
     try call("record", [book, pairing]) { pairingRecord(pairing) }
@@ -585,5 +589,26 @@ final class BookFlowTests: XCTestCase {
       await expectFailure(.noMatchingKey) { try join(flow) }
       XCTAssertEqual(store.writes, 0)
     }
+  }
+
+  func testAVaultThatWouldPushOutAnUncheckedOneIsRefusedAndNothingIsStored() async {
+    let core = FakeBookCore(guardedPins([safe]), changed: guardedPins([newGuardian]))
+    let joins: [(BookFlow) throws -> Void] = [
+      { _ = try $0.join(pairing: guardianId, parts: []) },
+      { _ = try $0.joinMoved(pairing: guardianId, parts: [], reads: []) },
+    ]
+    for join in joins {
+      let store = MemoryBook(stored)
+      let flow = BookFlow(core: core, session: planSession(), store: store)
+      await expectFailure(.guardingFull) { try join(flow) }
+      XCTAssertEqual(store.writes, 0)
+    }
+  }
+
+  func testAVaultJoinedBesideTheOnesAlreadyHeldIsStored() throws {
+    let core = FakeBookCore(guardedPins([safe]), changed: guardedPins([safe, newGuardian]))
+    let store = MemoryBook(stored)
+    _ = try BookFlow(core: core, session: planSession(), store: store).join(pairing: guardianId, parts: [])
+    XCTAssertEqual(store.book, FakeBookCore.accepted)
   }
 }

@@ -100,7 +100,7 @@ final class BookFlow {
   func join(pairing: Data, parts: [String]) throws -> VaultPin {
     let book = try store.read()
     let pin = try session.readPlan(record: try record(book, pairing), parts).pin(role: .guardian)
-    try store.write(try transition { try session.bookProvisional(book: book, pairing: pairing, pin: pin) })
+    try storeJoined(book, try transition { try session.bookProvisional(book: book, pairing: pairing, pin: pin) })
     return pin
   }
 
@@ -108,11 +108,30 @@ final class BookFlow {
   func joinMoved(pairing: Data, parts: [String], reads: [Data]) throws -> VaultPin {
     let book = try store.read()
     let next = try transition { try session.bookJoined(book: book, pairing: pairing, moved: parts, reads: reads) }
-    try store.write(next)
+    try storeJoined(book, next)
     guard let pin = try transition({ try core.view(next) }).vaults.last(where: { $0.pairing == pairing })?.pin else {
       throw PairFailure(code: .internal)
     }
     return pin
+  }
+
+  /// The core makes room in a full guardian book by dropping the pairing's oldest unchecked vault. This phone cannot
+  /// tell whether that vault is already on the chain, and dropping one that is would take away the only way to stop
+  /// its withdrawals, so the join is refused instead. The user can forget a vault and scan again.
+  private func storeJoined(_ before: Data, _ after: Data) throws {
+    if try !dropped(before, after, role: .guardian).isEmpty { throw PairFailure(code: .guardingFull) }
+    try store.write(after)
+  }
+
+  /// The unchecked vaults on `role`'s side that `before` holds and `after` does not.
+  private func dropped(_ before: Data, _ after: Data, role: VaultRole) throws -> [VaultKey] {
+    let kept = try transition { try core.view(after) }.activePins().map(\.key)
+    return try transition { try core.view(before) }.vaults
+      .filter { $0.role == role && $0.state == .provisional }
+      .map(\.key)
+      .filter { old in
+        !kept.contains { $0.chainId == old.chainId && $0.safe.lowercased() == old.safe.lowercased() }
+      }
   }
 
   /// Owner: the vault this phone is about to sign the creation of is pinned provisionally, under the pairing with

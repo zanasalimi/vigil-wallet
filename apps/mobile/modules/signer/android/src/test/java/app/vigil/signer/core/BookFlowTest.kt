@@ -77,7 +77,12 @@ private fun held(role: VaultRole, state: PinStatus = PinStatus.Checked) =
  * A core whose transitions all return [NEXT] unless [refuse] names them; [calls] lists what ran, in order. Written
  * out rather than proxied, because a proxy wraps the core's refusals in an undeclared-exception error.
  */
-private class Core(private val shown: BookView, private val refuse: Set<String> = emptySet()) {
+private class Core(
+  private val shown: BookView,
+  private val refuse: Set<String> = emptySet(),
+  /** What the book a transition returned shows, when the transition changes the vaults. */
+  private val changed: BookView = shown,
+) {
   val calls = mutableListOf<String>()
   val args = mutableMapOf<String, List<Any?>>()
 
@@ -93,7 +98,7 @@ private class Core(private val shown: BookView, private val refuse: Set<String> 
   val book = object : BookCore {
     override fun empty() = next("empty")
 
-    override fun view(book: ByteArray) = call("view", book) { shown }
+    override fun view(book: ByteArray) = call("view", book) { if (book.contentEquals(NEXT)) changed else shown }
 
     override fun fromRecordJson(json: ByteArray, accounts: List<String>) = next("fromRecordJson", json, accounts)
 
@@ -460,6 +465,9 @@ class BookFlowTest {
 
   private val guarded = listOf(pairing(GUARDIAN_ID, VaultRole.Guardian, GUARDIAN, OWNER))
   private val older = held(VaultRole.Guardian, PinStatus.Provisional)
+  private val newer = BookVault(
+    GUARDIAN_ID, VaultRole.Guardian, PinStatus.Provisional, PIN.copy(role = VaultRole.Guardian, safe = NEW_GUARDIAN), legacyKey = false,
+  )
 
   private fun planSession() = session { name, _ ->
     when (name) {
@@ -485,5 +493,24 @@ class BookFlowTest {
       assertEquals(PairFailureCode.NoMatchingKey, failure.code)
       assertEquals(0, store.writes)
     }
+  }
+
+  @Test
+  fun `a vault that would push out an unchecked one is refused and nothing is stored`() {
+    val core = Core(view(older, pairings = guarded), changed = view(newer, pairings = guarded))
+    for (join in listOf<BookFlow.() -> Unit>({ join(GUARDIAN_ID, emptyList()) }, { joinMoved(GUARDIAN_ID, emptyList(), emptyList()) })) {
+      val store = MemoryBook(STORED)
+      val failure = assertThrows(PairFailure::class.java) { BookFlow(core.book, planSession(), store).join() }
+      assertEquals(PairFailureCode.GuardingFull, failure.code)
+      assertEquals(0, store.writes)
+    }
+  }
+
+  @Test
+  fun `a vault joined beside the ones already held is stored`() {
+    val core = Core(view(older, pairings = guarded), changed = view(older, newer, pairings = guarded))
+    val store = MemoryBook(STORED)
+    BookFlow(core.book, planSession(), store).join(GUARDIAN_ID, emptyList())
+    assertArrayEquals(NEXT, store.book)
   }
 }

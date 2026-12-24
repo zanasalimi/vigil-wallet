@@ -11,7 +11,7 @@ const failures: Readonly<Record<FailReason, string>> = {
   timeout: 'That took too long. Nothing was shared. Try again.',
   'owned-full': "This wallet can't own another vault right now. Nothing was created.",
   'guarding-full':
-    'This phone is guarding as many vaults as it can. Stop guarding one to add another.',
+    'This phone has no room for another vault. Stop guarding one in your list, even one still waiting, then scan the code again.',
   'already-paired': 'This vault is already paired with this wallet.',
   'self-guarding':
     "A vault can't be guarded by the same wallet that owns it. Choose a guardian on a different phone with a different wallet.",

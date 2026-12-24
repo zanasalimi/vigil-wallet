@@ -110,7 +110,7 @@ class BookFlow(
   fun join(pairing: ByteArray, parts: List<String>): VaultPin {
     val book = store.read()
     val pin = session.readPlan(record(book, pairing), parts).pin(VaultRole.Guardian)
-    store.write(transition { session.bookProvisional(book, pairing, pin) })
+    storeJoined(book, transition { session.bookProvisional(book, pairing, pin) })
     return pin
   }
 
@@ -118,8 +118,27 @@ class BookFlow(
   fun joinMoved(pairing: ByteArray, parts: List<String>, reads: List<ByteArray>): VaultPin {
     val book = store.read()
     val next = transition { session.bookJoined(book, pairing, parts, reads) }
-    store.write(next)
+    storeJoined(book, next)
     return core.view(next).vaults.lastOrNull { it.pairing.contentEquals(pairing) }?.pin ?: throw PairFailure(PairFailureCode.Internal)
+  }
+
+  /**
+   * The core makes room in a full guardian book by dropping the pairing's oldest unchecked vault. This phone cannot
+   * tell whether that vault is already on the chain, and dropping one that is would take away the only way to stop
+   * its withdrawals, so the join is refused instead. The user can forget a vault and scan again.
+   */
+  private fun storeJoined(before: ByteArray, after: ByteArray) {
+    if (dropped(before, after, VaultRole.Guardian).isNotEmpty()) throw PairFailure(PairFailureCode.GuardingFull)
+    store.write(after)
+  }
+
+  /** The unchecked vaults on [role]'s side that [before] holds and [after] does not. */
+  private fun dropped(before: ByteArray, after: ByteArray, role: VaultRole): List<VaultKey> {
+    val kept = transition { core.view(after) }.activePins().map { it.key }
+    return transition { core.view(before) }.vaults
+      .filter { it.role == role && it.state == PinStatus.Provisional }
+      .map { it.key }
+      .filter { old -> kept.none { it.chainId == old.chainId && it.safe.equals(old.safe, ignoreCase = true) } }
   }
 
   /**
