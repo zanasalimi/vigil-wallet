@@ -138,6 +138,38 @@ describe('useActivity', () => {
     expect(services.persona.get().sent[0]).toMatchObject({ status: 'confirmed', feePaid: 21n });
   });
 
+  it('keeps a send recorded while the pending ones were being checked', async () => {
+    const later: SentRecord = { ...pending, hash: `0x${'c'.repeat(64)}`, nonce: 4 };
+    let recorded = false;
+    const services = testServices({
+      access: accessWith([
+        node([], {
+          transaction: () => {
+            if (!recorded) {
+              recorded = true;
+              services.persona.set((data) => recordSend(data, later));
+            }
+            return Promise.resolve(null);
+          },
+        }),
+      ]),
+    });
+    services.persona.set((data) => recordSend(data, pending));
+    // A screen that has not re-rendered yet, as when it is covered by the send flow.
+    const unrendered = { ...services.persona, subscribe: () => () => undefined };
+    await renderHook(() => useActivity(testAccount.address), {
+      wrapper: wrapper({ ...services, persona: unrendered }),
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(recorded).toBe(true);
+    expect(services.persona.get().sent.map((entry) => entry.hash)).toEqual([
+      later.hash,
+      pending.hash,
+    ]);
+  });
+
   it('remembers tokens it discovered for the balance list', async () => {
     const junk = '0x3333333333333333333333333333333333333333';
     const services = testServices({

@@ -111,7 +111,8 @@ export function useActivity(account: Address): Activity {
       }
     }
     setLatestNonces((previous) => ({ ...previous, ...nonces }));
-    const result = reconcile(personaRef.current.sent, observations, wallet.nowMs());
+    // Read from the store, not the last render: a send recorded since would be written over.
+    const result = reconcile(wallet.persona.get().sent, observations, wallet.nowMs());
     if (result.originalConfirmedFirst) setOriginalFirst(true);
     wallet.persona.set((data) => ({ ...data, sent: result.records }));
   }, [account, settleApprovals, wallet]);
