@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use alloy_primitives::{Address, B256, U256, b256};
+use alloy_primitives::{Address, B256, U256, address, b256};
 use alloy_sol_types::{SolCall, SolEvent, sol};
 
 use crate::burst::TransferObservation;
@@ -56,6 +56,10 @@ pub use txExpirationCall as TxExpirationCall;
 /// The EIP-1967 implementation slot: `keccak256("eip1967.proxy.implementation") - 1`.
 pub const IMPLEMENTATION_SLOT: B256 =
     b256!("360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc");
+
+/// Emitter of the `Transfer` log that EIP-7708 chains write for every movement of native value.
+/// It is not a token, and counting it would fill the drain detector with ordinary payments.
+const NATIVE_TRANSFER_EMITTER: Address = address!("fffffffffffffffffffffffffffffffffffffffe");
 
 /// Reads the decoders cannot do themselves. The caller fetches them before decoding, so a
 /// failed read stops the scan instead of publishing a flag with a hole in it.
@@ -173,7 +177,7 @@ pub fn decode_global(chain_id: ChainId, log: &RawLog, lookups: &Lookups) -> Opti
                 new_owner: event.newOwner,
             }))
         })
-    } else if topic0 == Transfer::SIGNATURE_HASH {
+    } else if topic0 == Transfer::SIGNATURE_HASH && log.address != NATIVE_TRANSFER_EMITTER {
         let event = Transfer::decode_raw_log(log.topics.iter().copied(), &log.data).ok()?;
         Some(GlobalEvent::Transfer(TransferObservation {
             token: log.address,
@@ -555,6 +559,20 @@ mod tests {
             vec![],
         );
         assert!(decode_global(CHAIN, &erc721, &lookups()).is_none());
+    }
+
+    #[test]
+    fn native_value_logs_are_not_token_transfers() {
+        let l = log(
+            address!("fffffffffffffffffffffffffffffffffffffffe"),
+            vec![
+                Transfer::SIGNATURE_HASH,
+                pad(Address::repeat_byte(1)),
+                pad(Address::repeat_byte(2)),
+            ],
+            U256::from(5).abi_encode(),
+        );
+        assert!(decode_global(CHAIN, &l, &lookups()).is_none());
     }
 
     #[test]
