@@ -136,14 +136,37 @@ final class BookFlow {
 
   /// Owner: the vault this phone is about to sign the creation of is pinned provisionally, under the pairing with
   /// its guardian, until `verified` says the chain holds it as planned. The core checks it against the plan's salt.
-  func pinOwn(_ planned: PlannedVault) throws {
+  /// The book keeps one unchecked vault of its own, so this pin drops an earlier one; it may only drop those in
+  /// `agreed`, which `agreeToReplace` returned.
+  func pinOwn(_ planned: PlannedVault, agreed: [VaultKey] = []) throws {
     let book = try store.read()
+    let next = try ownPin(book, planned)
+    let consented = try dropped(book, next, role: .owner).allSatisfy { lost in
+      agreed.contains { $0.chainId == lost.chainId && $0.safe == lost.safe }
+    }
+    if !consented { throw PairFailure(code: .notAvailable) }
+    try store.write(next)
+  }
+
+  /// Owner: asks, in `confirm`, before pinning `planned` would drop an unchecked vault. As in `abandon`, that vault
+  /// may already be on the chain. Returns what the user agreed to lose, empty when nothing is, or nil when they keep
+  /// it. Nothing is stored.
+  func agreeToReplace(_ planned: PlannedVault, confirm: (String) async -> Bool) async throws -> [VaultKey]? {
+    let book = try store.read()
+    let losing = try dropped(book, try ownPin(book, planned), role: .owner)
+    for vault in losing {
+      if !(await confirm(vault.safe)) { return nil }
+    }
+    return losing
+  }
+
+  private func ownPin(_ book: Data, _ planned: PlannedVault) throws -> Data {
     let held = try transition { try core.view(book) }.pairings.first {
       $0.role == .owner && $0.peer.lowercased() == planned.guardian.lowercased()
         && $0.own.lowercased() == planned.owner.lowercased()
     }
     guard let pairing = held else { throw PairFailure(code: .notPaired) }
-    try store.write(try transition { try session.bookProvisional(book: book, pairing: pairing.id, pin: planned.pin(role: .owner)) })
+    return try transition { try session.bookProvisional(book: book, pairing: pairing.id, pin: planned.pin(role: .owner)) }
   }
 
   /// The guardian of the vault a creation names, as the book holds it, for the sheet.
@@ -280,10 +303,19 @@ final class BookFlow {
     return true
   }
 
-  /// The setup failed or was given up: every pairing step that has not reached a vault goes.
-  func abandon() throws {
+  /// The setup failed or was given up: every pairing step that has not reached a vault goes. An unchecked vault may
+  /// already be on the chain, which this phone cannot tell, so it goes only if the user agrees in `confirm`, a window
+  /// the app cannot answer. A refusal stores nothing.
+  func abandon(confirm: (String) async -> Bool) async throws {
     let book = try store.read()
-    try store.write(try transition { try core.abandon(book) })
+    let next = try transition { try core.abandon(book) }
+    let losing = try dropped(book, next, role: .owner)
+    for vault in losing {
+      if !(await confirm(vault.safe)) { throw PairFailure(code: .notAvailable) }
+    }
+    // The user agreed to this book; one that changed in the meantime is not overwritten.
+    if !losing.isEmpty, try store.read() != book { throw PairFailure(code: .notAvailable) }
+    try store.write(next)
   }
 
   /// Owner: the old guardian's signature for the staged replacement arrived.

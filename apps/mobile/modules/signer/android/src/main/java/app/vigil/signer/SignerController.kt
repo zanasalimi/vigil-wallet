@@ -5,6 +5,7 @@ import android.util.Log
 import android.content.Context
 import android.content.pm.PackageManager
 import app.vigil.signer.BuildConfig
+import app.vigil.signer.core.PlannedVault
 import app.vigil.signer.core.BackupFailure
 import app.vigil.signer.core.BookFailure
 import app.vigil.signer.core.BookFlow
@@ -1516,7 +1517,9 @@ class SignerController(
   }
 
   /** The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan. */
-  fun pairAbandon() = bookFlow().abandon()
+  suspend fun pairAbandon() = flow.withLock {
+    bookFlow().abandon { safe -> askAboutAddress(safe, GuardianWords.Abandon) }
+  }
 
   // Wallets ------------------------------------------------------------------------------------
 
@@ -2169,6 +2172,16 @@ class SignerController(
       return SignOutcome.Failed
     }
     val gate = asked?.let { IntentGate(it.chips) }
+    // Losing an earlier unchecked vault is the user's call, asked before the sheet and only for a request that can sign.
+    var losing: List<VaultKey> = emptyList()
+    if (input.vault is VaultRequest.Create && prepared.outcome != OutcomeKind.Blocked) {
+      losing = try {
+        bookFlow().agreeToReplace(plannedVault(open, input) ?: return SignOutcome.Failed) { askAboutAddress(it, GuardianWords.Replace) }
+          ?: return SignOutcome.Rejected
+      } catch (refused: PairFailure) {
+        return SignOutcome.Blocked(listOf(NOT_PAIRED))
+      }
+    }
     val sheet = onMain { ConfirmationSheet(requireActivity(), prepared.sheet, prepared.outcome, asked).also { it.show() } }
     val unregister = register { sheet.events.trySend(SheetEvent.Reject) }
     try {
@@ -2208,7 +2221,7 @@ class SignerController(
             }
             onMain { sheet.presenceConfirmed() }
             // Pinned before signing so that a pin that cannot be kept stops the signature instead of following it.
-            if (!pinCreatedVault(open, input)) {
+            if (!pinCreatedVault(open, input, losing)) {
               (confirmation as? Confirmation.Password)?.password?.wipe()
               return SignOutcome.Blocked(listOf(NOT_PAIRED))
             }
@@ -2263,16 +2276,21 @@ class SignerController(
     }
   }
 
+  /** The vault a creation request makes, or null for any other request. */
+  private fun plannedVault(open: CoreSession, input: SignInput): PlannedVault? =
+    (input.vault as? VaultRequest.Create)?.let {
+      open.planVault(input.chainId, it.owner, it.guardian, it.cooldownSecs, it.salt)
+    }
+
   /**
    * A vault this phone is about to sign the creation of is one it must recognise, with the addresses
    * the core computes from the same request, until the chain check settles it. False when the list
    * of checked vaults is full; any other failure is thrown, never swallowed.
    */
-  private fun pinCreatedVault(open: CoreSession, input: SignInput): Boolean {
-    val create = input.vault as? VaultRequest.Create ?: return true
-    val planned = open.planVault(input.chainId, create.owner, create.guardian, create.cooldownSecs, create.salt)
+  private fun pinCreatedVault(open: CoreSession, input: SignInput, agreed: List<VaultKey>): Boolean {
+    val planned = plannedVault(open, input) ?: return true
     return try {
-      bookFlow().pinOwn(planned)
+      bookFlow().pinOwn(planned, agreed)
       true
     } catch (refused: PairFailure) {
       false

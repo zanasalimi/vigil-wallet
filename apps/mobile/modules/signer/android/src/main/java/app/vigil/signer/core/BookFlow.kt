@@ -144,13 +144,33 @@ class BookFlow(
   /**
    * Owner: the vault this phone is about to sign the creation of is pinned provisionally, under the pairing with
    * its guardian, until [verified] says the chain holds it as planned. The core checks it against the plan's salt.
+   * The book keeps one unchecked vault of its own, so this pin drops an earlier one; it may only drop those in
+   * [agreed], which [agreeToReplace] returned.
    */
-  fun pinOwn(planned: PlannedVault) {
+  fun pinOwn(planned: PlannedVault, agreed: List<VaultKey> = emptyList()) {
     val book = store.read()
-    val pairing = core.view(book).pairings.firstOrNull {
+    val next = ownPin(book, planned)
+    if (dropped(book, next, VaultRole.Owner).any { it !in agreed }) throw PairFailure(PairFailureCode.NotAvailable)
+    store.write(next)
+  }
+
+  /**
+   * Owner: asks, in [confirm], before pinning [planned] would drop an unchecked vault. As in [abandon], that vault
+   * may already be on the chain. Returns what the user agreed to lose, empty when nothing is, or null when they keep
+   * it. Nothing is stored.
+   */
+  suspend fun agreeToReplace(planned: PlannedVault, confirm: suspend (String) -> Boolean): List<VaultKey>? {
+    val book = store.read()
+    val losing = dropped(book, ownPin(book, planned), VaultRole.Owner)
+    for (vault in losing) if (!confirm(vault.safe)) return null
+    return losing
+  }
+
+  private fun ownPin(book: ByteArray, planned: PlannedVault): ByteArray {
+    val pairing = transition { core.view(book) }.pairings.firstOrNull {
       it.role == VaultRole.Owner && it.peer.equals(planned.guardian, ignoreCase = true) && it.own.equals(planned.owner, ignoreCase = true)
     } ?: throw PairFailure(PairFailureCode.NotPaired)
-    store.write(transition { session.bookProvisional(book, pairing.id, planned.pin(VaultRole.Owner)) })
+    return transition { session.bookProvisional(book, pairing.id, planned.pin(VaultRole.Owner)) }
   }
 
   /** The guardian of the vault a creation names, as the book holds it, for the sheet. */
@@ -281,10 +301,19 @@ class BookFlow(
     return true
   }
 
-  /** The setup failed or was given up: every pairing step that has not reached a vault goes. */
-  fun abandon() {
+  /**
+   * The setup failed or was given up: every pairing step that has not reached a vault goes. An unchecked vault may
+   * already be on the chain, which this phone cannot tell, so it goes only if the user agrees in [confirm], a window
+   * the app cannot answer. A refusal stores nothing.
+   */
+  suspend fun abandon(confirm: suspend (String) -> Boolean) {
     val book = store.read()
-    store.write(transition { core.abandon(book) })
+    val next = transition { core.abandon(book) }
+    val losing = dropped(book, next, VaultRole.Owner)
+    for (vault in losing) if (!confirm(vault.safe)) throw PairFailure(PairFailureCode.NotAvailable)
+    // The user agreed to this book; one that changed in the meantime is not overwritten.
+    if (losing.isNotEmpty() && !store.read().contentEquals(book)) throw PairFailure(PairFailureCode.NotAvailable)
+    store.write(next)
   }
 
   /** Owner: the old guardian's signature for the staged replacement arrived. */

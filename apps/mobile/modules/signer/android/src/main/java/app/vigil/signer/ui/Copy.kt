@@ -187,6 +187,9 @@ internal object Copy {
   const val REMOVE_TITLE = "Remove this vault?"
   const val REMOVE_BODY = "This phone is no longer one of the vault's keys. Removing it only erases what this phone saved about the vault. The vault and its funds are not affected. This can't be undone."
   const val REMOVE_CONFIRM = "Remove"
+  const val ABANDON_TITLE = "Remove this unfinished vault?"
+  const val ABANDON_BODY = "Vigil couldn't confirm this vault was created. If it was, removing it means this phone stops showing and watching it. The funds stay in the vault, and you can add it back by scanning its code on your guardian phone. If you keep it, Vigil checks it again later."
+  const val REPLACE_BODY = "Vigil couldn't confirm this vault was created. If it was, removing it means this phone stops showing and watching it. The funds stay in the vault, and you can add it back by scanning its code on your guardian phone. If you keep it, Vigil stops setting up the new vault and checks this one again later."
 
   const val SIGN = "Sign"
   const val HOLD_TO_SIGN = "Hold to sign"

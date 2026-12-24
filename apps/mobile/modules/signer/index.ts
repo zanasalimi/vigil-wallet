@@ -689,7 +689,10 @@ interface SignerModule {
    * chain is not touched.
    */
   pairForget(chainId: string, safe: string): Promise<PairForgetResult>;
-  /** A setup failed or was given up: the plan salt and the unchecked vault are dropped. */
+  /**
+   * A setup failed or was given up: the plan salt and the unchecked vault are dropped. Dropping a vault
+   * asks in a native dialog first; keeping it answers `not_available` and nothing changes.
+   */
   pairAbandon(): Promise<PairStepResult>;
   guardianWordsChecked(): Promise<boolean>;
   /** The guardian words in the signer's own window after the password, with the 3-word check offered. */

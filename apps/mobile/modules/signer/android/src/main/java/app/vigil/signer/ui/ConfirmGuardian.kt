@@ -13,12 +13,14 @@ import kotlinx.coroutines.channels.Channel
 
 internal enum class GuardianEvent { Confirm, Decline }
 
-/** The same window asks three questions about an address: a guardian, the main phone, a vault to forget or remove. */
+/** The same window asks about an address: a guardian, the main phone, a vault to forget, remove or give up on. */
 internal enum class GuardianWords(val title: String, val body: String, val confirm: String, val decline: String) {
   Guardian(Copy.GUARDIAN_TITLE, Copy.GUARDIAN_BODY, Copy.GUARDIAN_CONFIRM, Copy.GUARDIAN_DECLINE),
   Owner(Copy.OWNER_TITLE, Copy.OWNER_BODY, Copy.OWNER_CONFIRM, Copy.GUARDIAN_DECLINE),
   Forget(Copy.FORGET_TITLE, Copy.FORGET_BODY, Copy.FORGET_CONFIRM, Copy.FORGET_DECLINE),
   Remove(Copy.REMOVE_TITLE, Copy.REMOVE_BODY, Copy.REMOVE_CONFIRM, Copy.FORGET_DECLINE),
+  Abandon(Copy.ABANDON_TITLE, Copy.ABANDON_BODY, Copy.REMOVE_CONFIRM, Copy.FORGET_DECLINE),
+  Replace(Copy.ABANDON_TITLE, Copy.REPLACE_BODY, Copy.REMOVE_CONFIRM, Copy.FORGET_DECLINE),
 }
 
 /**
@@ -70,7 +72,7 @@ internal class ConfirmGuardian(
       addView(context.text(words.body, 16f, Palette.textSecondary).paragraph().spaced(top = Space.S2, bottom = Space.S6))
       addView(card)
     }
-    val destructive = words == GuardianWords.Forget || words == GuardianWords.Remove
+    val destructive = words == GuardianWords.Forget || words == GuardianWords.Remove || words == GuardianWords.Abandon || words == GuardianWords.Replace
     val foot = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S2), context.dp(Space.GUTTER), context.dp(Space.S4))

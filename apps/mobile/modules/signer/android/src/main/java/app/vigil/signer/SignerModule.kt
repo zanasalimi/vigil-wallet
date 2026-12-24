@@ -458,7 +458,7 @@ class SignerModule : Module() {
     }
 
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
-    AsyncFunction("pairAbandon") { pairOutcome { controller.pairAbandon(); mapOf("status" to "ok") } }
+    AsyncFunction("pairAbandon") Coroutine { -> pairOutcome { controller.pairAbandon(); mapOf("status" to "ok") } }
 
     AsyncFunction("guardianWordsChecked") { controller.guardianWordsChecked() }
 

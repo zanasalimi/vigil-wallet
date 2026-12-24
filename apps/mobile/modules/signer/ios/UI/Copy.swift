@@ -215,6 +215,9 @@ enum Copy {
   static let removeTitle = "Remove this vault?"
   static let removeBody = "This phone is no longer one of the vault's keys. Removing it only erases what this phone saved about the vault. The vault and its funds are not affected. This can't be undone."
   static let removeConfirm = "Remove"
+  static let abandonTitle = "Remove this unfinished vault?"
+  static let abandonBody = "Vigil couldn't confirm this vault was created. If it was, removing it means this phone stops showing and watching it. The funds stay in the vault, and you can add it back by scanning its code on your guardian phone. If you keep it, Vigil checks it again later."
+  static let replaceBody = "Vigil couldn't confirm this vault was created. If it was, removing it means this phone stops showing and watching it. The funds stay in the vault, and you can add it back by scanning its code on your guardian phone. If you keep it, Vigil stops setting up the new vault and checks this one again later."
 
   static let sign = "Sign"
   static let holdToSign = "Hold to sign"

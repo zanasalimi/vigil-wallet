@@ -513,4 +513,86 @@ class BookFlowTest {
     BookFlow(core.book, planSession(), store).join(GUARDIAN_ID, emptyList())
     assertArrayEquals(NEXT, store.book)
   }
+
+  private val unchecked = view(held(VaultRole.Owner, PinStatus.Provisional))
+
+  @Test
+  fun `giving up a setup with no unchecked vault asks nothing`() = runBlocking {
+    val store = MemoryBook(STORED)
+    BookFlow(Core(view(held(VaultRole.Owner))).book, session(), store).abandon { error("must not ask") }
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `an unchecked vault is dropped only after the user agrees`() = runBlocking {
+    val store = MemoryBook(STORED)
+    var askedAbout: String? = null
+    BookFlow(Core(unchecked, changed = view()).book, session(), store).abandon { askedAbout = it; true }
+    assertEquals(SAFE, askedAbout)
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `an unchecked vault the user keeps is not dropped`() {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(unchecked, changed = view()).book, session(), store)
+    val failure = assertThrows(PairFailure::class.java) { runBlocking { flow.abandon { false } } }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `a book that changed while the user was asked is left alone`() {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(unchecked, changed = view()).book, session(), store)
+    assertThrows(PairFailure::class.java) {
+      runBlocking { flow.abandon { store.book = byteArrayOf(7); true } }
+    }
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `a book the core cannot show is refused as a pairing failure`() {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(unchecked, refuse = setOf("view")).book, session(), store)
+    val failure = assertThrows(PairFailure::class.java) { runBlocking { flow.abandon { true } } }
+    assertEquals(PairFailureCode.PlanMismatch, failure.code)
+    assertEquals(0, store.writes)
+  }
+
+  private val replacing = view(
+    BookVault(OWNER_ID, VaultRole.Owner, PinStatus.Provisional, PIN.copy(safe = NEW_GUARDIAN), legacyKey = false),
+  )
+  private val next = PlannedVault(11155111u, OWNER, GUARDIAN, 86_400u, 604_800u, NEW_GUARDIAN, PIN.delay, PIN.canceller)
+
+  private fun planning() = session { name, _ -> if (name == "bookProvisional") NEXT else error(name) }
+
+  @Test
+  fun `a new vault that would drop an unchecked one is pinned only after the user agrees`() = runBlocking {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(unchecked, changed = replacing).book, planning(), store)
+    var askedAbout: String? = null
+    val agreed = flow.agreeToReplace(next) { askedAbout = it; true }
+    assertEquals(SAFE, askedAbout)
+    assertEquals(listOf(VAULT), agreed)
+    assertEquals(0, store.writes)
+    flow.pinOwn(next, agreed.orEmpty())
+    assertArrayEquals(NEXT, store.book)
+  }
+
+  @Test
+  fun `an unchecked vault the user keeps is not replaced`() = runBlocking {
+    val store = MemoryBook(STORED)
+    val flow = BookFlow(Core(unchecked, changed = replacing).book, planning(), store)
+    assertNull(flow.agreeToReplace(next) { false })
+    val failure = assertThrows(PairFailure::class.java) { flow.pinOwn(next) }
+    assertEquals(PairFailureCode.NotAvailable, failure.code)
+    assertEquals(0, store.writes)
+  }
+
+  @Test
+  fun `a new vault that drops nothing asks nothing`() = runBlocking {
+    val flow = BookFlow(Core(view()).book, planning(), MemoryBook(STORED))
+    assertEquals(emptyList<VaultKey>(), flow.agreeToReplace(next) { error("must not ask") })
+  }
 }

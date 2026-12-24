@@ -707,7 +707,7 @@ public class SignerModule: Module {
     // The creation failed or the chain holds something else: the plan salt and the unchecked pin are dropped.
     AsyncFunction("pairAbandon") { () -> [String: Any] in
       try await self.pairCall { controller in
-        try controller.pairAbandon()
+        try await controller.pairAbandon()
         return ["status": "ok"]
       }
     }

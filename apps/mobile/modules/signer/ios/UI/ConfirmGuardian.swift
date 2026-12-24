@@ -6,9 +6,9 @@ enum GuardianOutcome { case confirm, decline }
 /// is hosted in the secure container, so the app can neither change the address shown nor answer for the user.
 /// Closing it any other way counts as "no": a guardian nobody confirmed is not remembered.
 struct ConfirmGuardianView: View {
-  /// The same window asks three questions about an address: a guardian, the main phone, or a vault to forget or remove.
+  /// The same window asks about an address: a guardian, the main phone, or a vault to forget, remove or give up on.
   enum Words {
-    case guardian, owner, forget, remove
+    case guardian, owner, forget, remove, abandon, replace
 
     var title: String {
       switch self {
@@ -16,6 +16,7 @@ struct ConfirmGuardianView: View {
       case .owner: return Copy.ownerTitle
       case .forget: return Copy.forgetTitle
       case .remove: return Copy.removeTitle
+      case .abandon, .replace: return Copy.abandonTitle
       }
     }
     var body: String {
@@ -24,6 +25,8 @@ struct ConfirmGuardianView: View {
       case .owner: return Copy.ownerBody
       case .forget: return Copy.forgetBody
       case .remove: return Copy.removeBody
+      case .abandon: return Copy.abandonBody
+      case .replace: return Copy.replaceBody
       }
     }
     var confirm: String {
@@ -31,17 +34,17 @@ struct ConfirmGuardianView: View {
       case .guardian: return Copy.guardianConfirm
       case .owner: return Copy.ownerConfirm
       case .forget: return Copy.forgetConfirm
-      case .remove: return Copy.removeConfirm
+      case .remove, .abandon, .replace: return Copy.removeConfirm
       }
     }
     var decline: String {
       switch self {
-      case .forget, .remove: return Copy.forgetDecline
+      case .forget, .remove, .abandon, .replace: return Copy.forgetDecline
       case .guardian, .owner: return Copy.guardianDecline
       }
     }
     /// Forgetting and removing end something, so the confirm button is red.
-    var destructive: Bool { self == .forget || self == .remove }
+    var destructive: Bool { self == .forget || self == .remove || self == .abandon || self == .replace }
   }
 
   let guardian: String

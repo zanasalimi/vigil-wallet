@@ -1419,7 +1419,9 @@ final class SignerController: SecretHost, PhraseHost {
   }
 
   /// The setup failed: its unchecked pin and plan salt go, so the next attempt needs a new plan.
-  func pairAbandon() throws { try bookFlow().abandon() }
+  func pairAbandon() async throws {
+    try await bookFlow().abandon(confirm: { [self] safe in await askAbout(safe, .abandon) })
+  }
 
   // MARK: Wallets
 
@@ -1777,21 +1779,26 @@ final class SignerController: SecretHost, PhraseHost {
     return outcome
   }
 
+  /// The vault a creation request makes, or nil for any other request.
+  private func plannedVault(_ open: CoreSession, _ input: SignInput) throws -> PlannedVault? {
+    guard case let .create(create)? = input.vault else { return nil }
+    return try open.planVault(
+      chainId: input.chainId, owner: create.owner, guardian: create.guardian,
+      cooldownSecs: create.cooldownSecs, salt: create.salt)
+  }
+
   /// A vault this phone is about to sign the creation of is one it must recognise, with the
   /// addresses the core computes from the same request, until the chain check settles it. Nothing
   /// is swallowed: a pin that cannot be kept stops the signature instead of following it.
-  private func pinCreatedVault(_ open: CoreSession, _ input: SignInput) throws {
-    guard case let .create(create)? = input.vault else { return }
-    let planned = try open.planVault(
-      chainId: input.chainId, owner: create.owner, guardian: create.guardian,
-      cooldownSecs: create.cooldownSecs, salt: create.salt)
-    try bookFlow().pinOwn(planned)
+  private func pinCreatedVault(_ open: CoreSession, _ input: SignInput, agreed: [VaultKey]) throws {
+    guard let planned = try plannedVault(open, input) else { return }
+    try bookFlow().pinOwn(planned, agreed: agreed)
   }
 
   /// What the book must hold before this signature exists: a pin that cannot be kept (a full list) stops the
   /// signing instead of following it.
-  private func keepVaultRecord(_ open: CoreSession, _ input: SignInput) throws {
-    try pinCreatedVault(open, input)
+  private func keepVaultRecord(_ open: CoreSession, _ input: SignInput, losing: [VaultKey]) throws {
+    try pinCreatedVault(open, input, agreed: losing)
     try stageReplacement(open, input)
   }
 
@@ -1878,6 +1885,18 @@ final class SignerController: SecretHost, PhraseHost {
     if prepared.outcome != .blocked {
       do { asked = try open.intentOptions(input, from: prepared.sheet.from) } catch { return ["status": "error"] }
     }
+    // Losing an earlier unchecked vault is the user's call, asked before the sheet and only for a request that can sign.
+    var losing: [VaultKey] = []
+    if case .create? = input.vault, prepared.outcome != .blocked {
+      do {
+        guard let planned = try plannedVault(open, input) else { return ["status": "error"] }
+        let agreed = try await bookFlow().agreeToReplace(planned, confirm: { [self] safe in await askAbout(safe, .replace) })
+        guard let agreed else { return ["status": "rejected"] }
+        losing = agreed
+      } catch {
+        return ["status": "blocked", "reasons": [Self.notPaired]]
+      }
+    }
     let attempt = input
     guard let attemptWallets = try? signingList() else { return ["status": "error"] }
 
@@ -1899,7 +1918,7 @@ final class SignerController: SecretHost, PhraseHost {
           },
           confirm: { [weak self] in
             guard let self else { return .failed }
-            let result = await self.confirmAndSign(open, input, prepared)
+            let result = await self.confirmAndSign(open, input, prepared, losing: losing)
             switch result {
             case let .signed(bytes):
               signature = bytes
@@ -1960,7 +1979,9 @@ final class SignerController: SecretHost, PhraseHost {
     return Copy.presenceReason("sign a message on \(sheet.chainName)")
   }
 
-  private func confirmAndSign(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
+  private func confirmAndSign(
+    _ open: CoreSession, _ input: SignInput, _ prepared: Prepared, losing: [VaultKey]
+  ) async -> SignAttempt {
     let slot = open.slot()
     // A guarded change is confirmed with the password; the core rejects presence alone for it.
     let hasPresence = prepared.outcome != .guarded && (try? open.presenceKey()) != nil && crypto.exists(.presence(slot))
@@ -1976,7 +1997,7 @@ final class SignerController: SecretHost, PhraseHost {
       switch result {
       case let .success(der):
         // Written only now that the user has confirmed, so a prompt that is cancelled leaves the record as it was.
-        do { try keepVaultRecord(open, input) } catch { return refusal(error) }
+        do { try keepVaultRecord(open, input, losing: losing) } catch { return refusal(error) }
         do {
           let signed = try open.sign(
             input, wallets: try signingList(), confirmDigest: prepared.confirmDigest, confirmation: .presence(signature: der),
@@ -1992,10 +2013,12 @@ final class SignerController: SecretHost, PhraseHost {
         if error != .unavailable { return error == .cancelled ? .cancelled : .failed }
       }
     }
-    return await signWithPassword(open, input, prepared)
+    return await signWithPassword(open, input, prepared, losing: losing)
   }
 
-  private func signWithPassword(_ open: CoreSession, _ input: SignInput, _ prepared: Prepared) async -> SignAttempt {
+  private func signWithPassword(
+    _ open: CoreSession, _ input: SignInput, _ prepared: Prepared, losing: [VaultKey]
+  ) async -> SignAttempt {
     var signature: Data?
     var stale = false
     var blocked: [String]?
@@ -2009,7 +2032,7 @@ final class SignerController: SecretHost, PhraseHost {
       if let refused = self.beginAttempt() { return refused }
       // Written only after the password was entered, so a cancelled window leaves the record as it was.
       do {
-        try self.keepVaultRecord(open, input)
+        try self.keepVaultRecord(open, input, losing: losing)
       } catch {
         if case let .blocked(reasons) = self.refusal(error) { blocked = reasons }
         return .accepted
