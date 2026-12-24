@@ -4,6 +4,7 @@ import type { WalletId, WalletsChanged } from '../../modules/signer';
 import { useWallet } from './context';
 import { useHomeSelectionFor, type HomeSelectionState } from './useHomeSelection';
 import { useVaultEntries } from './useHomeSelection';
+import { useWalletDiscovery } from './useWalletDiscovery';
 import { signerSource, useWalletsFrom, type WalletsSource, type WalletsState } from './useWallets';
 import type { VaultEntry } from './vaultEntries';
 
@@ -22,6 +23,7 @@ export interface HomeWallets {
 export function useHomeWalletsFor(source: WalletsSource): HomeWallets {
   const { persona } = useWallet();
   const { state, dropped, refresh } = useWalletsFrom(source);
+  useWalletDiscovery(state.status === 'ready' && state.discoveryPending, source.discovery);
   const vaults = useVaultEntries();
   const refs = useMemo(() => vaults.map((entry) => entry.vault), [vaults]);
   const selection = useHomeSelectionFor(state, refs, persona);

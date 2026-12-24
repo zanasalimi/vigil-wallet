@@ -238,9 +238,9 @@ class SignerModule : Module() {
       }
     }
 
-    AsyncFunction("discoverWallets") Coroutine { activity: List<Boolean> ->
+    AsyncFunction("discoverWallets") Coroutine { addresses: List<String>, activity: List<Boolean> ->
       walletOutcome {
-        mapOf("status" to "done", "added" to controller.discoverWallets(activity).map(WalletWire::wallet))
+        mapOf("status" to "done", "added" to controller.discoverWallets(addresses, activity).map(WalletWire::wallet))
       }
     }
 

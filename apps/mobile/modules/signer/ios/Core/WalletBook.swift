@@ -270,9 +270,13 @@ final class WalletBook {
     }
   }
 
-  func discover(activity: [Bool]) throws -> [WalletRow] {
+  /// `activity` answers for `addresses`. A lock and unlock while they were read may have opened the other persona,
+  /// whose addresses differ, so the answers are refused unless the addresses are still this list's.
+  func discover(addresses: [String], activity: [Bool]) throws -> [WalletRow] {
     try locked {
-      let found = try session.walletDiscover(list: try storedList(), book: try storage.book(), activity: activity)
+      let list = try storedList()
+      guard try session.walletDiscoveryAddresses(list: list) == addresses else { throw WalletFailure(code: .locked) }
+      let found = try session.walletDiscover(list: list, book: try storage.book(), activity: activity)
       try storage.write(list: found.list, book: nil, slotBlob: nil)
       try install(found.list, unlisted: loaded?.unlisted ?? 0)
       notify([])

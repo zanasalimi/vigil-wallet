@@ -448,9 +448,9 @@ public class SignerModule: Module {
       try await self.call { (try? $0.walletDiscoveryAddresses()) ?? nil }
     }
 
-    AsyncFunction("discoverWallets") { (activity: [Bool]) -> [String: Any] in
+    AsyncFunction("discoverWallets") { (addresses: [String], activity: [Bool]) -> [String: Any] in
       try await self.walletCall { controller in
-        ["status": "done", "added": try controller.discoverWallets(activity: activity).map(WalletWire.wallet)]
+        ["status": "done", "added": try controller.discoverWallets(addresses: addresses, activity: activity).map(WalletWire.wallet)]
       }
     }
 

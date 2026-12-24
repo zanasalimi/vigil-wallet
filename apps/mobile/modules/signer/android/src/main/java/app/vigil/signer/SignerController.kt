@@ -1593,7 +1593,8 @@ class SignerController(
 
   suspend fun renameWallet(id: UInt, name: String) = walletChange { wallets.rename(id, name) }
 
-  suspend fun discoverWallets(activity: List<Boolean>): List<WalletRow> = walletChange { wallets.discover(activity) }
+  suspend fun discoverWallets(addresses: List<String>, activity: List<Boolean>): List<WalletRow> =
+    walletChange { wallets.discover(addresses, activity) }
 
   /**
    * Removes a wallet. An imported one asks for the password first, in a native window; cancelling there changes

@@ -7,6 +7,7 @@ import {
   type WalletsChanged,
   type WalletsResult,
 } from '../../modules/signer';
+import { signerDiscovery, type DiscoverySource } from './useWalletDiscovery';
 
 export type WalletsState =
   | { status: 'loading' }
@@ -26,9 +27,15 @@ export type WalletsState =
 export interface WalletsSource {
   read(): Promise<WalletsResult>;
   subscribe(listener: (event: WalletsChanged) => void): () => void;
+  /** Left out where there is no network to look for other wallets on. */
+  discovery?: DiscoverySource;
 }
 
-export const signerSource: WalletsSource = { read: readWallets, subscribe: onWalletsChanged };
+export const signerSource: WalletsSource = {
+  read: readWallets,
+  subscribe: onWalletsChanged,
+  discovery: signerDiscovery,
+};
 
 function stateOf(result: WalletsResult): WalletsState {
   if (result.status === 'ok') {

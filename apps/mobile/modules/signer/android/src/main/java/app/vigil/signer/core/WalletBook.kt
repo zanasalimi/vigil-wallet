@@ -234,9 +234,15 @@ class WalletBook(
     return if (now.view.discoveryPending) session.walletDiscoveryAddresses(now.list) else null
   }
 
+  /**
+   * [activity] answers for [addresses]. A lock and unlock while they were read may have opened the other persona,
+   * whose addresses differ, so the answers are refused unless the addresses are still this list's.
+   */
   @Synchronized
-  fun discover(activity: List<Boolean>): List<WalletRow> {
-    val found = session.walletDiscover(storedList(), storage.book(), activity)
+  fun discover(addresses: List<String>, activity: List<Boolean>): List<WalletRow> {
+    val list = storedList()
+    if (session.walletDiscoveryAddresses(list) != addresses) throw WalletFailure(WalletFailureCode.Locked)
+    val found = session.walletDiscover(list, storage.book(), activity)
     storage.write(found.list)
     install(found.list, loaded?.unlisted ?: 0)
     notify(emptyList())

@@ -1463,7 +1463,9 @@ final class SignerController: SecretHost, PhraseHost {
 
   func renameWallet(_ id: UInt32, name: String) throws { try wallets().rename(id, name: name) }
 
-  func discoverWallets(activity: [Bool]) throws -> [WalletRow] { try wallets().discover(activity: activity) }
+  func discoverWallets(addresses: [String], activity: [Bool]) throws -> [WalletRow] {
+    try wallets().discover(addresses: addresses, activity: activity)
+  }
 
   /// Removes a wallet. An imported one asks for the password first, in a native window; cancelling there changes
   /// nothing. Returns the wire status.

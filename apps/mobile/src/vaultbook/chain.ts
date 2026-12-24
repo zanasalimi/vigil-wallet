@@ -56,7 +56,11 @@ export async function onFreshPairs<T>(
   return null;
 }
 
-async function judge(pair: ReaderPair, address: Address): Promise<boolean | null> {
+/**
+ * Whether an address has sent a transaction or holds a balance, from two sources. Null when that
+ * cannot be judged.
+ */
+export async function addressUsed(pair: ReaderPair, address: Address): Promise<boolean | null> {
   const [nonce, balance] = await Promise.all([
     readNonce(pair, address),
     readBalance(pair, address),
@@ -82,7 +86,9 @@ export async function usedOnChain(
   const used: boolean[] = addresses.map(() => true);
   for (let index = 0; index < addresses.length; index += 1) {
     if (taken.has(index)) continue;
-    const answer = await onFreshPairs(pairs, (pair) => judge(pair, addresses[index] as Address));
+    const answer = await onFreshPairs(pairs, (pair) =>
+      addressUsed(pair, addresses[index] as Address),
+    );
     if (answer === null) return null;
     if (!answer) {
       used[index] = false;

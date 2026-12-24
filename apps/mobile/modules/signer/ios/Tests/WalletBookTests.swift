@@ -256,8 +256,20 @@ final class WalletBookTests: XCTestCase {
   func testDiscoveryStoresWhatItFinds() throws {
     let book = try makeBook()
     XCTAssertNil(try book.discoveryAddresses())
-    XCTAssertEqual(try book.discover(activity: Array(repeating: false, count: 16)).map(\.entry.id), [3])
+    let addresses = (0..<16).map { "disc\($0)" }
+    XCTAssertEqual(
+      try book.discover(addresses: addresses, activity: Array(repeating: false, count: 16)).map(\.entry.id), [3])
     XCTAssertEqual(storage.writes.map(\.list), [listOf(5)])
+  }
+
+  func testAnswersReadForAnotherPersonasAddressesAreRefusedAndNothingIsStored() throws {
+    let book = try makeBook()
+    let others = (0..<16).map { "other\($0)" }
+
+    XCTAssertThrowsError(try book.discover(addresses: others, activity: Array(repeating: true, count: 16))) {
+      XCTAssertEqual(($0 as? WalletFailure)?.code, .locked)
+    }
+    XCTAssertTrue(storage.writes.isEmpty)
   }
 
   func testARecoveredOwnerIsStoredWithTheBookInOneWrite() throws {

@@ -576,7 +576,8 @@ interface SignerModule {
   walletAddressesForRefresh(): Promise<string[]>;
   /** Sixteen addresses while discovery is pending, else null. */
   walletDiscoveryAddresses(): Promise<string[] | null>;
-  discoverWallets(activity: boolean[]): Promise<DiscoverWalletsResult>;
+  /** Refused when `addresses` are no longer the open persona's. */
+  discoverWallets(addresses: string[], activity: boolean[]): Promise<DiscoverWalletsResult>;
   /** A native window takes the key; JavaScript gets the address it belongs to and a handle, never the key. */
   importKeyBegin(): Promise<ImportKeyBeginResult>;
   importKeyCommit(handle: ImportHandle, name: string): Promise<ImportKeyCommitResult>;
@@ -977,8 +978,11 @@ export function walletDiscoveryAddresses(): Promise<string[] | null> {
   return signer().walletDiscoveryAddresses();
 }
 
-export function discoverWallets(activity: boolean[]): Promise<DiscoverWalletsResult> {
-  return signer().discoverWallets(activity);
+export function discoverWallets(
+  addresses: string[],
+  activity: boolean[],
+): Promise<DiscoverWalletsResult> {
+  return signer().discoverWallets(addresses, activity);
 }
 
 export function importKeyBegin(): Promise<ImportKeyBeginResult> {

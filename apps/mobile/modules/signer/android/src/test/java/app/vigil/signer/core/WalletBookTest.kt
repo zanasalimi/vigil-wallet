@@ -283,8 +283,16 @@ class WalletBookTest {
   fun `discovery lists addresses only while pending and stores what it finds`() {
     opened()
     assertNull(book.discoveryAddresses())
-    assertEquals(listOf(3u), book.discover(List(16) { it == 3 }).map { it.entry.id })
+    assertEquals(listOf(3u), book.discover(List(16) { "disc$it" }, List(16) { it == 3 }).map { it.entry.id })
     assertArrayEquals(list(5), storage.writes.single().list)
+  }
+
+  @Test
+  fun `answers read for another persona's addresses are refused and nothing is stored`() {
+    opened()
+    val failure = assertThrows(WalletFailure::class.java) { book.discover(List(16) { "other$it" }, List(16) { true }) }
+    assertEquals(WalletFailureCode.Locked, failure.code)
+    assertTrue(storage.writes.isEmpty())
   }
 
   @Test

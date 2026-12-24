@@ -92,4 +92,23 @@ describe('useHomeWalletsFor', () => {
     expect(view.current.state.status).toBe('ready');
     expect(typeof view.current.refresh).toBe('function');
   });
+
+  it('looks for the other wallets while the list says discovery is pending', async () => {
+    const addresses = jest.fn(() => Promise.resolve(null));
+    const env = setup([wallet(1, 'Main')]);
+    const source: WalletsSource = {
+      ...env.source,
+      read: () =>
+        Promise.resolve({
+          ...result([wallet(1, 'Main')]),
+          discoveryPending: true,
+        } as WalletsResult),
+      discovery: { addresses, discover: () => Promise.resolve({ status: 'not_pending' }) },
+    };
+    await renderHook(() => useHomeWalletsFor(source), { wrapper: env.wrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(addresses).toHaveBeenCalledTimes(1);
+  });
 });
