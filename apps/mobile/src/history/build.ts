@@ -5,7 +5,8 @@ import { chainById, nativeInfo } from '../chains/chains';
 import type { TransferLog } from '../rpc/reader';
 import type { ApprovalEvent, SentRecord, SentStatus } from '../store/persona';
 
-export type HiddenReason = 'forged-zero' | 'spam-token' | 'lookalike-sender' | 'zero-value';
+export type HiddenReason =
+  'forged-zero' | 'spam-token' | 'lookalike-sender' | 'zero-value' | 'dust';
 export type HistoryFilter = 'all' | 'sent' | 'received' | 'approvals';
 
 export interface LogObservation {
@@ -103,6 +104,9 @@ function fromApproval(event: ApprovalEvent): HistoryEntry {
   };
 }
 
+/** Below a millionth of a coin of 18 decimals, worth nothing on any supported chain. */
+const nativeDust = 10n ** 12n;
+
 function hiddenReason(
   observation: LogObservation,
   facts: TokenFacts,
@@ -121,7 +125,16 @@ function hiddenReason(
   }
   if (facts.spam) return 'spam-token';
   if (findLookalike(log.from, known, nowMs) !== null) return 'lookalike-sender';
-  return log.value === 0n ? 'zero-value' : null;
+  if (log.value === 0n) return 'zero-value';
+  // A sliver of the native coin from a stranger is how a poisoner gets an address into history.
+  if (
+    log.token === null &&
+    log.value < nativeDust &&
+    !known.some((entry) => sameAddress(entry.address, log.from))
+  ) {
+    return 'dust';
+  }
+  return null;
 }
 
 /**

@@ -81,7 +81,7 @@ describe('buildHistory', () => {
         seen(log({ token: null, from: me, to: stranger, value: 1_001_000_000_000_000n }), {
           atMs: 2,
         }),
-        seen(log({ token: null, value: 7n, transactionHash: txHash(2) }), { atMs: 1 }),
+        seen(log({ token: null, value: 7n * 10n ** 15n, transactionHash: txHash(2) }), { atMs: 1 }),
       ],
       tokenInfo: () => ({ symbol: 'Unknown', decimals: 0, spam: true }),
     });
@@ -96,7 +96,7 @@ describe('buildHistory', () => {
       ]),
     ).toEqual([
       ['sent', null, 'ETH', 18, 1_001_000_000_000_000n],
-      ['received', null, 'ETH', 18, 7n],
+      ['received', null, 'ETH', 18, 7n * 10n ** 15n],
     ]);
   });
 
@@ -146,6 +146,22 @@ describe('buildHistory', () => {
   it('hides zero-value incoming transfers (d)', () => {
     const result = buildHistory({ ...base, logs: [seen(log({ value: 0n }))] });
     expect(result.hidden[0]?.hidden).toBe('zero-value');
+  });
+
+  it('hides a dust amount of the native coin from an address the account does not know', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ token: null, value: 1n }))] });
+    expect(result.hidden[0]?.hidden).toBe('dust');
+  });
+
+  it('shows native coin from a stranger above dust, and dust from a known address', () => {
+    const result = buildHistory({
+      ...base,
+      logs: [
+        seen(log({ token: null, value: 10n ** 12n, transactionHash: txHash(2) })),
+        seen(log({ token: null, value: 1n, from: sara, transactionHash: txHash(3) })),
+      ],
+    });
+    expect(result.visible).toHaveLength(2);
   });
 
   it('does not treat the known address itself as a lookalike', () => {
