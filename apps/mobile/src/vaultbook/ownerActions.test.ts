@@ -5,14 +5,17 @@ import { markPhraseChecked } from '../store/persona';
 import {
   adapterDeps,
   adapterReader,
+  delayA,
   guardianBook,
   guardianKey,
   ownerBook,
+  ownerKey,
   pairingA,
   safeA,
 } from '../../test/fakes/adapter';
 import { testAccount } from '../../test/fakes/services';
 import { fakeSigner } from '../../test/fakes/signer';
+import type { VaultConfig } from '../vaults/types';
 import type { AdapterDeps } from './deps';
 import { createOwnerActions } from './ownerActions';
 
@@ -57,6 +60,16 @@ const deployed = jest.mocked(checkDeployed);
 
 const recipient = '0x00000000000000000000000000000000000000f1';
 const evenAccounts = [signerAccount(1, testAccount.address)];
+const plannedConfig: VaultConfig = {
+  chainId: 11_155_111,
+  safe: safeA,
+  delay: delayA,
+  canceller: '0x00000000000000000000000000000000000000c1',
+  owner: ownerKey,
+  guardian: guardianKey,
+  cooldownSecs: 172_800,
+  expirationSecs: 604_800,
+};
 
 function setup(extra: Partial<AdapterDeps> = {}, book = ownerBook) {
   const changed = jest.fn();
@@ -139,6 +152,50 @@ describe('prerequisites', () => {
     };
     const result = await createOwnerActions(deps, { changed: jest.fn() }).prerequisites();
     expect(result.feeShortfall).toBeNull();
+  });
+});
+
+describe('a fee read a node drops', () => {
+  const failingFirst = (failures: number) => {
+    let asked = 0;
+    const reader = (url: string) =>
+      adapterReader(url, {
+        balance: () => {
+          asked += 1;
+          return asked <= failures ? Promise.reject(new Error('rpc down')) : Promise.resolve(100n);
+        },
+      });
+    const sleep = jest.fn<Promise<void>, [number]>(() => Promise.resolve());
+    const base = adapterDeps({
+      book: { pairings: [], vaults: [], successors: [] },
+      readers: [reader('a'), reader('b')],
+      deps: { signer: fakeSigner({ kind: 'unavailable' }, evenAccounts), sleep },
+    });
+    const deps: AdapterDeps = {
+      ...base,
+      vaultCore: {
+        ...base.vaultCore,
+        plan: () => ({ ok: true, config: plannedConfig, gasReserve: 1n, gasLimit: 0n }),
+      },
+    };
+    return {
+      sleep,
+      actions: createOwnerActions(deps, { changed: jest.fn() }),
+      asked: () => asked,
+    };
+  };
+
+  it('is asked once more after a short wait', async () => {
+    const { actions, sleep } = failingFirst(2);
+    expect((await actions.prerequisites()).feeShortfall).toBe(0n);
+    expect(sleep.mock.calls).toEqual([[1000]]);
+  });
+
+  it('leaves the fee unchecked when it fails again', async () => {
+    const { actions, sleep, asked } = failingFirst(Number.MAX_SAFE_INTEGER);
+    expect((await actions.prerequisites()).feeShortfall).toBeNull();
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(asked()).toBe(4);
   });
 });
 

@@ -36,6 +36,7 @@ import type { FailReason, Outcome } from './types';
 
 const secondsPerHour = 3600;
 const settleAttempts = 60;
+const feeRereadMs = 1000;
 // A plain transfer to a Safe runs its fallback, so it needs more than the 21,000 of a transfer to a person.
 const vaultDepositGas = 100_000n;
 // Any wallet account is a fine guardian for sizing the creation fee: only the reserve and the limit matter.
@@ -124,7 +125,13 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       cooldownHours: 48,
       salt: deps.randomSalt(),
     });
-    const [fees, balance] = await Promise.all([readFees(pair), readBalance(pair, account.address)]);
+    const read = () => Promise.all([readFees(pair), readBalance(pair, account.address)]);
+    let [fees, balance] = await read();
+    // A public node drops a read now and then, so it is asked once more before the check gives up.
+    if (fees.kind === 'unavailable' || balance.kind === 'unavailable') {
+      await sleep(feeRereadMs);
+      [fees, balance] = await read();
+    }
     if (!plan.ok || fees.kind === 'unavailable' || balance.kind === 'unavailable') {
       return { backedUp, feeShortfall: null, owner };
     }
