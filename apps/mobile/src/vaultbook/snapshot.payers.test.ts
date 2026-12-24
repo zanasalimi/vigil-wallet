@@ -144,19 +144,3 @@ describe('payer balance reads', () => {
     expect(new Set(counts).size).toBe(1);
   });
 });
-
-describe('read lane', () => {
-  it('reads the slots and payers on the background lane, so a send is never queued behind them', async () => {
-    const { pairings, vaults } = persona(2);
-    const deps = adapterDeps({ book: bookOf(pairings, vaults) });
-    const lanes: (string | undefined)[] = [];
-    const signingPair = deps.access.signingPair.bind(deps.access);
-    jest.spyOn(deps.access, 'signingPair').mockImplementation((chain, lane) => {
-      lanes.push(lane);
-      return signingPair(chain, lane);
-    });
-    await createSnapshotter(deps).snapshot();
-    expect(lanes).toContain('background');
-    expect(lanes.filter((lane) => lane === 'background').length).toBeGreaterThanOrEqual(2);
-  });
-});

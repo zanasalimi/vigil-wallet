@@ -486,10 +486,12 @@ describe('the first paint of the vault list', () => {
     expect(queued).toEqual([0n]);
   });
 
-  /** A snapshotter that notes which lane each log read went out on. */
+  /** A snapshotter that notes which lane each balance and log read went out on. */
   function byLane(counters: { txNonce: bigint; queueNonce: bigint }) {
     const { deps, access } = held({ counters });
+    const balances = new Set<ReadLane>();
     const scans = new Set<ReadLane>();
+    let poll: () => void = () => undefined;
     const snapshotter = createSnapshotter({
       ...deps,
       access: {
@@ -499,6 +501,10 @@ describe('the first paint of the vault list', () => {
           if (pair === null) return null;
           const tag = (reader: ChainReader): ChainReader => ({
             ...reader,
+            balance: (address, block) => {
+              balances.add(lane);
+              return reader.balance(address, block);
+            },
             queueLogs: (delay, from, to) => {
               scans.add(lane);
               return reader.queueLogs(delay, from, to);
@@ -507,8 +513,19 @@ describe('the first paint of the vault list', () => {
           return [tag(pair[0]), tag(pair[1])];
         },
       },
+      every: (run) => {
+        poll = run;
+        return () => undefined;
+      },
     });
-    return { snapshotter, scans };
+    return {
+      snapshotter,
+      balances,
+      scans,
+      poll: () => {
+        poll();
+      },
+    };
   }
 
   it('reads past items in the background, behind what a person waits on', async () => {
@@ -516,5 +533,18 @@ describe('the first paint of the vault list', () => {
     await firstVault(snapshotter);
     await jest.advanceTimersByTimeAsync(10_000);
     expect([...scans]).toEqual(['background']);
+  });
+
+  it('reads slots and payers in the foreground for a screen, in the background for a poll', async () => {
+    const { snapshotter, balances, poll } = byLane({ txNonce: 0n, queueNonce: 0n });
+    const stop = snapshotter.subscribe(() => undefined);
+    await firstVault(snapshotter);
+    expect([...balances]).toEqual(['foreground']);
+    await jest.advanceTimersByTimeAsync(10_000);
+    balances.clear();
+    poll();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect([...balances]).toEqual(['background']);
+    stop();
   });
 });

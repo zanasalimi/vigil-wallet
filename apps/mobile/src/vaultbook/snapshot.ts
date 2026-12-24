@@ -13,6 +13,7 @@ import { recordFor } from '../vaults/slots';
 import type { VaultRecord } from '../vaults/types';
 import { emptyBook } from './bookStore';
 import { vaultPair } from './chain';
+import type { ReadLane } from '../rpc/access';
 import { sleeper, type AdapterDeps } from './deps';
 import { summarizeBook } from './mapBook';
 import { vaultNetwork, vaultChainId } from './network';
@@ -208,8 +209,9 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   async function readSlots(
     held: readonly HeldVault[],
     planned: Promise<SlotReads>,
+    lane: ReadLane,
   ): Promise<boolean> {
-    const pair = vaultPair(deps.access, 'background');
+    const pair = vaultPair(deps.access, lane);
     if (pair === null) return false;
     // Past items are never waited on, so they stay out of the way of what is.
     const historyPair = vaultPair(deps.access, 'background') ?? pair;
@@ -298,11 +300,12 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   async function payerBalances(
     held: readonly HeldVault[],
     planned: Promise<SlotReads>,
+    lane: ReadLane,
   ): Promise<{
     balance: bigint | null;
     perStop: bigint;
   }> {
-    const pair = vaultPair(deps.access, 'background');
+    const pair = vaultPair(deps.access, lane);
     if (pair === null) return { balance: null, perStop: 0n };
     const fees = await readFees(pair);
     if (fees.kind !== 'unavailable') {
@@ -349,7 +352,7 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     return floor === null ? 0n : floor / 3n;
   }
 
-  async function read(): Promise<Outcome<VaultsSnapshot>> {
+  async function read(lane: ReadLane): Promise<Outcome<VaultsSnapshot>> {
     const state = await deps.book.refresh();
     if (state.status === 'failed' && state.book === emptyBook) {
       return { ok: false, reason: 'unavailable' };
@@ -370,8 +373,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
     // The payers' balances do not depend on the slots, so they are read while the slots are.
     const planned = planSlots(current);
     const [fresh, gas] = await Promise.all([
-      readSlots(current, planned),
-      payerBalances(current, planned),
+      readSlots(current, planned, lane),
+      payerBalances(current, planned, lane),
     ]);
     const online = vaultPair(deps.access) !== null;
 
@@ -422,17 +425,21 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   }
 
   async function poll(): Promise<void> {
-    const result = await snapshot(true);
+    const result = await snapshot(true, 'background');
     if (!result.ok) return;
     if (signatureOf(result.value) !== shown) notify();
   }
 
-  function snapshot(force = false): Promise<Outcome<VaultsSnapshot>> {
+  // A screen waits on what it asks for; only the periodic look is a background read.
+  function snapshot(
+    force = false,
+    lane: ReadLane = 'foreground',
+  ): Promise<Outcome<VaultsSnapshot>> {
     if (running !== null) return running;
     if (!force && last !== null && deps.nowMs() - last.at < freshMs) {
       return Promise.resolve({ ok: true, value: last.value });
     }
-    const started = read()
+    const started = read(lane)
       .then((result) => {
         if (result.ok) {
           last = { at: deps.nowMs(), value: result.value };
