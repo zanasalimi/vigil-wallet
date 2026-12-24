@@ -6,7 +6,8 @@
 //! only opens as the slot it was sealed for.
 //!
 //! Plaintext, 512 bytes: content version (1), entropy length (1), imported key count (1),
-//! flags (1: bit 0 presence key set, bit 1 backup section set), entropy padded to 32,
+//! flags (1: bit 0 presence key set, bit 1 backup section key set, bit 2 backup section set,
+//! bit 3 no wallet discovery), entropy padded to 32,
 //! persona data key (32), presence public key (65), eight imported keys (256), backup section
 //! key (32), backup section index (1), imported key occupancy mask (1), backup section salt
 //! (16), account 0 byte (1), guardian entropy length (1), guardian entropy padded to 32,
@@ -40,6 +41,7 @@ const PLAINTEXT_LEN: usize = 512;
 const FLAG_PRESENCE: u8 = 0b01;
 const FLAG_BACKUP: u8 = 0b10;
 const FLAG_SECTION: u8 = 0b100;
+const FLAG_NO_DISCOVERY: u8 = 0b1000;
 
 const OFFSET_ENTROPY: usize = 4;
 const OFFSET_PERSONA_KEY: usize = 36;
@@ -91,6 +93,9 @@ pub(crate) struct SlotContents {
     pub account_zero: AccountZero,
     /// `None` only in a slot read from before content version 3; filled before it is sealed.
     pub guardian: Option<GuardianEntropy>,
+    /// Set on a persona made by sealing the other slot: it never looks for earlier wallets,
+    /// so its first open asks the network for nothing that other opens do not.
+    pub no_discovery: bool,
 }
 
 /// Which section of the backup file is this slot's. The index is fixed when the slot is
@@ -213,6 +218,9 @@ impl SlotContents {
                 flags |= FLAG_BACKUP;
             }
         }
+        if self.no_discovery {
+            flags |= FLAG_NO_DISCOVERY;
+        }
         let mut mask = 0u8;
         for (position, key) in self.imported.iter().enumerate() {
             if key.is_some() {
@@ -278,7 +286,7 @@ impl SlotContents {
         let mask = *plaintext.get(OFFSET_MASK)?;
         if !(entropy_len == 16 || entropy_len == 32)
             || usize::try_from(mask.count_ones()).ok()? != count
-            || flags & !(FLAG_PRESENCE | FLAG_BACKUP | FLAG_SECTION) != 0
+            || flags & !(FLAG_PRESENCE | FLAG_BACKUP | FLAG_SECTION | FLAG_NO_DISCOVERY) != 0
             // A section key without a section to open is not a state the core writes.
             || (flags & FLAG_BACKUP != 0 && flags & FLAG_SECTION == 0)
         {
@@ -329,6 +337,7 @@ impl SlotContents {
             backup,
             account_zero,
             guardian,
+            no_discovery: flags & FLAG_NO_DISCOVERY != 0,
         })
     }
 }
@@ -361,6 +370,7 @@ mod tests {
             }),
             account_zero: AccountZero::Normal,
             guardian: Some(GuardianEntropy::from_bytes(&[0xee; 16]).unwrap()),
+            no_discovery: false,
         }
     }
 
@@ -498,12 +508,12 @@ mod tests {
     fn plaintext_with_an_inconsistent_count_or_entropy_length_is_rejected() {
         let kek = Kek::from_bytes([9; 32]);
         let good = contents().to_plaintext().unwrap();
-        // Bit 3 is unknown, and a section key without its flag for the section is not a state
+        // Bit 4 is unknown, and a section key without its flag for the section is not a state
         // the core writes.
         for (offset, value) in [
             (1usize, 20u8),
             (2, 3),
-            (3, 0b1000),
+            (3, 0b1_0000),
             (3, FLAG_PRESENCE | FLAG_BACKUP),
         ] {
             let mut bad = good.to_vec();

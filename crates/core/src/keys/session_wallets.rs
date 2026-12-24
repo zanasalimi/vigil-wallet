@@ -158,8 +158,9 @@ fn parse_key(key: &[u8]) -> Result<SecretKey, WalletError> {
 
 impl Session {
     /// The list a persona starts with at its first open: the backup's list when `restored`
-    /// decodes and its addresses are this persona's, else "Main" at the first account with
-    /// discovery pending. Reconciled either way.
+    /// decodes and its addresses are this persona's, else "Main" at the first account, with
+    /// discovery pending unless the persona was made by sealing the other slot. Reconciled
+    /// either way.
     pub fn wallet_list_create(
         &self,
         book: &PairingBook,
@@ -174,7 +175,12 @@ impl Session {
             None => {
                 let first = self.first_wallet_index();
                 let address = derived_address(&self.entropy()?.wallet(), first)?;
-                WalletList::first(first, address, self.reserves_account_zero())
+                let list = WalletList::first(first, address, self.reserves_account_zero());
+                if self.contents.no_discovery {
+                    list.discovered()
+                } else {
+                    list
+                }
             }
         };
         self.wallet_list_reconcile(&list, book)

@@ -301,6 +301,7 @@ impl Session {
             self.contents.account_zero,
             self.guardian()?.decoy()?,
         )?;
+        contents.no_discovery = true;
         // The other persona's backup section is the one this slot does not use, so the two
         // personas can share a file without ever writing the same section.
         let own = self.contents.backup.as_ref().ok_or(KeyError::Internal)?;
@@ -434,5 +435,6 @@ pub(crate) fn new_contents(
         backup: None,
         account_zero,
         guardian: Some(guardian),
+        no_discovery: false,
     })
 }

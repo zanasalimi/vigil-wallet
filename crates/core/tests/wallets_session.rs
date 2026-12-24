@@ -875,3 +875,34 @@ fn discovery_never_lists_an_account_used_before_it_ran() {
     );
     assert!(!kinds(&found).contains(&WalletKind::Derived { index: 1 }));
 }
+
+#[test]
+fn only_the_persona_the_phone_was_set_up_with_looks_for_other_wallets() {
+    const SECOND: &[u8] = b"quiet harbour lantern 7";
+    const THIRD: &[u8] = b"amber kettle northern 9";
+    let hardware = TestHardware::android();
+    let provisioned = provisioned(&hardware);
+    let pending = |session: &Session| new_list(session).view().discovery_pending;
+
+    let first = unlock(
+        PASSWORD,
+        &provisioned.slot_a,
+        &provisioned.slot_b,
+        &hardware,
+    )
+    .unwrap();
+    assert!(pending(&first));
+
+    let sealed = first
+        .seal_other(Some(PASSWORD), SECOND, None, &hardware)
+        .unwrap();
+    let second = unlock(SECOND, &provisioned.slot_a, &sealed.slot, &hardware).unwrap();
+    assert!(!pending(&second));
+
+    // Setting a second password from the second persona replaces the first one the same way.
+    let resealed = second
+        .seal_other(Some(SECOND), THIRD, None, &hardware)
+        .unwrap();
+    let third = unlock(THIRD, &resealed.slot, &sealed.slot, &hardware).unwrap();
+    assert!(!pending(&third));
+}
