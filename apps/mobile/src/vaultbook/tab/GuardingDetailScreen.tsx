@@ -42,6 +42,7 @@ export function GuardingDetailScreen({
   const [stopping, setStopping] = useState<'idle' | 'running' | 'failed'>('idle');
   const [attempt, setAttempt] = useState(0);
   const [topUp, setTopUp] = useState(false);
+  const [leaveFailed, setLeaveFailed] = useState(false);
   const [code, setCode] = useState<VaultCodeState>({ kind: 'hidden' });
   const last = useRef<StopRequest['target'] | null>(null);
   const phase = useSlowOp({ running: stopping === 'running', attempt });
@@ -108,16 +109,25 @@ export function GuardingDetailScreen({
         onTopUp={() => {
           setTopUp(true);
         }}
+        leaveFailed={leaveFailed}
         onStopGuarding={() => {
+          setLeaveFailed(false);
           void service.stopGuarding(vaultId).then((result) => {
             if (result.ok) nav.back();
-            else reload();
+            else {
+              setLeaveFailed(true);
+              reload();
+            }
           });
         }}
         onRemove={() => {
+          setLeaveFailed(false);
           void service.removeReplaced(vaultId).then((result) => {
             if (result.ok) nav.back();
-            else reload();
+            else {
+              setLeaveFailed(true);
+              reload();
+            }
           });
         }}
         onKeepWaiting={() => {

@@ -231,6 +231,8 @@ export const vaultTabCopy = {
       `Vigil doesn't tell ${inSentence(owner)}, so tell them yourself. Choosing a new guardian needs your approval, so help with that before you stop. ${owner}'s money stays where it is.`,
     leaveConfirm: 'Stop guarding',
     leaveCancel: 'Cancel',
+    leaveFailed:
+      "Couldn't stop guarding. You're still this vault's guardian. Check your connection and try again.",
     heroWaiting: 'Money is about to leave',
     heroQuiet: 'Nothing is moving',
     loadError: "Couldn't load this vault. Try again.",

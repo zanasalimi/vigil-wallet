@@ -263,6 +263,16 @@ describe('GuardingDetailView', () => {
       await fireEvent.press(screen.getByTestId('dialog-confirm'));
       expect(props.onStopGuarding).toHaveBeenCalledTimes(1);
     });
+
+    it('says when stopping guarding did not go through', async () => {
+      await setup({ leaveFailed: true });
+      expect(screen.getByText(vaultTabCopy.detail.leaveFailed)).toBeOnTheScreen();
+    });
+
+    it('says nothing about leaving before it is tried', async () => {
+      await setup();
+      expect(screen.queryByText(vaultTabCopy.detail.leaveFailed)).toBeNull();
+    });
   });
 
   describe('other states', () => {

@@ -4,6 +4,7 @@ import { AccessibilityInfo } from 'react-native';
 import { testServices } from '../../../test/fakes/services';
 import { fakeVault } from '../../../test/fakes/vault';
 import { fakeVaultsService, snapshotOf, vaultSummary } from '../../../test/fakes/vaultsService';
+import { vaultTabCopy } from '../../copy/vaults';
 import { WalletProvider } from '../../wallet/context';
 import { VaultsProvider } from '../context';
 import type { VaultsService } from '../service';
@@ -187,7 +188,7 @@ describe('GuardingDetailScreen', () => {
     expect(nav.back).toHaveBeenCalledTimes(1);
   });
 
-  it('stays on the screen when stopping guarding fails', async () => {
+  it('stays on the screen and says so when stopping guarding fails', async () => {
     const { nav } = await setup({
       stopGuarding: () => Promise.resolve({ ok: false, reason: 'offline' }),
     });
@@ -195,6 +196,7 @@ describe('GuardingDetailScreen', () => {
     await fireEvent.press(screen.getByTestId('dialog-confirm'));
     await act(() => undefined);
     expect(nav.back).not.toHaveBeenCalled();
+    expect(await screen.findByText(vaultTabCopy.detail.leaveFailed)).toBeOnTheScreen();
   });
 
   it('opens the top up sheet when the wallet is short of fees', async () => {

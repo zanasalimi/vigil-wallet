@@ -57,6 +57,8 @@ export interface GuardingDetailViewProps {
   onStop: (target: StopRequest['target']) => void;
   onTopUp: () => void;
   onStopGuarding: () => void;
+  /** Stopping guarding, or removing a replaced vault, was tried and did not go through. */
+  leaveFailed?: boolean;
   onRemove: () => void;
   onKeepWaiting: () => void;
   onRetry: () => void;
@@ -280,6 +282,11 @@ export function GuardingDetailView(props: GuardingDetailViewProps) {
             setAsking({ kind: 'leave' });
           }}
         />
+        {props.leaveFailed === true ? (
+          <AppText variant="callout" accessibilityRole="alert">
+            {text.leaveFailed}
+          </AppText>
+        ) : null}
         {props.ios ? <IosDelayNote /> : null}
       </View>
     );
