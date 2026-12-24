@@ -64,6 +64,8 @@ export interface QueueDeps {
   pair: ReaderPair;
   core: Pick<VaultCore, 'itemHash'>;
   vaultQueue: (query: VaultQueueQuery) => Promise<VaultQueueResult>;
+  /** Sources for reads that only prove past items, so they do not hold up `pair`; `pair` when absent. */
+  historyPair?: ReaderPair;
   /** Pause between reads of a Delay the two nodes disagree on; defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
   /** Past items whose outcome is known, kept between reads; see queueMemoryFor. */
@@ -294,10 +296,9 @@ export function loadQueue(
   const key = record.config.delay.toLowerCase();
   const running = memory.reading.get(key);
   if (running !== undefined) {
-    if (onWaiting !== undefined) {
-      if (running.waiting === null) running.listeners.push(onWaiting);
-      else onWaiting(running.waiting);
-    }
+    if (running.waiting !== null)
+      return joinLate(deps, record, running, running.waiting, onWaiting);
+    if (onWaiting !== undefined) running.listeners.push(onWaiting);
     return running.done;
   }
   const listeners = onWaiting === undefined ? [] : [onWaiting];
@@ -309,9 +310,38 @@ export function loadQueue(
   shared.done = readQueue(deps, record, (load) => {
     shared.waiting = load;
     for (const listener of shared.listeners) listener(load);
-  }).finally(() => memory.reading.delete(key));
+  }).finally(() => {
+    if (memory.reading.get(key) === shared) memory.reading.delete(key);
+  });
   memory.reading.set(key, shared);
   return shared.done;
+}
+
+/**
+ * Joins a read whose waiting items were handed over earlier. Proving the past can take minutes
+ * more, so the counters are read again: a list they no longer match is not passed on, and a
+ * fresh read takes the place of the old one.
+ */
+async function joinLate(
+  deps: QueueDeps,
+  record: VaultRecord,
+  running: SharedRead,
+  handed: QueueLoad,
+  onWaiting?: (load: QueueLoad) => void,
+): Promise<QueueLoad> {
+  const state = await readDelayState(deps.pair, record.config.delay, deps.sleep);
+  if (state === null) return { kind: 'unavailable' };
+  const moved =
+    handed.kind === 'ok' &&
+    (handed.state.txNonce !== state.txNonce || handed.state.queueNonce !== state.queueNonce);
+  if (!moved) {
+    onWaiting?.(handed);
+    return running.done;
+  }
+  // Another screen may have started the fresh read while the counters were being read.
+  const key = record.config.delay.toLowerCase();
+  if (deps.memory?.reading.get(key) === running) deps.memory.reading.delete(key);
+  return loadQueue(deps, record, onWaiting);
 }
 
 /**
@@ -342,6 +372,21 @@ async function readQueue(
     remembered.unshift(known);
     lowest += 1n;
   }
+  // With nothing waiting the counters alone answer for the list, so it is handed over before
+  // the server and the logs, which only concern past items.
+  if (waiting === 0n) {
+    onWaiting?.({
+      kind: 'ok',
+      state,
+      items: [],
+      source: 'chain',
+      serverIgnored: false,
+      truncated: false,
+      closed: remembered,
+      historyComplete: lowest === state.txNonce,
+    });
+  }
+  const past: QueueDeps = { ...deps, pair: deps.historyPair ?? deps.pair };
   const headBlock = await deps.pair[0].head().then(
     (head) => head.number,
     () => null,
@@ -395,7 +440,8 @@ async function readQueue(
   let chosen = server.answered ? wanted(from) : null;
   if (chosen === null) {
     source = 'chain';
-    const logs = await fromLogs(deps.pair, await withStart(), headBlock);
+    const scanPair = metas.length === 0 ? past.pair : deps.pair;
+    const logs = await fromLogs(scanPair, await withStart(), headBlock);
     chosen = logs === null ? null : wanted(logs);
     from = logs ?? new Map<bigint, Candidate>();
   }
@@ -425,7 +471,7 @@ async function readQueue(
   });
   // A server that answered with a list that did not stand up is told to the user once.
   const serverIgnored = source === 'chain' && server.answered;
-  if (lowest < state.txNonce) {
+  if (lowest < state.txNonce && metas.length > 0) {
     onWaiting?.({
       kind: 'ok',
       state,
@@ -438,7 +484,7 @@ async function readQueue(
     });
   }
   const history = await readHistory(
-    deps,
+    past,
     lowest < state.txNonce ? await withStart() : record,
     state,
     lowest,

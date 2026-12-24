@@ -1,7 +1,7 @@
 import { decodeFunctionData, encodeAbiParameters } from 'viem';
 
 import { answerBatches } from '../../test/fakes/reader';
-import { createChainAccess } from '../rpc/access';
+import { createChainAccess, type ReadLane } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import { delayAbi } from '../vaults/delayAbi';
 import {
@@ -18,7 +18,8 @@ import { emptyPersona, type PersonaData } from '../store/persona';
 import { queueMemoryFor } from '../vaults/queue';
 import { readSlots, recordFor } from '../vaults/slots';
 import { vaultPair } from './chain';
-import { createSnapshotter } from './snapshot';
+import type { AdapterDeps } from './deps';
+import { createSnapshotter, type Snapshotter } from './snapshot';
 
 // A mid-range phone on a public node sees about a second per call.
 const latencyMs = 1_000;
@@ -332,5 +333,188 @@ describe('reading the vaults over a slow public node', () => {
       ]),
     );
     expect(mostOpen).toBe(1);
+  });
+});
+
+describe('the first paint of the vault list', () => {
+  const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+  function held(options: {
+    counters: { txNonce: bigint; queueNonce: bigint };
+    history?: Partial<ChainReader>;
+    vaultQueue?: AdapterDeps['backend']['vaultQueue'];
+  }) {
+    const reader = (url: string): ChainReader =>
+      adapterReader(url, {
+        call: answerBatches(
+          (_target, data) => {
+            const { functionName } = decodeFunctionData({ abi: delayAbi, data });
+            const answer: Record<string, bigint> = {
+              txNonce: options.counters.txNonce,
+              queueNonce: options.counters.queueNonce,
+              txCreatedAt: 10n,
+              txHash: BigInt(itemHash),
+            };
+            return Promise.resolve(word(answer[functionName] ?? 0n));
+          },
+          () => 1_000n,
+        ),
+        codeAt: (_address, block) =>
+          Promise.resolve(block >= headNumber - 1_000n ? '0x6001' : '0x'),
+        head: () =>
+          Promise.resolve({ number: headNumber, timestamp: 1_000n, baseFeePerGas: 1_000n }),
+        tokenBalances: (_owner, tokens) => Promise.resolve(tokens.map(() => 0n)),
+        queueLogs: () => Promise.resolve([]),
+        moduleExecutions: () => Promise.resolve([]),
+        ...options.history,
+      });
+    const access = createChainAccess({
+      makeReader: (_chain, url) => reader(url),
+      now: () => 0,
+      builtInUrls: { 84532: nodes },
+    });
+    const deps = adapterDeps({
+      book: bookOf([pairingOf()], [vaultOf()]),
+      deps: {
+        access,
+        backend: {
+          ...adapterDeps().backend,
+          vaultQueue:
+            options.vaultQueue ?? (() => Promise.resolve({ ok: false, reason: 'unavailable' })),
+        },
+      },
+    });
+    deps.vaultCore = { ...deps.vaultCore, itemHash: () => itemHash };
+    return { deps, access, snapshotter: createSnapshotter(deps) };
+  }
+
+  async function firstVault(snapshotter: Snapshotter) {
+    let result: Awaited<ReturnType<Snapshotter['snapshot']>> | undefined;
+    void snapshotter.snapshot().then((value) => {
+      result = value;
+    });
+    await jest.advanceTimersByTimeAsync(1_000);
+    if (result?.ok !== true) throw new Error('no snapshot yet');
+    return result.value.owned[0];
+  }
+
+  it('does not wait for the server on a vault that never ran anything', async () => {
+    const { snapshotter } = held({
+      counters: { txNonce: 0n, queueNonce: 0n },
+      vaultQueue: never,
+    });
+    await expect(firstVault(snapshotter)).resolves.toMatchObject({
+      balance: 10n ** 18n,
+      queue: [],
+    });
+  });
+
+  it('does not wait for the history of a vault with nothing waiting', async () => {
+    const { snapshotter } = held({
+      counters: { txNonce: 3n, queueNonce: 3n },
+      history: { queueLogs: never, moduleExecutions: never },
+    });
+    await expect(firstVault(snapshotter)).resolves.toMatchObject({
+      balance: 10n ** 18n,
+      queue: [],
+    });
+  });
+
+  it('lists a waiting withdrawal while the history is still being read', async () => {
+    const { snapshotter } = held({
+      counters: { txNonce: 1n, queueNonce: 2n },
+      history: { moduleExecutions: never },
+      vaultQueue: () =>
+        Promise.resolve({
+          ok: true,
+          page: {
+            queueNonce: 2n,
+            txNonce: 1n,
+            cooldown: 0n,
+            expiration: 0n,
+            toNonce: 2n,
+            hasMore: false,
+            items: [0n, 1n].map((nonce) => ({
+              nonce,
+              txHash: itemHash,
+              to: '0x00000000000000000000000000000000000000f1' as const,
+              value: 1n,
+              data: '0x' as const,
+              operation: 0 as const,
+              txFrom: null,
+            })),
+          },
+        }),
+    });
+    const vault = await firstVault(snapshotter);
+    expect(vault?.queue.map((item) => item.nonce)).toEqual([1n]);
+  });
+
+  it('shows a withdrawal queued while an earlier history read is still under way', async () => {
+    const counters = { txNonce: 0n, queueNonce: 0n };
+    let asked = 0;
+    const { snapshotter } = held({
+      counters,
+      // The first request hangs, which keeps the first read open.
+      vaultQueue: () => {
+        asked += 1;
+        return asked === 1 ? never() : Promise.resolve({ ok: false, reason: 'unavailable' });
+      },
+      history: {
+        queueLogs: () =>
+          Promise.resolve([
+            {
+              nonce: 0n,
+              txHash: itemHash,
+              to: '0x00000000000000000000000000000000000000f1',
+              value: 1n,
+              data: '0x',
+              operation: 0,
+              blockNumber: 16_000_000n,
+            },
+          ]),
+      },
+    });
+    await firstVault(snapshotter);
+    counters.queueNonce = 1n;
+    snapshotter.forget();
+    let queued: bigint[] | undefined;
+    void snapshotter.snapshot().then((result) => {
+      if (result.ok) queued = result.value.owned[0]?.queue.map((item) => item.nonce);
+    });
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(queued).toEqual([0n]);
+  });
+
+  /** A snapshotter that notes which lane each log read went out on. */
+  function byLane(counters: { txNonce: bigint; queueNonce: bigint }) {
+    const { deps, access } = held({ counters });
+    const scans = new Set<ReadLane>();
+    const snapshotter = createSnapshotter({
+      ...deps,
+      access: {
+        ...access,
+        signingPair: (chain, lane = 'foreground') => {
+          const pair = access.signingPair(chain, lane);
+          if (pair === null) return null;
+          const tag = (reader: ChainReader): ChainReader => ({
+            ...reader,
+            queueLogs: (delay, from, to) => {
+              scans.add(lane);
+              return reader.queueLogs(delay, from, to);
+            },
+          });
+          return [tag(pair[0]), tag(pair[1])];
+        },
+      },
+    });
+    return { snapshotter, scans };
+  }
+
+  it('reads past items in the background, behind what a person waits on', async () => {
+    const { snapshotter, scans } = byLane({ txNonce: 3n, queueNonce: 3n });
+    await firstVault(snapshotter);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect([...scans]).toEqual(['background']);
   });
 });

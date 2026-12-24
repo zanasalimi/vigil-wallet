@@ -8,7 +8,7 @@ import { saveVault } from '../store/persona';
 import { verifyVault } from '../vaults/chainRead';
 import { findCreationBlock } from '../vaults/creationBlock';
 import { padVaults, shuffled } from '../vaults/padding';
-import { loadQueue, queueMemoryFor, type QueueLoad } from '../vaults/queue';
+import { loadQueue, queueMemoryFor, type QueueDeps, type QueueLoad } from '../vaults/queue';
 import { recordFor } from '../vaults/slots';
 import type { VaultRecord } from '../vaults/types';
 import { emptyBook } from './bookStore';
@@ -38,6 +38,18 @@ function queueOf(load: QueueLoad): QueuedWithdrawal[] | null {
       to: item.fields.to,
       readyAt: Number(item.unlocksAt),
     }));
+}
+
+/**
+ * The queue as soon as its waiting items are proven, which is all the lists show. The read goes on
+ * behind it and keeps what it learns about past items in the memory.
+ */
+function waitingItems(deps: QueueDeps, record: VaultRecord): Promise<QueueLoad> {
+  return new Promise((resolve) => {
+    loadQueue(deps, record, resolve).then(resolve, () => {
+      resolve({ kind: 'unavailable' });
+    });
+  });
 }
 
 export interface Snapshotter {
@@ -199,6 +211,8 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
   ): Promise<boolean> {
     const pair = vaultPair(deps.access, 'background');
     if (pair === null) return false;
+    // Past items are never waited on, so they stay out of the way of what is.
+    const historyPair = vaultPair(deps.access, 'background') ?? pair;
     const { slots } = await planned;
     const memory = queueMemoryFor(deps.book);
     let answered = false;
@@ -217,9 +231,10 @@ export function createSnapshotter(deps: AdapterDeps): Snapshotter {
               delay: slot.delay as Address,
             });
       const [queue, balance] = await Promise.all([
-        loadQueue(
+        waitingItems(
           {
             pair,
+            historyPair,
             core: deps.vaultCore,
             vaultQueue: deps.backend.vaultQueue,
             sleep,

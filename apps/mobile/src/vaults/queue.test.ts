@@ -326,6 +326,60 @@ describe('loadQueue history', () => {
     expect(await second).toBe(await first);
   });
 
+  it('hands over an empty list before asking the server when nothing is waiting', async () => {
+    const reader = chain({
+      call: (_to, data) =>
+        Promise.resolve(word(decodeDelayCall(data).functionName.endsWith('Nonce') ? 0n : 100n)),
+    });
+    const answer = Promise.withResolvers<unknown>();
+    const early: QueueLoad[] = [];
+    const reading = loadQueue(
+      deps(reader, () => answer.promise),
+      record,
+      (load) => early.push(load),
+    );
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(early[0]).toMatchObject({ kind: 'ok', items: [], historyComplete: true });
+    answer.resolve({ ok: false, reason: 'unavailable' });
+    await reading;
+  });
+
+  it('hands over an empty list before scanning logs for past items', async () => {
+    let scanned = 0;
+    const reader = chain({
+      call: (_to, data) => {
+        const { functionName } = decodeDelayCall(data);
+        return Promise.resolve(word(functionName.endsWith('Nonce') ? 3n : 100n));
+      },
+      queueLogs: () => {
+        scanned += 1;
+        return new Promise(() => undefined);
+      },
+    });
+    const early: number[] = [];
+    void loadQueue(deps(reader, down), record, () => early.push(scanned));
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(early).toEqual([0]);
+  });
+
+  it('does not pass on an earlier list to a late joiner when the counters cannot be read', async () => {
+    const executions = Promise.withResolvers<ModuleExecutionLog[]>();
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => executions.promise });
+    const shared = { ...deps(reader, down), memory: emptyQueueMemory() };
+    const early: QueueLoad[] = [];
+    const first = loadQueue(shared, record, (load) => early.push(load));
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const blind = chain({ call: () => Promise.reject(new Error('down')) });
+    const late: QueueLoad[] = [];
+    const second = await loadQueue({ ...shared, pair: [blind, blind] }, record, (load) =>
+      late.push(load),
+    );
+    expect(second).toEqual({ kind: 'unavailable' });
+    expect(late).toEqual([]);
+    executions.resolve([]);
+    await first;
+  });
+
   it('shares one read between screens that ask for the same vault at once', async () => {
     let asked = 0;
     const reader = chain({ queueLogs: allLogs, moduleExecutions: () => Promise.resolve([]) });
