@@ -138,6 +138,27 @@ class SheetControllerTest {
   }
 
   @Test
+  fun `a signature that fails after the prompt offers the control again`() {
+    val sheet = controller(OutcomeKind.Caution)
+    sheet.holdCompleted()
+    sheet.presenceConfirmed()
+    sheet.signingFailed()
+    assertEquals(SheetStep.Control(Gesture.Hold), sheet.step)
+    assertTrue(sheet.holdCompleted())
+  }
+
+  @Test
+  fun `a failed signature on a reverted sheet goes back to its gate`() {
+    val sheet = controller(OutcomeKind.Caution, reverted = true)
+    sheet.signAnyway()
+    sheet.acknowledge(true)
+    sheet.holdCompleted()
+    sheet.presenceConfirmed()
+    sheet.signingFailed()
+    assertEquals(SheetStep.RevertGate, sheet.step)
+  }
+
+  @Test
   fun `presence results outside a prompt are ignored`() {
     val sheet = controller(OutcomeKind.Safe)
     sheet.presenceConfirmed()

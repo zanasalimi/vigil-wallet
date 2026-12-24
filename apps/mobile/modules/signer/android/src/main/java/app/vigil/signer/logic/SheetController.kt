@@ -196,6 +196,12 @@ class SheetController(
     }
   }
 
+  /** The prompt was passed but nothing was signed, such as a wrong password: the control is offered again. */
+  fun signingFailed() {
+    if (step != SheetStep.Signing) return
+    step = if (reverted) SheetStep.RevertGate else SheetStep.Control(controlGesture())
+  }
+
   companion object {
     const val PRESENCE_HELP_AFTER = 3
     const val ARM_WINDOW_MILLIS = 5000L

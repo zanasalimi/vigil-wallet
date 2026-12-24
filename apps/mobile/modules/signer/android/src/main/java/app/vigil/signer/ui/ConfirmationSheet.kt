@@ -282,7 +282,7 @@ internal class ConfirmationSheet(
 
   /** Signing failed after confirmation. Nothing was signed; the user can try again or reject. */
   fun signingFailed(message: String = Copy.SIGN_FAILED) {
-    controller.presenceCancelled()
+    controller.signingFailed()
     failure.text = message
     failure.visibility = View.VISIBLE
     failure.announceForAccessibility(message)
