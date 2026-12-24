@@ -1,16 +1,14 @@
 # Requests from a connected dapp, one prompt at a time, each answered the way the
 # protocol expects.
-# UNLISTED_TOKEN is a real ERC-20 on Sepolia that is on no token list, deployed for the test.
+# UNLISTED_TOKEN is Circle's EURC on Sepolia: a live ERC-20 that is on no list Vigil ships.
 appId: app.vigil.wallet
 tags:
   - walletconnect
 env:
   PASSWORD: 'vigil e2e password 1'
   LISTED_TOKEN: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'
+  UNLISTED_TOKEN: '0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4'
 ---
-- assertTrue:
-    condition: ${UNLISTED_TOKEN != undefined && UNLISTED_TOKEN != ''}
-    label: Pass a token on no list with -e UNLISTED_TOKEN=0x...
 - runFlow:
     file: subflows/connect-dapp.yaml
     env:
@@ -36,7 +34,8 @@ env:
     visible:
       id: watch-asset-sheet
     timeout: 60000
-- assertVisible: Add USDC to your list?
+- assertVisible: Add USDC?
+- assertVisible: .*wants to add USDC to your list.
 - tapOn: Add
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
@@ -46,22 +45,23 @@ env:
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: "${JSON.stringify({ method: 'wallet_watchAsset', chainId: 'eip155:11155111', params: { type: 'ERC20', options: { address: UNLISTED_TOKEN, symbol: 'MINE', decimals: 18 } } })}"
+      REQUEST_BODY: "${JSON.stringify({ method: 'wallet_watchAsset', chainId: 'eip155:11155111', params: { type: 'ERC20', options: { address: UNLISTED_TOKEN, symbol: 'EURC', decimals: 6 } } })}"
 - extendedWaitUntil:
     visible:
       id: watch-asset-sheet
     timeout: 60000
-- assertVisible: This token isn't on a known list. Vigil will keep it in Hidden.
+- assertVisible: Add EURC as hidden?
+- assertVisible: .*It isn't on a token list Vigil trusts, so it stays under Hidden until you choose to show it.
 # A token on no list is never offered the plain Add that puts it with the trusted ones.
 - assertNotVisible: Add
-- tapOn: Add to Hidden
+- tapOn: Add as hidden
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.result === true}
 # A fresh wallet holds none of it, so Home has no row to show, in the list or in Hidden.
 - tapOn:
     id: tab-home
-- assertNotVisible: MINE
+- assertNotVisible: EURC
 
 # A request that expired before the wallet saw it is answered 5000 and never shown.
 - runFlow:

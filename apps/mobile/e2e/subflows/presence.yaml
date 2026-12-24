@@ -1,6 +1,7 @@
 # Proves presence once the sheet's control is used. A phone with no screen lock shows Vigil's
 # own password window, which this fills in. One with a screen lock shows the system prompt
-# instead, which needs a person, so the caller waits for the sheet to close. Pass PASSWORD.
+# instead, which needs a person, so the caller waits for the sheet to close. Pass PASSWORD,
+# and NEXT_SHEET when another sheet follows.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
@@ -15,7 +16,13 @@ appId: app.vigil.wallet
       PASSWORD: ${PASSWORD}
       SUBMIT: Continue
 - runFlow: system-credential.yaml
-- extendedWaitUntil:
-    notVisible:
-      id: sign-sheet
-    timeout: 120000
+# A request made of two transactions opens the next sheet at once, so its caller sets NEXT_SHEET
+# and waits for that sheet instead.
+- runFlow:
+    when:
+      true: ${typeof NEXT_SHEET == 'undefined'}
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            id: sign-sheet
+          timeout: 120000

@@ -31,8 +31,7 @@ env:
 - tapOn: New phone\? Guard again
 - extendedWaitUntil:
     visible: Enter your guardian words first
-- assertVisible: Your guardian words bring back the key that guards vaults.*
-- assertVisible: Your wallet words are a different set.*
+- assertVisible: Your guardian words bring back the key that guards vaults. Your wallet words are a different set.
 
 # The guardian words go through the native picker, which accepts only a valid phrase.
 - runFlow:

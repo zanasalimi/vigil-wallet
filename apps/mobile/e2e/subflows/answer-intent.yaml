@@ -1,12 +1,20 @@
-# A dapp transaction first asks what the user expects. Answers "Other", so Vigil shows what
-# the request does without comparing it to an answer.
+# A dapp transaction asks, inside the native sheet, what the user expects. Answers "Not sure", so
+# Vigil shows what the request does without comparing it to an answer. A blocked request asks
+# nothing: there is nothing to compare once signing is refused.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
     visible:
-      id: intent-sheet
+      id: sign-sheet
     timeout: 60000
-- tapOn:
-    id: intent-chip-not_sure
-- tapOn:
-    id: intent-continue
+- runFlow:
+    when:
+      notVisible: Signing is blocked
+    commands:
+      # The question sits under the request's details, so the sheet is scrolled to it.
+      - scrollUntilVisible:
+          element:
+            id: intent-chip-not_sure
+          timeout: 60000
+      - tapOn:
+          id: intent-chip-not_sure

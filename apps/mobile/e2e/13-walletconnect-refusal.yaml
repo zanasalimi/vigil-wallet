@@ -40,7 +40,6 @@ env:
     file: subflows/dapp-request.yaml
     env:
       REQUEST_BODY: '{"method":"eth_signTypedData_v4","fixture":"x6-safe-tx-delegatecall-over-walletconnect"}'
-- runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
       id: sign-sheet
@@ -101,7 +100,8 @@ env:
     env:
       REQUEST_BODY: '{"fixture":"d3-add-unknown-chain"}'
 - extendedWaitUntil:
-    visible: Vigil doesn't support that network yet
+    visible: Network not supported
+- assertVisible: Vigil doesn't know this network, so it can't check the request.
 - tapOn:
     id: wc-close
 # The sheet leaves once the wallet's answer has gone through the relay, which can take a while.

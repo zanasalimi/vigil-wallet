@@ -1,7 +1,7 @@
 # Send on Sepolia. Every recipient check, the amount rules, the native
 # signing sheet and the result.
 # Needs FUNDED_MNEMONIC (a phrase whose first account holds Sepolia ETH, passed with -e, never
-# committed) and the local backend from `just dev` so the check can come back "Looks safe".
+# committed) and the local backend from `just dev` so the checks can come back clean.
 appId: app.vigil.wallet
 tags:
   - send
@@ -41,7 +41,7 @@ env:
 - eraseText: 100
 - inputText: ${FRIEND_TYPO}
 - assertVisible: This address has a typo. Check it and try again.
-# A refused address offers no Continue at all.
+# An address that cannot be read offers no Continue at all.
 - assertNotVisible:
     id: send-continue
 - tapOn:
@@ -50,9 +50,10 @@ env:
 - eraseText: 100
 - inputText: ${BURN}
 - assertVisible: .*This address can't receive funds you can get back.*
-# A refused address offers no Continue at all.
-- assertNotVisible:
+# A refused address keeps Continue, switched off.
+- assertVisible:
     id: send-continue
+    enabled: false
 - tapOn:
     id: send-recipient-input
     point: 99%,50%
@@ -69,29 +70,40 @@ env:
 - tapOn:
     id: send-continue
 - assertVisible: Enter an amount to continue.
-- tapOn: '0'
+- tapOn:
+    text: '0'
+    below: Max
 - assertVisible:
     id: send-review
     enabled: false
 - tapOn: Decimal point
-- tapOn: '1'
+- tapOn:
+    text: '1'
+    below: Max
 - tapOn: Max
-- assertVisible: 'Network fee: .*'
+- assertVisible: Network fee
 - tapOn: Delete
-- tapOn: '0'
-- tapOn: '0'
-- tapOn: '1'
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '0'
+    below: Max
+- tapOn:
+    text: '1'
+    below: Max
 - assertVisible:
     id: send-review
     enabled: true
 - tapOn:
     id: send-review
 
-# The checks stage: the guardian scans, then says what it found. The recipient shows in full.
+# The checks stage: the guardian scans, then lists what it found and offers the hold.
 - extendedWaitUntil:
-    visible: (Looks safe|Check this)
+    visible: Only this ETH leaves
     timeout: 20000
-- assertVisible: 0x0000.*0B0b
+- assertVisible: Plain transfer
+- assertVisible: .*0x0000.*0B0b
 - assertNotVisible: gwei
 - longPressOn:
     id: checks-hold
@@ -106,10 +118,19 @@ env:
 - assertVisible:
     id: sign-requester
     text: You
+# The sheet asks what this is for, and the honest answer names this send exactly.
+- scrollUntilVisible:
+    element:
+      id: intent-chip-derived
+- assertVisible:
+    id: intent-chip-derived
+    text: Send .* ETH to 0x0000…0B0b
+- tapOn:
+    id: intent-chip-derived
 - extendedWaitUntil:
     visible:
       id: sign-badge
-      text: All clear. Hold to sign.
+      text: Checked. Hold to sign.
     timeout: 10000
 - assertVisible: 0x0000.*0B0b
 - assertNotVisible:
@@ -130,8 +151,8 @@ env:
     visible:
       id: sent-done
     timeout: 120000
-- assertVisible: On its way
-- assertVisible: Waiting for the network to confirm
+# A fast block can land before this screen is read, so either state is the right one.
+- assertVisible: (On its way|Confirmed)
 - tapOn:
     id: sent-done
 - extendedWaitUntil:
@@ -141,7 +162,7 @@ env:
 - tapOn:
     id: home-tab-activity
 # A public node shows the send pending for a while; a local fork mines it at once.
-- assertVisible: (Pending · .*|Confirmed)
+- assertVisible: .*(Pending|Confirmed).*
 
 # The first send makes the friend a recent address. A lookalike of it now needs a deliberate tick.
 - tapOn:

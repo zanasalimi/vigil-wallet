@@ -29,6 +29,7 @@ const nativePrefixes = [
   'pair-code',
   'pair-matches',
   'pair-differs',
+  'intent-chip-',
 ];
 // Ids of Android's own views, which the app neither owns nor can rename.
 const systemPrefix = 'android:id/';

@@ -60,11 +60,16 @@ env:
 # Each app row carries its own unlink button, named "Disconnect <app>".
 - tapOn:
     id: disconnect-.*
-# The question comes first and nothing is disconnected until it is answered.
-- assertVisible: Disconnect app.example.org?
-- assertVisible: It can't see your address or ask you to sign until you connect again.
+# On Android the row goes at once and a snackbar offers Undo; Undo brings the session back.
+- assertVisible: Undo
+- tapOn: Undo
+- assertVisible: app.example.org
 - tapOn:
-    id: dialog-confirm
+    id: disconnect-.*
+# Left alone, the snackbar closes and the session is ended for good.
+- extendedWaitUntil:
+    notVisible: Undo
+    timeout: 15000
 - assertVisible: No apps connected
 - assertVisible: Connect Vigil to a site by scanning its WalletConnect code.
 

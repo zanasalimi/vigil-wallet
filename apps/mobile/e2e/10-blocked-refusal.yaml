@@ -65,13 +65,14 @@ env:
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x1","gasPrice":"0x3b9aca00","omitChainId":true}]}'
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x0","gasPrice":"0x3b9aca00","omitChainId":true}]}'
 - runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible: 'Network: chain 11155111'
+# Bound to the request's network, shown by name.
+- assertVisible: Sepolia
 - tapOn:
     id: sign-reject
 - extendedWaitUntil:
