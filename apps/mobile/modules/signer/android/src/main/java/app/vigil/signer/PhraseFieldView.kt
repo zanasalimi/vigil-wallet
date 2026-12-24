@@ -94,6 +94,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   private val box = ChipFlow(context)
   private val field = EntryEditText(context)
   private val count = context.text("", 14f, Palette.textSecondary)
+  private var revealMessage = false
   private val message = context.text("", 14f, Palette.danger)
   private val suggestionRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
   private val boxFrame = FrameLayout(context)
@@ -158,6 +159,12 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
     // The page is told after every layout so the bottom rows are never cut off.
     column.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
       if (bottom - top != oldBottom - oldTop) post { emit() }
+      // A refused phrase is told under 24 chips, below the page's visible part while the keyboard
+      // is up. Once the page has made room for the line, its scroll view is asked to show it.
+      if (revealMessage && message.isShown && message.bottom <= bottom - top) {
+        revealMessage = false
+        message.requestRectangleOnScreen(android.graphics.Rect(0, 0, message.width, message.height), false)
+      }
     }
     source.attachPhrase(this)
     refresh()
@@ -390,6 +397,7 @@ class PhraseFieldView(context: Context, appContext: AppContext) : ExpoView(conte
   override fun showChecksumError() {
     post {
       notice = Copy.BAD_CHECKSUM
+      revealMessage = true
       refresh()
       message.announceForAccessibility(Copy.BAD_CHECKSUM)
       boxFrame.shake(Springs.shakeField)
