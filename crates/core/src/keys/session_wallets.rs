@@ -181,12 +181,16 @@ impl Session {
     }
 
     /// The list to sign with while the stored one cannot be read: "Main" at the first account
-    /// alone, with no imports and no discovery, so nothing the unreadable list might have
-    /// held can sign until it is restored.
+    /// alone, with no imports and no discovery, under an id no stored list uses, so nothing
+    /// the unreadable list might have held or named can sign until it is restored.
     pub fn wallet_list_fallback(&self) -> Result<WalletList, WalletError> {
         let first = self.first_wallet_index();
         let address = derived_address(&self.entropy()?.wallet(), first)?;
-        Ok(WalletList::first(first, address, self.reserves_account_zero()).discovered())
+        Ok(WalletList::fallback(
+            first,
+            address,
+            self.reserves_account_zero(),
+        ))
     }
 
     /// Run at every unlock. Drops account 0 once it is reserved for guarding, then lists the

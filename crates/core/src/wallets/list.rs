@@ -6,8 +6,8 @@ use alloy_primitives::{Address, keccak256};
 
 use super::name::NameProblem;
 use super::{
-    DERIVED_LIMIT, MAX_WALLETS, PAD_DOMAIN, WalletEntry, WalletError, WalletId, WalletKind,
-    WalletList, WalletListView, WalletName, codec,
+    DERIVED_LIMIT, FALLBACK_ID, MAX_WALLETS, PAD_DOMAIN, WalletEntry, WalletError, WalletId,
+    WalletKind, WalletList, WalletListView, WalletName, codec,
 };
 use crate::pairing::PairingBook;
 use crate::policy::Signer;
@@ -147,6 +147,17 @@ impl WalletList {
             next_id: 1,
             entries,
         }
+    }
+
+    /// [`Self::first`] under [`FALLBACK_ID`], with no discovery to run and no id left to hand
+    /// out, so it takes no further entry.
+    pub(crate) fn fallback(index: u32, address: Address, reserve_seen: bool) -> Self {
+        let mut list = Self::first(index, address, reserve_seen).discovered();
+        for entry in list.entries.iter_mut().flatten() {
+            entry.id = FALLBACK_ID;
+        }
+        list.next_id = FALLBACK_ID.0;
+        list
     }
 
     /// The list with a new entry after the others. Does not check that `address` belongs to

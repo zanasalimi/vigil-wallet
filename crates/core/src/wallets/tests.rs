@@ -859,3 +859,30 @@ fn a_pushed_entry_gets_the_next_id_and_raises_the_derived_mark() {
         Some(WalletError::Full)
     );
 }
+
+#[test]
+fn only_the_stand_in_list_holds_the_reserved_id() {
+    let stand_in = WalletList::fallback(0, addr(0x11), false);
+    assert_eq!(WalletList::decode(&stand_in.encode()), Ok(stand_in.clone()));
+    assert_eq!(
+        stand_in
+            .push(WalletKind::Watch, name("Other"), addr(0x44))
+            .err(),
+        Some(WalletError::Full)
+    );
+    let mut ids_left = stand_in.clone();
+    ids_left.next_id = 1;
+    assert_eq!(
+        WalletList::decode(&ids_left.encode()),
+        Err(WalletError::Unreadable)
+    );
+    let mut beside_another = sample();
+    beside_another.next_id = u32::MAX;
+    for entry in beside_another.entries.iter_mut().rev().flatten().take(1) {
+        entry.id = FALLBACK_ID;
+    }
+    assert_eq!(
+        WalletList::decode(&beside_another.encode()),
+        Err(WalletError::Unreadable)
+    );
+}

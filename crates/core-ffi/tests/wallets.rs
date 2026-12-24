@@ -16,10 +16,10 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
     BookError, FeeInput, GuardianError, HardwareBinding, HardwareError, HardwareKind, KdfParams,
-    PairError, PairParams, Pairing, Reconciled, RecoveredVault, Seed, Session, SlotId, VaultConfig,
-    VaultKey, VaultRole, VaultSnapshot, WalletError, WalletKind, book_empty, max_wallets,
-    pad_wallet_address, provision, unlock, wallet_list_mark_backed_up, wallet_list_rename,
-    wallet_list_view, wallet_name_check,
+    PairError, PairParams, Pairing, ReasonCode, Reconciled, RecoveredVault, Requester, Seed,
+    Session, SignContext, SignError, SignRequest, SlotId, VaultConfig, VaultKey, VaultRole,
+    VaultSnapshot, WalletError, WalletKind, book_empty, max_wallets, pad_wallet_address, provision,
+    unlock, wallet_list_mark_backed_up, wallet_list_rename, wallet_list_view, wallet_name_check,
 };
 use wallets_support::{MAIN, wallets};
 
@@ -471,9 +471,16 @@ fn the_fallback_list_holds_only_the_first_account_and_needs_an_open_session() {
     assert_eq!(view.entries[0].kind, WalletKind::Derived { index: 0 });
     assert!(view.entries[0].can_sign);
     assert!(!view.discovery_pending);
+    assert_eq!(view.entries[0].id, u32::MAX);
+    assert_eq!(
+        session
+            .wallet_add_derived(fallback.clone(), "Spending".into())
+            .err(),
+        Some(WalletError::Full)
+    );
     // An imported key stays out of it: the fallback never reconciles.
     session
-        .wallet_import(fallback.clone(), [0x11; 32].to_vec(), "Old key".into())
+        .wallet_import(wallets(&session), [0x11; 32].to_vec(), "Old key".into())
         .unwrap();
     assert_eq!(session.wallet_list_fallback().unwrap(), fallback);
     session.lock();
@@ -481,4 +488,43 @@ fn the_fallback_list_holds_only_the_first_account_and_needs_an_open_session() {
         session.wallet_list_fallback().err(),
         Some(WalletError::Locked)
     );
+}
+
+/// Why a signature for wallet `wallet` of `list` is refused before any sheet is built.
+fn refusal(session: &Session, list: Vec<u8>, wallet: u32) -> Option<SignError> {
+    let request = SignRequest::PersonalMessage {
+        wallet,
+        chain_id: 11_155_111,
+        message: b"Sign in to Example".to_vec(),
+    };
+    let context = SignContext {
+        requester: Requester::Wallet,
+        client_cautions: vec![],
+        assets: vec![],
+        head: None,
+        l1_fee_estimate: None,
+        intent: None,
+        vaults: vec![],
+        permit2_reads: vec![],
+    };
+    session.prepare(request, vec![], context, list).err()
+}
+
+#[test]
+fn the_fallback_list_does_not_bring_back_the_id_of_a_removed_wallet() {
+    let session = phone();
+    let added = session
+        .wallet_add_derived(wallets(&session), "Spending".into())
+        .unwrap();
+    let removed = session
+        .wallet_remove(added.list, book_empty(), MAIN, None, hardware())
+        .unwrap()
+        .reconciled
+        .list;
+    let not_listed = Some(SignError::Refused {
+        reasons: vec![ReasonCode::WalletNotListed],
+    });
+    assert_eq!(refusal(&session, removed, MAIN), not_listed);
+    let fallback = session.wallet_list_fallback().unwrap();
+    assert_eq!(refusal(&session, fallback, MAIN), not_listed);
 }

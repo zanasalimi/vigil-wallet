@@ -5,7 +5,7 @@
 use alloy_primitives::Address;
 
 use super::{
-    DERIVED_LIMIT, ENTRY_LEN, HEADER_LEN, LIST_LEN, LIST_VERSION, MAGIC, MAX_WALLETS,
+    DERIVED_LIMIT, ENTRY_LEN, FALLBACK_ID, HEADER_LEN, LIST_LEN, LIST_VERSION, MAGIC, MAX_WALLETS,
     NAME_MAX_BYTES, WalletEntry, WalletError, WalletId, WalletKind, WalletList, WalletName,
 };
 use crate::keys::MAX_IMPORTED_KEYS;
@@ -150,7 +150,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<WalletList, WalletError> {
             continue;
         }
         let entry = decode_entry(raw, next_index)?;
-        check(entry.id.0 < next_id && previous_id.is_none_or(|id| id < entry.id.0))?;
+        // The stand-in list is the one shape whose id is not below `next_id`.
+        let stand_in = count == 1 && entry.id == FALLBACK_ID && next_id == FALLBACK_ID.0;
+        check(stand_in || entry.id.0 < next_id)?;
+        check(previous_id.is_none_or(|id| id < entry.id.0))?;
         previous_id = Some(entry.id.0);
         *slot = Some(entry);
     }

@@ -38,6 +38,11 @@ const PAD_DOMAIN: &[u8] = b"vigil-pad-wallet-v1";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WalletId(pub u32);
 
+/// The id of the one entry of the list that stands in while the stored one cannot be read. No
+/// stored list reaches it: [`WalletList`] runs out of ids before handing it out, so whatever
+/// named a wallet of the unreadable list finds nothing in the stand-in.
+const FALLBACK_ID: WalletId = WalletId(u32::MAX);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalletKind {
     Derived { index: u32 },

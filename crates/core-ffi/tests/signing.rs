@@ -28,7 +28,7 @@ use vigil_core_ffi::{
     IntentResult, KdfParams, PolicyOutcome, Prepared, ReasonCode, Requester, Seed, Session,
     SignContext, SignError, SignRequest, SlotId, SummaryKind, TrustAnchor, Verdict,
     install_trust_anchor, intent_for_choice, intent_options, max_risk_subjects, provision,
-    summarize, unlock,
+    summarize, unlock, wallet_list_view,
 };
 
 const PASSWORD: &[u8] = b"plum orbit cascade 48";
@@ -1343,25 +1343,30 @@ fn the_fallback_list_signs_with_its_one_wallet_and_nothing_else() {
     trust_server();
     let w = wallet();
     let fallback = w.session.wallet_list_fallback().unwrap();
+    let only = wallet_list_view(fallback.clone()).unwrap().entries[0].id;
+    let request = |wallet| SignRequest::Transaction {
+        wallet,
+        chain_id: SEPOLIA,
+        tx: tx_of(&send(5)).to_vec(),
+    };
     let prepared = w
         .session
-        .prepare(send(5), vec![], context(), fallback.clone())
+        .prepare(request(only), vec![], context(), fallback.clone())
         .unwrap();
     assert_eq!(
         prepared.summary.from.address,
         address_of(&w.session).to_checksum(None)
     );
-    let other = SignRequest::Transaction {
-        wallet: MAIN + 1,
-        chain_id: SEPOLIA,
-        tx: tx_of(&send(5)).to_vec(),
-    };
-    assert_eq!(
-        w.session.prepare(other, vec![], context(), fallback).err(),
-        Some(SignError::Refused {
-            reasons: vec![ReasonCode::WalletNotListed]
-        })
-    );
+    for other in [MAIN, MAIN + 1] {
+        assert_eq!(
+            w.session
+                .prepare(request(other), vec![], context(), fallback.clone())
+                .err(),
+            Some(SignError::Refused {
+                reasons: vec![ReasonCode::WalletNotListed]
+            })
+        );
+    }
 }
 
 #[test]
