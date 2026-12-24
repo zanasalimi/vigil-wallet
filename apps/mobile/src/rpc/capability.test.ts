@@ -1,4 +1,6 @@
-import { isCapabilityError } from './capability';
+import { BaseError, HttpRequestError } from 'viem';
+
+import { isCapabilityError, isRateLimitError } from './capability';
 
 describe('isCapabilityError', () => {
   it.each([
@@ -24,5 +26,19 @@ describe('isCapabilityError', () => {
 
   it('treats non-errors as real failures', () => {
     expect(isCapabilityError('nope')).toBe(false);
+  });
+});
+
+describe('isRateLimitError', () => {
+  const refused = (status: number) =>
+    new HttpRequestError({ url: 'https://node.example', status, details: '' });
+
+  it('recognises an HTTP 429 with an empty body, also when viem wraps it', () => {
+    expect(isRateLimitError(refused(429))).toBe(true);
+    expect(isRateLimitError(new BaseError('Call failed.', { cause: refused(429) }))).toBe(true);
+  });
+
+  it('does not take another status for a limit', () => {
+    expect(isRateLimitError(refused(500))).toBe(false);
   });
 });
