@@ -506,7 +506,7 @@ fn a_ticket_answers_only_while_its_pairing_still_guards_the_vault() {
         pair_release_reply(pair.guardian_book.clone(), seen.ticket, guardian_signature).is_ok()
     );
 
-    // Guardian words cannot be replaced while this persona actively guards a vault.
+    // Guardian words cannot be replaced while this persona is paired as a guardian.
     assert_eq!(
         pair.guardian
             .restore_guardian_entropy(Seed::from_entropy(vec![9; 16]).unwrap(), pair.guardian_book)

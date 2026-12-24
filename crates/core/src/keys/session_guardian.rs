@@ -165,15 +165,15 @@ impl Session {
     }
 
     /// Replaces this persona's guardian entropy with the one `words` encode and returns the
-    /// resealed slot. Refused with `GuardingActive` while any guarding pairing is active,
-    /// because its vaults would lose their guardian key.
+    /// resealed slot. Refused with `GuardingActive` while `book` still needs a key from
+    /// the current words, which the new ones could not derive.
     pub fn restore_guardian_entropy(
         &mut self,
         words: &Entropy,
         book: &dyn GuardingBook,
     ) -> Result<Vec<u8>, KeyError> {
         let restored = GuardianEntropy::from_words(words)?;
-        if book.guarding_active() {
+        if book.needs_guardian_words() {
             return Err(KeyError::GuardingActive);
         }
         self.contents.guardian = Some(restored);

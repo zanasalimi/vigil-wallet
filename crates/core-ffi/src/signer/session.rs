@@ -397,7 +397,7 @@ impl Session {
     }
 
     /// Replaces this persona's guardian entropy with the one `words` encode and returns the
-    /// resealed slot. `GuardingActive` while `book` holds any active guardian pin, and
+    /// resealed slot. `GuardingActive` while a pairing in `book` uses a key from the current words, and
     /// `NotAvailable` for a book that cannot be read.
     pub fn restore_guardian_entropy(
         &self,

@@ -193,7 +193,7 @@ fn try_sign_with(
 struct Guarding(bool);
 
 impl GuardingBook for Guarding {
-    fn guarding_active(&self) -> bool {
+    fn needs_guardian_words(&self) -> bool {
         self.0
     }
 }
@@ -346,7 +346,7 @@ fn the_second_persona_guardian_keys_come_from_the_first_ones_words() {
 }
 
 #[test]
-fn restoring_guardian_words_needs_twelve_words_and_no_active_guarding() {
+fn restoring_guardian_words_needs_twelve_words_and_no_pairing_on_them() {
     let mut phone = open(false);
     let vector = junk_vector();
     let words = Entropy::from_mnemonic(vector["words"].as_str().unwrap()).unwrap();

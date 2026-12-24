@@ -59,7 +59,7 @@ impl ConfirmGate for Gate {
 struct Book(Vec<GuardedVault>);
 
 impl GuardingBook for Book {
-    fn guarding_active(&self) -> bool {
+    fn needs_guardian_words(&self) -> bool {
         self.0.iter().any(|pin| pin.active)
     }
 }
@@ -496,7 +496,7 @@ fn the_real_book_lends_an_inactive_pin_to_a_sweep_only() {
             ..guarded
         })
     );
-    assert!(!book.guarding_active());
+    assert!(book.needs_guardian_words());
     let reads = DelayReads {
         tx_nonce: U256::from(1).to_be_bytes::<32>().to_vec(),
         queue_nonce: U256::from(3).to_be_bytes::<32>().to_vec(),
@@ -518,7 +518,7 @@ fn the_real_book_lends_an_inactive_pin_to_a_sweep_only() {
 struct Liar(GuardedVault);
 
 impl GuardingBook for Liar {
-    fn guarding_active(&self) -> bool {
+    fn needs_guardian_words(&self) -> bool {
         true
     }
 }
@@ -641,9 +641,9 @@ fn the_real_book_finds_the_pin_of_the_vault_asked_for() {
     let book = pairing_book(&record, &first)
         .provisional(&PairingId(record.transcript), second.vault.into())
         .unwrap();
-    assert!(book.guarding_active());
+    assert!(book.needs_guardian_words());
     let book = book.forget(VAULT).unwrap();
-    assert!(book.guarding_active());
+    assert!(book.needs_guardian_words());
     assert_eq!(
         book.guarded_vault(VAULT),
         Some(GuardedVault {

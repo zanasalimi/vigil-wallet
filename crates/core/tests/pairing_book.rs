@@ -832,7 +832,7 @@ fn the_guardian_that_was_replaced_stops_guarding_only_when_the_chain_shows_the_s
         done.guardian_key_for(key_of(&pin)),
         Ok(guardian_key(&p.guardian, 0))
     );
-    assert!(!done.has_active_guardian());
+    assert!(done.uses_guardian_words());
     // The retired pairing still owns its key: another owner cannot be guarded with it, even
     // under an index of its own.
     let again = pairing(3, 2);
@@ -865,7 +865,7 @@ fn the_new_guardian_takes_a_moved_vault_only_from_its_owner_and_as_the_chain_sho
     let reads = healthy(&config_of(&moved, new.guardian.params.cooldown_secs));
     let joined = book.joined(&id(&new.guardian), &frame, &reads).unwrap();
     assert_eq!(pins(&joined), vec![moved]);
-    assert!(joined.has_active_guardian());
+    assert!(joined.uses_guardian_words());
 
     let forged = move_frame(
         &Key::new(99),
@@ -1488,4 +1488,57 @@ fn an_owned_vault_found_again_must_name_the_account_that_derives_its_owner() {
         session.recovered(&book, &[], &guarded, &reads, true),
         book.recovered(&[], &guarded, &reads, true)
     );
+}
+
+#[test]
+fn a_guardian_pairing_waiting_for_its_plan_blocks_replacing_the_guardian_words() {
+    let p = pairing(30, 130);
+    let book = PairingBook::empty()
+        .paired(p.guardian.clone(), guardian_key(&p.guardian, 0))
+        .unwrap();
+    assert!(book.uses_guardian_words());
+    assert!(!book.abandon().uses_guardian_words());
+}
+
+#[test]
+fn a_forgotten_guarded_vault_with_a_reserve_blocks_replacing_the_guardian_words() {
+    let p = pairing(31, 131);
+    let (book, pin) = guarding(&PairingBook::empty(), &p.guardian, 1, 1);
+    let book = book.forget(key_of(&pin)).unwrap();
+    assert!(book.uses_guardian_words());
+}
+
+#[test]
+fn an_owner_pairing_never_blocks_replacing_the_guardian_words() {
+    let p = pairing(32, 132);
+    let (book, pin) = owning(&PairingBook::empty(), &p.owner, 1);
+    assert!(!book.uses_guardian_words());
+    assert!(!book.forget(key_of(&pin)).unwrap().uses_guardian_words());
+}
+
+#[test]
+fn a_legacy_guardian_pairing_does_not_block_replacing_the_guardian_words() {
+    let p = pairing(33, 133);
+    let config = planned(&p.guardian, salt(1));
+    let vault = RecoveredVault {
+        role: VaultRole::Guardian,
+        account: 0,
+        config: config.clone(),
+        found_at: 5,
+    };
+    let legacy = [(GuardianKey::Legacy, config.guardian)];
+    let book = PairingBook::empty()
+        .recovered(&legacy, &vault, &healthy(&config), true)
+        .unwrap()
+        .book;
+    assert!(!book.uses_guardian_words());
+    let forgotten = book.forget(key_of(&pin_of(&config))).unwrap();
+    assert!(!forgotten.uses_guardian_words());
+
+    // One key from the guardian words beside it is enough to block.
+    let tree = pairing(34, 134);
+    let both = book
+        .paired(tree.guardian.clone(), guardian_key(&tree.guardian, 0))
+        .unwrap();
+    assert!(both.uses_guardian_words());
 }

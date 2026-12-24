@@ -504,13 +504,21 @@ impl PairingBook {
         Some(self.entry(&pin.pairing)?.pairing.role)
     }
 
-    /// Whether any guardian pairing still holds an active pin, so the guardian words cannot be
-    /// replaced without stopping that guarding.
+    /// Whether any pairing signs with a key from the guardian words, so they cannot be
+    /// replaced. That covers one still waiting for its plan, whose owner already holds the
+    /// key's address, and a retired one kept for its pins, whose key may still hold a gas
+    /// reserve. A legacy guardian key comes from the wallet phrase and does not count.
     #[must_use]
-    pub fn has_active_guardian(&self) -> bool {
-        self.pins
-            .iter()
-            .any(|pin| pin.state.is_active() && self.role_of_pin(pin) == Some(VaultRole::Guardian))
+    pub fn uses_guardian_words(&self) -> bool {
+        self.pairings.iter().any(|e| {
+            matches!(
+                e.pairing.key,
+                PairKey::Guardian {
+                    key: GuardianKey::Tree { .. },
+                    ..
+                }
+            )
+        })
     }
 
     /// Wallet account indices that key an owner pairing still in force, whether or not its

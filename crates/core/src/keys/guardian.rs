@@ -27,13 +27,13 @@ const DECOY_GUARDIAN_INFO: &[u8] = b"vigil-decoy-guardian-v1";
 
 /// What the key code asks of the pairing book.
 pub trait GuardingBook {
-    /// Whether any pairing in which this persona guards is active.
-    fn guarding_active(&self) -> bool;
+    /// Whether any pairing still depends on a key from this persona's guardian words.
+    fn needs_guardian_words(&self) -> bool;
 }
 
 impl GuardingBook for PairingBook {
-    fn guarding_active(&self) -> bool {
-        self.has_active_guardian()
+    fn needs_guardian_words(&self) -> bool {
+        self.uses_guardian_words()
     }
 }
 
