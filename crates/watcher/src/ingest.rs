@@ -19,6 +19,7 @@ use alloy_sol_types::SolEvent;
 use tokio::sync::mpsc;
 use tokio::task::{self, JoinSet};
 use tracing::{info, warn};
+use vigil_risk::tokens::TokenLists;
 
 use crate::burst::{BurstDetector, Candidate, TransferObservation, verify};
 use crate::config::{BurstSettings, ChainConfig, WatcherConfig};
@@ -86,6 +87,7 @@ pub struct Watcher<S, T, W> {
     wake: W,
     chains: HashMap<ChainId, ChainState>,
     burst: BurstSettings,
+    tokens: Arc<TokenLists>,
     hacked_list: Option<std::path::PathBuf>,
     coalescer: WakeCoalescer,
     vault_wakes: VaultWakeCap,
@@ -95,11 +97,15 @@ pub struct Watcher<S, T, W> {
 }
 
 impl ChainState {
-    fn new(config: &ChainConfig, burst: &BurstSettings) -> Result<Self, ConfigError> {
+    fn new(
+        config: &ChainConfig,
+        burst: &BurstSettings,
+        tokens: Arc<TokenLists>,
+    ) -> Result<Self, ConfigError> {
         Ok(Self {
             config: config.clone(),
             detector: BurstDetector::new(burst.for_chain(config.block_time_secs))?,
-            pending: CandidateQueue::default(),
+            pending: CandidateQueue::new(config.chain_id, tokens),
             limit: config.max_log_range,
             chunk: config.max_log_range,
             warmed: false,
@@ -111,9 +117,16 @@ impl ChainState {
 impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
     pub fn new(config: &WatcherConfig, source: S, store: T, wake: W) -> Result<Self, ConfigError> {
         config.validate()?;
+        let tokens = Arc::new(
+            TokenLists::embedded()
+                .map_err(|_| ConfigError::Invalid("the built-in token list is not valid"))?,
+        );
         let mut chains = HashMap::new();
         for chain in &config.chains {
-            chains.insert(chain.chain_id, ChainState::new(chain, &config.burst)?);
+            chains.insert(
+                chain.chain_id,
+                ChainState::new(chain, &config.burst, Arc::clone(&tokens))?,
+            );
         }
         Ok(Self {
             source: Arc::new(source),
@@ -121,6 +134,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
             wake,
             chains,
             burst: config.burst.clone(),
+            tokens,
             hacked_list: config.hacked_list_path.clone(),
             coalescer: WakeCoalescer::new(config.wake_interval()),
             vault_wakes: VaultWakeCap::default(),
@@ -321,7 +335,7 @@ impl<S: ChainSource, T: FlagStore, W: WakeSink> Watcher<S, T, W> {
                         let failures = restarts.entry(chain_id).or_default();
                         *failures = failures.saturating_add(1);
                         let delay = backoff(pacing.poll_interval, *failures);
-                        match ChainState::new(&config, &self.burst) {
+                        match ChainState::new(&config, &self.burst, Arc::clone(&self.tokens)) {
                             Ok(state) => {
                                 let (source, store) = (Arc::clone(&self.source), Arc::clone(&self.store));
                                 let flags = flags_tx.clone();
@@ -592,7 +606,10 @@ async fn read_range<S: ChainSource, T: FlagStore>(
                 );
                 for candidate in candidates {
                     if !state.pending.push(candidate) {
-                        warn!(chain_id, "burst candidate dropped, queue share full");
+                        warn!(
+                            chain_id,
+                            "burst candidate not queued, outranked or repeated"
+                        );
                     }
                 }
                 done = Some((end, hash));

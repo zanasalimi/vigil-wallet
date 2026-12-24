@@ -110,6 +110,8 @@ pub struct TransferObservation {
 pub struct Candidate {
     pub token: Address,
     pub block_number: u64,
+    /// Distinct senders of the token in the window when it was noticed.
+    pub holders: usize,
 }
 
 #[derive(Debug, Default)]
@@ -231,6 +233,7 @@ impl BurstDetector {
         Some(Candidate {
             token: t.token,
             block_number: t.block_number,
+            holders: total_holders,
         })
     }
 

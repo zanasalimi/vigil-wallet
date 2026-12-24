@@ -28,6 +28,8 @@ thiserror.workspace = true
 tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 url = "=2.5.9"
+# The reviewed token list, which says whose candidates are read first.
+vigil-risk.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
