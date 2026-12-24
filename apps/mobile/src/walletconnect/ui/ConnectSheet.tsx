@@ -445,6 +445,7 @@ const styles = StyleSheet.create({
   line: {
     alignItems: 'center',
     flexDirection: 'row',
+    gap: theme.space['3'],
     justifyContent: 'space-between',
     minHeight: theme.size['touch-min-ios'],
   },
