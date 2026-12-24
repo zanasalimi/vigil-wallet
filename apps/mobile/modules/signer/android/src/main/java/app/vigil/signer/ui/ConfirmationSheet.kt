@@ -619,14 +619,28 @@ internal class ConfirmationSheet(
 
   /** One line of the details: a grey label and the value on the right, wrapped and never cut. */
   private fun kv(label: String, value: String): View =
-    LinearLayout(context).apply {
+    if ('\n' in value) stackedKv(label, value) else LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       setPadding(context.dp(Space.S1), context.dp(Space.S2), context.dp(Space.S1), context.dp(Space.S2))
-      addView(context.text(label, KV_SP, Palette.textSecondary), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      // Both sides share the width, so a long label cannot squeeze an address into one
+      // character per line.
+      addView(context.text(label, KV_SP, Palette.textSecondary), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, KV_LABEL_WEIGHT))
       addView(
         context.text(value, KV_SP, gravity = Gravity.END, weight = WEIGHT_MEDIUM).tabular(),
-        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(Space.S3) },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, KV_VALUE_WEIGHT).apply { marginStart = context.dp(Space.S3) },
       )
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+      isFocusable = true
+      contentDescription = "$label, $value"
+    }
+
+  /** A value of several lines, such as a call's arguments, goes under its label at full width. */
+  private fun stackedKv(label: String, value: String): View =
+    LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(context.dp(Space.S1), context.dp(Space.S2), context.dp(Space.S1), context.dp(Space.S2))
+      addView(context.text(label, KV_SP, Palette.textSecondary))
+      addView(context.text(value, KV_SP, weight = WEIGHT_MEDIUM).tabular().spaced(top = Space.S1))
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
       isFocusable = true
       contentDescription = "$label, $value"
@@ -953,6 +967,8 @@ internal class ConfirmationSheet(
     const val ADDRESS_SP = 14.5f
     const val DETAILS_SP = 14f
     const val KV_SP = 14f
+    const val KV_LABEL_WEIGHT = 2f
+    const val KV_VALUE_WEIGHT = 3f
     const val CHEVRON = 16
     const val HALF_TURN = 180f
     const val BOTTOM_PADDING = 30

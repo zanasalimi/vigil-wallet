@@ -793,16 +793,30 @@ struct ConfirmationSheetView: View {
   }
 
   /// One line of the details: a grey label and the value on the right, wrapped and never cut.
-  private func detail(_ name: String, _ value: String) -> some View {
-    HStack(alignment: .top, spacing: Space.s3) {
-      Text(name).kit(KitType.text).foregroundColor(Palette.textSecondary)
-      Text(value).kit(KitType.text).monospacedDigit().foregroundColor(Palette.textPrimary)
-        .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing)
-        .textSelection(.enabled)
+  @ViewBuilder private func detailLayout(_ name: String, _ value: String) -> some View {
+    // A value of several lines, such as a call's arguments, goes under its name at full width.
+    if value.contains("\n") {
+      VStack(alignment: .leading, spacing: Space.s1) {
+        Text(name).kit(KitType.text).foregroundColor(Palette.textSecondary)
+        Text(value).kit(KitType.text).monospacedDigit().foregroundColor(Palette.textPrimary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .textSelection(.enabled)
+      }
+    } else {
+      HStack(alignment: .top, spacing: Space.s3) {
+        Text(name).kit(KitType.text).foregroundColor(Palette.textSecondary)
+        Text(value).kit(KitType.text).monospacedDigit().foregroundColor(Palette.textPrimary)
+          .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing)
+          .textSelection(.enabled)
+      }
     }
-    .padding(.horizontal, Space.s1).padding(.vertical, Space.s2)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(name), \(value)")
+  }
+
+  private func detail(_ name: String, _ value: String) -> some View {
+    detailLayout(name, value)
+      .padding(.horizontal, Space.s1).padding(.vertical, Space.s2)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(name), \(value)")
   }
 
   // MARK: Control
