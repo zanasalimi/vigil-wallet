@@ -1,7 +1,8 @@
 # A restored wallet is checked for vaults it owns or guards, and the answer is shown in plain
 # words. A wallet the network knows nothing about goes straight to Home and the Vault tab offers
 # a new vault. With VAULT_OWNER_MNEMONIC (the wallet that owns the vault of two-device/vault-create,
-# passed with -e and never committed) the same restore lists that vault, which can be dismissed.
+# passed with -e and never committed) the same restore still lists nothing: a vault comes back
+# from a restored backup file or from scanning its locator, never from the phrase alone.
 # Uses the public BIP-39 test phrase for the first part, so that part needs only the network.
 appId: app.vigil.wallet
 tags:
@@ -18,7 +19,7 @@ env:
       WORD_COUNT: '12'
       PASSWORD: ${PASSWORD}
 # Nothing found: the list never stays on screen, and the tab shows how to start.
-- assertNotVisible: We found these vaults
+- assertNotVisible: Check your vaults
 - runFlow: subflows/assert-vault-explainer.yaml
 - tapOn: Guarding.*
 - assertVisible: You're not guarding anyone yet
@@ -34,20 +35,12 @@ env:
             WORD_COUNT: '12'
             PASSWORD: ${PASSWORD}
             REVIEW: stay
-      - extendedWaitUntil:
-          visible: We found these vaults
-          timeout: 20000
-      - extendedWaitUntil:
-          visible: Verify
-          timeout: 90000
-      # A vault is confirmed only in the native window, never from a tap in the list.
-      - assertVisible:
-          id: candidate-.*
-      - assertVisible:
-          id: role-.*
-      - assertVisible: After a restore, Vigil checks the network for vaults tied to this wallet.*
-      # With nothing left to list, the screen closes itself and Home is what remains.
-      - tapOn: Not mine
+      # A phone restored from the phrase alone keeps no list of vaults, so the check reads only
+      # its fixed set of look-alike addresses and closes on its own. It must not end in the
+      # network error: the reads run side by side, inside the screen's patience.
       - extendedWaitUntil:
           visible:
             id: home-balance
+          timeout: 60000
+      - assertNotVisible: Couldn't check the network.*
+      - assertNotVisible: Check your vaults
