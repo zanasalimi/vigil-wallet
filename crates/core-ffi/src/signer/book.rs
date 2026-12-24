@@ -583,6 +583,48 @@ pub fn book_joined(
 
 #[uniffi::export]
 impl Session {
+    /// A vault pinned from a plan. `NoMatchingKey` for a guardian pairing whose key this
+    /// session no longer derives; `Internal` while locked.
+    pub fn book_provisional(
+        &self,
+        book: Vec<u8>,
+        pairing: Vec<u8>,
+        pin: VaultRef,
+    ) -> Result<Vec<u8>, BookError> {
+        guarded(|| {
+            transition(&book, |book| {
+                let id = pairing_id(&pairing)?;
+                // A pairing the book does not hold is refused by the core itself.
+                let role = book.pairing(&id).map_or(pin.role, |held| held.role.into());
+                let pin = pin_of(&pin, role)?;
+                self.with_open(BookError::Internal, BookError::Internal, |session| {
+                    Ok(session.book_provisional(book, &id, pin)?)
+                })
+            })
+        })
+    }
+
+    /// Guardian: a vault handed over after the owner replaced the old guardian with this one.
+    /// Errors as [`Self::book_provisional`].
+    pub fn book_joined(
+        &self,
+        book: Vec<u8>,
+        pairing: Vec<u8>,
+        moved: Frame,
+        reads: VaultSnapshot,
+    ) -> Result<Vec<u8>, BookError> {
+        guarded(|| {
+            transition(&book, |book| {
+                let moved = core::Frame::try_from(&moved).map_err(|_| BookError::Malformed)?;
+                let id = pairing_id(&pairing)?;
+                let reads = snapshot(reads);
+                self.with_open(BookError::Internal, BookError::Internal, |session| {
+                    Ok(session.book_joined(book, &id, &moved, &reads)?)
+                })
+            })
+        })
+    }
+
     /// A vault found again from the seed alone. `candidates` are every guardian key this
     /// persona could hold; `vouched` is the user's own answer for a vault no pairing vouches
     /// for. An owned vault is pinned only when its account derives the vault's owner, else

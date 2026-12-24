@@ -10,7 +10,9 @@ use super::guardian::{GuardianEntropy, GuardingBook};
 use super::slot::{AccountZero, SecretKey};
 use super::{Hardware, KeyError, Session};
 use crate::derivation::Entropy;
+use crate::pairing::{BookError, Frame, PairKey, PairingBook, PairingId, VaultPin};
 use crate::signing::address_of;
+use crate::vault::VaultSnapshot;
 
 /// Wallet accounts that count as this persona's own. Account indices above this are not
 /// offered by the app.
@@ -179,6 +181,53 @@ impl Session {
         self.contents.guardian = Some(restored);
         self.upgraded = false;
         self.seal()
+    }
+
+    /// [`PairingBook::provisional`], refused for a guardian pairing whose key this session no
+    /// longer derives, so no vault is pinned that this phone could not act for.
+    ///
+    /// # Errors
+    ///
+    /// `NoMatchingKey` for such a pairing; otherwise what the book decides.
+    pub fn book_provisional(
+        &self,
+        book: &PairingBook,
+        pairing: &PairingId,
+        pin: VaultPin,
+    ) -> Result<PairingBook, BookError> {
+        self.check_pairing_key(book, pairing)?;
+        book.provisional(pairing, pin)
+    }
+
+    /// [`PairingBook::joined`], with the check of [`Self::book_provisional`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::book_provisional`].
+    pub fn book_joined(
+        &self,
+        book: &PairingBook,
+        pairing: &PairingId,
+        moved: &Frame,
+        reads: &VaultSnapshot,
+    ) -> Result<PairingBook, BookError> {
+        self.check_pairing_key(book, pairing)?;
+        book.joined(pairing, moved, reads)
+    }
+
+    /// Owner pairings and unknown ids pass: the book decides on those.
+    fn check_pairing_key(&self, book: &PairingBook, id: &PairingId) -> Result<(), BookError> {
+        let Some(pairing) = book.pairing(id) else {
+            return Ok(());
+        };
+        match pairing.key {
+            PairKey::Guardian { key, .. }
+                if self.guardian_address(key).ok() != Some(pairing.own) =>
+            {
+                Err(BookError::NoMatchingKey)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Whether `key` is one of this persona's wallet accounts 0 to 63 or guardian keys,

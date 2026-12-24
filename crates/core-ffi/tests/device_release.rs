@@ -17,12 +17,12 @@ use wallets_support::{MAIN, wallets};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
-    Confirmation, DelayReads, FeeInput, Frame, GuardianError, GuardianRequest, HardwareBinding,
-    HardwareError, HardwareKind, Intent, KdfParams, KeyError, PairError, PairKey, PairParams,
-    PairedRecord, Pairing, PolicyOutcome, Pretext, ReasonCode, ReleaseTicket, Requester,
-    SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext, SignError, SignRequest,
-    SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef, VaultRole, book_empty,
-    book_forget, book_paired, book_provisional, frame_decode, frame_encode, pair_release_reply,
+    BookError, Confirmation, DelayReads, FeeInput, Frame, GuardianError, GuardianRequest,
+    HardwareBinding, HardwareError, HardwareKind, Intent, KdfParams, KeyError, PairError, PairKey,
+    PairParams, PairedRecord, Pairing, PolicyOutcome, Pretext, ReasonCode, ReleaseTicket,
+    Requester, SafeOperation, SafeSignature, SafeTx, Seed, Session, SignContext, SignError,
+    SignRequest, SlotId, Summary, VaultConfig, VaultKey, VaultParams, VaultRef, VaultRole,
+    book_empty, book_forget, book_paired, frame_decode, frame_encode, pair_release_reply,
     pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request, provision,
     safe_exec_call, safe_tx_hash, unlock, vault_plan,
 };
@@ -145,15 +145,24 @@ fn paired(main_entropy: u8, guardian_entropy: u8) -> Pair {
     })
     .unwrap()
     .config;
+    let pin = vault_ref(&config, VaultRole::Guardian);
+    // A phone that cannot derive the pairing's guardian key takes no vault under it.
+    assert_eq!(
+        main.book_provisional(
+            confirmed.book.clone(),
+            guardian_record.transcript.clone(),
+            pin.clone(),
+        )
+        .err(),
+        Some(BookError::NoMatchingKey)
+    );
+    let guardian_book = guardian
+        .book_provisional(confirmed.book, guardian_record.transcript.clone(), pin)
+        .unwrap();
     Pair {
         main,
         guardian,
-        guardian_book: book_provisional(
-            confirmed.book,
-            guardian_record.transcript.clone(),
-            vault_ref(&config, VaultRole::Guardian),
-        )
-        .unwrap(),
+        guardian_book,
         main_record,
         guardian_record,
         config,
@@ -506,7 +515,7 @@ fn a_ticket_answers_only_while_its_pairing_still_guards_the_vault() {
         pair_release_reply(pair.guardian_book.clone(), seen.ticket, guardian_signature).is_ok()
     );
 
-    // Guardian words cannot be replaced while this persona is paired as a guardian.
+    // Guardian words cannot be replaced while a pairing uses their keys.
     assert_eq!(
         pair.guardian
             .restore_guardian_entropy(Seed::from_entropy(vec![9; 16]).unwrap(), pair.guardian_book)

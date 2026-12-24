@@ -7,14 +7,19 @@
 //! The pairing book across the native boundary: bytes in, one transition, bytes out, with every
 //! malformed value refused by type before the core sees it.
 
+use std::sync::Arc;
+
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use vigil_core_ffi::{
-    BookError, PairKey, PairParams, PairRole, PairedRecord, PinState, ReasonCode, SignError,
-    VaultKey, VaultParams, VaultRef, VaultRole, book_abandon, book_delay_nonce_reads, book_empty,
-    book_forget, book_from_record_json, book_handing_over, book_paired, book_planned,
-    book_provisional, book_record, book_renamed, book_replace_guardian, book_slot_plan, book_view,
-    vault_plan,
+    BookError, HardwareBinding, HardwareError, HardwareKind, KdfParams, PairKey, PairParams,
+    PairRole, PairedRecord, PinState, ReasonCode, Seed, Session, SignError, SlotId, VaultKey,
+    VaultParams, VaultRef, VaultRole, book_abandon, book_delay_nonce_reads, book_empty,
+    book_forget, book_from_record_json, book_handing_over, book_paired, book_planned, book_record,
+    book_renamed, book_replace_guardian, book_slot_plan, book_view, provision, unlock, vault_plan,
 };
 
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
 const CHAIN: u64 = 84_532;
 const OWNER: &str = "0x3C9229289a6125F7FdF1885A77BB12C37A8d3B4A";
 const GUARDIAN: &str = "0x27B1fDb04752bBc536007a920D24ACB045561c26";
@@ -24,6 +29,48 @@ const SAFE: &str = "0x0000000000000000000000000000000000001000";
 
 /// A guardian's old record with two unchecked pins, as the app stored it before the book.
 const GUARDIAN_RECORD: &str = r#"{"vaults":[{"chainId":"84532","safe":"0x0000000000000000000000000000000000001000","delay":"0x8617E340B3D01FA5F11F306F4090FD50E238070D","canceller":"0xde709f2102306220921060314715629080e2fb77","guardian":"0x27b1fdb04752bbc536007a920d24acb045561c26","owner":"0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"},{"chainId":"84532","safe":"0x0000000000000000000000000000000000001001","delay":"0x8617E340B3D01FA5F11F306F4090FD50E238070D","canceller":"0xde709f2102306220921060314715629080e2fb77","guardian":"0x27b1fdb04752bbc536007a920d24acb045561c26","owner":"0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a"}],"peer":{"role":"guardian","own":"0x27b1fdb04752bbc536007a920d24acb045561c26","peer":"0x3c9229289a6125f7fdf1885a77bb12c37a8d3b4a","peerLabel":"Phone","chainId":"84532","cooldownSecs":"86400","expirationSecs":"604800","createdAt":"1765000000","account":"0","peerPubkey":"021111111111111111111111111111111111111111111111111111111111111111","transcript":"abababababababababababababababababababababababababababababababab"},"provisional":["84532:0x0000000000000000000000000000000000001000","84532:0x0000000000000000000000000000000000001001"]}"#;
+
+struct Android;
+
+impl HardwareBinding for Android {
+    fn kind(&self) -> HardwareKind {
+        HardwareKind::Hmac
+    }
+
+    fn derive(&self, slot: SlotId, input: Vec<u8>) -> Result<Vec<u8>, HardwareError> {
+        let letter = match slot {
+            SlotId::A => b'A',
+            SlotId::B => b'B',
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(&[letter; 32]).unwrap();
+        mac.update(&input);
+        Ok(mac.finalize().into_bytes().to_vec())
+    }
+}
+
+fn phone() -> Arc<Session> {
+    let hardware: Arc<dyn HardwareBinding> = Arc::new(Android);
+    let provisioned = provision(
+        Seed::from_entropy(vec![0x7f; 16]).unwrap(),
+        PASSWORD.to_vec(),
+        KdfParams {
+            memory_kib: 65_536,
+            iterations: 3,
+            parallelism: 1,
+        },
+        None,
+        None,
+        Arc::clone(&hardware),
+    )
+    .unwrap();
+    unlock(
+        PASSWORD.to_vec(),
+        provisioned.slot_a,
+        provisioned.slot_b,
+        hardware,
+    )
+    .unwrap()
+}
 
 fn guardian_book() -> Vec<u8> {
     book_from_record_json(GUARDIAN_RECORD.as_bytes().to_vec(), vec![]).unwrap()
@@ -164,10 +211,13 @@ fn an_owner_pairing_plans_and_pins_its_vault() {
         guardian: config.guardian.clone(),
         owner: config.owner.clone(),
     };
+    let session = phone();
     let mut other = pin.clone();
     other.safe = SAFE.into();
     assert_eq!(
-        book_provisional(book.clone(), record.transcript.clone(), other).err(),
+        session
+            .book_provisional(book.clone(), record.transcript.clone(), other)
+            .err(),
         Some(BookError::Mismatch)
     );
     // A pin handed in for the other role is refused before the book is asked.
@@ -176,10 +226,14 @@ fn an_owner_pairing_plans_and_pins_its_vault() {
         ..pin.clone()
     };
     assert_eq!(
-        book_provisional(book.clone(), record.transcript.clone(), as_guardian).err(),
+        session
+            .book_provisional(book.clone(), record.transcript.clone(), as_guardian)
+            .err(),
         Some(BookError::Mismatch)
     );
-    let book = book_provisional(book, record.transcript.clone(), pin.clone()).unwrap();
+    let book = session
+        .book_provisional(book, record.transcript.clone(), pin.clone())
+        .unwrap();
     let view = book_view(book.clone()).unwrap();
     assert_eq!(view.vaults.len(), 1);
     assert_eq!(view.vaults[0].role, VaultRole::Owner);

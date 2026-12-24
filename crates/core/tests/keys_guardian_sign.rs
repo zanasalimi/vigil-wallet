@@ -26,15 +26,15 @@ use vigil_core::keys::{
     Confirmation, DEVICE_FLOOR, GuardianKey, GuardingBook, Session, provision, unlock,
 };
 use vigil_core::pairing::{
-    DelayReads, PairKey, PairParams, PairedRecord, Pairing, PairingBook, PairingId, VaultKey,
-    release_request,
+    BookError, DelayReads, Frame, PairKey, PairParams, PairedRecord, Pairing, PairingBook,
+    PairingId, VaultKey, release_request,
 };
 use vigil_core::policy::{SignRequest, Signer, VaultRef, VaultRole, signing_digest};
 use vigil_core::signing::{
     ConfirmGate, FeeInput, GuardedVault, GuardedVaults, GuardianError, PairSignerKey, SignFailure,
     sign_digest,
 };
-use vigil_core::vault::{Operation, SafeTx, safe_tx_hash};
+use vigil_core::vault::{Operation, SafeTx, VaultSnapshot, safe_tx_hash};
 use zeroize::Zeroizing;
 
 const CHAIN: u64 = 84_532;
@@ -769,4 +769,55 @@ proptest! {
             }
         }
     }
+}
+
+/// The guardian's book right after pairing, before any plan arrived.
+fn waiting_book(record: &PairedRecord) -> PairingBook {
+    PairingBook::empty()
+        .paired(
+            record.clone(),
+            PairKey::Guardian {
+                key: TREE,
+                address: record.own,
+            },
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_pin_is_taken_only_while_the_session_still_derives_the_pairings_key() {
+    let mut g = guardian();
+    let main = wallet();
+    let (_, record) = pair(&main, &g.session);
+    let owner = main.signer_address(Signer::Derived { index: 1 }).unwrap();
+    let vault = pin(&g.session, owner, record.clone(), true).vault.into();
+    let id = PairingId(record.transcript);
+    let book = waiting_book(&record);
+    assert_eq!(
+        g.session.book_provisional(&book, &id, vault),
+        book.provisional(&id, vault)
+    );
+    assert!(g.session.book_provisional(&book, &id, vault).is_ok());
+
+    // Words replaced after the key exchange, before the record reached the book.
+    g.session
+        .restore_guardian_entropy(
+            &Entropy::from_bytes(&[5; 16]).unwrap(),
+            &PairingBook::empty(),
+        )
+        .unwrap();
+    assert_eq!(
+        g.session.book_provisional(&book, &id, vault),
+        Err(BookError::NoMatchingKey)
+    );
+    let moved = Frame::Signature {
+        safe_tx_hash: [0; 32],
+        signer: owner,
+        signature: [0; 65],
+    };
+    let reads = VaultSnapshot { results: vec![] };
+    assert_eq!(
+        g.session.book_joined(&book, &id, &moved, &reads),
+        Err(BookError::NoMatchingKey)
+    );
 }
