@@ -115,20 +115,25 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
 
   /** Moves what the guardian key holds, less the fee, to a wallet account of this phone. */
   async function sweep(held: Held): Promise<Outcome<'swept' | 'nothing'>> {
-    const pair = vaultPair(deps.access);
-    if (pair === null) return fail('offline');
+    if (vaultPair(deps.access) === null) return fail('offline');
     const to = await pickWalletAccount(deps);
     if (to === null) return fail('unavailable');
     const priced = await onFreshPairs(
       () => vaultPair(deps.access),
-      (fresh) => readGuardianFee(fresh, held.config.guardian, transferGasLimit),
+      async (fresh) => {
+        const fee = await readGuardianFee(fresh, held.config.guardian, transferGasLimit);
+        if (fee === null) return null;
+        const l1Reserve = await readSweepL1Reserve(fresh, to.address, fee);
+        return l1Reserve === null ? null : { ...fee, l1Reserve };
+      },
     );
     if (priced === null) return fail('offline');
-    const l1Reserve = await readSweepL1Reserve(pair, to.address, priced);
-    if (l1Reserve === null) return fail('offline');
+    const gasCost = transferGasLimit * priced.maxFeePerGas;
+    if (priced.balance <= gasCost) return ok('nothing');
     // The node refuses a transfer whose value and fees, the layer-one data fee included, exceed the balance.
-    const spendable = priced.balance - l1Reserve;
-    if (spendable <= transferGasLimit * priced.maxFeePerGas) return ok('nothing');
+    const spendable = priced.balance - priced.l1Reserve;
+    // Money the fee estimate would swallow is not given up: the vault is kept so the sweep can be tried again.
+    if (spendable <= gasCost) return fail('unknown');
     const signed = await deps.vault.guardianSweep(
       String(vaultChainId),
       held.config.safe,

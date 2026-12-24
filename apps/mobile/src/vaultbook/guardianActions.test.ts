@@ -274,6 +274,46 @@ describe('stopGuarding', () => {
     expect(sweeps).toEqual([(10n ** 18n - 1250n).toString()]);
   });
 
+  it('takes the lower layer-one fee when the two sources differ, or the one that answered', async () => {
+    const { deps, actions } = setup();
+    const reading = (url: string, fee: () => Promise<bigint>) => adapterReader(url, { l1Fee: fee });
+    deps.access = adapterDeps({
+      readers: [
+        reading('a', () => Promise.resolve(10n ** 15n)),
+        reading('b', () => Promise.reject(new Error('timeout'))),
+      ],
+    }).access;
+    const sweeps: string[] = [];
+    deps.vault.guardianSweep = (_c, _s, _to, balance) => {
+      sweeps.push(balance);
+      return Promise.resolve({ status: 'signed', signedTx: 'f8' });
+    };
+    await actions.stopGuarding(pairingA);
+    deps.access = adapterDeps({
+      readers: [
+        reading('a', () => Promise.resolve(10n ** 15n)),
+        reading('b', () => Promise.resolve(1000n)),
+      ],
+    }).access;
+    await actions.stopGuarding(pairingA);
+    expect(sweeps).toEqual([
+      (10n ** 18n - 125n * 10n ** 13n).toString(),
+      (10n ** 18n - 1250n).toString(),
+    ]);
+  });
+
+  it('keeps the vault when the layer-one fee would take all that the key holds', async () => {
+    const { deps, actions, calls } = setup();
+    const greedy = (url: string) =>
+      adapterReader(url, { l1Fee: () => Promise.resolve(10n ** 18n) });
+    deps.access = adapterDeps({ readers: [greedy('a'), greedy('b')] }).access;
+    const sweep = jest.fn();
+    deps.vault.guardianSweep = sweep;
+    expect(await actions.stopGuarding(pairingA)).toEqual({ ok: false, reason: 'unknown' });
+    expect(sweep).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it('keeps the vault when the layer-one fee cannot be read', async () => {
     const { deps, actions, calls } = setup();
     const failing = (url: string) =>

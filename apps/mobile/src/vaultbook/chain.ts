@@ -128,7 +128,7 @@ export async function readGuardianFee(
 
 /**
  * What an OP Stack node adds on top of the gas for a sweep of the whole balance to `to`, with the
- * margin a send carries. Zero on a chain without that fee; null when it cannot be read.
+ * margin a send carries. Zero on a chain without that fee; null when neither source can read it.
  */
 export async function readSweepL1Reserve(
   pair: ReaderPair,
@@ -147,9 +147,9 @@ export async function readSweepL1Reserve(
       maxPriorityFeePerGas: BigInt(priced.fee.maxPriorityFeePerGas),
     },
   });
-  try {
-    return bufferL1Fee(await pair[0].l1Fee(unsigned));
-  } catch {
-    return null;
-  }
+  // Either node can overstate the fee, which would leave money behind, so the lower answer is used.
+  const answers = await Promise.allSettled(pair.map((reader) => reader.l1Fee(unsigned)));
+  const fees = answers.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []));
+  if (fees.length === 0) return null;
+  return bufferL1Fee(fees.reduce((low, fee) => (fee < low ? fee : low)));
 }
