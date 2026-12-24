@@ -188,6 +188,52 @@ describe('createChainAccess', () => {
     expect(pauses.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(3_000);
   });
 
+  describe('a node still limited after every retry', () => {
+    const base = chainById(84532);
+    const nodes = ['https://a.example', 'https://b.example', 'https://c.example'];
+    const limit = () =>
+      Promise.reject(Object.assign(new Error('rate limit exceeded'), { code: -32005 }));
+    const block = { number: 1n, timestamp: 1n, baseFeePerGas: 1n };
+
+    function limitedAccess(
+      head: (url: string) => ReturnType<typeof limit> | Promise<typeof block>,
+    ) {
+      return createChainAccess({
+        now: () => 0,
+        sleep: () => Promise.resolve(),
+        builtInUrls: { 84532: nodes },
+        makeReader: (_chain, url) => fakeReader(url, { head: () => head(url) }),
+      });
+    }
+
+    const picks = (access: ReturnType<typeof createChainAccess>): string[] =>
+      [1, 2, 3].flatMap(() => (access.signingPair(base) ?? []).map((reader) => reader.url));
+
+    it('is rested at once, and signing still gets two sources', async () => {
+      const access = limitedAccess((url) => (url === nodes[0] ? limit() : Promise.resolve(block)));
+      const reader = access.signingPair(base)?.find((item) => item.url === nodes[0]);
+      await expect(reader?.head()).rejects.toThrow('rate limit');
+      expect(picks(access)).not.toContain(nodes[0]);
+      expect(access.signingPair(base)).toHaveLength(2);
+    });
+
+    it('stays rested when a call sent before the rest answers after it', async () => {
+      const late = Promise.withResolvers<typeof block>();
+      let calls = 0;
+      const access = limitedAccess((url) => {
+        if (url !== nodes[0]) return Promise.resolve(block);
+        calls += 1;
+        return calls === 1 ? late.promise : limit();
+      });
+      const reader = access.signingPair(base)?.find((item) => item.url === nodes[0]);
+      const slow = reader?.head();
+      await expect(reader?.head()).rejects.toThrow('rate limit');
+      late.resolve(block);
+      await slow;
+      expect(picks(access)).not.toContain(nodes[0]);
+    });
+  });
+
   it('asks a gas estimate again when the node only turned a burst away, but not a revert', async () => {
     let calls = 0;
     const access = createChainAccess({

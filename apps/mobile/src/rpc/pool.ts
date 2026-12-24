@@ -72,6 +72,22 @@ export class EndpointPool {
     state.failures = 0;
   }
 
+  /**
+   * Rests an endpoint at once, for one that still refuses for its limits after every retry. Calls
+   * that were already out report the same limit, so a resting endpoint is not rested for longer.
+   */
+  rest(url: string): void {
+    const state = this.stateOf(url);
+    if (state.downUntil > this.now()) return;
+    state.failures = failuresBeforeDown - 1;
+    this.recordFailure(url);
+  }
+
+  /** How often the endpoint has been rested since its last success. */
+  restsOf(url: string): number {
+    return this.stateOf(url).strikes;
+  }
+
   /** Takes an endpoint out for good, such as a user RPC that reports another chain. */
   disable(url: string): void {
     this.disabled.add(url);

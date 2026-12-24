@@ -119,13 +119,20 @@ function monitored(
     }
   }
   async function track<T>(call: () => Promise<T>): Promise<T> {
+    let rests = 0;
+    const sent = () => {
+      rests = pool.restsOf(url);
+      return call();
+    };
     try {
-      const value = await withRetry(() => limited(call), sleep);
-      pool.recordSuccess(url);
+      const value = await withRetry(() => limited(sent), sleep);
+      // An answer to a call sent before the endpoint was rested does not lift the rest.
+      if (pool.restsOf(url) === rests) pool.recordSuccess(url);
       return value;
     } catch (error) {
       // An endpoint that does not serve this method is healthy; resting it would starve the pair.
-      if (!isCapabilityError(error)) pool.recordFailure(url);
+      if (isRateLimitError(error)) pool.rest(url);
+      else if (!isCapabilityError(error)) pool.recordFailure(url);
       throw error;
     }
   }
@@ -156,7 +163,14 @@ function monitored(
     feeHistory: (blocks, percentile) => track(() => reader.feeHistory(blocks, percentile)),
     // A revert or a rejected broadcast is an answer, not a sign the endpoint is unhealthy, but
     // an estimate turned away for the node's limits is asked again like any other read.
-    estimateGas: (call) => withRetry(() => limited(() => reader.estimateGas(call)), sleep),
+    estimateGas: async (call) => {
+      try {
+        return await withRetry(() => limited(() => reader.estimateGas(call)), sleep);
+      } catch (error) {
+        if (isRateLimitError(error)) pool.rest(url);
+        throw error;
+      }
+    },
     broadcast: (raw) => reader.broadcast(raw),
   };
 }
