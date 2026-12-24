@@ -832,3 +832,50 @@ fn a_compared_pick_is_acknowledged_and_an_uncompared_one_is_described() {
         assert_eq!(p.summary.intent_status, Some(IntentResult::Described));
     }
 }
+
+fn permit2_call(to: Address, signature: &str, words: &[Vec<u8>]) -> SignRequest {
+    let data = common::call(common::selector(signature), words);
+    SignRequest::Transaction {
+        signer: SIGNER,
+        chain_id: CHAIN,
+        tx: common::eip1559_tx(CHAIN, Some(to), 0u64, &data, 90_000, 3_000_000_000u64),
+    }
+}
+
+#[test]
+fn a_revoke_is_offered_as_one() {
+    let zero = common::word_u(U256::ZERO);
+    let (usdc, bob) = (common::word_addr(USDC), common::word_addr(BOB));
+    let cases = [
+        (
+            approve_to(BOB, U256::ZERO),
+            "Remove the allowance of 0x0000\u{2026}0B0b for USDC",
+        ),
+        (
+            permit2_call(
+                PERMIT2,
+                "approve(address,address,uint160,uint48)",
+                &[usdc.clone(), bob.clone(), zero.clone(), zero.clone()],
+            ),
+            "Remove the Permit2 allowance of 0x0000\u{2026}0B0b for USDC",
+        ),
+        (
+            permit2_call(
+                PERMIT2,
+                "invalidateNonces(address,address,uint48)",
+                &[usdc.clone(), bob.clone(), common::word_u(U256::from(9u8))],
+            ),
+            "Cancel the permits you signed for 0x0000\u{2026}0B0b on USDC",
+        ),
+    ];
+    for (request, label) in cases {
+        assert_eq!(derived_label(&request), label);
+    }
+    // The same call to a contract that is not Permit2 is described as what it is.
+    let lookalike = permit2_call(
+        BOB,
+        "approve(address,address,uint160,uint48)",
+        &[usdc.clone(), bob.clone(), zero.clone(), zero.clone()],
+    );
+    assert!(derived_label(&lookalike).starts_with("Something else: call "));
+}

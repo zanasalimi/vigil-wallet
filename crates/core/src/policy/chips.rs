@@ -265,8 +265,43 @@ fn derive_transaction(chain_id: u64, tx: &[u8]) -> Option<Derived> {
                 amount,
             },
         )),
+        Call::Approve { spender, value } if !spender.is_zero() && value.is_zero() => {
+            let mut derived = spend(chain_id, to, spender, value);
+            let (who, token) = (party(chain_id, spender), token_name(chain_id, to));
+            derived.label = format!("Remove the allowance of {who} for {token}");
+            derived.does = format!("It removes what {who} may spend of your {token}.");
+            derived.row = "Nothing, the allowance ends".to_owned();
+            Some(derived)
+        }
         Call::Approve { spender, value } if !spender.is_zero() => {
             Some(spend(chain_id, to, spender, value))
+        }
+        // Only the real Permit2 keeps these allowances; the same call to any other contract is
+        // described as a call to that contract.
+        Call::Permit2Approve {
+            token,
+            spender,
+            amount,
+            ..
+        } if to == crate::decode::PERMIT2 && amount.is_zero() => {
+            let (who, token) = (party(chain_id, spender), token_name(chain_id, token));
+            Some(Derived {
+                label: format!("Remove the Permit2 allowance of {who} for {token}"),
+                does: format!("It removes what {who} may spend of your {token} through Permit2."),
+                row: "Nothing, the allowance ends".to_owned(),
+                basis: Basis::Other { signs_in: false },
+            })
+        }
+        Call::Permit2InvalidateNonces { token, spender, .. } if to == crate::decode::PERMIT2 => {
+            let (who, token) = (party(chain_id, spender), token_name(chain_id, token));
+            Some(Derived {
+                label: format!("Cancel the permits you signed for {who} on {token}"),
+                does: format!(
+                    "It ends the Permit2 permits for {token} you signed for {who} and have not been used."
+                ),
+                row: "Nothing, signed permits stop working".to_owned(),
+                basis: Basis::Other { signs_in: false },
+            })
         }
         Call::SetApprovalForAll {
             operator,
