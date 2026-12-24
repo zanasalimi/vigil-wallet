@@ -1739,7 +1739,8 @@ final class SignerController: SecretHost, PhraseHost {
   }
 
   /// Replaces this persona's guardian words with ones the user types into the native word picker. Refused while the
-  /// book has a vault this persona guards, because that vault's key would change under it.
+  /// book has a guardian pairing or pin keyed by the current words, one waiting for its vault or forgotten included,
+  /// because that key would change under it.
   func restoreGuardianWords() async throws -> String {
     let open = try requireSession()
     let core = try requireCore()

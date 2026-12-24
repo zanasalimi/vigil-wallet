@@ -36,7 +36,7 @@ describe('RestoreView', () => {
   });
 
   it.each([
-    ['guarding-active', 'This phone is already guarding a vault'],
+    ['guarding-active', 'including the vaults it guards and any imported keys'],
     ['failed', "Couldn't restore the guardian words. Try again."],
   ] as const)('explains a words result of %s', async (problem, words) => {
     await setup({ stage: { kind: 'words', problem } });

@@ -291,7 +291,7 @@ export const guardianWordsCopy = {
       "These guardian words don't match this vault. Check you used the guardian words, not your wallet words.",
     invalidSet: "These words don't make a valid set. Check the order and spelling, then try again.",
     already:
-      'This phone is already guarding vaults with its own guardian words. Stop guarding them first, then restore.',
+      "This phone already uses its guardian words in a pairing, so they can't be replaced here. The only way to start with other words is to erase Vigil, which removes everything on this phone, including the vaults it guards and any imported keys. Save your current guardian words and back up first.",
     failed: "Couldn't restore your guardian key. Try again.",
     offlineNote: 'Matching vaults needs a connection in the next step.',
   },

@@ -269,7 +269,10 @@ export type ReleaseApproveResult =
 export type GuardianWordsResult = 'checked' | 'done' | 'cancelled' | 'failed';
 /** The check-only window: the 3-word check without showing the words. */
 export type GuardianWordsCheckResult = 'checked' | 'cancelled' | 'failed';
-/** `guarding_active` while this persona guards a vault, whose key would change under it. */
+/**
+ * `guarding_active` once this persona has a guardian pairing or pin keyed by its guardian words, waiting for a
+ * vault or forgotten ones included, because that key would change under it.
+ */
 export type GuardianWordsRestoreResult = 'restored' | 'cancelled' | 'guarding_active' | 'failed';
 
 /** A wallet of the open persona. A never-reused serial, not a position: a removed wallet's id never comes back. */

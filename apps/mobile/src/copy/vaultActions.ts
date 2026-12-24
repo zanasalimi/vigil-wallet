@@ -94,7 +94,7 @@ export const vaultActionCopy = {
       'Your guardian words bring back the key that guards vaults. Your wallet words are a different set.',
     wordsAction: 'Enter guardian words',
     wordsGuardingActive:
-      'This phone is already guarding a vault, so its guardian words cannot be replaced.',
+      "This phone already uses its guardian words in a pairing, so they can't be replaced here. The only way to start with other words is to erase Vigil, which removes everything on this phone, including the vaults it guards and any imported keys. Save your current guardian words and back up first.",
     wordsFailed: "Couldn't restore the guardian words. Try again.",
     scanHint: "Scan the owner's vault code",
     scanBody: (name: string) =>
