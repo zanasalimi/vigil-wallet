@@ -812,7 +812,14 @@ impl<'a> Builder<'a> {
                 tx.to
             ));
         } else {
-            let summary = decode::decode_call(&self.decode_ctx, tx.to, tx.value, &tx.data);
+            let mut summary = decode::decode_call(&self.decode_ctx, tx.to, tx.value, &tx.data);
+            if self.ticketed {
+                // The ticket covers these exact bytes, built by this core. The factory that deploys
+                // the new canceller takes no selector, so the decoder cannot name that step.
+                summary
+                    .items
+                    .retain(|item| item.reason != Some(ReasonCode::UnknownCalldata));
+            }
             self.absorb(Ok(summary))?;
             self.check_vault_calls(tx, batch);
         }

@@ -476,6 +476,30 @@ fn the_core_built_guardian_replacement_is_guarded_and_confirmed_like_any_other()
 }
 
 #[test]
+fn a_ticketed_replacement_does_not_call_its_own_canceller_deploy_unknown() {
+    // The factory that deploys the new canceller takes the salt with no selector, so the decoder
+    // cannot name it. The ticket covers these exact bytes, built by this core, so the sheet does
+    // not ask the owner to doubt a step of their own replacement.
+    let unknown = |prepared: &Prepared| {
+        prepared
+            .summary
+            .lines
+            .iter()
+            .any(|line| line.reason == Some(ReasonCode::UnknownCalldata))
+    };
+    let (tx, ticket) = replacement();
+    let ticketed = run(&safe_tx(tx.clone(), Some(ticket)), OWNER).unwrap();
+    assert!(!unknown(&ticketed));
+    let PolicyOutcome::Guarded { reasons } = &ticketed.outcome else {
+        panic!("expected guarded, got {:?}", ticketed.outcome);
+    };
+    assert!(!reasons.contains(&ReasonCode::UnknownCalldata));
+    // Without the ticket nothing vouches for the bytes, and the step stays unknown.
+    let bare = run(&safe_tx(tx, None), OWNER).unwrap();
+    assert!(unknown(&bare));
+}
+
+#[test]
 fn a_replacement_that_names_another_guardian_than_the_recorded_one_is_not_honoured() {
     let (tx, ticket) = replacement();
     let c = config();
