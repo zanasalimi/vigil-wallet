@@ -105,7 +105,7 @@ env:
     timeout: 10000
 # The answer was given further down the sheet, so the call's description is scrolled back to.
 - scrollUntilVisible:
-    element: "If you didn’t start this, reject it. It calls 0xfFf9…6B14."
+    element: 'If you didn’t start this, reject it. It calls 0xfFf9…6B14.'
     direction: UP
 # A transaction offers the control only once its whole review has been scrolled through.
 - scrollUntilVisible:
