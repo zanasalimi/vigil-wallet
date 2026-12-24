@@ -477,22 +477,6 @@ pub fn book_planned(book: Vec<u8>, pairing: Vec<u8>, salt: Vec<u8>) -> Result<Ve
 }
 
 #[uniffi::export]
-pub fn book_provisional(
-    book: Vec<u8>,
-    pairing: Vec<u8>,
-    pin: VaultRef,
-) -> Result<Vec<u8>, BookError> {
-    guarded(|| {
-        transition(&book, |book| {
-            let id = pairing_id(&pairing)?;
-            // A pairing the book does not hold is refused by the core itself.
-            let role = book.pairing(&id).map_or(pin.role, |held| held.role.into());
-            Ok(book.provisional(&id, pin_of(&pin, role)?)?)
-        })
-    })
-}
-
-#[uniffi::export]
 pub fn book_verified(
     book: Vec<u8>,
     vault: VaultKey,
@@ -562,21 +546,6 @@ pub fn book_replaced(
     guarded(|| {
         transition(&book, |book| {
             Ok(book.replaced((&vault).try_into()?, &snapshot(reads))?)
-        })
-    })
-}
-
-#[uniffi::export]
-pub fn book_joined(
-    book: Vec<u8>,
-    pairing: Vec<u8>,
-    moved: Frame,
-    reads: VaultSnapshot,
-) -> Result<Vec<u8>, BookError> {
-    guarded(|| {
-        transition(&book, |book| {
-            let moved = core::Frame::try_from(&moved).map_err(|_| BookError::Malformed)?;
-            Ok(book.joined(&pairing_id(&pairing)?, &moved, &snapshot(reads))?)
         })
     })
 }
