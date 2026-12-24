@@ -184,6 +184,8 @@ describe('a gas estimate that fails', () => {
       new BaseError('Execution reverted for an unknown reason.'),
       Object.assign(new Error('execution reverted'), { code: 3 }),
       new BaseError('insufficient funds for gas * price + value'),
+      // How a revm-based node words the same shortfall.
+      new BaseError('EVM error: OutOfFunds'),
     ]) {
       expect(await failingWith(error)).toEqual({
         ok: false,

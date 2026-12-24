@@ -57,7 +57,8 @@ const revertSelector = '0x08c379a0';
 const maxReasonLength = 120;
 
 /** The `Error(string)` text of a failed estimate, sanitised and capped, or null. */
-const refusal = /revert|insufficient funds|gas required exceeds|out of gas|invalid opcode/i;
+const refusal =
+  /revert|insufficient funds|out ?of ?funds|gas required exceeds|out of gas|invalid opcode/i;
 
 /** Whether an estimate failed because the chain would refuse the call, rather than the node. */
 function refusedByChain(error: unknown): boolean {
