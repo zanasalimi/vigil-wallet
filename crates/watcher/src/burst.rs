@@ -120,6 +120,8 @@ struct Pair {
     holders: HashMap<Address, usize>,
     /// On a token's all-recipients window: distinct holders when it last became a candidate.
     last_candidate_holders: usize,
+    /// Block of that candidate.
+    last_candidate_block: u64,
     /// Newest block that touched the pair; the oldest are the first to make room.
     last_block: u64,
 }
@@ -211,6 +213,11 @@ impl BurstDetector {
         total.record(t.block_number, t.from, window_start, total_cap);
         let total_holders = total.holders.len();
 
+        // A busy token's window never empties and its count is capped, so the next doubling
+        // may be out of reach for good. One window after the last look it starts over.
+        if t.block_number.saturating_sub(total.last_candidate_block) > self.config.window_blocks {
+            total.last_candidate_holders = 0;
+        }
         let armed = total.last_candidate_holders != 0;
         if !armed && pair_holders < threshold {
             return None;
@@ -230,6 +237,7 @@ impl BurstDetector {
             return None;
         }
         total.last_candidate_holders = total_holders;
+        total.last_candidate_block = t.block_number;
         Some(Candidate {
             token: t.token,
             block_number: t.block_number,
@@ -583,6 +591,18 @@ mod tests {
         assert!(d.observe(&transfer(3, 99, 5, 101)).is_none());
         assert!(d.observe(&transfer(4, 99, 5, 101)).is_some());
         assert!(d.observe(&transfer(5, 99, 5, 102)).is_none());
+    }
+
+    #[test]
+    fn a_token_that_stays_busy_is_still_looked_at_after_a_window() {
+        let mut d = BurstDetector::new(config(2, 10)).unwrap();
+        // One new sender a block, so the token's window never empties and its count runs
+        // past anything it could double to.
+        let looked_at: Vec<u64> = (0..100u8)
+            .filter_map(|i| d.observe(&transfer(1 + i, 200, 5, 100 + u64::from(i))))
+            .map(|c| c.block_number)
+            .collect();
+        assert!(looked_at.iter().any(|block| *block > 180), "{looked_at:?}");
     }
 
     #[test]
