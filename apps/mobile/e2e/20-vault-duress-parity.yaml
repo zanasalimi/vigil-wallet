@@ -34,7 +34,14 @@ env:
 - assertVisible: Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.
 - assertVisible: Nothing on this phone shows which password opened it
 - pressKey: back
+- tapOn:
+    id: nav-back
 - runFlow: subflows/assert-second-wallet-rows.yaml
+- runFlow:
+    file: subflows/set-second-password.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+      SECOND_PASSWORD: ${DURESS_PASSWORD}
 
 # The decoy opens with the second password and shows the same Vault tab and the same Settings rows.
 - launchApp:
@@ -56,15 +63,13 @@ env:
     id: advanced-second-wallet
 - extendedWaitUntil:
     visible:
-      id: second-wallet-address
-- assertVisible: Sending between your two wallets can link them.
+      id: address-card
+- assertVisible: This is the address of your second wallet. Vigil never shows its balance here.
 - assertNotVisible: .*[Dd]ecoy.*
 - tapOn:
     id: nav-back
 
-# Inside the decoy the same sheet opens with the same words.
-- tapOn:
-    id: settings-advanced-security
+# Inside the decoy the same sheet opens with the same words, back on Advanced security.
 - tapOn:
     id: advanced-second-password
 - assertVisible: Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.

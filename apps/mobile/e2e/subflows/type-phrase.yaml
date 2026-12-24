@@ -6,9 +6,12 @@ appId: app.vigil.wallet
 - tapOn:
     id: phrase-entry
 - inputText: '${MNEMONIC} '
-# The count sits under the 24 chips, below the visible part of the page while the keyboard is up,
-# so the page is scrolled to it; with 12 words it is already in view.
-- scrollUntilVisible:
-    element:
-      text: ${WORD_COUNT} / ${WORD_COUNT} words
-    timeout: 30000
+# The count sits under the 24 chips, below the visible part of the page while the keyboard is up.
+# The page scrolls only above the pinned Import area, and a scroll swipes the middle of the screen,
+# which lands on that area, so the swipe is made on the chips instead.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 15%
+- extendedWaitUntil:
+    visible: ${WORD_COUNT} / ${WORD_COUNT} words
+    timeout: 10000
