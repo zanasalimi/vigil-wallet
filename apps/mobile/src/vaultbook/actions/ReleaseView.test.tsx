@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { copy } from '../../copy/copy';
@@ -49,6 +49,14 @@ describe('ReleaseView', () => {
     await setup();
     expect(screen.getByText('camera')).toBeOnTheScreen();
     expect(screen.getByText('Scan the request on their phone')).toBeOnTheScreen();
+  });
+
+  // A pasted request runs to several lines; the page scrolls so Use text stays reachable.
+  it('scrolls the scan page and keeps taps while the keyboard is up', async () => {
+    await setup();
+    const page = screen.getByTestId('release-scan-page');
+    expect(page.props['keyboardShouldPersistTaps']).toBe('handled');
+    expect(within(page).getByTestId('release-scan-paste-submit')).toBeOnTheScreen();
   });
 
   it.each(['undetermined', 'denied'] as const)('explains a %s camera', async (permission) => {

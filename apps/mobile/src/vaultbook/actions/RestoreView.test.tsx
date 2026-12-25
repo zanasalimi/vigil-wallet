@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { RestoreView, type RestoreViewProps } from './RestoreView';
@@ -27,6 +27,14 @@ async function setup(overrides: Partial<RestoreViewProps> = {}) {
 }
 
 describe('RestoreView', () => {
+  // A pasted handover code runs to several lines; the page scrolls so Use text stays reachable.
+  it('scrolls the scan page and keeps taps while the keyboard is up', async () => {
+    await setup();
+    const page = screen.getByTestId('restore-scan-page');
+    expect(page.props['keyboardShouldPersistTaps']).toBe('handled');
+    expect(within(page).getByTestId('restore-scan-paste-submit')).toBeOnTheScreen();
+  });
+
   it('asks for the guardian words before any scan', async () => {
     const { props } = await setup({ stage: { kind: 'words' } });
     expect(screen.getByText('Enter your guardian words first')).toBeOnTheScreen();

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
@@ -74,16 +74,24 @@ export function RestoreView(props: RestoreViewProps) {
         );
       case 'scan':
         return (
-          <ScanStage
-            permission={props.permission}
-            onRequestPermission={props.onRequestPermission}
-            renderCamera={props.renderCamera}
-            onParts={props.onParts}
-            readText={props.readText}
-            testID="restore-scan"
-            hint={text.scanHint}
-            note={text.scanBodyUnnamed}
-          />
+          // A pasted request runs to several lines and the field grows with it, so the page
+          // scrolls to keep the Use text button reachable.
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            testID="restore-scan-page"
+          >
+            <ScanStage
+              permission={props.permission}
+              onRequestPermission={props.onRequestPermission}
+              renderCamera={props.renderCamera}
+              onParts={props.onParts}
+              readText={props.readText}
+              testID="restore-scan"
+              hint={text.scanHint}
+              note={text.scanBodyUnnamed}
+            />
+          </ScrollView>
         );
       case 'checking':
         return (

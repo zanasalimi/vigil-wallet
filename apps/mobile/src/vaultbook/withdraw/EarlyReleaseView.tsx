@@ -267,6 +267,7 @@ export function EarlyReleaseView(props: EarlyReleaseViewProps) {
       case 'scan':
         return (
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.content}

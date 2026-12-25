@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from '../../components/AppText';
 import { Button } from '../../components/Button';
@@ -66,15 +66,23 @@ export function ReleaseView(props: ReleaseViewProps) {
     switch (stage.kind) {
       case 'scan':
         return (
-          <ScanStage
-            permission={props.permission}
-            onRequestPermission={props.onRequestPermission}
-            renderCamera={props.renderCamera}
-            onParts={props.onParts}
-            readText={props.readText}
-            testID="release-scan"
-            hint={text.scanHint}
-          />
+          // A pasted request runs to several lines and the field grows with it, so the page
+          // scrolls to keep the Use text button reachable.
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            testID="release-scan-page"
+          >
+            <ScanStage
+              permission={props.permission}
+              onRequestPermission={props.onRequestPermission}
+              renderCamera={props.renderCamera}
+              onParts={props.onParts}
+              readText={props.readText}
+              testID="release-scan"
+              hint={text.scanHint}
+            />
+          </ScrollView>
         );
       case 'verifying':
         return (

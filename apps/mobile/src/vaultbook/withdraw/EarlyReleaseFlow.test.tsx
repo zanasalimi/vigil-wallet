@@ -217,7 +217,9 @@ describe('EarlyReleaseFlow answer', () => {
     await toCode({ startEarlyRelease, finishEarlyRelease });
     await answerWith('vgp1:1/1:BAD');
     expect(await screen.findByTestId('early-answer-problem')).toBeOnTheScreen();
-    expect(screen.getByTestId('early-answer-page')).toBeOnTheScreen();
+    expect(screen.getByTestId('early-answer-page').props['keyboardShouldPersistTaps']).toBe(
+      'handled',
+    );
     expect(startEarlyRelease).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByTestId('early-back-to-code'));
     expect(screen.getByTestId('early-code')).toBeOnTheScreen();
