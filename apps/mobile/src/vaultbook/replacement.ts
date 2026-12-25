@@ -14,7 +14,7 @@ import {
 import { sendCall } from '../vaults/operations';
 import { readSafeLists, verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
-import { vaultChain, vaultPair } from './chain';
+import { settled, vaultChain, vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, signingFailure } from './failures';
 import { heldVault, ownerSigner, type Held } from './held';
@@ -26,7 +26,6 @@ import type { FailReason, Outcome } from './types';
 const confirmAttempts = 60;
 // A node that has not caught up with the block yet still answers with the old vault for a moment.
 const settleAttempts = 10;
-const readRetries = 3;
 
 /** What the owner's phone does after the old guardian's reply: send it on, or ask for the reply again. */
 export type Finished =
@@ -67,16 +66,6 @@ export function createReplacement(
   let pending: Pending | null = null;
 
   const failed = (reason: FailReason): Outcome<never> => ({ ok: false, reason });
-  // Trying again from a stop starts a new pairing, so a node that turns one burst away is asked
-  // again here instead.
-  async function settled<T>(read: () => Promise<T | null>): Promise<T | null> {
-    let value = await read();
-    for (let retry = 0; retry < readRetries && value === null; retry += 1) {
-      await sleep(receiptPollMs);
-      value = await read();
-    }
-    return value;
-  }
   const fail = (reason: FailReason): Finished => {
     pending = null;
     return { kind: 'failed', reason };
@@ -97,9 +86,11 @@ export function createReplacement(
     const check = await verifyVault(pair, deps.vaultCore, config);
     if (check.kind === 'mismatch') return failed('mismatch');
     if (check.kind !== 'protected') return failed('offline');
+    // Trying again from a stop starts a new pairing, so a node that turns one burst away is asked
+    // again here instead.
     const [lists, nonce] = await Promise.all([
-      settled(() => readSafeLists(pair, config.safe)),
-      settled(() => readSafeNonce(pair, config.safe)),
+      settled(sleep, () => readSafeLists(pair, config.safe)),
+      settled(sleep, () => readSafeNonce(pair, config.safe)),
     ]);
     if (lists === null || nonce === null) return failed('offline');
     const newGuardian = getAddress(successor.peer);
@@ -133,7 +124,7 @@ export function createReplacement(
       return failed('mismatch');
     }
     // Another attempt may already have deployed it, or someone put code there first; the batch would revert.
-    const deployed = await settled(() => readHasCode(pair, signed.after.canceller));
+    const deployed = await settled(sleep, () => readHasCode(pair, signed.after.canceller));
     if (deployed === null) return failed('offline');
     if (deployed) return failed('stale');
     const request = await deps.vault.pairRelease(
@@ -171,8 +162,8 @@ export function createReplacement(
     if (pair === null) return fail('offline');
     // The chain decides whether this is still the next transaction and the same owners and modules.
     const [nonce, lists] = await Promise.all([
-      readSafeNonce(pair, config.safe),
-      readSafeLists(pair, config.safe),
+      settled(sleep, () => readSafeNonce(pair, config.safe)),
+      settled(sleep, () => readSafeLists(pair, config.safe)),
     ]);
     if (nonce === null || lists === null) return fail('offline');
     if (

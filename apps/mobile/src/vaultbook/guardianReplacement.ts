@@ -5,8 +5,8 @@ import { guardianReplacementWire, sameSafeTx, type SafeTxFields } from '../signi
 import { readHasCode, readSafeNonce } from '../vaults/chainRead';
 import { readSafeLists } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
-import { vaultPair } from './chain';
-import type { AdapterDeps } from './deps';
+import { settled, vaultPair } from './chain';
+import { sleeper, type AdapterDeps } from './deps';
 import { sameAddresses } from './safeTx';
 import type { FailReason } from './types';
 
@@ -70,16 +70,17 @@ function swappedIn(data: Hex): Address | null {
  * an extra owner or a changed threshold, is not what the two phones agreed and is refused.
  */
 export async function readReplacement(
-  deps: Pick<AdapterDeps, 'access' | 'vaultCore'>,
+  deps: Pick<AdapterDeps, 'access' | 'vaultCore' | 'sleep'>,
   config: VaultConfig,
   tx: SafeTxFields,
 ): Promise<ReplacementRead> {
   const pair = vaultPair(deps.access);
   if (pair === null) return { ok: false, reason: 'offline' };
-  const nonce = await readSafeNonce(pair, config.safe);
+  const sleep = sleeper(deps);
+  const nonce = await settled(sleep, () => readSafeNonce(pair, config.safe));
   if (nonce === null) return { ok: false, reason: 'offline' };
   if (nonce !== tx.nonce) return { ok: false, reason: 'stale' };
-  const lists = await readSafeLists(pair, config.safe);
+  const lists = await settled(sleep, () => readSafeLists(pair, config.safe));
   if (lists === null) return { ok: false, reason: 'offline' };
   const newGuardian = swappedIn(tx.data);
   if (
@@ -102,7 +103,7 @@ export async function readReplacement(
   );
   if (built === null || !sameSafeTx(built.tx, tx)) return { ok: false, reason: 'mismatch' };
   // A canceller address that already holds code makes the batch revert, so this phone does not sign it.
-  const deployed = await readHasCode(pair, built.after.canceller);
+  const deployed = await settled(sleep, () => readHasCode(pair, built.after.canceller));
   if (deployed === null) return { ok: false, reason: 'offline' };
   if (deployed) return { ok: false, reason: 'stale' };
   return {
@@ -123,15 +124,16 @@ export async function readReplacement(
  * signature must be for the vault as it is now. Null when nothing moved.
  */
 export async function recheckReplacement(
-  deps: Pick<AdapterDeps, 'access'>,
+  deps: Pick<AdapterDeps, 'access' | 'sleep'>,
   replacement: GuardianReplacement,
 ): Promise<FailReason | null> {
   const pair = vaultPair(deps.access);
   if (pair === null) return 'offline';
   const { config, tx } = replacement;
+  const sleep = sleeper(deps);
   const [nonce, lists] = await Promise.all([
-    readSafeNonce(pair, config.safe),
-    readSafeLists(pair, config.safe),
+    settled(sleep, () => readSafeNonce(pair, config.safe)),
+    settled(sleep, () => readSafeLists(pair, config.safe)),
   ]);
   if (nonce === null || lists === null) return 'offline';
   if (
@@ -141,7 +143,7 @@ export async function recheckReplacement(
   ) {
     return 'stale';
   }
-  const deployed = await readHasCode(pair, replacement.canceller);
+  const deployed = await settled(sleep, () => readHasCode(pair, replacement.canceller));
   if (deployed === null) return 'offline';
   return deployed ? 'stale' : null;
 }

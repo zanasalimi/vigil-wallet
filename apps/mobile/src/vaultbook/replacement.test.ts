@@ -261,6 +261,14 @@ describe('finishing with the old guardian answer', () => {
     expect(await replacement.finish(['a'])).toEqual({ kind: 'failed', reason: 'stale' });
   });
 
+  it('looks again after the answer when a busy node turns one look away', async () => {
+    const { replacement } = setup();
+    await replacement.prepare();
+    nonce.mockResolvedValueOnce(null);
+    lists.mockResolvedValueOnce(null);
+    expect((await replacement.finish(['a'])).kind).toBe('done');
+  });
+
   it('is offline when the chain cannot be read again', async () => {
     const { replacement } = setup();
     await replacement.prepare();

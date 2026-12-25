@@ -605,6 +605,22 @@ describe('a request to replace this guardian', () => {
     });
   });
 
+  // Public nodes turn bursts away for several seconds, longer than one request waits for them.
+  it('looks again when a busy node turns one look away, at the scan and at approval', async () => {
+    const { deps, actions } = armed();
+    deps.vault.pairReleaseApprove = () =>
+      Promise.resolve({ status: 'approved', parts: ['vgp1:1/1:CCCC'] });
+    const turnAwayOnce = () => {
+      nonceOf.mockResolvedValueOnce(null);
+      listsOf.mockResolvedValueOnce(null);
+      codeAt.mockResolvedValueOnce(null);
+    };
+    turnAwayOnce();
+    expect((await actions.verifyReleaseRequest(['x'])).ok).toBe(true);
+    turnAwayOnce();
+    expect(await actions.approveRelease()).toEqual({ ok: true, value: ['vgp1:1/1:CCCC'] });
+  });
+
   it('reads the chain again at approval and refuses if it moved while the sheet was open', async () => {
     const { deps, actions } = armed();
     const approve = jest.fn();
