@@ -26,7 +26,8 @@ export type ReleaseStage =
   | { kind: 'review'; request: ReleaseRequest }
   | { kind: 'releasing' }
   | { kind: 'answer'; frames: readonly string[] }
-  | { kind: 'error'; reason: FailReason };
+  /** `replacement` when the failed answer was to a request to replace this guardian. */
+  | { kind: 'error'; reason: FailReason; replacement?: boolean };
 
 export interface ReleaseViewProps {
   stage: ReleaseStage;
@@ -50,13 +51,13 @@ export interface ReleaseViewProps {
 
 const shortAddress = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
-function errorWords(reason: FailReason): string {
+function errorWords(reason: FailReason, replacement: boolean): string {
   if (reason === 'invalid') return text.invalid;
   if (reason === 'expired') return text.expired;
-  if (reason === 'offline') return text.offline;
+  if (reason === 'offline') return replacement ? text.replacementOffline : text.offline;
   if (reason === 'stale') return text.stale;
   if (reason === 'mismatch') return text.mismatch;
-  return text.error;
+  return replacement ? text.replacementError : text.error;
 }
 
 /** The guardian's side of an early release: read the request, check who asks, hold to answer. */
@@ -173,7 +174,7 @@ export function ReleaseView(props: ReleaseViewProps) {
         return (
           <EmptyState
             mood="warn"
-            title={errorWords(stage.reason)}
+            title={errorWords(stage.reason, stage.replacement === true)}
             body=""
             actionLabel={text.tryAgain}
             onAction={props.onRetry}
@@ -189,7 +190,8 @@ export function ReleaseView(props: ReleaseViewProps) {
           ? text.answerTitle
           : stage.kind === 'scan'
             ? text.scanTitle
-            : stage.kind === 'review' && stage.request.kind === 'replacement'
+            : (stage.kind === 'review' && stage.request.kind === 'replacement') ||
+                (stage.kind === 'error' && stage.replacement === true)
               ? text.replacementTitle
               : text.title
       }

@@ -54,6 +54,8 @@ export const vaultActionCopy = {
       `${name} wants to replace you as guardian of this vault. Approve only if they asked you.`,
     replacementHold: 'approve',
     replacementDecline: "Don't approve",
+    replacementOffline: 'Connect to the internet to approve a new guardian.',
+    replacementError: "Couldn't approve it. Nothing changed. Try again.",
     stale: 'The vault changed since this request was made. Nothing was signed. Ask for a new one.',
     mismatch: "This isn't the change the two phones agreed on. Nothing was signed.",
   },

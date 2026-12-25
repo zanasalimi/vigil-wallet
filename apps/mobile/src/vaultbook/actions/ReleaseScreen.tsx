@@ -72,12 +72,13 @@ export function ReleaseScreen(props: ReleaseScreenProps) {
       secondsLeft={Math.max(0, expiresAt - now)}
       phase={phase}
       onRelease={() => {
+        const replacement = stage.kind === 'review' && stage.request.kind === 'replacement';
         setStage({ kind: 'releasing' });
         void service.approveRelease().then((result) => {
           setStage(
             result.ok
               ? { kind: 'answer', frames: result.value }
-              : { kind: 'error', reason: result.reason },
+              : { kind: 'error', reason: result.reason, replacement },
           );
         });
       }}

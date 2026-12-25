@@ -164,5 +164,15 @@ describe('ReleaseView', () => {
       await setup({ stage: { kind: 'error', reason } });
       expect(screen.getByText(words)).toBeOnTheScreen();
     });
+
+    it.each([
+      ['offline', 'Connect to the internet to approve a new guardian.'],
+      ['rejected', "Couldn't approve it. Nothing changed. Try again."],
+    ] as const)('says %s without speaking of a withdrawal', async (reason, words) => {
+      await setup({ stage: { kind: 'error', reason, replacement: true } });
+      expect(screen.getByText('Approve a new guardian?')).toBeOnTheScreen();
+      expect(screen.getByText(words)).toBeOnTheScreen();
+      expect(screen.queryByText(/withdraw|release/i)).toBeNull();
+    });
   });
 });
