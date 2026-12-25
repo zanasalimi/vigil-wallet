@@ -57,13 +57,9 @@ export const supportedChains: readonly SupportedChain[] = [
     blocksPerDay: 43200,
     blockTimeSecs: 2,
     // The first serves log ranges of 10,000 blocks, which the vault history reads need; the
-    // others stop far lower but hold up under the vault list's burst of reads, which the free
+    // second stops far lower but holds up under the vault list's burst of reads, which the free
     // gateways that serve long ranges turn away.
-    rpcUrls: [
-      'https://base-sepolia-rpc.publicnode.com',
-      'https://sepolia.base.org',
-      'https://base-sepolia-public.nodies.app',
-    ],
+    rpcUrls: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
   },
   {
     id: 421614,

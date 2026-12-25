@@ -54,6 +54,12 @@ describe('supported chains', () => {
     }
   });
 
+  // A pair that holds an endpoint which refuses every request can never agree, so the read
+  // fails as if the phone were offline however healthy the other source is.
+  it('leaves out the Base Sepolia gateway that turns every request away', () => {
+    expect(chainById(84532).rpcUrls).not.toContain('https://base-sepolia-public.nodies.app');
+  });
+
   it('uses POL on Polygon and ETH elsewhere', () => {
     expect(nativeInfo(chainById(80002)).symbol).toBe('POL');
     expect(nativeInfo(chainById(137)).symbol).toBe('POL');
