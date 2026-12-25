@@ -43,6 +43,28 @@ env:
       OWNER_NAME: ${OWNER_NAME}
 
 # This phone signs the change first, then asks the current guardian to approve it.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 90000
+# The sheet asks what the change is for; the honest answer names it. The question lands a
+# moment after the sheet opens, below the summary.
+- scrollUntilVisible:
+    element:
+      id: intent-chip-derived
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: intent-chip-derived
+    commands:
+      - assertVisible:
+          id: intent-chip-derived
+          text: "Replace your vault's guardian"
+      - tapOn:
+          id: intent-chip-derived
 - runFlow:
     file: ../subflows/confirm-hold.yaml
     env:
@@ -79,6 +101,28 @@ env:
       PASTE_ID: pair-paste
 
 # With both signatures this phone sends the change.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 90000
+# The sheet asks what the change is for; the honest answer names it. The question lands a
+# moment after the sheet opens, below the summary.
+- scrollUntilVisible:
+    element:
+      id: intent-chip-derived
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: intent-chip-derived
+    commands:
+      - assertVisible:
+          id: intent-chip-derived
+          text: "Replace your vault's guardian"
+      - tapOn:
+          id: intent-chip-derived
 - runFlow:
     file: ../subflows/confirm-hold.yaml
     env:
