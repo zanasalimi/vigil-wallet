@@ -24,6 +24,16 @@ appId: app.vigil.wallet
 # missing is what proves it can be pressed.
 - assertNotVisible: 'Needs: .*'
 - tapOn: Create vault
+# A phrase that has used more than one address asks which wallet owns the vault; the first
+# wallet from the phrase is the one the rest of the flow funds and signs with.
+- extendedWaitUntil:
+    visible: Which wallet owns this vault\?|Your name for your guardian
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Which wallet owns this vault\?
+    commands:
+      - tapOn: Main
 - extendedWaitUntil:
     visible: Your name for your guardian
     timeout: 30000
