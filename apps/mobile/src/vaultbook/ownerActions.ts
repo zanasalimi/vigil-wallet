@@ -3,7 +3,7 @@ import { isAddress, type Address, type Hex } from 'viem';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import type { SafeTxFields } from '../signing/native';
 import { readBalance, readFees } from '../rpc/crossCheck';
-import { prepareCall } from '../send/prepare';
+import { prepareCallSettled } from '../send/prepare';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import { isBackedUp, saveVault, updateVault } from '../store/persona';
 import {
@@ -256,14 +256,18 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     const readyAt = Math.floor(deps.nowMs() / 1000) + held.pairing.cooldownSecs;
     const built = deps.vaultCore.queueCall(held.config, item);
     if (built === null) return fail('invalid');
-    const prepared = await prepareCall(deps.access, {
-      chain: vaultChain(),
-      from: held.config.owner,
-      call: built,
-      nativeToPlainAddress: false,
-      assets: [],
-      cautions: [],
-    });
+    const prepared = await prepareCallSettled(
+      deps.access,
+      {
+        chain: vaultChain(),
+        from: held.config.owner,
+        call: built,
+        nativeToPlainAddress: false,
+        assets: [],
+        cautions: [],
+      },
+      sleep,
+    );
     if (!prepared.ok) return fail(prepared.reason.kind === 'unreachable' ? 'offline' : 'unknown');
     // Fail closed: a refused, timed-out or unsigned answer leaves the review saying it could not check.
     const verdict = await deps.backend

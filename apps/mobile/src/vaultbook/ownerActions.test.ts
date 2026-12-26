@@ -28,7 +28,7 @@ jest.mock('../vaults/queue', () => ({
   ...jest.requireActual<object>('../vaults/queue'),
   loadQueue: jest.fn(),
 }));
-jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
+jest.mock('../send/prepare', () => ({ prepareCallSettled: jest.fn() }));
 jest.mock('../vaults/chainRead', () => ({
   ...jest.requireActual<object>('../vaults/chainRead'),
   awaitReceipt: jest.fn(),
@@ -41,7 +41,7 @@ jest.mock('../vaults/setup', () => ({
   startSetup: jest.fn(),
   checkSetup: jest.fn(),
 }));
-import { prepareCall } from '../send/prepare';
+import { prepareCallSettled } from '../send/prepare';
 import { awaitReceipt, lookReceipt, readSafeNonce, readVaultNonce } from '../vaults/chainRead';
 import { sendCall, sendTopUp, sendVaultOperation } from '../vaults/operations';
 import { loadQueue } from '../vaults/queue';
@@ -51,7 +51,7 @@ const sent = jest.mocked(sendVaultOperation);
 const sentCall = jest.mocked(sendCall);
 const sentTopUp = jest.mocked(sendTopUp);
 const queue = jest.mocked(loadQueue);
-const prepared = jest.mocked(prepareCall);
+const prepared = jest.mocked(prepareCallSettled);
 const receipt = jest.mocked(awaitReceipt);
 const look = jest.mocked(lookReceipt);
 const vaultNonce = jest.mocked(readVaultNonce);
@@ -352,6 +352,16 @@ describe('withdrawals', () => {
       const result = await quoteWith(verdict);
       expect(result).toMatchObject({ ok: true, value: { simulated: false } });
     }
+  });
+
+  // The quote only reads, so it looks again like the send that follows it.
+  it('quotes through the read that looks again, with this phone pause', async () => {
+    await quoteWith(() => Promise.reject(new Error('down')));
+    expect(prepared).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ from: getAddress(ownerKey) }),
+      expect.any(Function),
+    );
   });
 
   it('refuses a recipient that is not an address', async () => {
