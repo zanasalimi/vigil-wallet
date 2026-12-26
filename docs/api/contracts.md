@@ -539,7 +539,8 @@ The server judges every spender in `approvals`, the account the transaction call
 `target`) and every contract that read the environment where value moved, with the rules of
 [`GET /v1/risk`](#get-v1riskchainaddress): age, Sourcify match, proxy slot and the watcher's
 lists. Up to 16 accounts are looked up within 4 s; one that is not read in time is judged on
-whether it holds code alone, so it is `spender_unknown` with `risk_incomplete`, never trusted. The
+whether it holds code alone. Any such account, a wallet address included, adds `risk_incomplete`,
+because the lists were not read for it; a spender contract is `spender_unknown` as well. The
 server never reports `unknown_token_outflow`, which stays the app's to raise from its token
 lists, and never marks a contract trusted by name. The core adds each counted reason to the sheet
 at its registry level, so a server finding can raise the outcome and never lower it, and an
