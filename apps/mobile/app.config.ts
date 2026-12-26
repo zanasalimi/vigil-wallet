@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 import type { ConfigContext, ExpoConfig } from 'expo/config';
-import { withAppBuildGradle } from 'expo/config-plugins';
+import { withAppBuildGradle, withDangerousMod } from 'expo/config-plugins';
 
 /**
  * Expo reads `.env` from the app folder only, but this repo keeps one file at its root. The
@@ -55,6 +55,18 @@ export function addReleaseGate(gradle: string): string {
   return gradle.includes(RELEASE_GATE_MARKER) ? gradle : `${gradle}\n${RELEASE_GATE}`;
 }
 
+/**
+ * Copies the committed dependency checksums into the generated Android project, where Gradle
+ * refuses any artefact that is not listed or does not match. After a dependency change, run
+ * `./gradlew --write-verification-metadata sha256 assembleDebug assembleRelease
+ * :signer:testDebugUnitTest` in `android/`, then copy the file back.
+ */
+export function installVerificationMetadata(appDir: string, androidDir: string): void {
+  const file = join('gradle', 'verification-metadata.xml');
+  mkdirSync(join(androidDir, 'gradle'), { recursive: true });
+  copyFileSync(join(appDir, file), join(androidDir, file));
+}
+
 loadRootEnv(__dirname);
 
 function fromEnvironment(name: string): string | null {
@@ -90,8 +102,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(projectId === null ? {} : { eas: { ...eas, projectId } }),
     },
   };
-  return withAppBuildGradle(expo, (gradle) => {
+  const gated = withAppBuildGradle(expo, (gradle) => {
     gradle.modResults.contents = addReleaseGate(gradle.modResults.contents);
     return gradle;
   });
+  return withDangerousMod(gated, [
+    'android',
+    (android) => {
+      const { projectRoot, platformProjectRoot } = android.modRequest;
+      installVerificationMetadata(projectRoot, platformProjectRoot);
+      return android;
+    },
+  ]);
 };
