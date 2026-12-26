@@ -20,7 +20,7 @@ fixtures/attacks/
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | `1`. A change that is not purely additive bumps it |
+| `schema_version` | `1`. A change that is not purely additive bumps it, except retiring a reason code, whose name is never used again |
 | `id` | Kebab-case, equal to the file name. Attacks start with the main threat ID (`s2-...`), controls with `control-` |
 | `role` | `attack` must be caught. `control` is benign and must come out `safe` with no reasons |
 | `threat_ids` | Threats the fixture exercises; for a control, the threats whose checks it must pass without a false positive |
@@ -32,7 +32,7 @@ fixtures/attacks/
 | `state` | Optional. Chain facts the outcome depends on: `block` base fee and gas limit, and per account whether it is an `eoa` or a `contract` and whether its source is `verified` |
 | `first_release` | Present exactly on fixtures that ask for a typed-data signature (`typed_data`, `safe_tx`, or a WalletConnect `eth_signTypedData` request). It records the first release, when typed-data signing was off and the pipeline refused all of them with `typed_data_disabled`. That reason is retired: typed data is decoded and judged now, and `expected` is the outcome that counts |
 | `expected.verdict` | `safe`, `caution` (signable after the intent card), `blocked` (red, no confirm control) or `refused` (never signable, or never acted on) |
-| `expected.reasons` | The exact set of reason codes, in any order. Empty when the app stops the input without one: a rejected QR code or link, or a token it hides |
+| `expected.reasons` | The exact set of reason codes, in any order. Empty when the app stops the input without one: a rejected QR code or link (`refused`), or a token it hides until the user chooses otherwise (`caution`) |
 | `expected.summary` | Fields that must appear in the decoded summary with these values. Other fields may appear too |
 
 Inputs keep the wire format of their protocol, so they use that protocol's field names
