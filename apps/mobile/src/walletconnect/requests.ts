@@ -625,9 +625,9 @@ export class RequestCoordinator {
   }
 
   private isExpired(request: SessionRequest): boolean {
-    return (
-      request.expiryTimestamp !== undefined && request.expiryTimestamp <= this.deps.nowSeconds()
-    );
+    const expiry = request.expiryTimestamp;
+    // The dapp supplies it. One that is not a number cannot be held to, so it counts as passed.
+    return expiry !== undefined && !(Number.isFinite(expiry) && expiry > this.deps.nowSeconds());
   }
 
   private expire(request: SessionRequest, session: SessionView, state: SessionState): void {

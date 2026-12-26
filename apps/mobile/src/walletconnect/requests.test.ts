@@ -767,6 +767,21 @@ describe('request hygiene', () => {
     expect(h.toasts.filter((toast) => toast.code === 'request_expired')).toHaveLength(1);
   });
 
+  // A deadline that cannot be read must not become no deadline at all.
+  it.each([[Number.NaN], [Number.POSITIVE_INFINITY], ['4000000000'], [null]])(
+    'rejects a request whose expiry is %p as already expired',
+    async (expiry) => {
+      const h = new Harness();
+      await h.send({
+        method: 'eth_sendTransaction',
+        params: [tx],
+        expiryTimestamp: expiry as number,
+      });
+      expect(h.last()).toEqual({ error: { code: 5000, message: 'Request expired' } });
+      expect(h.txCalls).toHaveLength(0);
+    },
+  );
+
   it('rejects a queued request whose expiry passes while it waits', async () => {
     const h = new Harness();
     let release: (outcome: SigningOutcome) => void = () => undefined;
