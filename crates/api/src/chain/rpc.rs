@@ -22,7 +22,10 @@ use vigil_simulator::{
 use vigil_watcher::error::SourceError;
 use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, rpc_client, with_retry};
 
-use super::{BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState, SUPPORTED_CHAINS};
+use super::{
+    BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState, SUPPORTED_CHAINS,
+    plausible_block,
+};
 use crate::concurrent::join_all;
 
 /// Contract code and one owner's logs are far below this; a longer answer is a broken or
@@ -202,7 +205,7 @@ impl Chain for RpcChain {
             })
             .await
             .map_err(convert)?;
-            Ok(head.to())
+            plausible_block(head.to())
         })
     }
 
@@ -402,7 +405,7 @@ impl RpcChain {
 
 fn block_context(header: &Header) -> Result<BlockContext, ChainError> {
     Ok(BlockContext {
-        number: header.number.to(),
+        number: plausible_block(header.number.to())?,
         timestamp: header.timestamp.to(),
         // The transaction lands in the next block, whose base fee the head fixes. A chain
         // without a base fee has nothing to charge; the simulator then charges none.
@@ -796,6 +799,19 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn a_head_no_chain_could_reach_is_an_invalid_answer() {
+        let url = node(Counts::default(), false, Duration::ZERO).await;
+        assert_eq!(chain_on(url).head(1).await, Err(ChainError::Malformed));
+
+        let header = serde_json::from_value(serde_json::json!({
+            "number": "0xffffffffffffffff", "hash": format!("0x{}", "11".repeat(32)),
+            "timestamp": "0x1", "gasLimit": "0x1c9c380", "gasUsed": "0x0",
+        }))
+        .unwrap();
+        assert_eq!(block_context(&header).err(), Some(ChainError::Malformed));
+    }
+
     #[test]
     fn the_simulated_block_is_the_next_one_and_prices_blobs_from_the_header() {
         let header = |used: &str, excess: &str| -> Header {
@@ -965,6 +981,7 @@ mod tests {
                 "number": "0x10", "hash": HASH, "timestamp": "0x64",
                 "gasLimit": "0x1c9c380", "gasUsed": "0xe4e1c0", "baseFeePerGas": "0x7"
             }),
+            "eth_blockNumber" => json!("0xffffffffffffffff"),
             "eth_getBalance" => json!("0xde0b6b3a7640000"),
             "eth_getTransactionCount" => json!("0x1"),
             "eth_getCode" if asked == Some(SENDER) => json!("0x"),

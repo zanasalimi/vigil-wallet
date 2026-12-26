@@ -521,11 +521,19 @@ fn history_probes(head: u64) -> Vec<u64> {
         .take(MAX_HISTORY_PROBES - EVEN_PROBES)
         .map(|distance| head - distance);
     // Evenly spaced as well, so that code which came and went anywhere in the history shows.
-    let even = (1..=EVEN_PROBES as u64).map(|step| head * step / (EVEN_PROBES as u64 + 1));
+    let parts = EVEN_PROBES as u64 + 1;
+    let even = (1..parts).map(|step| share(head, step, parts));
     let mut blocks: Vec<u64> = near.chain(even).filter(|block| *block > 0).collect();
     blocks.sort_unstable();
     blocks.dedup();
     blocks
+}
+
+/// `step` parts of `span` cut into `parts`, for `step` below `parts`. Multiplied in 128 bits,
+/// because the block number comes from a node.
+fn share(span: u64, step: u64, parts: u64) -> u64 {
+    let product = u128::from(span) * u128::from(step) / u128::from(parts);
+    u64::try_from(product).unwrap_or(span)
 }
 
 /// The blocks one round reads: the history grid for a window that still spans it all, then
@@ -542,7 +550,7 @@ fn probes(window: &Window, head: u64) -> Vec<u64> {
         return (low + 1..high).collect();
     }
     (1..=SEARCH_FAN_OUT)
-        .map(|step| low + (high - low) * step / (SEARCH_FAN_OUT + 1))
+        .map(|step| low + share(high - low, step, SEARCH_FAN_OUT + 1))
         .collect()
 }
 
@@ -687,6 +695,21 @@ mod tests {
             Ok(())
         );
         window.found(head)
+    }
+
+    #[test]
+    fn probing_up_to_the_last_block_number_does_not_overflow() {
+        for low in [0, 1] {
+            let window = Window {
+                low,
+                high: u64::MAX,
+                gap: false,
+            };
+            let blocks = probes(&window, u64::MAX);
+            assert!(!blocks.is_empty());
+            assert!(blocks.iter().all(|block| *block > low && *block < u64::MAX));
+            assert!(blocks.is_sorted());
+        }
     }
 
     #[tokio::test]

@@ -80,6 +80,16 @@ pub enum ChainError {
     Rejected,
 }
 
+/// Far beyond any real chain and low enough that arithmetic on block numbers cannot overflow.
+const MAX_BLOCK_NUMBER: u64 = u64::MAX / 64;
+
+/// A node's block number, refused when no chain could have reached it.
+fn plausible_block(number: u64) -> Result<u64, ChainError> {
+    (number <= MAX_BLOCK_NUMBER)
+        .then_some(number)
+        .ok_or(ChainError::Malformed)
+}
+
 /// An `eth_getLogs` filter: a block range, optional emitters, any of `topic0`, and the value
 /// the second topic must have.
 #[derive(Debug, Clone, PartialEq, Eq)]
