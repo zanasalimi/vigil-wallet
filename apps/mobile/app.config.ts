@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { withAppBuildGradle } from 'expo/config-plugins';
 
 /**
  * Expo reads `.env` from the app folder only, but this repo keeps one file at its root. The
@@ -29,6 +30,31 @@ export function presentValues(
   );
 }
 
+const RELEASE_GATE_MARKER = '// vigil-release-gate';
+
+// The committed development server key has a public seed, so a release build that pins it
+// would believe forged answers. The gate reads what is about to be packaged, not the flags
+// the libraries were meant to be built with.
+const RELEASE_GATE = `${RELEASE_GATE_MARKER}
+def vigilReleaseGate = tasks.register('vigilReleaseGate', Exec) {
+    dependsOn 'mergeReleaseNativeLibs'
+    def script = file("\${rootDir}/../modules/core-ffi/scripts/release-gate.mts")
+    def sources = file("\${rootDir}/../modules/core-ffi/android/src/main")
+    doFirst {
+        def merged = tasks.named('mergeReleaseNativeLibs').get().outputs.files.files.findAll { it.exists() }
+        commandLine(['node', script.absolutePath, sources.absolutePath] + merged*.absolutePath)
+    }
+}
+tasks.configureEach {
+    if (name == 'packageRelease' || name == 'packageReleaseBundle') dependsOn vigilReleaseGate
+}
+`;
+
+/** Appends the release gate to the generated app/build.gradle. */
+export function addReleaseGate(gradle: string): string {
+  return gradle.includes(RELEASE_GATE_MARKER) ? gradle : `${gradle}\n${RELEASE_GATE}`;
+}
+
 loadRootEnv(__dirname);
 
 function fromEnvironment(name: string): string | null {
@@ -44,7 +70,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const projectId = fromEnvironment('EAS_PROJECT_ID');
   // Android push needs the Firebase file. It stays outside the repo and is named by the build.
   const googleServicesFile = fromEnvironment('GOOGLE_SERVICES_JSON');
-  return {
+  const expo: ExpoConfig = {
     name: 'Vigil',
     slug: 'vigil',
     ...config,
@@ -64,4 +90,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(projectId === null ? {} : { eas: { ...eas, projectId } }),
     },
   };
+  return withAppBuildGradle(expo, (gradle) => {
+    gradle.modResults.contents = addReleaseGate(gradle.modResults.contents);
+    return gradle;
+  });
 };
