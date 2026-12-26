@@ -224,7 +224,7 @@ call emits nothing and the revoke is blocked.
 
 | ID | Threat | Mitigation | Status |
 | --- | --- | --- | --- |
-| A1 | Address poisoning (lookalike prefix and suffix, zero-value and fake `transferFrom` entries) | Similarity check against history and address book; poisoned entries hidden; full-address confirmation Tested (fixture `a1-poisoned-lookalike` in the app tests, `same_ends_different_middle_is_lookalike_with_positions`) |
+| A1 | Address poisoning (lookalike prefix and suffix, zero-value and fake `transferFrom` entries) | Similarity check against history and address book; poisoned entries hidden; full-address confirmation; the sheet for a vault guardian replacement shows the new guardian address in full. Tested (fixture `a1-poisoned-lookalike` in the app tests, `same_ends_different_middle_is_lookalike_with_positions`) |
 | A2 | Clipboard hijack | Pasted address compared to the last copied one, from the Paste button and the system menu alike; checked on paste and again before signing | Tested |
 | A3 | ENS spoofing: homoglyph names, changed resolution | Resolved address always shown; warning if resolution changed since last use | Planned |
 | A4 | Fake tokens: same symbol or logo, Unicode names, URLs in token names | Token-list match; spam hidden by default; names sanitised and length-capped; links never rendered | Planned |
