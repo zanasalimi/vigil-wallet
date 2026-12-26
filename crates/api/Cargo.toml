@@ -9,6 +9,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets the server start with the committed development signing key. For local backends only;
+# the released image is built without it.
+dev-key = []
+
 [dependencies]
 alloy-primitives = { workspace = true, features = ["serde"] }
 alloy-rpc-client = { version = "=2.7.0", default-features = false, features = ["reqwest"] }
