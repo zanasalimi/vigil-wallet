@@ -60,16 +60,29 @@ env:
 # Each app row carries its own unlink button, named "Disconnect <app>".
 - tapOn:
     id: disconnect-.*
-# On Android the row goes at once and a snackbar offers Undo; Undo brings the session back.
-- assertVisible: Undo
-- tapOn: Undo
-- assertVisible: app.example.org
-- tapOn:
-    id: disconnect-.*
-# Left alone, the snackbar closes and the session is ended for good.
-- extendedWaitUntil:
-    notVisible: Undo
-    timeout: 15000
+# On Android the row goes at once and a snackbar offers Undo, which brings the session back. Left
+# alone, the snackbar closes and the session is ended for good.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: Undo
+      - tapOn: Undo
+      - assertVisible: app.example.org
+      - tapOn:
+          id: disconnect-.*
+      - extendedWaitUntil:
+          notVisible: Undo
+          timeout: 15000
+# An iPhone has no Undo: the session is ended at once.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible: Undo
+      - extendedWaitUntil:
+          visible: No apps connected
+          timeout: 15000
 - assertVisible: No apps connected
 - assertVisible: Connect Vigil to a site by scanning its WalletConnect code.
 
