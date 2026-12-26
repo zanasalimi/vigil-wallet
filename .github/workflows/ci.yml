@@ -168,3 +168,18 @@ jobs:
           test -f "$RUNNER_TEMP/apk/lib/x86_64/libvigil_core_ffi.so"
           pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts \
             src/generated cpp/generated android/src/main "$RUNNER_TEMP/apk/lib"
+
+      # Shows that the gate still recognises an optimised build with the development key. One ABI,
+      # the one phones run; the second would add build time and test the same source.
+      - name: The gate rejects a development build
+        run: |
+          cargo ndk --target arm64-v8a --platform 24 build --locked --release \
+            --package vigil-core-ffi --features dev-fixtures
+          if pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts \
+            "$GITHUB_WORKSPACE/target/aarch64-linux-android/release/libvigil_core_ffi.so" \
+            2> "$RUNNER_TEMP/dev-gate.log"; then
+            echo '::error::The release gate passed a development build.'
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/dev-gate.log"
+          grep -q 'contains the development build marker' "$RUNNER_TEMP/dev-gate.log"
