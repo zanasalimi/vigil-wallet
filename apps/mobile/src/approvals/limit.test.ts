@@ -49,6 +49,7 @@ function build(outcome: SigningOutcome, limit?: LimitBuilder) {
     limit: limit ?? { build: () => ({ to: token, data: '0x095ea7b3' }) },
     persona,
     nowMs: () => 7000,
+    sleep: () => Promise.resolve(),
   };
   return { deps, signer, persona };
 }

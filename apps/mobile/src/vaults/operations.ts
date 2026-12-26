@@ -3,10 +3,8 @@ import type { Address, Hex } from 'viem';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readBalance } from '../rpc/crossCheck';
-import { settled } from '../rpc/settled';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
-import { prepareCall } from '../send/prepare';
+import { prepareCallSettled, readSendBalance } from '../send/prepare';
 import type { Call } from '../send/transaction';
 import {
   transactionRiskVerdicts,
@@ -60,37 +58,30 @@ interface SendInput {
   plainRecipient: boolean;
 }
 
-const timer = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
-  // Everything up to the sheet only reads, so it is safe to read again after a node turns it away.
-  const sleep = deps.sleep ?? timer;
-  const prepared = await settled(sleep, async () => {
-    const result = await prepareCall(deps.access, {
+  const prepared = await prepareCallSettled(
+    deps.access,
+    {
       chain: input.chain,
       from: input.from,
       call: input.call,
       nativeToPlainAddress: input.plainRecipient,
       assets: [],
       cautions: [],
-    });
-    return !result.ok && result.reason.kind === 'unreachable' ? null : result;
-  });
-  if (prepared === null) return { kind: 'unreachable' };
+    },
+    deps.sleep,
+  );
   if (!prepared.ok) {
     return prepared.reason.kind === 'would-fail'
       ? { kind: 'would-fail', reason: prepared.reason.reason }
       : { kind: 'unreachable' };
   }
-  const balance = await settled(sleep, async () => {
-    const read = await readBalance(pair, input.from);
-    return read.kind === 'unavailable' || read.kind === 'single' ? null : read;
-  });
+  const balance = await readSendBalance(pair, input.from, deps.sleep);
   if (balance === null) return { kind: 'unreachable' };
   const needed = prepared.prepared.maxTotalFee + input.call.value;
-  if (balance.value < needed) return { kind: 'short-of-fee', shortfall: needed - balance.value };
+  if (balance < needed) return { kind: 'short-of-fee', shortfall: needed - balance };
 
   // A missing verdict is not an error: the core then asks the user for a hold instead.
   const query = {

@@ -2,7 +2,9 @@ import { decodeErrorResult, BaseError, type Address, type Hex } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readFees, readNonce } from '../rpc/crossCheck';
+import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
+import type { ReaderPair } from '../rpc/access';
+import { settled, timerSleep, type Sleep } from '../rpc/settled';
 import type { ClientCaution, SigningAsset, TransactionRequest } from '../signing/signer';
 import { blockGasLimitFallback } from '../signing/head';
 import { sanitizeLimited } from '../text/sanitize';
@@ -122,8 +124,12 @@ export interface CallDraft {
   priority?: 'high';
 }
 
-export function prepareSend(access: ChainAccess, draft: SendDraft): Promise<PrepareResult> {
-  return prepareCall(access, {
+export function prepareSend(
+  access: ChainAccess,
+  draft: SendDraft,
+  sleep?: Sleep,
+): Promise<PrepareResult> {
+  const call: CallDraft = {
     chain: draft.chain,
     from: draft.from,
     call: transferCall({
@@ -134,6 +140,35 @@ export function prepareSend(access: ChainAccess, draft: SendDraft): Promise<Prep
     nativeToPlainAddress: draft.asset.kind === 'native' && draft.recipientIsPlainAddress,
     assets: assetOf(draft.asset),
     cautions: draft.cautions,
+  };
+  return prepareCallSettled(access, call, sleep);
+}
+
+/**
+ * `prepareCall`, read again while the chain cannot be read. It only reads, so it is safe to
+ * repeat before anything is signed. A refusal by the chain is an answer and is returned at once.
+ */
+export async function prepareCallSettled(
+  access: ChainAccess,
+  draft: CallDraft,
+  sleep: Sleep = timerSleep,
+): Promise<PrepareResult> {
+  const answered = await settled(sleep, async () => {
+    const result = await prepareCall(access, draft);
+    return !result.ok && result.reason.kind === 'unreachable' ? null : result;
+  });
+  return answered ?? { ok: false, reason: { kind: 'unreachable' } };
+}
+
+/** The balance a send is checked against, from two sources; null when it stays unreadable. */
+export function readSendBalance(
+  pair: ReaderPair,
+  address: Address,
+  sleep: Sleep = timerSleep,
+): Promise<bigint | null> {
+  return settled(sleep, async () => {
+    const read = await readBalance(pair, address);
+    return read.kind === 'unavailable' || read.kind === 'single' ? null : read.value;
   });
 }
 

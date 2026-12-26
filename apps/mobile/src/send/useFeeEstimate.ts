@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { SupportedChain } from '../chains/chains';
 import { readFees } from '../rpc/crossCheck';
+import { settled, timerSleep } from '../rpc/settled';
 import { useWallet } from '../wallet/context';
 import { gasLimitFor, maxFeePerGas } from './fees';
 
@@ -37,9 +38,13 @@ export function useFeeEstimate(
       setEstimate({ kind: 'down' });
       return;
     }
-    void readFees(pair).then((fees) => {
+    void settled(timerSleep, async () => {
+      const read = await readFees(pair);
+      // Nobody is waiting any more once the screen moved on, so there is no reason to ask again.
+      return live && (read.kind === 'unavailable' || read.kind === 'single') ? null : read;
+    }).then((fees) => {
       if (!live) return;
-      if (fees.kind === 'unavailable' || fees.kind === 'single') {
+      if (fees === null || fees.kind === 'unavailable' || fees.kind === 'single') {
         setEstimate({ kind: 'down' });
         return;
       }

@@ -47,6 +47,8 @@ function draft(overrides: Partial<SendDraft> = {}): SendDraft {
   };
 }
 
+const noSleep = () => Promise.resolve();
+
 const plain = () => node('a', { estimateGas: () => Promise.resolve(21_000n) });
 
 describe('prepareSend', () => {
@@ -134,12 +136,12 @@ describe('prepareSend', () => {
 
   it('is unreachable without two live sources or when a nonce read fails', async () => {
     const none: ChainAccess = { ...accessOf(node('a'), node('b')), signingPair: () => null };
-    expect(await prepareSend(none, draft())).toEqual({
+    expect(await prepareSend(none, draft(), noSleep)).toEqual({
       ok: false,
       reason: { kind: 'unreachable' },
     });
     const failing = node('b', { transactionCount: () => Promise.reject(new Error('down')) });
-    expect(await prepareSend(accessOf(node('a'), failing), draft())).toEqual({
+    expect(await prepareSend(accessOf(node('a'), failing), draft(), noSleep)).toEqual({
       ok: false,
       reason: { kind: 'unreachable' },
     });
@@ -167,6 +169,7 @@ describe('a gas estimate that fails', () => {
     prepareSend(
       accessOf(node('a', { estimateGas: () => Promise.reject(error) }), node('b')),
       draft({ asset: { kind: 'token', address: usdc, symbol: 'USDC', decimals: 6, listed: true } }),
+      noSleep,
     );
 
   it('is a network problem, not a refusal, when the node timed out or turned the request away', async () => {
@@ -242,5 +245,35 @@ describe('prepareCall with high priority', () => {
       priority: 'high',
     });
     expect(result).toEqual({ ok: false, reason: { kind: 'unreachable' } });
+  });
+});
+
+describe('looking again before the review', () => {
+  /** Turns one read away, as a public node does with a burst, and answers the next. */
+  function refusedOnce<T>(answer: T) {
+    let asked = 0;
+    return () => {
+      asked += 1;
+      return asked === 1 ? Promise.reject(new Error('Too Many Requests')) : Promise.resolve(answer);
+    };
+  }
+
+  it.each([
+    ['nonce', () => node('b', { transactionCount: refusedOnce(41) })],
+    ['fee', () => node('b', { priorityFee: refusedOnce(2n) })],
+  ])('reads again when the %s is turned away once', async (_read, busy) => {
+    const result = await prepareSend(accessOf(plain(), busy()), draft(), noSleep);
+    expect(result.ok).toBe(true);
+  });
+
+  it('takes a refusal by the chain as the answer and does not ask again', async () => {
+    const estimate = jest.fn(() => Promise.reject(new Error('execution reverted')));
+    const result = await prepareSend(
+      accessOf(node('a', { estimateGas: estimate }), node('b')),
+      draft(),
+      noSleep,
+    );
+    expect(result).toEqual({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    expect(estimate).toHaveBeenCalledTimes(1);
   });
 });
