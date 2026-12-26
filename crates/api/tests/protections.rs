@@ -85,3 +85,28 @@ async fn limits_each_client_ip_and_names_the_wait() {
     let response = common::send(&other_client, common::get("/health")).await;
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+/// A client over its limit must not get the server to read, or even look at, what it sends.
+#[tokio::test]
+async fn a_limited_client_is_turned_away_before_its_body_is_read() {
+    let backend = common::start_migrated().await;
+    let app = common::app(&backend).await;
+    let uri = "/v1/push-tokens/remove";
+    let unproven = || {
+        let mut request = common::Protected::post(uri, "{}");
+        request.difficulty = 0;
+        request.build_unproven(|_| {})
+    };
+    // The route allows ten requests a window from one address. These fail the proof of work,
+    // which is checked after the address is counted.
+    for _ in 0..10 {
+        let response = common::send(&app, unproven()).await;
+        assert_ne!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    let mut oversized = unproven();
+    *oversized.body_mut() = Body::from(vec![b'a'; vigil_api::MAX_BODY_BYTES + 1]);
+    let limited = common::send(&app, oversized).await;
+
+    assert_error(limited, StatusCode::TOO_MANY_REQUESTS, "rate_limited").await;
+}

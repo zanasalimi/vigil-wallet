@@ -1,8 +1,8 @@
 //! Anonymous request protection for every `/v1` route.
 //!
 //! The checks run in the order the design gives them, cheapest first, so a flood pays for as
-//! little server work as possible: headers and body size, timestamp window, IP bucket, proof
-//! of work, nonce.
+//! little server work as possible: headers, timestamp window, IP bucket, body size, proof of
+//! work, nonce.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -72,15 +72,15 @@ async fn admit(guard: &RouteGuard, request: Request) -> Result<Request, ApiError
         .await
         .map_err(|_| ApiError::Internal)?;
     let headers = parse_headers(&parts.headers)?;
-    let bytes = read_body(body, guard.body_limit).await?;
-
     let now = (guard.clock)();
     if headers.timestamp.abs_diff(now) > CLOCK_WINDOW_SECS || headers.timestamp < guard.epoch.get()
     {
         return Err(ApiError::ClockSkew);
     }
 
+    // Counted before the body is read, so a client over its limit costs no memory.
     rate_limit::admit_client(&guard.limiter, peer.ip()).await?;
+    let bytes = read_body(body, guard.body_limit).await?;
 
     // The server cannot see the origin the client used. It rebuilds the string with its own,
     // so a request made for another backend fails here, indistinguishable from a bad proof.
