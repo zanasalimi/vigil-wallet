@@ -9,10 +9,11 @@ import { chainById } from '../chains/chains';
 import { secureRandom } from '../vaults/padding';
 import { queueMemoryFor } from '../vaults/queue';
 import { readSlots, storedOrRecordFor } from '../vaults/slots';
-import { vaultChainId } from '../vaults/useVault';
+import { vaultChainId } from '../vaultbook/network';
 import { enabledChains } from '../wallet/settings';
 import { syncFilter } from './filterSync';
 import { runVaultSlotPlan, withCreationBlocks } from './slotPlan';
+import { bookSlots } from './bookSlots';
 import { createAlertsController, type AlertsController, type AlertsState } from './controller';
 import type { AlertsData } from './types';
 import { watchStatus, type WatchStatus } from './watchStatus';
@@ -31,14 +32,20 @@ export function alertsController(wallet: WalletServices): AlertsController {
     syncFilter: () =>
       syncFilter({
         persona: wallet.persona,
-        vaults: () => wallet.alerts.vaultsOf(wallet.persona.get()),
+        vaults: () => wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
         port: wallet.alerts.filter,
       }),
     health: wallet.alerts.health,
     fetch: wallet.backend.flags,
     access: wallet.access,
     chains: () => enabledChains(wallet.settings.get()),
-    vaults: () => wallet.alerts.vaultsOf(wallet.persona.get()),
+    vaults: () => wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
+    slots: () =>
+      bookSlots(
+        wallet.vault,
+        wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
+        vaultChainId,
+      ),
     match: wallet.alerts.matcher,
     nowMs: wallet.nowMs,
   });
@@ -105,52 +112,61 @@ export function useAlertsRefresh(): void {
         void controller.refresh('wake');
       }) ?? null;
     const chain = chainById(vaultChainId);
-    void runVaultSlotPlan({
-      vaults: wallet.alerts.vaultsOf(wallet.persona.get()),
-      chainId: vaultChainId,
-      watches: wallet.persona.get().alerts.watches,
-      watch: wallet.backend.watchVault,
-      nowMs: wallet.nowMs(),
-      random: secureRandom,
-      findBlock: async (vault) => {
-        const pair = wallet.access.signingPair(chain);
-        return pair === null ? null : findCreationBlock(pair, vault.safe);
-      },
-      rescan: () => controller.rescanNow(),
-      prefetch: async () => {
-        const pair = wallet.access.signingPair(chain);
-        if (pair === null) return;
-        const persona = wallet.persona.get();
-        const own = wallet.alerts
-          .vaultsOf(persona)
-          .map((vault) => storedOrRecordFor(persona.vaults, vault));
-        await readSlots(
-          {
-            pair,
-            core: wallet.vaultCore,
-            vaultQueue: wallet.backend.vaultQueue,
-            memory: queueMemoryFor(wallet),
+    // The book is read first, so the plan covers the vaults the signer holds and not an empty list.
+    void wallet.book
+      .refresh()
+      .then(async () =>
+        runVaultSlotPlan({
+          slots: await bookSlots(
+            wallet.vault,
+            wallet.alerts.vaultsOf(wallet.persona.get(), wallet.book.store.get().book),
+            vaultChainId,
+          ),
+          watches: wallet.persona.get().alerts.watches,
+          watch: wallet.backend.watchVault,
+          nowMs: wallet.nowMs(),
+          random: secureRandom,
+          findBlock: async (vault) => {
+            const pair = wallet.access.signingPair(chain);
+            return pair === null ? null : findCreationBlock(pair, vault.safe);
           },
-          pair,
-          vaultChainId,
-          own,
-        );
-      },
-    }).then((watches) => {
-      const persona = wallet.persona.get();
-      // A vault whose creation block was unknown starts its log scan from the one its slot found.
-      const vaults = withCreationBlocks(persona.vaults, watches);
-      if (
-        vaults !== persona.vaults ||
-        JSON.stringify(persona.alerts.watches) !== JSON.stringify(watches)
-      ) {
-        wallet.persona.set((data) => ({
-          ...data,
-          alerts: { ...data.alerts, watches },
-          vaults: withCreationBlocks(data.vaults, watches),
-        }));
-      }
-    });
+          rescan: () => controller.rescanNow(),
+          prefetch: async () => {
+            const pair = wallet.access.signingPair(chain);
+            if (pair === null) return;
+            const persona = wallet.persona.get();
+            const own = wallet.alerts
+              .vaultsOf(persona, wallet.book.store.get().book)
+              .map((vault) => storedOrRecordFor(persona.vaults, vault));
+            await readSlots(
+              {
+                pair,
+                core: wallet.vaultCore,
+                vaultQueue: wallet.backend.vaultQueue,
+                memory: queueMemoryFor(wallet.book),
+              },
+              pair,
+              vaultChainId,
+              own,
+            );
+          },
+        }),
+      )
+      .then((watches) => {
+        const persona = wallet.persona.get();
+        // A vault whose creation block was unknown starts its log scan from the one its slot found.
+        const vaults = withCreationBlocks(persona.vaults, watches);
+        if (
+          vaults !== persona.vaults ||
+          JSON.stringify(persona.alerts.watches) !== JSON.stringify(watches)
+        ) {
+          wallet.persona.set((data) => ({
+            ...data,
+            alerts: { ...data.alerts, watches },
+            vaults: withCreationBlocks(data.vaults, watches),
+          }));
+        }
+      });
     return () => {
       stop();
       clearInterval(ensureTimer);
@@ -166,8 +182,10 @@ export function useAlertsRefresh(): void {
 export function useWatchStatus(): WatchStatus | null {
   const wallet = useWallet();
   const persona = useStore(wallet.persona, (value) => value);
-  // Reading the paired vaults opens the signer's store, far too slow to repeat on every render
-  // of a screen with a running countdown.
-  const vaults = useMemo(() => wallet.alerts.vaultsOf(persona), [wallet.alerts, persona]);
+  const book = useStore(wallet.book.store, (value) => value.book);
+  const vaults = useMemo(
+    () => wallet.alerts.vaultsOf(persona, book),
+    [wallet.alerts, persona, book],
+  );
   return watchStatus(vaults, persona.alerts.watches, wallet.nowMs());
 }

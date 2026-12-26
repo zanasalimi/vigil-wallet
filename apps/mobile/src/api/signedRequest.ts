@@ -1,3 +1,4 @@
+import { createGate } from '../approvals/gate';
 import { base64Url } from './encoding';
 
 /** What a response must be bound to before the core accepts it. */
@@ -130,17 +131,33 @@ function errorCode(body: ArrayBuffer): string | null {
 }
 
 /**
+ * Requests the app may have in flight to the backend at once for everything except the checks
+ * before signing. Android's HTTP client sends at most five to one host and queues the rest, so
+ * a burst of slow background reads would otherwise hold a signing check in that queue until it
+ * times out without ever reaching the server.
+ */
+export const backgroundSlots = 3;
+
+const isSigningCheck = (path: string) => path === '/v1/simulate' || path.startsWith('/v1/risk/');
+
+/**
  * Builds the function every endpoint sends through: contract headers on the way out, and a
  * reply trusted only after the native core verifies its signature against the pinned key.
  * Anything that does not verify is reported as such and carries no data. Nothing here logs
  * or keeps a request or response.
  */
 export function createSender(deps: SenderDeps): Send {
+  const background = createGate(backgroundSlots);
   // Seconds to add to the device clock, learned only from a clock_skew reply and kept for
   // the session. The response checks keep using the system clock.
   let clockOffset = 0;
 
-  return async (request) => {
+  // The slot is taken before the request is stamped and timed, so waiting for it neither ages the
+  // timestamp nor uses up the request's own timeout.
+  return (request) =>
+    isSigningCheck(request.path) ? attempt(request) : background.run(() => attempt(request));
+
+  async function attempt(request: Parameters<Send>[0]): ReturnType<Send> {
     const bodyBytes = new TextEncoder().encode(request.body ?? '');
     const query = request.query ?? '';
     let difficulty = defaultDifficulty;
@@ -249,5 +266,5 @@ export function createSender(deps: SenderDeps): Send {
         return { ok: false, reason: 'unverified' };
       }
     }
-  };
+  }
 }

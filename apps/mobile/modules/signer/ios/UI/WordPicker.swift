@@ -115,6 +115,24 @@ final class WordPickerModel: ObservableObject {
   }
 
   func cancel() { finish(false) }
+
+  var filledCount: Int { slots.compactMap { $0 }.count }
+
+  /// The words as indices, only when every slot is filled.
+  func takeWords() -> [Int]? { complete ? slots.compactMap { $0 } : nil }
+
+  func showChecksumError() {
+    message = Copy.badChecksum
+    Haptics.error()
+  }
+
+  func wipeWords() {
+    slots = Array(repeating: nil, count: 12)
+    wordCount = 12
+    current = 0
+    prefix = []
+    message = nil
+  }
 }
 
 struct WordPickerView: View {
@@ -122,7 +140,7 @@ struct WordPickerView: View {
   @StateObject private var capture = CaptureMonitor()
   @State private var confirmCancel = false
 
-  private let rows: [[UInt8]] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { Array($0.utf8) }
+  let rows: [[UInt8]] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { Array($0.utf8) }
 
   var body: some View {
     VStack(spacing: Space.s3) {
@@ -136,8 +154,8 @@ struct WordPickerView: View {
         .accessibilityAddTraits(.isHeader)
       Text(Copy.pickerBody).font(.footnote).foregroundColor(Palette.textSecondary)
       Picker("Length", selection: $model.wordCount) {
-        Text("12 words").tag(12)
-        Text("24 words").tag(24)
+        Text(Copy.words12).tag(12)
+        Text(Copy.words24).tag(24)
       }
       .pickerStyle(.segmented)
       ScrollView { slotGrid }
@@ -154,15 +172,15 @@ struct WordPickerView: View {
     .padding(Space.gutter)
     .background(Palette.canvas.ignoresSafeArea())
     .opacity(capture.isCaptured ? 0 : 1)
-    .confirmationDialog("Clear these words?", isPresented: $confirmCancel, titleVisibility: .visible) {
-      Button("Clear", role: .destructive) { model.cancel() }
-      Button("Keep editing", role: .cancel) {}
+    .confirmationDialog(Copy.clearWordsTitle, isPresented: $confirmCancel, titleVisibility: .visible) {
+      Button(Copy.clear, role: .destructive) { model.cancel() }
+      Button(Copy.keepEditing, role: .cancel) {}
     } message: {
-      Text("The words you picked won't be saved.")
+      Text(Copy.clearWordsBody)
     }
   }
 
-  private var slotGrid: some View {
+  var slotGrid: some View {
     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s2), count: 3), spacing: Space.s2) {
       ForEach(model.slots.indices, id: \.self) { slot in
         Button { model.select(slot) } label: {
@@ -180,20 +198,20 @@ struct WordPickerView: View {
               .stroke(model.current == slot ? Palette.textPrimary : Color.clear, lineWidth: 1))
           .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
         }
-        .accessibilityLabel("Word \(slot + 1)")
+        .accessibilityLabel(Copy.wordSlot(slot + 1))
         .accessibilityIdentifier("word-slot-\(slot + 1)")
-        .accessibilityValue(model.slots[slot] == nil ? "empty" : "filled")
+        .accessibilityValue(model.slots[slot] == nil ? Copy.emptySlot : "filled")
       }
     }
   }
 
-  private func label(_ slot: Int) -> String {
+  func label(_ slot: Int) -> String {
     if slot == model.current && !model.prefix.isEmpty { return String(decoding: model.prefix, as: UTF8.self) }
     if let index = model.slots[slot] { return model.lookup.word(index) }
     return "—"
   }
 
-  private var suggestionRow: some View {
+  var suggestionRow: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: Space.s2) {
         ForEach(model.suggestions, id: \.self) { index in
@@ -211,7 +229,7 @@ struct WordPickerView: View {
   }
 
   // The system keyboard would learn the words; these keys talk only to the model.
-  private var keyboard: some View {
+  var keyboard: some View {
     VStack(spacing: Space.s2) {
       ForEach(rows.indices, id: \.self) { row in
         HStack(spacing: Space.s1) {
@@ -233,7 +251,7 @@ struct WordPickerView: View {
                 .background(Palette.surface2)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
-            .accessibilityLabel("Delete")
+            .accessibilityLabel(Copy.delete)
             .accessibilityIdentifier("word-key-Delete")
           }
         }

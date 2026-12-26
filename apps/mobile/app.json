@@ -5,14 +5,24 @@
     "scheme": "vigil",
     "version": "0.1.0",
     "orientation": "portrait",
+    "backgroundColor": "#000000",
     "ios": {
       "bundleIdentifier": "app.vigil.wallet",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "userInterfaceStyle": "dark",
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": ["cydia", "sileo", "zbra", "filza"]
+      }
     },
     "android": {
       "package": "app.vigil.wallet",
       "predictiveBackGestureEnabled": true,
-      "allowBackup": false
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "plugins": [
       ["expo-router", { "root": "app" }],
@@ -25,6 +35,14 @@
             "./assets/fonts/Geist-Medium.ttf",
             "./assets/fonts/Geist-SemiBold.ttf"
           ]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": false,
+          "cameraPermission": "Vigil uses the camera to scan addresses and payment codes.",
+          "microphonePermission": false
         }
       ],
       [

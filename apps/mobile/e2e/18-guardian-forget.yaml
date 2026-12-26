@@ -1,77 +1,88 @@
-# Forgetting a vault on the guardian phone: the dialog says the phone is still one of the two
-# keys, Keep changes nothing, and Forget needs the PIN while the vault is live.
-# Needs the same environment as 17-guardian-restore; the restore is how the vault gets here.
+# Stopping guarding a vault from the guardian phone: the detail says what the vault holds and who
+# owns it, the dialog says Vigil will not tell the owner, Cancel changes nothing, and Stop guarding
+# leaves the list empty again.
+# Runs on the guardian phone after two-device/vault-create, which leaves it guarding a vault.
 appId: app.vigil.wallet
 tags:
   - vault
   - guardian
 env:
-  PIN: '739154'
-  WRONG_PIN: '951753'
+  PASSWORD: 'vigil e2e password 2'
 ---
-- assertTrue:
-    condition: ${GUARDIAN_MNEMONIC != undefined && GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != undefined && VAULT_ADDRESS != ''}
-    label: Pass -e GUARDIAN_MNEMONIC=... and -e VAULT_ADDRESS=0x...
+# A fresh start, so the screen an earlier run left open is not where this one begins.
+- stopApp
 - runFlow:
-    file: subflows/restore-guardian.yaml
+    file: subflows/unlock-if-locked.yaml
     env:
-      MNEMONIC: ${GUARDIAN_MNEMONIC}
-      WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
+      COLD: 'true'
 - tapOn:
-    id: guardian-restore
-- runFlow:
-    file: subflows/find-vault-by-address.yaml
-    env:
-      VAULT_ADDRESS: ${VAULT_ADDRESS}
+    id: tab-vault
+- tapOn: Guarding.*
+# The row's status gives way to an open alert, so it is found by the role it names.
 - extendedWaitUntil:
-    visible: It's my main phone
-    timeout: 60000
-- tapOn: It's my main phone
-- extendedWaitUntil:
-    visible:
-      id: guardian-restore-done
-    timeout: 60000
-- tapOn: Done
-- extendedWaitUntil:
-    visible:
-      id: guardian-forget
-    timeout: 60000
+    visible: .*, you are a guardian\..*
+    timeout: 90000
+- assertNotVisible: You're not guarding anyone yet
+- tapOn: .*, you are a guardian\..*
 
-# The dialog does not pretend the vault stops needing this phone.
+# The detail: the owner, the network, the wait and the vault's own code.
+- extendedWaitUntil:
+    visible: Details
+    timeout: 60000
+- assertVisible: Owner
+- assertVisible: Network
+- assertVisible: Wait before money leaves
+- assertVisible: Stopping uses a small network fee from this wallet.
+- runFlow: subflows/assert-ios-delay-note.yaml
 - scrollUntilVisible:
-    element:
-      id: guardian-forget
+    element: Stop guarding
+    direction: DOWN
+
+# The dialog does not pretend anyone is notified: it asks the person to tell the owner, and Cancel
+# leaves everything as it was.
+- tapOn: Stop guarding
+- extendedWaitUntil:
+    visible: Stop guarding .*\?
+- assertVisible: .*Vigil doesn't tell .*, so tell them yourself\..*
+- tapOn: Cancel
+- assertNotVisible: Stop guarding .*\?
+- assertVisible: Details
+
+# Confirming first sends what the guardian key still holds back to this phone's wallet, signed on
+# the sheet, then asks once more before this phone forgets the vault.
+- tapOn: Stop guarding
+- extendedWaitUntil:
+    visible: Stop guarding .*\?
 - tapOn:
-    id: guardian-forget
+    id: dialog-confirm
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 60000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: sign-sheet
+    commands:
+      - assertVisible: You send
+      - runFlow:
+          file: subflows/confirm-hold.yaml
+          env:
+            PASSWORD: ${PASSWORD}
 - extendedWaitUntil:
     visible: Forget this vault\?
-- assertVisible: This phone will stop watching it, but it is still one of the vault's two keys.*
-- assertVisible: .*To stop being a guardian, replace it from the main phone first.*
-- tapOn: Keep
-- assertVisible:
-    id: guardian-queue
-- assertNotVisible: Not paired yet
-
-# Forget asks for the PIN, a wrong one forgets nothing, the right one does.
-- tapOn:
-    id: guardian-forget
+    timeout: 120000
+- assertVisible: .*To stop being a guardian, replace it from the main phone first\.
 - tapOn: Forget
-- extendedWaitUntil:
-    visible: Enter your PIN to forget this vault
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: ${WRONG_PIN}
-- assertVisible: Wrong PIN. Try again.
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${PIN}
+      LABEL: (Current p|P)assword
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
 - extendedWaitUntil:
-    visible:
-      id: guardian-not-paired
-    timeout: 30000
-- assertVisible: Not paired yet
-- assertNotVisible:
-    id: guardian-vault-code
+    visible: You're not guarding anyone yet
+    timeout: 60000
+- assertVisible: Join someone's vault

@@ -14,9 +14,12 @@ RUN cargo chef prepare --recipe-path recipe.json
 FROM chef AS builder
 COPY --from=planner /build/recipe.json recipe.json
 # Dependencies build in their own layer, so source changes do not rebuild them.
+# Empty for a deployed server. `dev-key` builds one for local development that accepts the
+# public development signing key.
+ARG VIGIL_API_FEATURES=""
 RUN cargo chef cook --release --locked --package vigil-api --recipe-path recipe.json
 COPY . .
-RUN cargo build --release --locked --package vigil-api --bin vigil-api
+RUN cargo build --release --locked --package vigil-api --bin vigil-api --features "$VIGIL_API_FEATURES"
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=builder /build/target/release/vigil-api /usr/local/bin/vigil-api

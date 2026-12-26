@@ -12,6 +12,7 @@ use tracing::level_filters::LevelFilter;
 use vigil_api::chain::{Chain, NoChain, RpcChain, RpcSettings};
 use vigil_api::config::{self, ConfigError, MigrateConfig, ServeConfig};
 use vigil_api::db::{self, DbError, SchemaError};
+use vigil_api::indexer::ExplorerIndexer;
 use vigil_api::lookup::{HttpSourcify, Lookup};
 use vigil_api::nonce::NonceEpoch;
 use vigil_api::phishing_import::{self, ImportError, Lists};
@@ -121,7 +122,7 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
     db::check_schema(&pool).await?;
     let redis = redis_store::connect(&config.redis_url).await?;
     let signer = Signer::from_file(&config.signing_key_file)?;
-    if signer.check_not_dev_key(config.allow_dev_key)? {
+    if signer.check_not_dev_key()? {
         tracing::warn!(
             event = "dev_signing_key",
             "the public development signing key is in use; never expose this server"
@@ -138,7 +139,9 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
         Some(key) => Arc::new(
             RpcChain::alchemy(key, RpcSettings::default())
                 .map_err(|_| StartupError::Source)?
-                .with_overrides(config.rpc_urls.clone()),
+                .with_overrides(config.rpc_urls.clone())
+                .and_then(|chain| chain.with_simulation_overrides(config.sim_rpc_urls.clone()))
+                .map_err(|_| StartupError::Source)?,
         ),
         None => {
             tracing::warn!(
@@ -173,12 +176,21 @@ async fn serve(config: Result<ServeConfig, ConfigError>) -> Result<(), StartupEr
                 Arc::new(HttpSourcify::new().map_err(|_| StartupError::Source)?),
                 TokenLists::embedded().map_err(|_| StartupError::Source)?,
             ),
+            indexer: Some(Arc::new(
+                ExplorerIndexer::new(config.etherscan_api_key.clone())
+                    .map_err(|_| StartupError::Source)?,
+            )),
             scan: ScanSettings {
                 chunk_blocks: config.log_chunk_blocks,
                 ..ScanSettings::default()
             },
         },
     );
+    tokio::spawn(vigil_api::simulation_health::probe_forever(
+        Arc::clone(&chain),
+        Arc::clone(&clock),
+        state.simulation_health(),
+    ));
     tokio::spawn(sweep_forever(
         Store::new(pool.clone()),
         chain,

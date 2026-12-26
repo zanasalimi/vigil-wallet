@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../test/fakes/wallets';
 import { ProjectIdMissingError } from './errors';
 import { emptyPersona } from '../store/persona';
 import { createStore } from '../store/store';
@@ -95,7 +96,7 @@ function setup(overrides: Partial<WalletConnectRuntimeDeps> = {}) {
     scheduler: { nowMs: () => 0, after: () => () => undefined },
     phishing: () => PhishingList.empty(),
     knownDomains: [],
-    accounts: () => Promise.resolve([account]),
+    accounts: () => Promise.resolve([{ walletId: walletIdOf(1), address: account }]),
     signing: {} as SigningService,
     tokens: () => ({
       onChainInfo: () => Promise.resolve(null),
@@ -149,7 +150,9 @@ describe('WalletConnect runtime', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const { runtime, gateway, kits } = setup({ accounts: () => gate.then(() => [account]) });
+    const { runtime, gateway, kits } = setup({
+      accounts: () => gate.then(() => [{ walletId: walletIdOf(1), address: account }]),
+    });
     const starting = runtime.start(session());
     const pairing = gateway.pair(uri);
     release();
@@ -180,7 +183,7 @@ describe('WalletConnect runtime', () => {
         optionalNamespaces: {},
       },
     });
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(reviews).toEqual([[account]]);
   });
 

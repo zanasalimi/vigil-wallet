@@ -136,7 +136,7 @@ Spenders younger than 7 days without a Sourcify match now score red.
 - Subject in the imperative, lower case, no trailing period, 72 characters at most.
 - Body only when the *why* is not obvious from the diff. Wrap at 72.
 - One logical change per commit. Formatting and refactors go in their own commits.
-- Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`.
+- Types: `feat`, `fix`, `refactor`, `perf`, `style`, `test`, `docs`, `build`, `ci`, `chore`.
 - Scopes match the layout: `mobile`, `api`, `watcher`, `simulator`, `risk`, `core`, `core-ffi`, `design-system`, `docs`.
 
 ## Pull requests

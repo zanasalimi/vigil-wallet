@@ -24,9 +24,10 @@ final class Presenter {
 
   /// Shows `build`'s view full screen and returns what `complete` was called with first. The
   /// view is dismissed on completion; `cancelValue` is the result when something else (a lock,
-  /// the app being backgrounded past its timeout) closes it.
+  /// the app being backgrounded past its timeout) closes it. A `sheet` leaves the app visible
+  /// behind a scrim and lays out only its own bottom part.
   func run<Value, Content: View>(
-    cancelValue: Value, _ build: @escaping (@escaping (Value) -> Void) -> Content
+    cancelValue: Value, sheet: Bool = false, _ build: @escaping (@escaping (Value) -> Void) -> Content
   ) async -> Value {
     await withCheckedContinuation { continuation in
       let id = UUID()
@@ -47,7 +48,8 @@ final class Presenter {
         }
         shown.dismiss(animated: true) { continuation.resume(returning: value) }
       }
-      let controller = SecureHostingController(rootView: build(complete))
+      let controller = SecureHostingController(rootView: build(complete), sheet: sheet)
+      controller.onRefused = { complete(cancelValue) }
       host = controller
       closers[id] = { complete(cancelValue) }
       guard let top = topViewController() else {

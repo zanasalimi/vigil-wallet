@@ -2,7 +2,6 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { settle } from '../components/motion';
-import { useReducedMotion } from '../components/useReducedMotion';
 import { copy } from '../copy/copy';
 import { theme } from '../theme';
 
@@ -13,9 +12,8 @@ export interface StepProgressProps {
 }
 
 function Segment({ full }: { full: boolean }) {
-  const reduced = useReducedMotion();
   const fill = useAnimatedStyle(() => ({
-    transform: [{ scaleX: settle(full ? 1 : 0, 'smooth', reduced) }],
+    transform: [{ scaleX: settle(full ? 1 : 0, 'smooth') }],
   }));
   return (
     <View style={styles.segment}>

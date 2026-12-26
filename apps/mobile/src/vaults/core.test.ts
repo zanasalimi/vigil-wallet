@@ -8,6 +8,9 @@ jest.mock('@vigil/core-ffi', () => ({
   delayItemHash: jest.fn(),
   guardianCancelCall: jest.fn(),
   guardianGasFloor: jest.fn(),
+  frameDecode: jest.fn(),
+  frameMovedVault: jest.fn(),
+  movedVaultConfig: jest.fn(),
   safeExecCall: jest.fn(),
   replaceGuardianTxMatching: jest.fn(),
   VaultField: { Singleton: 0, Owners: 3, CancellerCode: 15, NotDeployed: 16 },
@@ -54,6 +57,9 @@ const mockFfi = {
   safeExecCall: jest.mocked(ffi.safeExecCall),
   replaceGuardianTxMatching: jest.mocked(ffi.replaceGuardianTxMatching),
   guardianGasFloor: jest.mocked(ffi.guardianGasFloor),
+  frameDecode: jest.mocked(ffi.frameDecode),
+  frameMovedVault: jest.mocked(ffi.frameMovedVault),
+  movedVaultConfig: jest.mocked(ffi.movedVaultConfig),
 };
 
 beforeEach(() => {
@@ -159,6 +165,48 @@ describe('coreVault', () => {
       throw ffiError('Refused', { reasons: [] });
     });
     expect(coreVault().queueCall(config, item)).toBeNull();
+  });
+
+  it('reads the vault a handed-over frame names, with the calls that check it', () => {
+    const frame = { kind: 'frame' } as unknown as ffi.Frame;
+    mockFfi.frameDecode.mockReturnValue(frame);
+    mockFfi.frameMovedVault.mockReturnValue({
+      vault: { chainId: 84532n, safe, delay, canceller, owner, guardian },
+      readCalls: [
+        { to: safe, data: buffer(), value: '0' },
+        { to: delay, data: buffer(1, 2), value: '0' },
+      ],
+    });
+    const moved = coreVault().movedVault(['vgp1:1/1:AA'], 1_800_000_000);
+    expect(mockFfi.frameDecode).toHaveBeenCalledWith(['vgp1:1/1:AA'], 1_800_000_000n);
+    expect(moved?.owner).toBe(getAddress(owner));
+    expect(moved?.guardian).toBe(getAddress(guardian));
+    expect(moved?.calls).toEqual([
+      { to: getAddress(safe), data: null },
+      { to: getAddress(delay), data: '0x0102' },
+    ]);
+  });
+
+  it('has no moved vault for a frame the core refuses', () => {
+    mockFfi.frameDecode.mockImplementation(() => {
+      throw ffiError('Malformed');
+    });
+    expect(coreVault().movedVault(['x'], 1)).toBeNull();
+  });
+
+  it('takes the whole configuration only from the core, once the reads show that vault', () => {
+    mockFfi.frameDecode.mockReturnValue({} as ffi.Frame);
+    const vault = { chainId: 84532n, safe, delay, canceller, owner, guardian };
+    mockFfi.frameMovedVault.mockReturnValue({ vault, readCalls: [] });
+    const moved = coreVault().movedVault(['x'], 1);
+    if (moved === null) throw new Error('expected a moved vault');
+    mockFfi.movedVaultConfig.mockReturnValue(ffiConfig);
+    expect(coreVault().movedConfig(moved, [new Uint8Array([7])])).toEqual(config);
+    expect(mockFfi.movedVaultConfig).toHaveBeenCalledWith(vault, { results: [buffer(7)] });
+    mockFfi.movedVaultConfig.mockImplementation(() => {
+      throw ffiError('Mismatch');
+    });
+    expect(coreVault().movedConfig(moved, [])).toBeNull();
   });
 
   it('asks the core what three cancels cost at a fee, as wei', () => {

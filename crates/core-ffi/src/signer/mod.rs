@@ -1,13 +1,17 @@
 //! The native signer surface: key storage, unlock and the signing gate. Present only with the
-//! `signer` feature, so the TypeScript bindings never see it. PINs and passphrases arrive as
-//! bytes and move into `Zeroizing` storage immediately; mnemonic words cross only as packed
+//! `signer` feature, so the TypeScript bindings never see it. Passwords and passphrases arrive
+//! as bytes and move into `Zeroizing` storage immediately; mnemonic words cross only as packed
 //! BIP-39 word indices.
 
 mod alerts;
+mod attempts;
+mod book;
 mod errors;
+mod guardian;
 mod hardware;
 mod pairing;
 mod session;
+mod wallets;
 
 use std::sync::Arc;
 
@@ -16,14 +20,32 @@ use vigil_core::keys as core;
 use zeroize::Zeroizing;
 
 pub use alerts::{FilterEntry, FilterUpdate, wake_matches};
+pub use attempts::{
+    AttemptCheck, Clock, attempt_begin, attempt_biometric_result, attempt_failures,
+    attempt_password_unlocked, attempt_state_new, attempt_wait_secs, password_required,
+};
+pub use book::{
+    BookError, BookPairing, BookView, DelayReads, GuardianCandidate, GuardianKey, PairKey,
+    PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan, SuccessorView, VaultKey,
+    VaultSlot, VaultView, book_abandon, book_cosigned, book_delay_nonce_reads, book_empty,
+    book_forget, book_from_record_json, book_handing_over, book_paired, book_planned, book_record,
+    book_renamed, book_replaced, book_slot_plan, book_staged, book_verified, book_view,
+};
 pub use errors::{BackupError, KeyError, UnlockError};
+pub use guardian::{FeeInput, GuardianError, GuardianRequest};
 pub use hardware::{HardwareBinding, HardwareError, HardwareKind, SlotId};
 pub use pairing::{
-    PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
-    pair_sign_release_request, pair_verify_release_reply, pair_verify_release_request,
+    Confirmed, PairError, PairedRecord, Pairing, ReleaseRequest, pair_release_reply,
+    pair_sign_release_request, pair_vault_code, pair_verify_release_reply,
+    pair_verify_release_request,
 };
 pub use session::{
-    BackupWritten, Confirmation, GatedSignError, ImportedKey, KeyImported, SealedPersona, Session,
+    BackupWritten, Confirmation, GatedSignError, SealedPersona, Session, WordAnswer,
+};
+pub use wallets::{
+    Reconciled, WalletChange, WalletChangeSet, WalletEntry, WalletError, WalletImported,
+    WalletKind, WalletListView, WalletReconciled, WalletRemoved, max_wallets, pad_wallet_address,
+    wallet_list_mark_backed_up, wallet_list_rename, wallet_list_view, wallet_name_check,
 };
 
 use crate::guard::guarded;
@@ -33,32 +55,6 @@ use hardware::Native;
 pub enum WordCount {
     Twelve,
     TwentyFour,
-}
-
-/// What an install is for. It is chosen once, when the slots are first written, and applies to
-/// both personas; a wallet cannot become a guardian without being erased.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum SlotMode {
-    Wallet,
-    Guardian,
-}
-
-impl From<SlotMode> for core::SlotMode {
-    fn from(mode: SlotMode) -> Self {
-        match mode {
-            SlotMode::Wallet => Self::Wallet,
-            SlotMode::Guardian => Self::Guardian,
-        }
-    }
-}
-
-impl From<core::SlotMode> for SlotMode {
-    fn from(mode: core::SlotMode) -> Self {
-        match mode {
-            core::SlotMode::Wallet => Self::Wallet,
-            core::SlotMode::Guardian => Self::Guardian,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -202,28 +198,61 @@ impl From<core::Provisioned> for Provisioned {
 
 /// Presence keys are the 65-byte SEC1 public keys of the per-slot presence keys: both present,
 /// or both absent on a device without a screen lock; anything else is `InvalidPresenceKey`.
+/// Draws the guardian entropy for slot A and seals its one-way derivative into slot B.
 #[uniffi::export]
 pub fn provision(
     seed: Arc<Seed>,
-    mode: SlotMode,
-    pin: Vec<u8>,
+    password: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
     presence_key_b: Option<Vec<u8>>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Provisioned, KeyError> {
     guarded(|| {
-        let pin = Zeroizing::new(pin);
+        let password = Zeroizing::new(password);
         Ok(core::provision(
             &seed.entropy,
-            mode.into(),
-            &pin,
+            &password,
             &params.into(),
             presence_key_a.as_deref(),
             presence_key_b.as_deref(),
             &Native(hardware),
         )?
         .into())
+    })
+}
+
+/// The text of the native password field as NFC UTF-8, for every call that takes a password.
+/// The caller zeroes its own buffer; the returned bytes are its to zero after the call.
+#[uniffi::export]
+pub fn normalise_password(text: String) -> Vec<u8> {
+    let text = Zeroizing::new(text);
+    core::normalise(&text).to_vec()
+}
+
+/// The rule lines and strength meter of the native entry view when a password is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PasswordRules {
+    /// 10 to 64 characters after NFC.
+    pub length: bool,
+    pub not_common: bool,
+    pub not_repeated: bool,
+    /// zxcvbn, 0 to 4.
+    pub score: u8,
+}
+
+/// `InvalidPassword` for empty, oversized or non-UTF-8 input.
+#[uniffi::export]
+pub fn password_rules(password: Vec<u8>) -> Result<PasswordRules, KeyError> {
+    guarded(|| {
+        let password = Zeroizing::new(password);
+        let rules = core::password_rules(&password)?;
+        Ok(PasswordRules {
+            length: rules.length,
+            not_common: rules.not_common,
+            not_repeated: rules.not_repeated,
+            score: rules.score,
+        })
     })
 }
 
@@ -252,6 +281,17 @@ pub struct OpenedBackup {
     inner: core::OpenedBackup,
 }
 
+#[uniffi::export]
+impl OpenedBackup {
+    /// The wallet list the section was written with; `None` for a file from before lists were
+    /// kept, which restores to the default list. A panic here also gives `None`: the default
+    /// list holds fewer wallets, never a wrong one.
+    pub fn wallet_list(&self) -> Option<Vec<u8>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.inner.wallet_list()))
+            .unwrap_or(None)
+    }
+}
+
 /// Runs both section key derivations to completion whatever the passphrase.
 #[uniffi::export]
 pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBackup>, BackupError> {
@@ -263,23 +303,22 @@ pub fn open_backup(file: Vec<u8>, passphrase: Vec<u8>) -> Result<Arc<OpenedBacku
 }
 
 /// Like `provision`, with the entropy, imported keys and lists from the backup. Slot A keeps
-/// the backup section key and index, so later writes update the same file.
+/// the backup section key and index, so later writes update the same file. The file carries
+/// no guardian entropy, so fresh entropy is drawn; guardian words are restored on their own.
 #[uniffi::export]
 pub fn restore(
     backup: Arc<OpenedBackup>,
-    mode: SlotMode,
-    pin: Vec<u8>,
+    password: Vec<u8>,
     params: KdfParams,
     presence_key_a: Option<Vec<u8>>,
     presence_key_b: Option<Vec<u8>>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Provisioned, KeyError> {
     guarded(|| {
-        let pin = Zeroizing::new(pin);
+        let password = Zeroizing::new(password);
         Ok(core::restore(
             &backup.inner,
-            mode.into(),
-            &pin,
+            &password,
             &params.into(),
             presence_key_a.as_deref(),
             presence_key_b.as_deref(),
@@ -289,17 +328,18 @@ pub fn restore(
     })
 }
 
-/// Two Argon2id runs, two hardware derivations and two AEAD opens, whatever the PIN.
+/// Two Argon2id runs, two hardware derivations and two AEAD opens, whatever the password.
+/// Check `Session::must_set_password` before anything else.
 #[uniffi::export]
 pub fn unlock(
-    pin: Vec<u8>,
+    password: Vec<u8>,
     slot_a: Vec<u8>,
     slot_b: Vec<u8>,
     hardware: Arc<dyn HardwareBinding>,
 ) -> Result<Arc<Session>, UnlockError> {
     guarded(|| {
-        let pin = Zeroizing::new(pin);
-        let session = core::unlock(&pin, &slot_a, &slot_b, &Native(hardware))?;
+        let password = Zeroizing::new(password);
+        let session = core::unlock(&password, &slot_a, &slot_b, &Native(hardware))?;
         Ok(Arc::new(Session::new(session)))
     })
 }

@@ -1,31 +1,36 @@
 // The alert center, the hack alert and the notification prompts, keyed by the ids of the
 // product spec. Names and amounts come from the caller: the feed never supplies text.
 
+import type { AlertKind } from '../alerts/types';
+
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const alertsCopy = {
   title: 'Alerts',
-  tabs: { open: 'Open', handled: 'Handled', label: 'Alert filter' },
   entry: (open: number) => (open === 0 ? 'Alerts' : `Alerts, ${String(open)} need you`),
   pill: {
-    needsYou: (count: number) => `${String(count)} needs you`,
-    allClear: 'All clear',
-    cantCheck: "Can't check",
     watching: (count: number) =>
       `Watching ${String(count)} ${plural(count, 'approval', 'approvals')}`,
-  },
-  banner: {
-    title: (count: number) =>
+    needsYou: (count: number) => (count === 1 ? '1 needs you' : `${String(count)} need you`),
+    // Said in full so a screen reader hears what the short pill means.
+    needsYouSpoken: (count: number) =>
       count === 1 ? '1 alert needs you' : `${String(count)} alerts need you`,
-    reported: (name: string) => `${name} was reported as hacked`,
-    open: 'Open alerts',
+    clear: 'All clear',
   },
+  tabs: { label: 'Alert filter', all: 'All', security: 'Security', activity: 'Activity' },
+  settingsLabel: 'Alert settings',
+  watching: (names: string, checked: string | null) =>
+    checked === null ? `Watching ${names}` : `Watching ${names} · checked ${checked}`,
   red: {
-    burstTitle: (name: string) => `${name} is draining wallets`,
-    listTitle: (name: string) => `${name} was reported as hacked`,
+    burstTitle: (name: string) => `${name} was hacked`,
+    listTitle: (name: string) => `${name} was hacked`,
     body: (amount: string, symbol: string) =>
-      `It can move up to ${amount} ${symbol} of yours. Revoke its approval now.`,
-    bodyUnknown: 'It can move tokens of yours. Revoke its approval now.',
+      `It can move your ${amount} ${symbol}. Tap to see what to do.`,
+    bodyUnknown: 'It can move your tokens. Tap to see what to do.',
+    // On the list the card carries the Revoke button, so it says what that button does.
+    bodyRevoke: (amount: string, symbol: string) =>
+      `It can move your ${amount} ${symbol}. Revoke its approval now.`,
+    bodyRevokeUnknown: 'It can move your tokens. Revoke its approval now.',
   },
   caution: {
     upgradedTitle: (name: string) => `${name} changed its code`,
@@ -35,14 +40,21 @@ export const alertsCopy = {
     ownerBody: 'Whoever owns it can change how it works. Check that you still trust it.',
     tokenTitle: (token: string) => `${token} changed its code`,
     tokenBody:
-      'The token you hold now runs different code. Read the announcement before you send or swap it.',
+      'The token you hold now runs different code. Read the announcement before you send it.',
   },
   vault: {
-    queuedTitle: 'Withdrawal queued',
-    queuedBody:
-      'A withdrawal was queued from your vault. Not you? Cancel it with your guardian phone.',
+    queuedTitle: 'Vault withdrawal queued',
+    queuedBody: 'A withdrawal is waiting to unlock. Not you? Stop it from your guardian phone.',
+    // The guardian phone is where a withdrawal is stopped, so it is not sent to another one.
+    queuedBodyGuarding:
+      'A withdrawal is waiting to unlock. Not expected? Stop it before the wait ends.',
+    queuedWhen: (amount: string, hours: number, guarding = false) =>
+      `${amount} unlocks in ${hours < 1 ? 'under an hour' : `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`}. ${guarding ? 'Not expected? Stop it before the wait ends.' : 'Not you? Stop it from your guardian phone.'}`,
+    queuedReady: (amount: string, guarding = false) =>
+      `${amount} can be released now. ${guarding ? 'Not expected? Stop it before the wait ends.' : 'Not you? Stop it from your guardian phone.'}`,
+    place: (vault: string, network: string) => `${vault} on ${network}`,
     configTitle: 'Vault settings changed',
-    configBody: "If this wasn't you, don't deposit, and move funds out.",
+    configBody: "If this wasn't you, don't deposit. Move your funds out.",
     cancelledTitle: 'A queued withdrawal was cancelled',
     cancelledBody: 'Your guardian stopped a withdrawal. Nothing left your vault.',
     cancelGuardian: 'Cancel from guardian',
@@ -59,6 +71,97 @@ export const alertsCopy = {
           ? 'Alerts for this vault are on · renewed yesterday'
           : `Alerts for this vault are on · renewed ${String(days)} days ago`,
   },
+  unlimited: {
+    title: 'New unlimited approval',
+    body: (spender: string, symbol: string) => `${spender} can spend all your ${symbol}.`,
+    anyToken: 'tokens',
+    limitTo: (amount: string, symbol: string) => `Limit to ${amount} ${symbol}`,
+    chooseLimit: 'Choose a limit',
+    toastLine: (spender: string, amount: string) => `${spender} · up to ${amount}`,
+    limiting: 'Updating',
+    failed: {
+      title: "Couldn't limit it",
+      body: 'Nothing changed and the approval is still open. Try again in a moment.',
+    },
+    toastCaption: 'Approved',
+    toastDone: 'Done',
+  },
+  detail: {
+    title: 'Alert',
+    yourWallet: 'Your wallet',
+    unnamedApp: 'An app',
+    hackedTitle: (name: string) => `${name} was hacked`,
+    hackedBody: (name: string, symbol: string, fee: string | null) =>
+      `Revoke the approval. ${name} then can't touch your ${symbol}. One tap${fee === null ? '' : `, ${fee}`}.`,
+    hackedBodyUnknown: (name: string, fee: string | null) =>
+      `Revoke the approval. ${name} then can't touch your tokens. One tap${fee === null ? '' : `, ${fee}`}.`,
+    // The count comes from the feed and is used only as a number.
+    hackedWhat: (name: string, victims: number | null) =>
+      `${name}'s contract was taken over. It's pulling tokens from every wallet that approved it${victims === null ? '' : `: ${String(victims)} so far`}.`,
+    unlimitedWhat: (name: string, symbol: string) =>
+      `You let ${name} spend all of your ${symbol}, not just what one trade needed. Nothing is wrong yet; it just leaves more open than it has to.`,
+    unlimitedDo: (name: string) =>
+      `Limit it to what you plan to use, or revoke it if you're done with ${name}.`,
+    given: (unlimited: boolean, age: string | null) =>
+      [
+        unlimited ? 'Unlimited' : null,
+        age === null ? null : `given ${age}${age === 'today' ? '' : ' ago'}`,
+      ]
+        .filter((part) => part !== null)
+        .join(' · '),
+    spender: (name: string, address: string) => `${name} · ${address}`,
+    whatHappened: 'What happened',
+    canSpend: 'Can spend it',
+    revokeAccess: 'Revoke now',
+    whatToDo: 'What to do',
+    safeTitle: "You're safe",
+    removedBody: (app: string, symbol: string) => `${app} can no longer touch your ${symbol}.`,
+    markSeen: 'Mark as seen',
+    details: 'Details',
+    revoking: 'Revoking...',
+    removing: 'Removing access...',
+    waitingNetwork: 'Waiting for the network...',
+    keepWaiting: 'Keep waiting',
+    checkLater: 'Check later in activity',
+    removed: 'Access removed',
+    viewTransaction: 'View transaction',
+    busy: {
+      title: (network: string) => `${network} is busy`,
+      body: 'Nothing changed and the approval is still open. Try again in a moment.',
+    },
+    offline: {
+      title: "You're offline",
+      body: "The approval is still open. Revoke it as soon as you're back.",
+    },
+    noGas: {
+      title: (symbol: string, network: string) => `You need a little ${symbol} on ${network}`,
+      body: (account: string, symbol: string, network: string) =>
+        `Revoking costs a small network fee. ${account} has no ${symbol} on ${network}.`,
+      action: (symbol: string) => `Add ${symbol}`,
+    },
+    alreadyRemoved: 'Already removed.',
+    gone: {
+      title: 'That alert is gone',
+      body: 'It may have been cleared.',
+      back: 'Back to alerts',
+    },
+    severity: { red: 'Critical', caution: 'Warning' },
+    technical: {
+      network: 'Network',
+      token: 'Token address',
+      app: 'App address',
+      vault: 'Vault address',
+      kind: 'Alert type',
+      kinds: {
+        contract_hacked: 'Contract hacked',
+        contract_upgraded: 'Contract upgraded',
+        contract_owner_changed: 'Contract owner changed',
+        vault_withdrawal_queued: 'Withdrawal queued',
+        vault_config_changed: 'Vault settings changed',
+        unlimited_approval: 'Unlimited approval',
+      } satisfies Record<AlertKind, string>,
+    },
+  },
   atRisk: 'At risk',
   atRiskUnknown: "Couldn't confirm the amount. Revoking is still safe.",
   fromWallets: (count: number) => `from ${String(count)} wallets`,
@@ -67,6 +170,8 @@ export const alertsCopy = {
   expectedUntil: (date: string) => `Expected until ${date}`,
   undo: 'Undo',
   revokeNow: 'Revoke now',
+  revokeOneTap: 'Revoke · one tap',
+  revokingOn: (network: string) => `Revoking on ${network}`,
   revokeOf: (k: number, n: number) => `Revoke ${String(k)} of ${String(n)}`,
   revoking: 'Revoking…',
   stillActive: {
@@ -76,26 +181,35 @@ export const alertsCopy = {
     revokeFirst: 'Revoke first',
     markHandled: 'Mark as handled',
   },
-  resolved: 'Resolved',
   count: (times: number) => `Seen ${String(times)} times`,
   empty: {
-    title: 'All clear',
-    body: "If an app you've approved is attacked, it shows up here and in a notification.",
-    handledTitle: 'Nothing handled yet',
-    handledBody: "Alerts you've dealt with appear here.",
+    title: 'Nothing risky here',
+    body: 'Vigil keeps watching every block.',
   },
-  cantCheck: {
-    title: "Couldn't check for alerts",
-    body: "Vigil's server didn't answer.",
-    retry: 'Retry',
+  loadError: { message: "Couldn't load alerts. Try again.", retry: 'Try again' },
+  slow: { loading: 'Getting your alerts...' },
+  seenHeader: 'Seen',
+  delayNote: {
+    title: 'Alerts can take about 20 seconds',
+    message: 'On iPhone, vault and alert news arrives when Vigil checks in, not instantly.',
   },
-  checking: 'Checking for alerts',
-  updated: (when: string) => `Updated ${when}`,
+  notificationsOff: {
+    title: 'Notifications are off',
+    message: "You'll only see alerts while Vigil is open.",
+    action: 'Turn on',
+  },
+  activityRow: {
+    sent: (amount: string) => `Sent ${amount}`,
+    received: (amount: string) => `Received ${amount}`,
+  },
+  newAlert: { message: 'New alert.', view: 'View' },
   revokeFailed: (name: string, symbol: string) =>
     `The revoke didn't go through. ${name} can still move your ${symbol}. Try again.`,
   missed: {
     title: 'You may have missed alerts',
-    body: 'Vigil was closed for more than 90 days, so older alerts are gone. Review your approvals now.',
+    // The gap can come from a long time away or from the server losing its history, so the body
+    // names neither and points at what the person can check.
+    body: 'Some older alerts are no longer available. Review your approvals so nothing slips by.',
     action: 'Review approvals',
   },
   settingsTitle: 'Alerts',
@@ -109,9 +223,9 @@ export const alertsCopy = {
     notNow: 'Not now',
     blocked: 'Notifications are blocked for Vigil. Turn them on in Settings.',
     openSettings: 'Open settings',
-    settingsRow: 'Alert notifications',
-    on: 'On',
-    off: 'Off',
+    hackRow: 'Hack alerts',
+    hackSubtitle: 'The moment an approval is at risk',
+    activityRow: 'Activity alerts',
   },
   watcher: {
     lateTitle: 'Alerts may be late',

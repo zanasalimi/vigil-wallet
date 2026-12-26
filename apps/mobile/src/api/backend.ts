@@ -10,6 +10,8 @@ import { checkHealth, probeBackend, type HealthResult } from './health';
 import { createBackendMonitor, type BackendStatus } from './monitor';
 import { createPhishingSource } from './phishingSource';
 import { createPhishingState, type PhishingState } from './phishingState';
+import { createQueueCache } from './queueCache';
+import { singleFlight } from './singleFlight';
 import { requestApprovals, type ApprovalsQuery, type ApprovalsResult } from '../approvals/request';
 import {
   registerPushToken,
@@ -52,6 +54,8 @@ export interface BackendServices {
   health: () => Promise<HealthResult>;
   /** One round of the 60 second foreground poll. */
   probe: () => Promise<void>;
+  /** Whether a verified signed response arrived in the last thirty seconds. */
+  answeredRecently: () => boolean;
 }
 
 export interface BackendDeps {
@@ -86,19 +90,29 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
           }),
         );
   const flags = (since: string | undefined) => fetchFlags(send, since);
-  const health = (): Promise<HealthResult> =>
-    config === null
-      ? Promise.resolve({ kind: 'error' })
-      : checkHealth({ origin: config.origin, fetch: deps.fetch, nowMs: deps.nowMs });
+  const health = singleFlight(
+    (): Promise<HealthResult> =>
+      config === null
+        ? Promise.resolve({ kind: 'error' })
+        : checkHealth({ origin: config.origin, fetch: deps.fetch, nowMs: deps.nowMs }),
+    () => 'health',
+  );
 
   return {
     status,
     host: config === null ? null : config.origin.replace(/^https?:\/\//, ''),
     verdict: (query) => requestVerdict(send, query),
     risk: (query) => requestRisk(send, query),
-    approvals: (query) => requestApprovals(send, query),
+    approvals: singleFlight(
+      (query) => requestApprovals(send, query),
+      (query) =>
+        `${String(query.chainId)}|${query.owner.toLowerCase()}|${query.fromBlock.toString()}`,
+    ),
     flags,
-    vaultQueue: (query) => requestVaultQueue(send, query),
+    vaultQueue: singleFlight(
+      createQueueCache({ run: (query) => requestVaultQueue(send, query), nowMs: deps.nowMs }),
+      (query) => [query.chainId, query.safe, query.delay, query.fromNonce].join('|').toLowerCase(),
+    ),
     vaultWatch: (vault) => requestVaultWatch(send, vault),
     registerPush: (input) => registerPushToken(send, input),
     watchVault: (input) => watchVault(send, input),
@@ -107,6 +121,7 @@ export function createBackend(deps: BackendDeps): BackendServices & { priceClien
       bundled: deps.bundledPhishing,
     }),
     health,
+    answeredRecently: () => monitor.answeredRecently(),
     probe: () =>
       probeBackend({
         health,

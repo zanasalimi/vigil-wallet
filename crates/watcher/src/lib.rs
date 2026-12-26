@@ -14,6 +14,7 @@ pub mod fixture;
 pub mod hacked;
 pub mod ingest;
 pub mod provider;
+mod queue;
 pub mod runner;
 pub mod source;
 pub mod store;

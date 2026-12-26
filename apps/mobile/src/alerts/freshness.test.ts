@@ -57,6 +57,18 @@ describe('watcherStatus', () => {
     expect(watcherStatus(2 * minute)).toBe('current');
     expect(watcherStatus(2 * minute + 1)).toBe('late');
   });
+
+  it('stays late until the watcher is clearly caught up, so a lag near the line does not flip', () => {
+    expect(watcherStatus(2 * minute - 1, 'late')).toBe('late');
+    expect(watcherStatus(minute + 1, 'late')).toBe('late');
+    expect(watcherStatus(minute, 'late')).toBe('current');
+    expect(watcherStatus(minute + 1, 'current')).toBe('current');
+  });
+
+  it('keeps the last answer when the chain head could not be read this time', () => {
+    expect(watcherStatus(null, 'late')).toBe('late');
+    expect(watcherStatus(null, 'current')).toBe('current');
+  });
 });
 
 describe('createFeedHealth', () => {

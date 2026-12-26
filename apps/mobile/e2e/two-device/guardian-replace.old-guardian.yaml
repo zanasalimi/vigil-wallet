@@ -1,13 +1,13 @@
-# Three phones, this is the guardian being replaced. It reads the request, sees that it names
-# a new guardian, approves with its PIN after the hold, and ends on "no longer a guardian".
-# Run it with guardian-replace.main.yaml and guardian-replace.new-guardian.yaml at the same time.
+# Three phones, this is the guardian being replaced. It approves the change the main phone asks
+# for; once the change is made, the vault says so and offers to remove itself from this phone. Run it with
+# guardian-replace.main.yaml and guardian-replace.new-guardian.yaml at the same time.
 appId: app.vigil.wallet
 tags:
   - vault
   - guardian
   - two-device
 env:
-  PIN: '739154'
+  PASSWORD: 'vigil e2e password 2'
   RELAY_URL: http://127.0.0.1:8787
   RUN: guardian-replace
 ---
@@ -16,75 +16,77 @@ env:
 - runFlow:
     file: ../subflows/unlock-if-locked.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
       COLD: 'true'
-# A cold start reads the vault from the network, which a public node can take a while to answer.
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-release-shown
+      RELAY_URL: ${RELAY_URL}
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
 - extendedWaitUntil:
-    visible:
-      id: guardian-queue
+    visible: .*All quiet.*
     timeout: 120000
-# Earlier withdrawals are listed above the button.
+- tapOn: .*All quiet.*
 - scrollUntilVisible:
     element:
-      id: guardian-release
+      id: release-open
     direction: DOWN
 - tapOn:
-    id: guardian-release
-- extendedWaitUntil:
-    visible:
-      id: guardian-release-scan
+    id: release-open
 - runFlow:
     file: ../subflows/frame-in.yaml
     env:
-      SLOT: ${RUN}-request
+      SLOT: ${RUN}-release
       RELAY_URL: ${RELAY_URL}
-      PASTE_ID: guardian-release-frame-paste
+      PASTE_ID: release-scan-paste
 - extendedWaitUntil:
-    visible:
-      id: guardian-release-review
+    visible: Approve a new guardian\?
     timeout: 60000
-- assertVisible: Replace this guardian
-- assertVisible: .*After it runs, this phone can no longer stop withdrawals.*
-- assertVisible:
-    id: guardian-release-new-guardian
-- tapOn:
-    id: guardian-release-approve
+- longPressOn:
+    id: release-hold
 - runFlow:
-    file: ../subflows/confirm-guarded.yaml
+    file: ../subflows/confirm-hold.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - extendedWaitUntil:
-    visible:
-      id: guardian-release-answered
+    visible: Show this to their phone
     timeout: 60000
 - runFlow:
     file: ../subflows/frame-out.yaml
     env:
       SLOT: ${RUN}-answer
       RELAY_URL: ${RELAY_URL}
-- tapOn:
-    id: guardian-release-done
+- scrollUntilVisible:
+    element: Done
+    direction: DOWN
+- tapOn: Done
+- runFlow:
+    file: ../subflows/await-signal.yaml
+    env:
+      SLOT: ${RUN}-joined
+      RELAY_URL: ${RELAY_URL}
 
-# The vault is dropped only after the network shows this phone is no longer an owner.
+# The vault is marked replaced only after the network shows this phone is no longer a guardian.
 - retry:
     maxRetries: 3
     commands:
       - runFlow:
           file: ../subflows/refresh-app.yaml
           env:
-            PIN: ${PIN}
+            PASSWORD: ${PASSWORD}
+      - tapOn:
+          id: tab-vault
+      - tapOn: Guarding.*
       - extendedWaitUntil:
-          visible:
-            id: guardian-replaced
+          visible: .*Replaced.*
           timeout: 120000
-- assertVisible: This phone is no longer a guardian
-- assertVisible: The vault now uses another phone. You can erase this one.
-- tapOn: Remove this vault from this phone
-# Erasing what the phone saved cannot be undone, so it asks once more; it no longer guards the
-# vault, so no PIN follows.
+- tapOn: .*Replaced.*
 - extendedWaitUntil:
-    visible: Remove this vault\?
+    visible: .* replaced you as guardian\.
 - tapOn: Remove
 - extendedWaitUntil:
-    visible:
-      id: guardian-not-paired
+    visible: You're not guarding anyone yet
+    timeout: 60000

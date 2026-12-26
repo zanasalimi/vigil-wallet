@@ -1,4 +1,4 @@
-import { parseUnits } from '../money/amount';
+import { balancePlaces, parseUnits } from '../money/amount';
 
 export type AmountState =
   | { kind: 'empty' }
@@ -49,4 +49,31 @@ export function maxSendable(input: {
   if (!input.isNative) return { kind: 'ok', value: input.balance };
   const value = input.balance - input.maxFee;
   return value > 0n ? { kind: 'ok', value } : { kind: 'no-fee-cover' };
+}
+
+export type PresetPercent = 25n | 50n | 100n;
+
+/**
+ * The text a quick amount types into the pad: a share of what can be sent, cut down (never up) to
+ * the places a balance shows, so the pad never holds digits the balance line does not. Null when a
+ * native balance cannot cover the fee, since no share of it can be sent.
+ */
+export function presetAmountText(input: {
+  percent: PresetPercent;
+  balance: bigint;
+  decimals: number;
+  symbol: string;
+  isNative: boolean;
+  maxFee: bigint;
+}): string | null {
+  const spendable = maxSendable(input);
+  if (spendable.kind === 'no-fee-cover') return null;
+  const share = (spendable.value * input.percent) / 100n;
+  const places = Math.min(input.decimals, balancePlaces(input.symbol));
+  const unit = 10n ** BigInt(input.decimals - places);
+  const shown = share / unit;
+  const scale = 10n ** BigInt(places);
+  const whole = (shown / scale).toString();
+  if (places === 0) return whole;
+  return `${whole}.${(shown % scale).toString().padStart(places, '0')}`;
 }

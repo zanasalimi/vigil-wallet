@@ -1,20 +1,20 @@
 # Connect to a dapp and see what Vigil knows about it first.
-# Caution needs "Connect anyway", Blocked has only "Close".
+# Caution needs a hold to connect, Blocked has only Cancel.
 appId: app.vigil.wallet
 tags:
   - walletconnect
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # Verify's VALID and INVALID results come from WalletConnect's server for a page in a browser,
 # which a test dapp cannot produce, so the connect sheet tests cover Safe and the Verify block.
-# Every dapp here is Caution: the domain cannot be confirmed, so the safe choice is the big
-# button, and connecting takes "Connect anyway".
+# Every dapp here is Caution: the domain cannot be confirmed, so the safe choice is the quiet
+# button is Cancel, and connecting takes a hold on "Hold to connect".
 - runFlow:
     file: subflows/pair-dapp.yaml
     env:
@@ -27,34 +27,64 @@ env:
     id: wc-domain
     text: app.example.org
 - assertVisible: Couldn't confirm the domain. The request may not come from this site.
-- assertVisible: See your address and balances
-- assertVisible: Ask you to approve transactions
-- assertVisible: Never move funds without asking you
+- assertVisible: It will see your address and balances and can ask you to sign. It can't move anything without your approval.
+- assertVisible: Hold to connect
 - assertNotVisible:
     id: wc-connect
 - assertVisible:
     id: wc-cancel
-- tapOn:
+- longPressOn:
     id: wc-connect-anyway
 - extendedWaitUntil:
     notVisible:
       id: wc-connect-sheet
     timeout: 60000
 
-# The session is listed and can be disconnected.
+# The session is listed and can be disconnected. A tap during the sheet's exit can be lost,
+# so the tab is tapped again if Settings did not open.
 - tapOn:
     id: tab-settings
+- runFlow:
+    when:
+      notVisible:
+        id: settings-scroll
+    commands:
+      - tapOn:
+          id: tab-settings
 # The row sits below the fold on a short screen.
 - scrollUntilVisible:
     element: Connected apps
     direction: DOWN
 - tapOn: Connected apps
 - assertVisible: app.example.org
-- tapOn: app.example.org
-- assertVisible: Disconnect
-- tapOn: Disconnect
-- assertVisible: No connected apps
-- assertVisible: Connect to a dapp by scanning its WalletConnect code.
+# Each app row carries its own unlink button, named "Disconnect <app>".
+- tapOn:
+    id: disconnect-.*
+# On Android the row goes at once and a snackbar offers Undo, which brings the session back. Left
+# alone, the snackbar closes and the session is ended for good.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: Undo
+      - tapOn: Undo
+      - assertVisible: app.example.org
+      - tapOn:
+          id: disconnect-.*
+      - extendedWaitUntil:
+          notVisible: Undo
+          timeout: 15000
+# An iPhone has no Undo: the session is ended at once.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible: Undo
+      - extendedWaitUntil:
+          visible: No apps connected
+          timeout: 15000
+- assertVisible: No apps connected
+- assertVisible: Connect Vigil to a site by scanning its WalletConnect code.
 
 # Caution: an internationalised domain is shown as punycode, never as the lookalike letters.
 - runFlow:
@@ -72,7 +102,7 @@ env:
 - tapOn:
     id: wc-cancel
 
-# Blocked: a name only Vigil may use. Nothing but Close.
+# Blocked: a name only Vigil may use. Nothing but Cancel.
 - runFlow:
     file: subflows/pair-dapp.yaml
     env:
@@ -86,8 +116,9 @@ env:
     id: wc-connect
 - assertNotVisible:
     id: wc-connect-anyway
+- assertVisible: This app is flagged as unsafe.
 - tapOn:
-    id: wc-close
+    id: wc-cancel
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.proposalRejected == true}

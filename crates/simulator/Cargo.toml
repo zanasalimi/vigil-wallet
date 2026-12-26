@@ -17,5 +17,9 @@ thiserror.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 
+[[bench]]
+name = "latency"
+harness = false
+
 [lints]
 workspace = true

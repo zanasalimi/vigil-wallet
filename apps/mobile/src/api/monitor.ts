@@ -7,6 +7,14 @@ export interface BackendStatus {
 }
 
 const simulationTimeoutWindowMs = 5 * 60_000;
+const recentAnswerMs = 30_000;
+
+/**
+ * Reads the server answers for one network at a time. A 503 from them means that network's
+ * upstream is down, which their own screens already report per network; it says nothing about
+ * the checks that run before signing.
+ */
+const perNetworkPaths: ReadonlySet<string> = new Set(['/v1/approvals', '/v1/vaults/queue']);
 
 export interface BackendMonitor {
   /** Watches every result of `send` and updates the status from it. */
@@ -16,6 +24,11 @@ export interface BackendMonitor {
    * verified signed response restores trust, because /health is not signed.
    */
   healthChecked(result: 'ok' | 'fail'): void;
+  /**
+   * True for thirty seconds after a verified signed response. That is stronger evidence the
+   * server answers than /health, which can wait behind a long queue of requests.
+   */
+  answeredRecently(): boolean;
 }
 
 /**
@@ -29,6 +42,7 @@ export function createBackendMonitor(deps: {
   nowMs: () => number;
 }): BackendMonitor {
   let simulationTimeouts: number[] = [];
+  let lastVerifiedMs: number | null = null;
 
   const set = (available: boolean) => {
     deps.status.set((current) => (current.available === available ? current : { available }));
@@ -39,8 +53,12 @@ export function createBackendMonitor(deps: {
       const result = await send(request);
       if (result.ok) {
         simulationTimeouts = [];
+        lastVerifiedMs = deps.nowMs();
         set(true);
-      } else if (result.reason === 'unverified' || result.reason === 'unavailable') {
+      } else if (
+        result.reason === 'unverified' ||
+        (result.reason === 'unavailable' && !perNetworkPaths.has(request.path))
+      ) {
         set(false);
       } else if (result.reason === 'timeout' && request.path === '/v1/simulate') {
         const now = deps.nowMs();
@@ -54,5 +72,7 @@ export function createBackendMonitor(deps: {
     healthChecked(result) {
       if (result === 'fail') set(false);
     },
+    answeredRecently: () =>
+      lastVerifiedMs !== null && deps.nowMs() - lastVerifiedMs <= recentAnswerMs,
   };
 }

@@ -3,7 +3,7 @@ appId: app.vigil.wallet
 tags:
   - receive
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   MNEMONIC: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 ---
 - runFlow:
@@ -11,18 +11,20 @@ env:
     env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn: Receive
 - assertVisible:
     id: receive-qr
-# A banner is read out as one element on iOS (kind, title and message together), so its text is
-# matched as a part of that label.
-- assertVisible: .*Testnet.*
-- assertVisible: .*Test network. Only send Sepolia test tokens here; real funds sent here are lost..*
-- assertVisible: .*Works on every network.*
-- assertVisible: .*Ask the sender to choose Sepolia. Tokens sent on another network still arrive, just there..*
+# The note under the code says the address works on every network. A short screen scrolls to it.
+- scrollUntilVisible:
+    element:
+      id: receive-works-everywhere
+- scrollUntilVisible:
+    element:
+      id: receive-qr
+    direction: UP
 
-# The address is shown whole, in groups, and checksummed; the label reads it out the same way.
+# The address is shown whole and checksummed; the label reads it out in groups of four.
 - assertVisible:
     id: receive-address
     text: Address 9858 EfFD 232B 4033 E47d 9000 3D41 EC34 EcaE da94
@@ -33,7 +35,7 @@ env:
 # the field with that address and nothing else. The status line is not asserted by wording: the
 # public test account carries contract code on Sepolia, and a contract warning outranks the
 # "your own account" note.
-# The confirmation toast lasts four seconds and a tap on iOS can take longer than that to return,
+# The confirmation toast ("Address copied") lasts four seconds and a tap on iOS can take longer than that to return,
 # so the copy is proved by the paste below rather than by the toast.
 - tapOn:
     id: receive-copy
@@ -53,8 +55,10 @@ env:
 - tapOn: Receive
 - tapOn:
     id: receive-share
-# The Android chooser is titled Share; the iOS sheet has no title but a Close button.
+# The Android chooser is titled Share (Sharing text on newer images); the iOS sheet has no title but a Close button. The iOS
+# sheet draws in a separate process and on a busy runner it takes well over the default wait.
 - extendedWaitUntil:
-    visible: Share|Close
+    visible: Share|Sharing text|Close
+    timeout: 90000
 - assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertNotVisible: .*https?://.*

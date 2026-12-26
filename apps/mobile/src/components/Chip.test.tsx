@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
 import { theme } from '../theme';
 import { Chip, chipStates } from './Chip';
@@ -19,7 +20,7 @@ describe('Chip', () => {
   it('shows the unselected look', async () => {
     await render(<Chip label="Base" selected={false} />);
     expect(screen.getByRole('radio')).toHaveStyle({
-      backgroundColor: theme.color.background['surface-2'],
+      backgroundColor: theme.color.background['surface-1'],
     });
     expect(screen.getByRole('radio')).not.toBeSelected();
   });
@@ -27,6 +28,21 @@ describe('Chip', () => {
   it.each(chipStates)('%s state renders', async (state) => {
     await render(<Chip label="All" selected={false} state={state} />);
     expect(screen.getByRole('radio')).toBeOnTheScreen();
+  });
+
+  it('is a 38 point pill with 14 points either side of its words', async () => {
+    await render(<Chip label="All" selected={false} />);
+    expect(screen.getByRole('radio')).toHaveStyle({
+      minHeight: 38,
+      borderRadius: theme.radius.full,
+      paddingHorizontal: 14,
+    });
+  });
+
+  it('tucks a leading picture in 6 points from the edge', async () => {
+    await render(<Chip label="Base" selected={false} leading={<Text>logo</Text>} />);
+    expect(screen.getByText('logo')).toBeOnTheScreen();
+    expect(screen.getByRole('radio')).toHaveStyle({ paddingLeft: 6 });
   });
 
   it('pressed state lifts the background', async () => {

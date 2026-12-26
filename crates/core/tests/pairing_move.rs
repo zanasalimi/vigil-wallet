@@ -13,7 +13,8 @@ mod pairing_support;
 use alloy_primitives::Address;
 use pairing_support::*;
 use vigil_core::pairing::{
-    Frame, PairError, PairedRecord, VaultMove, move_frame, plan_frame, verify_move, verify_plan,
+    Frame, PairError, PairedRecord, VaultMove, move_frame, plan_frame, vault_code_frame,
+    verify_move, verify_plan,
 };
 
 const SAFE: Address = Address::repeat_byte(0x21);
@@ -164,4 +165,38 @@ fn a_key_that_is_not_the_account_of_the_pairing_signs_nothing() {
         move_frame(&pair.guardian_key, &main, SAFE, DELAY, CANCELLER),
         Err(PairError::NotAvailable)
     );
+}
+
+#[test]
+fn a_guardian_vault_code_names_its_vault_and_never_passes_as_a_move() {
+    let (pair, main, guardian) = paired(1, 2);
+    let identity = moved(&move_frame(&pair.main_key, &main, SAFE, DELAY, CANCELLER).unwrap());
+    let code = vault_code_frame(&pair.guardian_key, &guardian, identity).unwrap();
+    assert_eq!(moved(&over_the_wire(&code)), identity);
+    assert_eq!(
+        verify_move(&guardian, &over_the_wire(&code)),
+        Err(PairError::BadSignature)
+    );
+    // Only the guardian's own key, on its own record.
+    assert_eq!(
+        vault_code_frame(&pair.main_key, &guardian, identity),
+        Err(PairError::NotAvailable)
+    );
+    assert_eq!(
+        vault_code_frame(&pair.main_key, &main, identity),
+        Err(PairError::NotAvailable)
+    );
+    // Only for a vault between the two ends of the pairing, on its network.
+    let mut other_owner = identity;
+    other_owner.owner = Address::repeat_byte(0x09);
+    let mut other_guardian = identity;
+    other_guardian.guardian = Address::repeat_byte(0x09);
+    let mut other_chain = identity;
+    other_chain.chain_id += 1;
+    for wrong in [other_owner, other_guardian, other_chain] {
+        assert_eq!(
+            vault_code_frame(&pair.guardian_key, &guardian, wrong),
+            Err(PairError::BadParams)
+        );
+    }
 }

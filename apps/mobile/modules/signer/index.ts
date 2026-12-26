@@ -1,5 +1,20 @@
 import { requireOptionalNativeModule } from 'expo';
 
+import { parseDeviceIntegrity, UNKNOWN_INTEGRITY, type DeviceIntegrity } from './integrity';
+
+export type { AppState, DeviceIntegrity, DeviceState, IntegritySignal } from './integrity';
+export { VigilSecretField } from './secretField';
+export { VigilPhraseField } from './phraseField';
+export type { PhraseFieldState, VigilPhraseFieldProps } from './phraseField';
+export type {
+  BackupScore,
+  SecretFieldState,
+  SecretOutcome,
+  SecretPurpose,
+  SecretSubmitLabel,
+  VigilSecretFieldProps,
+} from './secretField';
+
 /** A response signed natively with the development key, and how to verify it. */
 export interface DevFixture {
   name: string;
@@ -10,9 +25,9 @@ export interface DevFixture {
 }
 
 // Everything below is the whole surface JavaScript has to the signer. It deals in opaque
-// handles, display data and outcomes. No PIN, passphrase, recovery word, seed byte or key
-// crosses it in either direction: PINs and words are typed and shown in native views, and a
-// seed lives in native memory behind a handle until it is provisioned or discarded.
+// handles, display data and outcomes. No password, passphrase, recovery word, seed byte or key
+// crosses it in either direction: passwords and words are typed and shown in native views, and
+// a seed lives in native memory behind a handle until it is provisioned or discarded.
 
 /** Names a seed held in native memory. Meaningless to JavaScript and valid once. */
 export type SeedHandle = string & { readonly __seed: unique symbol };
@@ -28,25 +43,37 @@ export interface SignerCapabilities {
 
 export type RevealResult = 'done' | 'dismissed';
 export type SeedCheckResult = 'passed' | 'failed' | 'dismissed';
-export type PickSeedResult = { status: 'imported'; handle: SeedHandle } | { status: 'cancelled' };
+/** `invalid` is a phrase whose words are all listed but whose checksum is wrong; the field says so itself. */
+export type ImportPhraseResult =
+  { status: 'imported'; handle: SeedHandle } | { status: 'invalid' } | { status: 'cancelled' };
 
 export type ProvisionResult =
   | { status: 'provisioned'; presenceKeys: boolean }
   | { status: 'cancelled' }
   | { status: 'failed'; reason: 'hardware' | 'memory' | 'internal' | 'already_provisioned' };
 
-/** What an install is for. Both personas share it and it never changes. */
-export type InstallMode = 'wallet' | 'guardian';
-
-export type UnlockResult = { status: 'unlocked' } | { status: 'cancelled' };
-export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable' | 'pin_rejected';
-export type ChangePinResult = 'changed' | 'cancelled' | 'failed';
+/**
+ * The biometric unlock's answer. A password unlock reports through the field's own event. After
+ * an unlock with a secret that may no longer be set, such as an old PIN, `mustSetPassword` asks
+ * the app to run the password step before anything else.
+ */
+export type UnlockResult =
+  { status: 'unlocked'; mustSetPassword: boolean } | { status: 'cancelled' };
+export type BiometricEnrolResult = 'enrolled' | 'cancelled' | 'unavailable';
+/** Turning biometrics off asks for the password in a native window first. */
+export type BiometricDisableResult = 'disabled' | 'cancelled' | 'failed';
+/** What the phone offers, so the app can name it. Android cannot tell more than the sensor's kind. */
+export type BiometricSensor = 'face' | 'fingerprint' | 'none';
+export type ChangePasswordResult = 'changed' | 'cancelled' | 'failed';
+export type SecondPasswordResult = 'set' | 'removed' | 'cancelled' | 'failed';
 /** 'checked' means the 3-word check passed during this reveal; viewing alone is only 'done'. */
 export type RecoveryPhraseResult = 'checked' | 'done' | 'cancelled' | 'failed';
-export type EraseAuth = 'pin' | 'device';
-export type EraseResult = 'erased' | 'cancelled';
+export type EraseAuth = 'password' | 'device';
+/** 'refused' means this path may not erase, such as the device path while the wallet is open. */
+export type EraseResult = 'erased' | 'cancelled' | 'refused';
 
-export type PairRole = 'main' | 'guardian';
+/** Which side of a vault a pairing or a vault is on. */
+export type VaultRole = 'owner' | 'guardian';
 
 export type PairFailureReason =
   | 'not_available'
@@ -71,7 +98,17 @@ export type PairFailureReason =
   | 'malformed'
   | 'trailing_data'
   | 'plan_mismatch'
-  | 'vaults_full';
+  | 'bad_name'
+  | 'owned_full'
+  | 'guarding_full'
+  | 'already_paired'
+  | 'self_guarding'
+  | 'no_matching_key'
+  | 'keys_exhausted'
+  | 'not_paired'
+  | 'attempts_exhausted'
+  /** A recovered vault needs a wallet this persona has no room to list. */
+  | 'wallets_full';
 
 export interface PairFailed {
   status: 'failed';
@@ -86,17 +123,28 @@ export interface PairSettings {
   expirationSecs: number;
 }
 
-/** Who this phone agreed on after both users confirmed the six digits. Public data. */
-export interface PairedPeer {
-  role: PairRole;
+/** The key a pairing signs with: a wallet account, or one of the guardian keys (index null for the old one). */
+export type PairingKey =
+  | { kind: 'account'; index: number; walletId?: WalletId | null }
+  | { kind: 'guardian'; address: string; index: number | null };
+
+/** One pairing as the signer's book holds it. Public data; labels and names are untrusted text. */
+export interface BookPairing {
+  /** The pairing transcript, 32 bytes in hex. */
+  id: string;
+  role: VaultRole;
+  key: PairingKey;
   own: string;
   peer: string;
   peerLabel: string;
+  ownerName: string;
   chainId: string;
   cooldownSecs: number;
   expirationSecs: number;
   /** Unix seconds, decimal. */
   createdAt: string;
+  /** Recovered from the seed or the guardian words rather than paired on this phone. */
+  restored: boolean;
 }
 
 /** A vault the native side recognises. Written by the signer alone, so the app only reads it. */
@@ -105,59 +153,208 @@ export interface PairedVault {
   safe: string;
   delay: string;
   canceller: string;
-  /** The guardian the vault was paired with. After a replacement it is the new one, on both phones. */
   guardian: string;
-  /** The owner account the vault was paired for. */
   owner: string;
 }
 
-export interface PairedState {
-  peer: PairedPeer | null;
-  vaults: PairedVault[];
-  /** On a main phone: the guardian paired to take over, held beside `peer` until the chain shows the change. */
-  successor?: PairedPeer | null;
+/** `inactive` vaults were forgotten or handed over; `successor` is the zero address after a forget. */
+export type BookVaultState =
+  { kind: 'provisional' } | { kind: 'checked' } | { kind: 'inactive'; successor: string };
+
+export interface BookVault {
+  pairingId: string;
+  role: VaultRole;
+  state: BookVaultState;
+  vault: PairedVault;
+  /** Guarded with wallet account 0 of an older guardian install, which stays reserved meanwhile. */
+  legacyKey: boolean;
 }
 
+/** On an owner phone: the guardian paired to take over a vault, held until the chain shows the change. */
+export interface BookSuccessor {
+  chainId: string;
+  safe: string;
+  pairing: BookPairing;
+}
+
+export interface PairingBook {
+  pairings: BookPairing[];
+  vaults: BookVault[];
+  successors: BookSuccessor[];
+}
+
+export type PairingsResult = { status: 'ok'; book: PairingBook } | PairFailed;
+/** `conversion_failed` while a record from before the book could not be converted; it is kept as it was. */
+export type BookHealthResult = { status: 'ok' } | { status: 'conversion_failed' } | PairFailed;
+
+export interface VaultLimits {
+  owned: number;
+  guarded: number;
+}
+
+/** One vault slot of a chain's read cycle. Every chain has the same number; pads are read and dropped. */
+export interface SlotPlanSlot {
+  chainId: string;
+  safe: string;
+  delay: string;
+  real: boolean;
+}
+
+export type SlotPlanResult =
+  { status: 'ok'; slots: SlotPlanSlot[]; reserves: string[] } | PairFailed;
+
 export type PairStepResult = { status: 'ok' } | PairFailed;
+/** `cancelled` when the user left the guardian words window that comes first on a phone that never checked them. */
+export type PairBeginGuardianResult = { status: 'ok' } | { status: 'cancelled' } | PairFailed;
 export type PairFramesResult = { status: 'ok'; parts: string[] } | PairFailed;
 /** What the user decided in the signer's own window; the digits are never part of it. */
 export type PairCompareResult =
-  { status: 'paired'; peer: PairedPeer } | { status: 'discarded' } | PairFailed;
+  { status: 'paired'; pairingId: string } | { status: 'discarded' } | PairFailed;
 export type PairJoinResult = { status: 'joined'; vault: PairedVault } | PairFailed;
-/** `declined` when the user did not vouch for the guardian address in the signer's own window. */
-export type PairRecoverResult =
-  { status: 'pinned'; vault: PairedVault } | { status: 'declined' } | PairFailed;
+/** `declined` when the user did not vouch for the other key in the signer's own window. */
+export type PairRecoverResult = { status: 'pinned' } | { status: 'declined' } | PairFailed;
 
-/** A vault found again from the seed, as the app read it from the chain. The owner is never part of it. */
-export interface RecoveredVault {
-  safe: string;
-  delay: string;
-  canceller: string;
-  guardian: string;
-  cooldownSecs: number;
+/** A vault found again from the seed or the guardian words, as the app read it from the chain. */
+export interface RecoveredVaultInput {
+  role: VaultRole;
+  /** The wallet account of an owned vault; ignored for a guarded one, whose key the core finds itself. */
+  account: number;
+  config: VaultConfigInput;
+  chainId: string;
+  /** The block the vault was found at, decimal. */
+  foundAt: string;
 }
-/** A vault found again on a guardian phone restored from its words. The guardian is this phone's own account. */
-export interface RecoveredGuardianVault {
-  safe: string;
-  delay: string;
-  canceller: string;
-  /** The vault's other key, which the user vouches for in the signer's own window. */
-  owner: string;
-  cooldownSecs: number;
-}
+
 /** `declined` when the user said no in the signer's own window; the signer changed nothing. */
 export type PairForgetResult = { status: 'forgotten' } | { status: 'declined' } | PairFailed;
 
-/** A request that passed every check: the fields, and the hash the core computed from them. */
+/** A request that passed every check: the fields, the hash the core computed and when it expires. */
 export type ReleaseReadResult =
-  { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string } | PairFailed;
+  | { status: 'read'; chainId: string; safeTx: SafeTxInput; hash: string; expiresAt: string }
+  | PairFailed;
 export type ReleaseAcceptResult = { status: 'accepted'; signature: string } | PairFailed;
 
-/** Which key signs. Mirrors the contract's `Signer`. */
-export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
+/** An `eth_call` the core asks for: `data` is lowercase hex without prefix. */
+export interface ChainCall {
+  to: string;
+  data: string;
+}
+
+export type CancelReadsResult = { status: 'ok'; reads: ChainCall[] } | PairFailed;
+
+/** The fee fields of a guardian transaction, all decimal. */
+export interface GuardianFee {
+  nonce: string;
+  maxFeePerGas: string;
+  maxPriorityFeePerGas: string;
+  gasLimit: string;
+}
+
+/** `stale`: the Delay's counters moved since they were read; read them again. */
+export type GuardianTxResult =
+  | { status: 'signed'; signedTx: string }
+  | { status: 'rejected' }
+  | { status: 'blocked'; reasons: string[] }
+  | { status: 'stale' }
+  | PairFailed;
+
+export type ReleaseApproveResult =
+  | { status: 'approved'; parts: string[] }
+  | { status: 'rejected' }
+  | { status: 'blocked'; reasons: string[] }
+  | { status: 'stale' }
+  | PairFailed;
+
+/** 'checked' means the 3-word check passed during this showing; viewing alone is only 'done'. */
+export type GuardianWordsResult = 'checked' | 'done' | 'cancelled' | 'failed';
+/** The check-only window: the 3-word check without showing the words. */
+export type GuardianWordsCheckResult = 'checked' | 'cancelled' | 'failed';
+/**
+ * `guarding_active` once this persona has a guardian pairing or pin keyed by its guardian words, waiting for a
+ * vault or forgotten ones included, because that key would change under it.
+ */
+export type GuardianWordsRestoreResult = 'restored' | 'cancelled' | 'guarding_active' | 'failed';
+
+/** A wallet of the open persona. A never-reused serial, not a position: a removed wallet's id never comes back. */
+export type WalletId = number & { readonly __wallet: unique symbol };
+export type WalletKind = 'derived' | 'imported' | 'watch';
+
+/** What the app may know about a wallet. Keys, derivation paths and key slots stay native. */
+export interface Wallet {
+  id: WalletId;
+  kind: WalletKind;
+  name: string;
+  /** EIP-55. */
+  address: string;
+  canSign: boolean;
+  /** An owner pairing is keyed by it. */
+  ownsVault: boolean;
+  /** The derivation index of a wallet from the recovery phrase; recovering a vault names its owner by it. */
+  accountIndex: number | null;
+}
+
+export type WalletsResult =
+  | {
+      status: 'ok';
+      wallets: Wallet[];
+      limit: number;
+      keysExhausted: boolean;
+      discoveryPending: boolean;
+      backupStale: boolean;
+      /** Imported keys the phone holds that have no entry in the list. */
+      unlisted: number;
+    }
+  | { status: 'unreadable'; first: Wallet }
+  | { status: 'locked' };
+
+export type NameFailure = 'name_empty' | 'name_too_long' | 'name_address_like' | 'name_taken';
+export type WalletFailure =
+  | 'full'
+  | 'keys_exhausted'
+  | NameFailure
+  | 'address_taken'
+  | 'own_address'
+  | 'unreadable'
+  | 'locked'
+  | 'failed';
+
+export type CheckWalletNameResult =
+  { status: 'ok'; name: string } | { status: NameFailure | 'unreadable' | 'locked' | 'failed' };
+export type AddWalletResult = { status: 'added'; wallet: Wallet } | { status: WalletFailure };
+export type RenameWalletResult =
+  { status: 'renamed' } | { status: NameFailure | 'unknown' | 'unreadable' | 'locked' | 'failed' };
+export type RemoveWalletResult =
+  | 'removed'
+  | 'owns_vault'
+  | 'last_derived'
+  | 'pending'
+  | 'unknown'
+  | 'cancelled'
+  | 'unreadable'
+  | 'locked'
+  | 'failed';
+export type DiscoverWalletsResult =
+  | { status: 'done'; added: Wallet[] }
+  | { status: 'not_pending' | 'unreadable' | 'locked' | 'failed' };
+
+/** Names a key that waits in native memory. It carries no part of the key. */
+export type ImportHandle = string & { readonly __import: unique symbol };
+export type ImportKeyBeginResult =
+  | { status: 'ready'; handle: ImportHandle; address: string }
+  | {
+      status: 'cancelled' | 'invalid' | 'key_held' | 'watch_exists' | 'full' | 'locked' | 'failed';
+    };
+export type ImportKeyCommitResult =
+  { status: 'added'; wallet: Wallet } | { status: WalletFailure | 'expired' };
+
+/** Sent after every stored change to the wallet list. `dropped` holds a wallet that became the guardian key. */
+export interface WalletsChanged {
+  dropped: { id: WalletId; name: string }[];
+}
 
 interface SignRequestBase {
-  signer: SignerRef;
+  /** The wallet that signs. The signer resolves it against its own stored list; an unlisted id is refused. */
+  walletId: WalletId;
   /** Decimal u64. */
   chainId: string;
 }
@@ -203,6 +400,16 @@ export interface VaultConfigInput {
  * Fresh reads of the vault for a guardian replacement. The admin ticket is not an input: the
  * native side asks the core for one, so JavaScript cannot name it.
  */
+/** An owner's replacement: the vault and the pairing that holds the new guardian, and nothing the signer can read from its book. */
+export interface OwnReplacementInput {
+  safe: string;
+  /** Lowercase hex of the pairing id. */
+  successor: string;
+  owners: string[];
+  modules: string[];
+  safeNonce: string;
+}
+
 export interface ReplaceGuardianInput {
   config: VaultConfigInput;
   owners: string[];
@@ -224,7 +431,10 @@ export type SignRequestInput =
     })
   | (SignRequestBase & { kind: 'safe_tx'; safeTx: SafeTxInput })
   | (SignRequestBase & { kind: 'vault_create'; vaultCreate: VaultCreateInput })
-  | (SignRequestBase & { kind: 'replace_guardian'; replaceGuardian: ReplaceGuardianInput });
+  | (SignRequestBase & {
+      kind: 'replace_guardian';
+      replaceGuardian: ReplaceGuardianInput | OwnReplacementInput;
+    });
 
 export interface VerdictInput {
   /** Base64 of the signed envelope exactly as the server returned it. */
@@ -243,29 +453,6 @@ export interface AssetInfoInput {
   listed: boolean;
 }
 
-/** An asset as the intent names it. Token ids are decimal strings. */
-export type IntentAssetInput =
-  | { kind: 'native' }
-  | { kind: 'erc20'; token: string }
-  | { kind: 'erc721' | 'erc1155'; token: string; tokenId: string };
-
-/**
- * What the user said they meant to do, in their own words. Amounts are decimal base units.
- * The core compares it with what the request does.
- */
-export type IntentInput =
-  | { kind: 'send'; asset: IntentAssetInput; recipient: string; amount: string }
-  | {
-      kind: 'swap';
-      sell: IntentAssetInput;
-      sellAmount: string;
-      buy: IntentAssetInput;
-      buyMin: string | null;
-    }
-  | { kind: 'approve'; asset: IntentAssetInput; amount: string | null }
-  | { kind: 'sign_in' }
-  | { kind: 'not_sure' };
-
 export interface SignContextInput {
   /** `verified: false` means WalletConnect Verify did not confirm the dapp's domain. */
   requester: { kind: 'wallet' } | { kind: 'dapp'; domain: string; verified?: boolean };
@@ -274,8 +461,6 @@ export interface SignContextInput {
   assets: AssetInfoInput[];
   head: { baseFeePerGas: string; gasLimit: string; timestamp: string } | null;
   l1FeeEstimate: string | null;
-  /** Absent for requests the wallet built itself, which carry their own intent. */
-  intent?: IntentInput | null;
   /**
    * Permit2's answers to the reads the core listed for a Permit2 permit, `result` as lowercase
    * hex without prefix. A permit whose nonce is not the one Permit2 holds is blocked, and so is
@@ -312,8 +497,6 @@ export interface OpenedStore {
   document: string;
 }
 
-/** Whether a native flow finished, was closed by the user, or failed. */
-export type DuressResult = 'set' | 'cancelled' | 'failed';
 export type BackupSealResult =
   | { status: 'sealed' }
   | { status: 'cancelled' }
@@ -324,41 +507,106 @@ export type RestoreResult =
   | { status: 'cancelled' }
   | { status: 'failed'; reason: 'no_file' | 'unreadable' | 'memory' | 'internal' };
 
+/** The one event the module sends to the app itself; the field's events go to the field. */
+interface NativeEvents {
+  addListener(event: 'onDeviceLock', listener: () => void): { remove(): void };
+  addListener(
+    event: 'onWalletsChanged',
+    listener: (event: WalletsChanged) => void,
+  ): { remove(): void };
+}
+
 interface SignerModule {
   devFixtures(): DevFixture[];
   capabilities(): SignerCapabilities;
+  deviceIntegrity(): Promise<unknown>;
   isUnlocked(): boolean;
   biometricsEnrolled(): boolean;
+  /** Which sensor the phone has; the app uses it only to name the button. */
+  biometricKind(): BiometricSensor;
+  /** The enrolled biometrics changed since the last password unlock, so the lock screen says so (P10). */
+  biometricsChanged(): boolean;
+  /** Biometrics were turned off because they changed, until they are turned on again. */
+  biometricsOffByChange(): boolean;
+  /** Free tries left before the first wait, told only when few remain; null otherwise. */
+  triesLeft(): number | null;
+  /** The device-warning signal set the person has already been told about, or null. Install-level. */
+  deviceFactsLoad(): Promise<number | null>;
+  deviceFactsSave(signalSet: number): Promise<void>;
   generateSeed(wordCount: 12 | 24): Promise<SeedHandle>;
   revealSeed(handle: SeedHandle): Promise<RevealResult>;
   checkSeed(handle: SeedHandle): Promise<SeedCheckResult>;
-  pickSeed(): Promise<PickSeedResult>;
+  /** Takes the words from the on-page phrase field; they never pass through the app. */
+  importPhrase(): Promise<ImportPhraseResult>;
   discardSeed(handle: SeedHandle): Promise<void>;
-  provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult>;
+  provision(handle: SeedHandle): Promise<ProvisionResult>;
+  /** Biometric only; resolves `cancelled` without a prompt while the password is required. */
   unlock(): Promise<UnlockResult>;
+  /**
+   * True after a restart, 72 hours without the password, five failed biometric scans or a change
+   * to the enrolled biometrics. The lock screen then shows the field without a biometric prompt.
+   */
+  passwordRequired(): boolean;
   lock(): Promise<void>;
   enrolBiometrics(): Promise<BiometricEnrolResult>;
-  disableBiometrics(): Promise<void>;
-  changePin(): Promise<ChangePinResult>;
+  /** Asks for the password in a native window, then drops the biometric key. */
+  disableBiometrics(): Promise<BiometricDisableResult>;
+  /** Native windows for the current password, then the new one and its repeat. */
+  changePassword(): Promise<ChangePasswordResult>;
   showRecoveryPhrase(): Promise<RecoveryPhraseResult>;
-  address(index: number): Promise<string>;
-  /** Throws while locked. Known only once a persona is open. */
-  installMode(): InstallMode;
-  paired(): PairedState;
-  /** Blocks screenshots and recording while a screen that shows a pairing code or a request is open. */
+  /**
+   * Blocks screenshots and recording while a screen that shows balances, addresses, words, codes
+   * or a request is open. Below Android 13 this is also what keeps it out of recents.
+   */
   setScreenSecure(secure: boolean): void;
-  pairBegin(
-    role: PairRole,
+  /** Marks a system prompt the app is about to open as its own, so it starts no auto-lock. */
+  markOwnPrompt(): void;
+  /** Milliseconds since a marked prompt opened, or null when none is live (at most 120 s). */
+  ownPromptAgeMs(): number | null;
+  /** What the open persona is paired with and which vaults it recognises. */
+  pairings(): Promise<PairingsResult>;
+  bookHealth(): Promise<BookHealthResult>;
+  /** `[0]` while wallet account 0 is the guardian key of an older guardian install. */
+  reservedAccounts(): Promise<number[]>;
+  wallets(): Promise<WalletsResult>;
+  checkWalletName(name: string, renaming: WalletId | null): Promise<CheckWalletNameResult>;
+  addWallet(name: string): Promise<AddWalletResult>;
+  addWatchWallet(address: string, name: string): Promise<AddWalletResult>;
+  renameWallet(id: WalletId, name: string): Promise<RenameWalletResult>;
+  /** An imported wallet asks for the password in a native window first. `pending` true refuses with `pending`. */
+  removeWallet(id: WalletId, pending: boolean): Promise<RemoveWalletResult>;
+  /** Always eight addresses: the listed wallets' and inert ones for the empty positions. */
+  walletAddressesForRefresh(): Promise<string[]>;
+  /** Sixteen addresses while discovery is pending, else null. */
+  walletDiscoveryAddresses(): Promise<string[] | null>;
+  /** Refused when `addresses` are no longer the open persona's. */
+  discoverWallets(addresses: string[], activity: boolean[]): Promise<DiscoverWalletsResult>;
+  /** A native window takes the key; JavaScript gets the address it belongs to and a handle, never the key. */
+  importKeyBegin(): Promise<ImportKeyBeginResult>;
+  importKeyCommit(handle: ImportHandle, name: string): Promise<ImportKeyCommitResult>;
+  importKeyDiscard(handle: ImportHandle): Promise<void>;
+  vaultLimits(): VaultLimits;
+  /** The vaults to read on one chain: always the same number of slots, pads where there is no vault. */
+  bookSlotPlan(chainId: string): Promise<SlotPlanResult>;
+  /** The 64 guardian key addresses, whose nonces and balances the app reads before a guardian pairing. */
+  guardianKeyAddresses(): Promise<string[]>;
+  /** Owner: starts a pairing keyed by the derived wallet `walletId` under the terms in `settings`. */
+  pairBeginMain(
     label: string,
-    account: number,
-    settings: PairSettings | null,
+    walletId: WalletId,
+    settings: PairSettings,
+    ownerName: string,
   ): Promise<PairStepResult>;
   /**
-   * Main phone: pairs the guardian that is to take over a vault. The account and the vault terms come from
-   * the pairing in force, so the app chooses nothing but this phone's label. The result is kept beside that
-   * pairing, which stays until the chain shows the change.
+   * Guardian: starts a pairing. `usedOnChain[i]` says whether guardian key i has a nonce or a balance, so a
+   * fresh key is picked. On a phone that never checked its guardian words they are shown first.
    */
-  pairBeginReplacement(label: string): Promise<PairStepResult>;
+  pairBeginGuardian(label: string, usedOnChain: boolean[]): Promise<PairBeginGuardianResult>;
+  /**
+   * Owner: pairs the guardian that is to take over a vault. The account and the vault terms come from
+   * the pairing that holds it, so the app chooses nothing but this phone's label.
+   */
+  pairBeginReplacement(chainId: string, safe: string, label: string): Promise<PairStepResult>;
   /** The text parts of the frame to show next, as the core encoded them. */
   pairFrames(): Promise<PairFramesResult>;
   pairAccept(parts: string[]): Promise<PairStepResult>;
@@ -367,86 +615,96 @@ interface SignerModule {
    * never receives the digits and has no call that says they match.
    */
   pairCompare(): Promise<PairCompareResult>;
-  /** The guardian takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
   /**
-   * The signed vault plan frame for the stored pairing, to show the guardian. Only the salt, 32
+   * Owner: the signed vault plan frame for a pairing, to show the guardian. Only the salt, 32
    * bytes in hex, comes from the app; the guardian, owner, network and delay come from the pairing.
    */
-  pairPlan(salt: string): Promise<PairFramesResult>;
-  pairJoin(parts: string[]): Promise<PairJoinResult>;
+  pairPlan(pairingId: string, salt: string): Promise<PairFramesResult>;
+  /** Guardian: takes the vault plan frame; the signer pins the vault only if it fits the pairing. */
+  pairJoin(pairingId: string, parts: string[]): Promise<PairJoinResult>;
+  /** Guardian: a vault handed over after a replacement; the reads must show this phone as its guardian. */
+  pairJoinMoved(pairingId: string, parts: string[], snapshot: string[]): Promise<PairJoinResult>;
   /**
-   * Main phone: the text parts that ask the guardian to co-sign a Safe transaction. `ownerSignature`
+   * Owner: the text parts that ask the guardian to co-sign a Safe transaction. `ownerSignature`
    * is this phone's own signature over it, 65 bytes in hex. The pairing and the vault come from the
-   * signer's stored record, so a transaction for any other vault is refused.
+   * signer's book, so a transaction for any other vault is refused.
    */
   pairRelease(
     chainId: string,
     safeTx: SafeTxInput,
     ownerSignature: string,
   ): Promise<PairFramesResult>;
-  /**
-   * Main phone: the frame that hands a vault whose guardian was just replaced to the new guardian. It is
-   * built from the pin and the pairing the signer stored, and only for a vault whose pinned guardian is
-   * the one this phone is now paired with.
-   */
+  /** Owner: the frame that hands a vault whose guardian was just replaced to the new guardian. */
   pairMove(chainId: string, safe: string): Promise<PairFramesResult>;
-  /** Guardian: the request in the scanned parts, if it is fresh, from the paired main phone and for a vault this phone guards. */
+  pairVaultCode(chainId: string, safe: string): Promise<PairFramesResult>;
+  /** Guardian: the request in the scanned or pasted parts, if it is fresh and for a vault this phone guards. */
   pairReleaseRead(parts: string[]): Promise<ReleaseReadResult>;
-  /** Guardian: the text parts that carry its 65-byte signature over the transaction back. */
-  pairReleaseAnswer(
+  /**
+   * Guardian: signs the request read last after the signing sheet and returns the parts that carry the
+   * signature back. `replacement` is set when the request replaces this guardian; the core rebuilds it.
+   */
+  pairReleaseApprove(
     chainId: string,
-    safeTx: SafeTxInput,
-    signature: string,
-  ): Promise<PairFramesResult>;
-  /** Main phone: the guardian's signature in the scanned parts, if it is for exactly this transaction. */
+    safe: string,
+    replacement: ReplaceGuardianInput | null,
+  ): Promise<ReleaseApproveResult>;
+  /** Owner: the guardian's signature in the scanned parts, if it is for exactly this transaction. */
   pairReleaseAccept(
     chainId: string,
     safeTx: SafeTxInput,
     parts: string[],
   ): Promise<ReleaseAcceptResult>;
   pairCancel(): Promise<void>;
+  /** Guardian: the two Delay reads a cancel is built from. */
+  guardianCancelReads(chainId: string, safe: string): Promise<CancelReadsResult>;
+  /**
+   * Guardian: stops every queued withdrawal of a vault up to `newTxNonce`. The core checks it against the
+   * answers to the two reads and builds the call from the vault it holds; the app gives only the fees.
+   */
+  guardianCancel(
+    chainId: string,
+    safe: string,
+    newTxNonce: string,
+    delayReads: string[],
+    fee: GuardianFee,
+  ): Promise<GuardianTxResult>;
+  /** Guardian: the guardian key's balance, less the fee, to the derived wallet `toWalletId` of this persona. */
+  guardianSweep(
+    chainId: string,
+    safe: string,
+    toWalletId: WalletId,
+    balance: string,
+    fee: GuardianFee,
+  ): Promise<GuardianTxResult>;
   /**
    * The app's reads of this vault, as the raw results of the core's read list in order (hex). The signer
-   * keeps the pin for good only if the core accepts them as the vault it stored; the app's word is not enough.
+   * keeps the vault for good only if the core accepts them as the one it stored.
    */
   pairVerified(chainId: string, safe: string, snapshot: string[]): Promise<PairStepResult>;
-  /**
-   * The app's reads of the vault after a replacement this phone signed, in the same form. The signer
-   * applies the pin it staged when it signed, and only if the core accepts the reads as that pin and,
-   * on a main phone, the old guardian's signature has arrived; otherwise it refuses and the pin stays.
-   */
+  /** The reads after a replacement this phone signed; the staged change applies only if the core agrees. */
   pairReplaced(chainId: string, safe: string, snapshot: string[]): Promise<PairStepResult>;
   /**
-   * A vault found again from the seed. The signer checks the reads with the core against the account it
-   * derives itself, then has the user vouch for the guardian address in its own window unless this phone
-   * is paired with that guardian already, and only then pins the vault.
+   * A vault found again from the seed or the guardian words. The core checks the reads against the keys it
+   * derives itself, and the user vouches for the other key in the signer's own window unless the book does.
    */
-  pairRecover(
-    chainId: string,
-    account: number,
-    vault: RecoveredVault,
-    snapshot: string[],
-  ): Promise<PairRecoverResult>;
+  pairRecover(vault: RecoveredVaultInput, snapshot: string[]): Promise<PairRecoverResult>;
   /**
-   * A guardian phone restored from its words. The signer checks the reads with the core against the account it
-   * derives itself as the guardian, has the user vouch for the owner's address in its own window, and only then pins
-   * the vault. Stopping a withdrawal works afterwards; anything that needs the main phone waits for a new pairing.
-   */
-  pairRecoverGuardian(
-    chainId: string,
-    vault: RecoveredGuardianVault,
-    snapshot: string[],
-  ): Promise<PairRecoverResult>;
-  /**
-   * The guardian drops a vault after a native dialog, and after the PIN while it is still the vault's guardian. The
-   * chain is not touched: the vault still needs this phone's key.
+   * Drops a vault after a native dialog, and after the password while this phone still guards it. The
+   * chain is not touched.
    */
   pairForget(chainId: string, safe: string): Promise<PairForgetResult>;
   /**
-   * A setup failed or was given up: the signer drops the plan salt and the unchecked pin, so the
-   * next attempt needs a new plan. The salt cannot be dropped from JavaScript, which never holds it.
+   * A setup failed or was given up: the plan salt and the unchecked vault are dropped. Dropping a vault
+   * asks in a native dialog first; keeping it answers `not_available` and nothing changes.
    */
   pairAbandon(): Promise<PairStepResult>;
+  guardianWordsChecked(): Promise<boolean>;
+  /** The guardian words in the signer's own window after the password, with the 3-word check offered. */
+  showGuardianWords(): Promise<GuardianWordsResult>;
+  /** The check alone, after the password, without showing the words. */
+  checkGuardianWords(): Promise<GuardianWordsCheckResult>;
+  /** Replaces this persona's guardian words with ones typed into the signer's own word picker. */
+  restoreGuardianWords(): Promise<GuardianWordsRestoreResult>;
   /** `token` names this session; a later `sealStore` must present it or the write is refused. */
   openStore(): Promise<OpenedStore>;
   sealStore(token: string, document: string): Promise<void>;
@@ -464,16 +722,21 @@ interface SignerModule {
  */
 interface FlowsModule {
   walletExists(): boolean;
-  /** Milliseconds left of the current PIN lock-out, zero when there is none. */
+  /** Milliseconds left of the current password lock-out, zero when there is none. */
   lockoutRemainingMs(): number;
-  /** Native entry of the second PIN. Weak or equal PINs are refused inside the native view. */
-  setDuress(): Promise<DuressResult>;
+  /**
+   * Seals the other slot under a new second password, the same from either persona: the open
+   * persona's password, the new one (or the one a field staged), a hold and presence.
+   */
+  setSecondPassword(): Promise<SecondPasswordResult>;
+  /** Seals the other slot under a key nobody keeps, after the password, a hold and presence. */
+  removeSecondPassword(): Promise<SecondPasswordResult>;
   /** Native password field, Rust strength check and KDF; keeps the sealed file in native memory. */
   sealBackup(): Promise<BackupSealResult>;
   /** Hands the sealed file to the platform share sheet or document picker. */
   exportBackup(): Promise<BackupExportResult>;
-  /** Document picker, native password field and PIN creation; restores and unlocks. */
-  restoreBackup(mode: InstallMode): Promise<RestoreResult>;
+  /** Document picker, native backup password field and password creation; restores and unlocks. */
+  restoreBackup(): Promise<RestoreResult>;
 }
 
 /** One fetched page of the signed flag feed, kept exactly as the server sent it. */
@@ -510,7 +773,7 @@ interface AlertsModule {
 }
 
 const native = requireOptionalNativeModule<
-  SignerModule & Partial<FlowsModule> & Partial<AlertsModule>
+  SignerModule & Partial<FlowsModule> & Partial<AlertsModule> & NativeEvents
 >('VigilSigner');
 
 /** Raised when a build has no native signer. Callers treat it as "cannot sign". */
@@ -530,7 +793,8 @@ function flows(): FlowsModule {
   if (
     native?.walletExists === undefined ||
     native.lockoutRemainingMs === undefined ||
-    native.setDuress === undefined ||
+    native.setSecondPassword === undefined ||
+    native.removeSecondPassword === undefined ||
     native.sealBackup === undefined ||
     native.exportBackup === undefined ||
     native.restoreBackup === undefined
@@ -564,6 +828,20 @@ export function capabilities(): SignerCapabilities {
   return signer().capabilities();
 }
 
+/**
+ * Whether this phone looks rooted or jailbroken and whether the installed app is the one that
+ * was released. It is a permanent warning and never a block: signing keeps working. A build
+ * without the signer, a native failure or an answer that does not parse is "unknown".
+ */
+export async function deviceIntegrity(): Promise<DeviceIntegrity> {
+  if (native === null) return UNKNOWN_INTEGRITY;
+  try {
+    return parseDeviceIntegrity(await native.deviceIntegrity());
+  } catch {
+    return UNKNOWN_INTEGRITY;
+  }
+}
+
 export function isUnlocked(): boolean {
   return signer().isUnlocked();
 }
@@ -584,16 +862,16 @@ export function checkSeed(handle: SeedHandle): Promise<SeedCheckResult> {
   return signer().checkSeed(handle);
 }
 
-export function pickSeed(): Promise<PickSeedResult> {
-  return signer().pickSeed();
+export function importPhrase(): Promise<ImportPhraseResult> {
+  return signer().importPhrase();
 }
 
 export function discardSeed(handle: SeedHandle): Promise<void> {
   return signer().discardSeed(handle);
 }
 
-export function provision(handle: SeedHandle, mode: InstallMode): Promise<ProvisionResult> {
-  return signer().provision(handle, mode);
+export function provision(handle: SeedHandle): Promise<ProvisionResult> {
+  return signer().provision(handle);
 }
 
 export function unlock(): Promise<UnlockResult> {
@@ -608,49 +886,181 @@ export function enrolBiometrics(): Promise<BiometricEnrolResult> {
   return signer().enrolBiometrics();
 }
 
-export function disableBiometrics(): Promise<void> {
+export function biometricKind(): BiometricSensor {
+  return signer().biometricKind();
+}
+
+export function biometricsChanged(): boolean {
+  return signer().biometricsChanged();
+}
+
+export function biometricsOffByChange(): boolean {
+  return signer().biometricsOffByChange();
+}
+
+export function triesLeft(): number | null {
+  return signer().triesLeft();
+}
+
+export function deviceFactsLoad(): Promise<number | null> {
+  return signer().deviceFactsLoad();
+}
+
+export function deviceFactsSave(signalSet: number): Promise<void> {
+  return signer().deviceFactsSave(signalSet);
+}
+
+/**
+ * Runs [listener] when the phone locks its screen, after the signer has already locked. Android and iOS
+ * both send it, so the shell follows the native lock instead of waiting for the next call to fail.
+ * Returns the way to stop listening.
+ */
+export function onDeviceLock(listener: () => void): () => void {
+  const subscription = native?.addListener('onDeviceLock', listener);
+  return () => {
+    subscription?.remove();
+  };
+}
+
+export function disableBiometrics(): Promise<BiometricDisableResult> {
   return signer().disableBiometrics();
 }
 
-export function changePin(): Promise<ChangePinResult> {
-  return signer().changePin();
+export function changePassword(): Promise<ChangePasswordResult> {
+  return signer().changePassword();
+}
+
+export function passwordRequired(): boolean {
+  return signer().passwordRequired();
+}
+
+export function markOwnPrompt(): void {
+  signer().markOwnPrompt();
+}
+
+export function ownPromptAgeMs(): number | null {
+  return signer().ownPromptAgeMs();
 }
 
 export function showRecoveryPhrase(): Promise<RecoveryPhraseResult> {
   return signer().showRecoveryPhrase();
 }
 
-export function address(index: number): Promise<string> {
-  return signer().address(index);
+export function wallets(): Promise<WalletsResult> {
+  return signer().wallets();
 }
 
-export function installMode(): InstallMode {
-  return signer().installMode();
+export function checkWalletName(
+  name: string,
+  renaming: WalletId | null,
+): Promise<CheckWalletNameResult> {
+  return signer().checkWalletName(name, renaming);
 }
 
-export function paired(): PairedState {
-  return signer().paired();
+export function addWallet(name: string): Promise<AddWalletResult> {
+  return signer().addWallet(name);
+}
+
+export function addWatchWallet(address: string, name: string): Promise<AddWalletResult> {
+  return signer().addWatchWallet(address, name);
+}
+
+export function renameWallet(id: WalletId, name: string): Promise<RenameWalletResult> {
+  return signer().renameWallet(id, name);
+}
+
+export function removeWallet(id: WalletId, pending: boolean): Promise<RemoveWalletResult> {
+  return signer().removeWallet(id, pending);
+}
+
+export function walletAddressesForRefresh(): Promise<string[]> {
+  return signer().walletAddressesForRefresh();
+}
+
+export function walletDiscoveryAddresses(): Promise<string[] | null> {
+  return signer().walletDiscoveryAddresses();
+}
+
+export function discoverWallets(
+  addresses: string[],
+  activity: boolean[],
+): Promise<DiscoverWalletsResult> {
+  return signer().discoverWallets(addresses, activity);
+}
+
+export function importKeyBegin(): Promise<ImportKeyBeginResult> {
+  return signer().importKeyBegin();
+}
+
+export function importKeyCommit(
+  handle: ImportHandle,
+  name: string,
+): Promise<ImportKeyCommitResult> {
+  return signer().importKeyCommit(handle, name);
+}
+
+export function importKeyDiscard(handle: ImportHandle): Promise<void> {
+  return signer().importKeyDiscard(handle);
+}
+
+/** Runs [listener] after every stored change to the wallet list. Returns the way to stop listening. */
+export function onWalletsChanged(listener: (event: WalletsChanged) => void): () => void {
+  const subscription = native?.addListener('onWalletsChanged', listener);
+  return () => {
+    subscription?.remove();
+  };
 }
 
 export function setScreenSecure(secure: boolean): void {
   signer().setScreenSecure(secure);
 }
 
-export function pairBegin(
-  role: PairRole,
+export function pairings(): Promise<PairingsResult> {
+  return signer().pairings();
+}
+
+export function bookHealth(): Promise<BookHealthResult> {
+  return signer().bookHealth();
+}
+
+export function reservedAccounts(): Promise<number[]> {
+  return signer().reservedAccounts();
+}
+
+export function vaultLimits(): VaultLimits {
+  return signer().vaultLimits();
+}
+
+export function bookSlotPlan(chainId: string): Promise<SlotPlanResult> {
+  return signer().bookSlotPlan(chainId);
+}
+
+export function guardianKeyAddresses(): Promise<string[]> {
+  return signer().guardianKeyAddresses();
+}
+
+export function pairBeginMain(
   label: string,
-  account: number,
-  settings: PairSettings | null,
+  walletId: WalletId,
+  settings: PairSettings,
+  ownerName: string,
 ): Promise<PairStepResult> {
-  return signer().pairBegin(role, label, account, settings);
+  return signer().pairBeginMain(label, walletId, settings, ownerName);
 }
 
-export function pairBeginReplacement(label: string): Promise<PairStepResult> {
-  return signer().pairBeginReplacement(label);
+export function pairBeginGuardian(
+  label: string,
+  usedOnChain: boolean[],
+): Promise<PairBeginGuardianResult> {
+  return signer().pairBeginGuardian(label, usedOnChain);
 }
 
-export function pairMove(chainId: string, safe: string): Promise<PairFramesResult> {
-  return signer().pairMove(chainId, safe);
+export function pairBeginReplacement(
+  chainId: string,
+  safe: string,
+  label: string,
+): Promise<PairStepResult> {
+  return signer().pairBeginReplacement(chainId, safe, label);
 }
 
 export function pairFrames(): Promise<PairFramesResult> {
@@ -665,8 +1075,29 @@ export function pairCompare(): Promise<PairCompareResult> {
   return signer().pairCompare();
 }
 
-export function pairJoin(parts: string[]): Promise<PairJoinResult> {
-  return signer().pairJoin(parts);
+export function pairPlan(pairingId: string, salt: string): Promise<PairFramesResult> {
+  return signer().pairPlan(pairingId, salt);
+}
+
+export function pairJoin(pairingId: string, parts: string[]): Promise<PairJoinResult> {
+  return signer().pairJoin(pairingId, parts);
+}
+
+export function pairJoinMoved(
+  pairingId: string,
+  parts: string[],
+  snapshot: string[],
+): Promise<PairJoinResult> {
+  return signer().pairJoinMoved(pairingId, parts, snapshot);
+}
+
+export function pairMove(chainId: string, safe: string): Promise<PairFramesResult> {
+  return signer().pairMove(chainId, safe);
+}
+
+/** Guardian: the code that shows a vault this phone guards, to scan again after a restore. */
+export function pairVaultCode(chainId: string, safe: string): Promise<PairFramesResult> {
+  return signer().pairVaultCode(chainId, safe);
 }
 
 export function pairRelease(
@@ -681,12 +1112,12 @@ export function pairReleaseRead(parts: string[]): Promise<ReleaseReadResult> {
   return signer().pairReleaseRead(parts);
 }
 
-export function pairReleaseAnswer(
+export function pairReleaseApprove(
   chainId: string,
-  safeTx: SafeTxInput,
-  signature: string,
-): Promise<PairFramesResult> {
-  return signer().pairReleaseAnswer(chainId, safeTx, signature);
+  safe: string,
+  replacement: ReplaceGuardianInput | null,
+): Promise<ReleaseApproveResult> {
+  return signer().pairReleaseApprove(chainId, safe, replacement);
 }
 
 export function pairReleaseAccept(
@@ -697,12 +1128,32 @@ export function pairReleaseAccept(
   return signer().pairReleaseAccept(chainId, safeTx, parts);
 }
 
-export function pairPlan(salt: string): Promise<PairFramesResult> {
-  return signer().pairPlan(salt);
-}
-
 export function pairCancel(): Promise<void> {
   return signer().pairCancel();
+}
+
+export function guardianCancelReads(chainId: string, safe: string): Promise<CancelReadsResult> {
+  return signer().guardianCancelReads(chainId, safe);
+}
+
+export function guardianCancel(
+  chainId: string,
+  safe: string,
+  newTxNonce: string,
+  delayReads: string[],
+  fee: GuardianFee,
+): Promise<GuardianTxResult> {
+  return signer().guardianCancel(chainId, safe, newTxNonce, delayReads, fee);
+}
+
+export function guardianSweep(
+  chainId: string,
+  safe: string,
+  toWalletId: WalletId,
+  balance: string,
+  fee: GuardianFee,
+): Promise<GuardianTxResult> {
+  return signer().guardianSweep(chainId, safe, toWalletId, balance, fee);
 }
 
 export function pairVerified(
@@ -722,20 +1173,10 @@ export function pairReplaced(
 }
 
 export function pairRecover(
-  chainId: string,
-  account: number,
-  vault: RecoveredVault,
+  vault: RecoveredVaultInput,
   snapshot: string[],
 ): Promise<PairRecoverResult> {
-  return signer().pairRecover(chainId, account, vault, snapshot);
-}
-
-export function pairRecoverGuardian(
-  chainId: string,
-  vault: RecoveredGuardianVault,
-  snapshot: string[],
-): Promise<PairRecoverResult> {
-  return signer().pairRecoverGuardian(chainId, vault, snapshot);
+  return signer().pairRecover(vault, snapshot);
 }
 
 export function pairForget(chainId: string, safe: string): Promise<PairForgetResult> {
@@ -744,6 +1185,22 @@ export function pairForget(chainId: string, safe: string): Promise<PairForgetRes
 
 export function pairAbandon(): Promise<PairStepResult> {
   return signer().pairAbandon();
+}
+
+export function guardianWordsChecked(): Promise<boolean> {
+  return signer().guardianWordsChecked();
+}
+
+export function showGuardianWords(): Promise<GuardianWordsResult> {
+  return signer().showGuardianWords();
+}
+
+export function checkGuardianWords(): Promise<GuardianWordsCheckResult> {
+  return signer().checkGuardianWords();
+}
+
+export function restoreGuardianWords(): Promise<GuardianWordsRestoreResult> {
+  return signer().restoreGuardianWords();
 }
 
 export function openStore(): Promise<OpenedStore> {
@@ -774,8 +1231,12 @@ export function lockoutRemainingMs(): number {
   return flows().lockoutRemainingMs();
 }
 
-export function setDuress(): Promise<DuressResult> {
-  return flows().setDuress();
+export function setSecondPassword(): Promise<SecondPasswordResult> {
+  return flows().setSecondPassword();
+}
+
+export function removeSecondPassword(): Promise<SecondPasswordResult> {
+  return flows().removeSecondPassword();
 }
 
 export function sealBackup(): Promise<BackupSealResult> {
@@ -786,8 +1247,8 @@ export function exportBackup(): Promise<BackupExportResult> {
   return flows().exportBackup();
 }
 
-export function restoreBackup(mode: InstallMode): Promise<RestoreResult> {
-  return flows().restoreBackup(mode);
+export function restoreBackup(): Promise<RestoreResult> {
+  return flows().restoreBackup();
 }
 
 export function installFlagsLoad(): Promise<string | null> {

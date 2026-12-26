@@ -60,15 +60,28 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
   }
 
   /** Settings both personas share, kept in the marker so they are never a file of their own. */
-  data class Flags(val biometricEnrolled: Boolean = false, val passcode: Boolean = false)
+  data class Flags(
+    val biometricEnrolled: Boolean = false,
+    /** The enrolled biometrics changed; the lock screen says so until the password opens the wallet. */
+    val biometricsChanged: Boolean = false,
+    /** Biometrics were turned off because they changed; Settings says so until they are turned on again. */
+    val biometricsOffByChange: Boolean = false,
+  )
 
   fun flags(): Flags {
     val byte = open(MARKER).firstOrNull()?.toInt() ?: 0
-    return Flags(biometricEnrolled = byte and BIOMETRIC_BIT != 0, passcode = byte and PASSCODE_BIT != 0)
+    return Flags(
+      biometricEnrolled = byte and BIOMETRIC_BIT != 0,
+      biometricsChanged = byte and CHANGED_BIT != 0,
+      biometricsOffByChange = byte and OFF_BY_CHANGE_BIT != 0,
+    )
   }
 
   fun writeFlags(flags: Flags) {
-    val byte = (if (flags.biometricEnrolled) BIOMETRIC_BIT else 0) or (if (flags.passcode) PASSCODE_BIT else 0)
+    var byte = 0
+    if (flags.biometricEnrolled) byte = byte or BIOMETRIC_BIT
+    if (flags.biometricsChanged) byte = byte or CHANGED_BIT
+    if (flags.biometricsOffByChange) byte = byte or OFF_BY_CHANGE_BIT
     files.writeAll(mapOf(MARKER to wrapper.wrap(byteArrayOf(byte.toByte()))))
   }
 
@@ -130,7 +143,9 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     )
   }
 
-  fun writeStore(letter: SlotLetter, sealed: ByteArray) = writePair(::storeName, letter, sealed)
+  /** [current] is the pair the caller has just read under the same lock; passing it spares opening both files again. */
+  fun writeStore(letter: SlotLetter, sealed: ByteArray, current: Pair<ByteArray, ByteArray>? = null) =
+    writePair(::storeName, letter, sealed, current)
 
   fun writeFilter(filter: ByteArray) {
     files.writeAll(mapOf(FILTER to wrapper.wrap(filter)))
@@ -163,8 +178,8 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
 
   private fun pair(name: (SlotLetter) -> String) = open(name(SlotLetter.A)) to open(name(SlotLetter.B))
 
-  private fun writePair(name: (SlotLetter) -> String, letter: SlotLetter, replacement: ByteArray) {
-    val (a, b) = pair(name)
+  private fun writePair(name: (SlotLetter) -> String, letter: SlotLetter, replacement: ByteArray, current: Pair<ByteArray, ByteArray>? = null) {
+    val (a, b) = current ?: pair(name)
     val updated = if (letter == SlotLetter.A) replacement to b else a to replacement
     files.writeAll(
       mapOf(
@@ -186,7 +201,8 @@ class Vault(private val files: BlobFiles, private val wrapper: Wrapper) {
     const val BIO = "bio.blob"
     const val BACKUP = "backup.file"
     private const val BIOMETRIC_BIT = 1
-    private const val PASSCODE_BIT = 2
+    private const val CHANGED_BIT = 2
+    private const val OFF_BY_CHANGE_BIT = 4
 
     // Neutral names: nothing here says which slot is real.
     fun slotName(letter: SlotLetter) = "slot-${letter.name.lowercase()}.blob"

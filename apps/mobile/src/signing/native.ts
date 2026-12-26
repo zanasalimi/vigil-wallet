@@ -10,18 +10,20 @@ import {
 } from 'viem';
 
 import type {
-  IntentInput,
+  OwnReplacementInput,
+  ReplaceGuardianInput,
   SafeTxInput,
   SignContextInput,
   SignRequestInput,
   SignResult,
   VerdictInput,
+  WalletId,
+  WalletsResult,
 } from '../../modules/signer';
 import type {
   ClientCaution,
   Requester,
   SignerAccount,
-  SignerRef,
   SigningAsset,
   SigningVerdict,
   SigningOutcome,
@@ -30,7 +32,7 @@ import type {
 } from './signer';
 
 export interface NativeSigningDeps {
-  address(index: number): Promise<string>;
+  wallets(): Promise<WalletsResult>;
   isUnlocked(): boolean;
   sign(
     request: SignRequestInput,
@@ -40,7 +42,7 @@ export interface NativeSigningDeps {
 }
 
 export interface MessageRequest {
-  signer: SignerRef;
+  walletId: WalletId;
   chainId: number;
   /** Lowercase hex without prefix. The core decides whether it is readable text. */
   messageHex: string;
@@ -50,14 +52,13 @@ export interface MessageRequest {
 }
 
 export interface TypedDataRequest {
-  signer: SignerRef;
+  walletId: WalletId;
   chainId: number;
   /** The EIP-712 JSON exactly as the dapp sent it. The core hashes these bytes. */
   json: string;
   requester: Requester;
   /** Tokens the app knows, so the core can check the contract the data is addressed to. */
   assets: readonly SigningAsset[];
-  intent?: IntentInput;
   cautions?: readonly ClientCaution[];
   verdicts?: readonly SigningVerdict[];
   head?: TransactionRequest['head'];
@@ -85,7 +86,14 @@ export interface DappSigning extends TransactionSigner {
   signTypedData(request: TypedDataRequest): Promise<MessageOutcome>;
 }
 
-export type NativeSigning = DappSigning & VaultSigner;
+export type NativeSigning = DappSigning &
+  VaultSigner & {
+    /**
+     * The signing wallets, or a rejection when the signer is locked or cannot be read. Unlike accounts(), an empty
+     * list here means there are none, so a caller can tell "no wallets" from "could not ask".
+     */
+    signers(): Promise<readonly SignerAccount[]>;
+  };
 
 /**
  * A Safe transaction as fields. The core hashes it, shows what it decodes from these same
@@ -112,7 +120,7 @@ export type ReplaceGuardianOutcome =
   | Exclude<MessageOutcome, { kind: 'signed' }>;
 
 export interface SafeTxRequest {
-  signer: SignerRef;
+  walletId: WalletId;
   tx: SafeTxFields;
 }
 
@@ -128,19 +136,24 @@ export interface VaultConfigFields {
 }
 
 export interface ReplaceGuardianRequest {
-  signer: SignerRef;
+  walletId: WalletId;
   config: VaultConfigFields;
   /** Fresh `getOwners` and `getModulesPaginated` reads, in the Safe's list order. */
   owners: readonly Address[];
   modules: readonly Address[];
   newGuardian: Address;
   safeNonce: bigint;
+  /**
+   * Owner only: the id of the pairing that holds the new guardian. The signer then reads the vault's terms and the
+   * guardian from its own book and `config` and `newGuardian` serve only to check what comes back.
+   */
+  successor?: string;
   /** The owner's transaction, on the guardian: signed only if the signer builds exactly this one. */
   proposed?: SafeTxFields;
 }
 
 export interface VaultCreateRequest {
-  signer: SignerRef;
+  walletId: WalletId;
   chainId: number;
   owner: Address;
   guardian: Address;
@@ -293,6 +306,45 @@ function signedReplacement(
   };
 }
 
+/** The replacement a guardian is asked to approve: fresh reads, the new guardian and the owner's transaction. */
+export function guardianReplacementWire(
+  request: Pick<
+    ReplaceGuardianRequest,
+    'config' | 'owners' | 'modules' | 'newGuardian' | 'safeNonce' | 'proposed'
+  >,
+): ReplaceGuardianInput {
+  const { config } = request;
+  return {
+    config: {
+      safe: config.safe,
+      delay: config.delay,
+      canceller: config.canceller,
+      owner: config.owner,
+      guardian: config.guardian,
+      cooldownSecs: config.cooldownSecs,
+      expirationSecs: config.expirationSecs,
+    },
+    owners: [...request.owners],
+    modules: [...request.modules],
+    newGuardian: request.newGuardian,
+    safeNonce: request.safeNonce.toString(),
+    ...(request.proposed === undefined ? {} : { proposed: safeTxWire(request.proposed) }),
+  };
+}
+
+function replaceGuardianWire(
+  request: ReplaceGuardianRequest,
+): ReplaceGuardianInput | OwnReplacementInput {
+  if (request.successor === undefined) return guardianReplacementWire(request);
+  return {
+    safe: request.config.safe,
+    successor: request.successor,
+    owners: [...request.owners],
+    modules: [...request.modules],
+    safeNonce: request.safeNonce.toString(),
+  };
+}
+
 function replacementOutcome(
   result: SignResult | 'locked' | 'unavailable',
   request: ReplaceGuardianRequest,
@@ -364,14 +416,13 @@ function sameTransaction(shown: Hex, signed: Hex): boolean {
 function contextOf(
   requester: Requester,
   request?: Partial<
-    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate' | 'intent'> & {
+    Pick<TransactionRequest, 'cautions' | 'assets' | 'head' | 'l1FeeEstimate'> & {
       permit2Reads: readonly Permit2Answer[];
     }
   >,
 ): SignContextInput {
   return {
     requester,
-    ...(request?.intent === undefined ? {} : { intent: request.intent }),
     clientCautions: [...(request?.cautions ?? [])],
     assets: (request?.assets ?? []).map((asset) => ({
       token: asset.token,
@@ -433,12 +484,28 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
     return result;
   }
 
+  async function signers(): Promise<SignerAccount[]> {
+    const result = await native.wallets();
+    if (result.status === 'locked') throw new Error('The signer is locked.');
+    // An unreadable list leaves one wallet that signs.
+    const signing =
+      result.status === 'ok' ? result.wallets.filter((wallet) => wallet.canSign) : [result.first];
+    return signing.map((wallet): SignerAccount => ({
+      walletId: wallet.id,
+      address: getAddress(wallet.address),
+      name: wallet.name,
+      kind: wallet.kind,
+      ownsVault: wallet.ownsVault,
+      accountIndex: wallet.accountIndex,
+    }));
+  }
+
   return {
+    signers,
+
     async accounts() {
       try {
-        const address = (await native.address(0)) as Address;
-        const account: SignerAccount = { signer: { kind: 'derived', index: 0 }, address };
-        return [account];
+        return await signers();
       } catch {
         return [];
       }
@@ -448,7 +515,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       const result = await call(
         {
           kind: 'transaction',
-          signer: request.signer,
+          walletId: request.walletId,
           chainId: String(request.chainId),
           payload: request.unsignedTransaction.slice(2).toLowerCase(),
         },
@@ -479,7 +546,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       const result = await call(
         {
           kind: 'personal_message',
-          signer: request.signer,
+          walletId: request.walletId,
           chainId: String(request.chainId),
           payload: request.messageHex,
         },
@@ -495,7 +562,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       const result = await call(
         {
           kind: 'safe_tx',
-          signer: request.signer,
+          walletId: request.walletId,
           chainId: String(tx.chainId),
           safeTx: {
             safe: tx.safe,
@@ -518,24 +585,9 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       const result = await call(
         {
           kind: 'replace_guardian',
-          signer: request.signer,
+          walletId: request.walletId,
           chainId: String(config.chainId),
-          replaceGuardian: {
-            config: {
-              safe: config.safe,
-              delay: config.delay,
-              canceller: config.canceller,
-              owner: config.owner,
-              guardian: config.guardian,
-              cooldownSecs: config.cooldownSecs,
-              expirationSecs: config.expirationSecs,
-            },
-            owners: [...request.owners],
-            modules: [...request.modules],
-            newGuardian: request.newGuardian,
-            safeNonce: request.safeNonce.toString(),
-            ...(request.proposed === undefined ? {} : { proposed: safeTxWire(request.proposed) }),
-          },
+          replaceGuardian: replaceGuardianWire(request),
         },
         [],
         contextOf({ kind: 'wallet' }),
@@ -549,7 +601,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       const result = await call(
         {
           kind: 'vault_create',
-          signer: request.signer,
+          walletId: request.walletId,
           chainId: String(request.chainId),
           vaultCreate: {
             owner: request.owner,
@@ -588,7 +640,7 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
       const result = await call(
         {
           kind: 'typed_data',
-          signer: request.signer,
+          walletId: request.walletId,
           chainId: String(request.chainId),
           payload: bytesToHex(new TextEncoder().encode(request.json)).slice(2),
         },
@@ -599,7 +651,6 @@ export function createNativeSigning(native: NativeSigningDeps): NativeSigning {
           head: request.head ?? null,
           l1FeeEstimate: null,
           permit2Reads: request.permit2Reads ?? [],
-          ...(request.intent === undefined ? {} : { intent: request.intent }),
         }),
         1,
       );

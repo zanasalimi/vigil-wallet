@@ -1,0 +1,32 @@
+{
+  "cases": [
+    {
+      "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "entropy": "00000000000000000000000000000000",
+      "seed": "44fc4fa78c4f290a996514f14ea31113958e95951cc133a9172ec281c7d9225325b51da009c16ae01ca5027d0ecb903b3aab2de2122d3ad228795f5c9af5fb87",
+      "keys": {
+        "0": "17fc03497517f7e2586e896c1109e60fb5dc2e37d82d73d7991b2f9879936d73",
+        "1": "e1033eeedace35108d870d7de9a03bffef6adaa0cc2fee27286a28624242dd48",
+        "63": "52465126960001d9c26a37cd18d9f215ccf3a3cb3d53f98153419ea5c689f02b"
+      },
+      "decoy": {
+        "entropy": "8e971baf29c9f5aed869c68c1dbdec35",
+        "key_0": "17dccfb11c328c24ecdeb871daa0e6aad11302af32671f04d0bbc9818579ee78"
+      }
+    },
+    {
+      "words": "test test test test test test test test test test test junk",
+      "entropy": "df9bf37e6fcdf9bf37e6fcdf9bf37e3c",
+      "seed": "3698b40efa27808b318212eb6bd2f57f442de2234361630e868be18e2e1e08d9d257d5ce8ed742c2d5d33b674e943b5bff8f68167c16ac106b489bb2cec490b2",
+      "keys": {
+        "0": "bd85853f74170e433c12260075fa7db5a168f133f258fdb51a729987b0201cfc",
+        "1": "0f8454ed50097abf1ac1ae74c5802a2e664c7d1edd7fbd71f591672208838c4a",
+        "63": "bc57c6f50110929bbd874aee818769dbf065cc1c8e89bdab65ab022e8b4d7e01"
+      },
+      "decoy": {
+        "entropy": "4b484fb4755eb9e7a1751fc8d63954a3",
+        "key_0": "96210ffb422ac33ad39aaf5bce6dba4303cd462cbd905fe7190eedf11b434c6f"
+      }
+    }
+  ]
+}

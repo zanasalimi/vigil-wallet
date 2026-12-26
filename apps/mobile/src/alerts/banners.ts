@@ -1,14 +1,13 @@
 import { alertsCopy } from '../copy/alerts';
+import { formatSpan } from '../time/time';
 import type { NotificationPermission } from '../push/port';
 import type { AlertsState } from './controller';
-import { nameOf } from './present';
-import type { Alert } from './types';
 
-export type AlertBannerAction = 'open-alerts' | 'turn-on' | 'review-approvals';
+export type AlertBannerAction = 'turn-on' | 'review-approvals';
 
 export interface AlertBanner {
-  id: 'danger' | 'limited' | 'late' | 'gap' | 'permission';
-  variant: 'danger' | 'warning' | 'limited-protection' | 'info';
+  id: 'limited' | 'late' | 'gap' | 'permission';
+  variant: 'warning' | 'limited-protection' | 'info';
   title: string;
   message: string;
   action?: AlertBannerAction;
@@ -17,15 +16,8 @@ export interface AlertBanner {
 
 export interface BannerInput {
   state: AlertsState;
-  permission: NotificationPermission;
-  /** The newest open red alert, for its name in the danger banner. */
-  topRed: Alert | null;
-  /** Home carries the danger banner; the Alerts screen already shows the cards. */
-  surface: 'home' | 'alerts';
-}
-
-function agoText(lagMs: number): string {
-  return `${String(Math.max(1, Math.round(lagMs / 60_000)))} min`;
+  /** Null until the system has answered, so a wrong guess is never drawn and then taken back. */
+  permission: NotificationPermission | null;
 }
 
 /**
@@ -35,16 +27,6 @@ function agoText(lagMs: number): string {
 export function bannersFor(input: BannerInput): AlertBanner[] {
   const { state } = input;
   const banners: AlertBanner[] = [];
-  if (input.surface === 'home' && state.redOpen > 0 && input.topRed !== null) {
-    banners.push({
-      id: 'danger',
-      variant: 'danger',
-      title: alertsCopy.banner.title(state.redOpen),
-      message: alertsCopy.banner.reported(nameOf(input.topRed)),
-      action: 'open-alerts',
-      actionLabel: alertsCopy.banner.open,
-    });
-  }
   if (state.feed === 'limited') {
     banners.push({
       id: 'limited',
@@ -57,7 +39,7 @@ export function bannersFor(input: BannerInput): AlertBanner[] {
       id: 'late',
       variant: 'warning',
       title: alertsCopy.watcher.lateTitle,
-      message: alertsCopy.watcher.lateBody(agoText(state.watcher.lagMs)),
+      message: alertsCopy.watcher.lateBody(formatSpan(state.watcher.lagMs)),
     });
   }
   if (state.gap) {
@@ -70,7 +52,7 @@ export function bannersFor(input: BannerInput): AlertBanner[] {
       actionLabel: alertsCopy.missed.action,
     });
   }
-  if (input.permission !== 'granted') {
+  if (input.permission !== null && input.permission !== 'granted') {
     banners.push({
       id: 'permission',
       variant: 'info',

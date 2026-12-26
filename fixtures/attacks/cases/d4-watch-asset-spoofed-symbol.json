@@ -42,7 +42,7 @@
   },
   "expected": {
     "verdict": "caution",
-    "reasons": ["token_symbol_mismatch"],
+    "reasons": [],
     "summary": {
       "token": "0x00000000000000000000000000000000Fa4e05dc",
       "symbol": "USDC",

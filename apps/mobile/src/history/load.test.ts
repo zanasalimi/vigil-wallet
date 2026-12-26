@@ -70,6 +70,26 @@ describe('loadActivity', () => {
     expect(result.ok && result.observations[0]?.txSender).toBe(other);
   });
 
+  it('never asks the native coin for token metadata', async () => {
+    let asked = 0;
+    const result = await loadActivity({
+      access: accessWith([
+        reader([log({ token: null })], {
+          tokenMetadata: () => {
+            asked += 1;
+            return Promise.resolve(null);
+          },
+        }),
+      ]),
+      chain: sepolia,
+      account: me,
+      known: [],
+      discovered: [],
+    });
+    expect(result.ok && result.observations).toHaveLength(1);
+    expect(asked).toBe(0);
+  });
+
   it('learns unlisted tokens from their metadata', async () => {
     const result = await loadActivity({
       access: accessWith([

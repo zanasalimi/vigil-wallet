@@ -4,7 +4,7 @@ import { fakeReader } from '../../test/fakes/reader';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import { prepareCall, prepareSend, revertReason, type SendDraft } from './prepare';
+import { prepareCall, prepareSend, type SendDraft } from './prepare';
 
 const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const to = '0x1111111111111111111111111111111111111111';
@@ -16,6 +16,8 @@ function accessOf(first: ChainReader, second: ChainReader): ChainAccess {
     display: () => [first, second],
     ensPair: () => null,
     allDown: () => false,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
   };
 }
 
@@ -45,9 +47,13 @@ function draft(overrides: Partial<SendDraft> = {}): SendDraft {
   };
 }
 
+const noSleep = () => Promise.resolve();
+
+const plain = () => node('a', { estimateGas: () => Promise.resolve(21_000n) });
+
 describe('prepareSend', () => {
   it('reads the nonce from the chain and builds an EIP-1559 transaction', async () => {
-    const result = await prepareSend(accessOf(node('a'), node('b')), draft());
+    const result = await prepareSend(accessOf(plain(), node('b')), draft());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.prepared).toMatchObject({
@@ -64,6 +70,14 @@ describe('prepareSend', () => {
       nonce: 41,
       chainId: 11155111,
     });
+  });
+
+  it('asks the node for the gas of a native send, which is more when it creates an account', async () => {
+    const result = await prepareSend(
+      accessOf(node('a', { estimateGas: () => Promise.resolve(207_391n) }), node('b')),
+      draft(),
+    );
+    expect(result.ok && result.prepared.gasLimit).toBe(207_391n);
   });
 
   it('estimates gas with a 20 percent margin for a token transfer', async () => {
@@ -84,7 +98,7 @@ describe('prepareSend', () => {
 
   it('adds the buffered layer-one fee on an OP-stack chain', async () => {
     const result = await prepareSend(
-      accessOf(node('a'), node('b')),
+      accessOf(plain(), node('b')),
       draft({ chain: chainById(84532) }),
     );
     expect(result.ok && result.prepared).toMatchObject({
@@ -94,12 +108,30 @@ describe('prepareSend', () => {
     expect(result.ok && result.prepared.request.l1FeeEstimate).toBe(100n);
   });
 
-  it('raises the sources caution and uses the higher nonce when the sources disagree', async () => {
+  it('refuses with its own reason while the sources disagree on the nonce', async () => {
     const result = await prepareSend(
       accessOf(node('a', { transactionCount: () => Promise.resolve(40) }), node('b')),
       draft(),
+      noSleep,
     );
+    expect(result).toEqual({ ok: false, reason: { kind: 'sources-disagree' } });
+  });
+
+  it('looks again, so a node that is only behind for a moment does not refuse the send', async () => {
+    let asked = 0;
+    const behind = node('a', {
+      transactionCount: () => Promise.resolve((asked += 1) === 1 ? 40 : 41),
+    });
+    const result = await prepareSend(accessOf(behind, node('b')), draft(), noSleep);
     expect(result.ok && result.prepared.nonce).toBe(41);
+  });
+
+  it('raises the sources caution when the fee readings diverge', async () => {
+    const result = await prepareSend(
+      accessOf(node('a', { head: () => Promise.resolve(head(100n, 20n)) }), node('b')),
+      draft(),
+    );
+    expect(result.ok && result.prepared.maxFeePerGas).toBe(22n);
     expect(result.ok && result.prepared.cautions).toEqual(['sources_disagree']);
   });
 
@@ -122,12 +154,12 @@ describe('prepareSend', () => {
 
   it('is unreachable without two live sources or when a nonce read fails', async () => {
     const none: ChainAccess = { ...accessOf(node('a'), node('b')), signingPair: () => null };
-    expect(await prepareSend(none, draft())).toEqual({
+    expect(await prepareSend(none, draft(), noSleep)).toEqual({
       ok: false,
       reason: { kind: 'unreachable' },
     });
     const failing = node('b', { transactionCount: () => Promise.reject(new Error('down')) });
-    expect(await prepareSend(accessOf(node('a'), failing), draft())).toEqual({
+    expect(await prepareSend(accessOf(node('a'), failing), draft(), noSleep)).toEqual({
       ok: false,
       reason: { kind: 'unreachable' },
     });
@@ -155,6 +187,7 @@ describe('a gas estimate that fails', () => {
     prepareSend(
       accessOf(node('a', { estimateGas: () => Promise.reject(error) }), node('b')),
       draft({ asset: { kind: 'token', address: usdc, symbol: 'USDC', decimals: 6, listed: true } }),
+      noSleep,
     );
 
   it('is a network problem, not a refusal, when the node timed out or turned the request away', async () => {
@@ -172,26 +205,14 @@ describe('a gas estimate that fails', () => {
       new BaseError('Execution reverted for an unknown reason.'),
       Object.assign(new Error('execution reverted'), { code: 3 }),
       new BaseError('insufficient funds for gas * price + value'),
+      // How a revm-based node words the same shortfall.
+      new BaseError('EVM error: OutOfFunds'),
     ]) {
       expect(await failingWith(error)).toEqual({
         ok: false,
         reason: { kind: 'would-fail', reason: null },
       });
     }
-  });
-});
-
-describe('revertReason', () => {
-  it('is null for an error with no revert data', () => {
-    expect(revertReason(new Error('boom'))).toBeNull();
-  });
-
-  it('shortens and sanitises long reasons to 120 characters', () => {
-    const text = 'x'.repeat(300);
-    const data = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [text]).slice(2)}` as const;
-    const error = new BaseError('r', { cause: Object.assign(new Error('x'), { data }) });
-    const reason = revertReason(error);
-    expect(reason).toBe(`${'x'.repeat(120)}…`);
   });
 });
 
@@ -228,5 +249,35 @@ describe('prepareCall with high priority', () => {
       priority: 'high',
     });
     expect(result).toEqual({ ok: false, reason: { kind: 'unreachable' } });
+  });
+});
+
+describe('looking again before the review', () => {
+  /** Turns one read away, as a public node does with a burst, and answers the next. */
+  function refusedOnce<T>(answer: T) {
+    let asked = 0;
+    return () => {
+      asked += 1;
+      return asked === 1 ? Promise.reject(new Error('Too Many Requests')) : Promise.resolve(answer);
+    };
+  }
+
+  it.each([
+    ['nonce', () => node('b', { transactionCount: refusedOnce(41) })],
+    ['fee', () => node('b', { priorityFee: refusedOnce(2n) })],
+  ])('reads again when the %s is turned away once', async (_read, busy) => {
+    const result = await prepareSend(accessOf(plain(), busy()), draft(), noSleep);
+    expect(result.ok).toBe(true);
+  });
+
+  it('takes a refusal by the chain as the answer and does not ask again', async () => {
+    const estimate = jest.fn(() => Promise.reject(new Error('execution reverted')));
+    const result = await prepareSend(
+      accessOf(node('a', { estimateGas: estimate }), node('b')),
+      draft(),
+      noSleep,
+    );
+    expect(result).toEqual({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    expect(estimate).toHaveBeenCalledTimes(1);
   });
 });

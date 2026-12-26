@@ -1,0 +1,169 @@
+# Pictures of the main screens in the Debug app with the development scenario on, so every
+# screen has content. Run once per device size; DEVICE prefixes each picture's name. It checks
+# nothing: a screen that does not open is skipped so the rest are still captured.
+appId: app.vigil.wallet
+tags:
+  - screens
+env:
+  PASSWORD: 'vigil e2e password 1'
+---
+- runFlow:
+    file: subflows/create-wallet.yaml
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      URL: vigil://dev-scenario?on=1
+- extendedWaitUntil:
+    visible:
+      id: home-balance
+    timeout: 60000
+# The scenario fills Home a moment after it opens; a picture before that is blank.
+- extendedWaitUntil:
+    visible: Ethereum.*
+    timeout: 60000
+- takeScreenshot: ${DEVICE}-home
+
+# The small simulator redraws slowly, so every tap waits for its target first.
+# Links from outside the app never open a screen, so each one is reached by tapping. The bell is
+# under the Debug build's developer button, so the alerts page is opened from the pill instead.
+- extendedWaitUntil:
+    visible:
+      id: home-tab-activity
+    timeout: 60000
+- tapOn:
+    id: home-tab-activity
+- takeScreenshot: ${DEVICE}-activity
+
+- extendedWaitUntil:
+    visible:
+      id: alerts-pill
+    timeout: 60000
+- tapOn:
+    id: alerts-pill
+- extendedWaitUntil:
+    visible:
+      id: nav-back
+- takeScreenshot: ${DEVICE}-alerts
+- runFlow:
+    when:
+      visible:
+        id: alert-card-.*
+    commands:
+      - tapOn:
+          id: alert-card-.*
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: alert-hero
+      - takeScreenshot: ${DEVICE}-alert-detail
+      - tapOn:
+          id: nav-back
+      - extendedWaitUntil:
+          notVisible:
+            id: alert-hero
+          timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: nav-back
+    timeout: 60000
+- tapOn:
+    id: nav-back
+- extendedWaitUntil:
+    visible:
+      id: tile-send
+
+- extendedWaitUntil:
+    visible:
+      id: tile-send
+    timeout: 60000
+- tapOn:
+    id: tile-send
+- extendedWaitUntil:
+    visible:
+      id: nav-back
+- takeScreenshot: ${DEVICE}-send-recipient
+- extendedWaitUntil:
+    visible:
+      id: nav-back
+    timeout: 60000
+- tapOn:
+    id: nav-back
+
+- extendedWaitUntil:
+    visible:
+      id: tile-receive
+    timeout: 60000
+- tapOn:
+    id: tile-receive
+# In the Debug build this screen is drawn but its accessibility tree is empty for the test driver
+# (the same screen is found in the Release build), so it is waited for by time and closed by
+# the position of its close button, which sits at the same relative spot on every phone size.
+- waitForAnimationToEnd:
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: receive-qr
+    timeout: 20000
+    optional: true
+- takeScreenshot: ${DEVICE}-receive
+- tapOn:
+    point: 10%,9%
+
+- extendedWaitUntil:
+    visible:
+      id: tab-approvals
+    timeout: 60000
+- tapOn:
+    id: tab-approvals
+- takeScreenshot: ${DEVICE}-approvals
+
+- extendedWaitUntil:
+    visible:
+      id: tab-vault
+    timeout: 60000
+- tapOn:
+    id: tab-vault
+- takeScreenshot: ${DEVICE}-vault
+
+- extendedWaitUntil:
+    visible:
+      id: tab-settings
+    timeout: 60000
+- tapOn:
+    id: tab-settings
+- takeScreenshot: ${DEVICE}-settings
+
+# Below the fold on a small screen.
+- scrollUntilVisible:
+    element:
+      id: settings-connected-apps
+    timeout: 60000
+- tapOn:
+    id: settings-connected-apps
+- extendedWaitUntil:
+    visible:
+      id: nav-back
+- takeScreenshot: ${DEVICE}-connected-apps
+- extendedWaitUntil:
+    visible:
+      id: nav-back
+    timeout: 60000
+- tapOn:
+    id: nav-back
+
+# The lock screen last: the wallet is set to lock at once and the app is sent away and back.
+# Below the fold on a small screen.
+- scrollUntilVisible:
+    element:
+      id: settings-auto-lock
+    timeout: 60000
+- tapOn:
+    id: settings-auto-lock
+- tapOn: Immediately
+- pressKey: home
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: lock-screen
+    timeout: 60000
+- takeScreenshot: ${DEVICE}-lock

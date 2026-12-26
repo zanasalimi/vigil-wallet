@@ -39,6 +39,7 @@ export async function createWakeDeps(sources: WakeSources): Promise<WakeDeps> {
     sync: () => syncFlags({ fetch, state, storage: sources.storage }),
     fresh: () =>
       before.cursor === null ? [] : state.get().flags.filter((item) => !known.has(item.id)),
+    preferences: () => state.get().notify,
     matches: () => sources.matcher(pages),
     notify: () => sources.notifications.showAlertNotification(),
     sleep: () => Promise.resolve(),

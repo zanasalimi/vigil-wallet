@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
 import { GuardPill, guardPillTones, type GuardPillTone } from './GuardPill';
@@ -7,6 +7,8 @@ const background: Record<GuardPillTone, string> = {
   safe: theme.color.status['safe-bg'],
   warning: theme.color.status['warning-bg'],
   danger: theme.color.status['danger-bg'],
+  neutral: theme.color.background['surface-2'],
+  asleep: theme.color.background['surface-2'],
 };
 
 describe('GuardPill', () => {
@@ -14,6 +16,13 @@ describe('GuardPill', () => {
     await render(<GuardPill tone={tone} label="Protected" />);
     expect(screen.getByLabelText('Protected')).toHaveStyle({ backgroundColor: background[tone] });
     expect(screen.getByText('Protected')).toBeOnTheScreen();
+  });
+
+  it('sets the label at 13, as the kit pill does', async () => {
+    await render(<GuardPill label="Protected" />);
+    expect(screen.getByText('Protected')).toHaveStyle({
+      fontSize: theme.typography.footnote.fontSize,
+    });
   });
 
   it('defaults to safe', async () => {
@@ -39,5 +48,19 @@ describe('GuardPill', () => {
     expect(pill).toHaveProp('accessibilityLabel', '3 approvals, 1 risky');
     expect(pill).toHaveProp('accessibilityValue', { text: 'Danger' });
     expect(screen.getByText('3 approvals')).toBeOnTheScreen();
+  });
+});
+
+describe('GuardPill pressable', () => {
+  it('is a plain label without onPress', async () => {
+    await render(<GuardPill label="All clear" />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('becomes a button that runs onPress', async () => {
+    const onPress = jest.fn();
+    await render(<GuardPill label="All clear" onPress={onPress} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'All clear' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

@@ -254,13 +254,19 @@ fn flag_hidden_characters(summary: &mut Summary) {
 fn domain_text(document: &Document, key: &str) -> Option<(String, bool)> {
     let text = document.root.get("domain")?.get(key)?.as_str()?;
     Some(match sanitize(text) {
-        Some((shown, escaped)) => (shown, escaped),
+        Some((shown, escaped)) => (one_line(&shown), escaped),
         None => ("(unprintable)".to_owned(), true),
     })
 }
 
 fn printable(text: &str) -> String {
-    sanitize(text).map_or_else(|| "(unprintable)".to_owned(), |(s, _)| s)
+    sanitize(text).map_or_else(|| "(unprintable)".to_owned(), |(s, _)| one_line(&s))
+}
+
+/// The sheet lays a value holding a line break out as a list, so a signed string could draw rows
+/// that look like the sheet's own. Its breaks are shown as escapes instead.
+fn one_line(text: &str) -> String {
+    text.replace('\r', "\\r").replace('\n', "\\n")
 }
 
 /// The five fields EIP-712 defines for a domain, in the order the standard lists them, with
@@ -373,7 +379,7 @@ fn render_leaf(ty: &str, value: &Value, escaped: &mut bool) -> Result<String, Re
         let text = value.as_str().ok_or_else(bad)?;
         let (shown, hidden) = sanitize(text).ok_or_else(bad)?;
         *escaped |= hidden;
-        return Ok(format!("\"{shown}\""));
+        return Ok(format!("\"{}\"", one_line(&shown)));
     }
     if ty == "bytes" {
         return parse_bytes(value)

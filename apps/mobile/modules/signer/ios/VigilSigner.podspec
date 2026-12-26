@@ -37,6 +37,9 @@ Pod::Spec.new do |s|
     keys_bound ? 'WithKeys/**/*.swift' : 'WithoutKeys/**/*.swift'
   ]
 
+  # The logos of sites Vigil knows, drawn in the signing sheet's domain chip.
+  s.resource_bundles = { 'VigilSignerLogos' => ['Logos/*.png'] }
+
   s.test_spec 'Tests' do |test|
     test.source_files = 'Tests/**/*.swift'
     test.frameworks = 'XCTest'

@@ -1,11 +1,8 @@
 import type { Address, Hex } from 'viem';
 
-import type { IntentInput } from '../../modules/signer';
+import type { WalletId, WalletKind } from '../../modules/signer';
 
-export type { IntentInput };
-
-/** Which key signs. Mirrors `Signer` in the FFI contract. */
-export type SignerRef = { kind: 'derived'; index: number } | { kind: 'imported'; slot: number };
+export type { WalletId, WalletKind };
 
 /** Reasons the app itself can raise; the core adds the rest and can only make an outcome stricter. */
 export type ClientCaution =
@@ -47,7 +44,7 @@ export type Requester =
 export interface TransactionRequest {
   /** Defaults to the wallet itself. */
   requester?: Requester;
-  signer: SignerRef;
+  walletId: WalletId;
   chainId: number;
   /** The unsigned EIP-1559 transaction as EIP-2718 bytes. The sheet is drawn from these bytes. */
   unsignedTransaction: Hex;
@@ -56,8 +53,6 @@ export interface TransactionRequest {
   /** Wei, OP-stack layer-one data fee, shown as an estimate. */
   l1FeeEstimate: bigint | null;
   cautions: readonly ClientCaution[];
-  /** What the user said they meant to do. Absent for requests the wallet built itself. */
-  intent?: IntentInput;
   /** Zero or one simulation verdict. Without one the core marks the transaction as unchecked. */
   verdicts?: readonly SigningVerdict[];
 }
@@ -71,9 +66,17 @@ export type SigningOutcome =
   /** No signer module in this build or the module failed before the sheet opened. */
   | { kind: 'unavailable' };
 
+/** A wallet that can sign, as the signer module lists it. */
 export interface SignerAccount {
-  signer: SignerRef;
+  walletId: WalletId;
   address: Address;
+  /** Untrusted text: the user typed it and the core only trimmed it. */
+  name: string;
+  kind: WalletKind;
+  /** An owner pairing already uses this wallet. */
+  ownsVault: boolean;
+  /** Set for a wallet from the recovery phrase: the index recovering a vault names its owner by. */
+  accountIndex: number | null;
 }
 
 /**

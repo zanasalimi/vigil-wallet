@@ -217,7 +217,9 @@ pub(crate) async fn queue(
     )
 }
 
-fn unavailable(_: ChainError) -> ApiError {
+fn unavailable(error: ChainError) -> ApiError {
+    // The answer to the app is a bare 503, so the cause is kept here for the operator.
+    tracing::warn!(event = "vault_queue_chain_error", %error, "vault queue read failed");
     ApiError::Unavailable
 }
 
@@ -331,6 +333,12 @@ async fn find_items(
         if logs.len() > MAX_ITEMS {
             break;
         }
+        // Every nonce asked for is queued at or after the start, so once all are found the
+        // blocks up to the head hold nothing more, and reading them would only spend the budget.
+        if U256::from(logs.len()) >= queue_nonce.saturating_sub(from_nonce) {
+            next = head.saturating_add(1);
+            break;
+        }
     }
     let more = logs.len() > MAX_ITEMS;
     Ok(Found {
@@ -360,15 +368,15 @@ async fn read_created_at(
 }
 
 /// The first block whose time is at or after `time`, one block earlier to be safe. Block times
-/// never decrease, so a binary search over the chain's history finds it. Blocks the node no
-/// longer keeps count as earlier than any time.
+/// never decrease, so a binary search finds it, inside the window [`bracket`] gives. Blocks the
+/// node no longer keeps count as earlier than any time.
 async fn first_block_at_or_after(
     chain: &dyn Chain,
     chain_id: u64,
     time: u64,
     head: u64,
 ) -> Result<u64, ApiError> {
-    let (mut low, mut high) = (0, head);
+    let (mut low, mut high) = bracket(chain, chain_id, time, head).await?;
     while low < high {
         let middle = low + (high - low) / 2;
         let stamp = match chain.block_time(chain_id, middle).await {
@@ -388,6 +396,64 @@ async fn first_block_at_or_after(
         }
     }
     Ok(low.saturating_sub(1))
+}
+
+/// Blocks behind the head whose times give the chain's pace.
+const PACE_SAMPLE: u64 = 1_000;
+
+/// A window that holds the block of `time`. Halving all of a tall chain's history takes more
+/// reads in a row than a request has time for, so the pace of the blocks behind the head places
+/// `time` first, and the window around that guess widens until it is known to hold the answer.
+/// An uneven pace only costs more reads; the whole history is the last resort.
+async fn bracket(
+    chain: &dyn Chain,
+    chain_id: u64,
+    time: u64,
+    head: u64,
+) -> Result<(u64, u64), ApiError> {
+    if head <= PACE_SAMPLE {
+        return Ok((0, head));
+    }
+    let (head_time, sample_time) = tokio::join!(
+        chain.block_time(chain_id, head),
+        chain.block_time(chain_id, head - PACE_SAMPLE)
+    );
+    let head_time = head_time.map_err(unavailable)?;
+    let Ok(sample_time) = sample_time else {
+        return Ok((0, head));
+    };
+    if time > head_time {
+        return Ok((head, head));
+    }
+    let span = head_time.saturating_sub(sample_time);
+    if span == 0 {
+        return Ok((0, head));
+    }
+    let gap = (head_time - time).saturating_mul(PACE_SAMPLE) / span;
+    let estimate = head.saturating_sub(gap);
+    let mut width = (gap / 1_024).max(8);
+    loop {
+        let low = estimate.saturating_sub(width);
+        let high = estimate.saturating_add(width).min(head);
+        if low == 0 && high == head {
+            return Ok((0, head));
+        }
+        let (low_time, high_time) = tokio::join!(
+            chain.block_time(chain_id, low),
+            chain.block_time(chain_id, high)
+        );
+        let below = low == 0
+            || match low_time {
+                Ok(stamp) => stamp < time,
+                Err(ChainError::Rejected) => true,
+                Err(error) => return Err(unavailable(error)),
+            };
+        let above = high == head || high_time.map_err(unavailable)? >= time;
+        if below && above {
+            return Ok((low, high));
+        }
+        width = width.saturating_mul(4);
+    }
 }
 
 struct Page {
@@ -509,6 +575,87 @@ mod tests {
                 .unwrap(),
             9_999
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_long_history_is_searched_near_where_the_chain_pace_puts_the_time() {
+        // A two-second chain as tall as Base Sepolia, and an item queued a day ago. Halving the
+        // whole history takes over two dozen reads in a row, more than a request has time for.
+        let head = 75_000_000;
+        let chain = FixtureChain::new()
+            .with_head(1, head)
+            .with_clock(1, 1_000_000, 2);
+        let day_ago = 1_000_000 + 2 * (head - 43_200);
+        let found = first_block_at_or_after(&chain, 1, day_ago, head)
+            .await
+            .unwrap();
+        assert_eq!(found, head - 43_200 - 1);
+        assert!(
+            chain.block_times_read() <= 12,
+            "{}",
+            chain.block_times_read()
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_scan_stops_once_every_queued_item_is_found() {
+        // One item queued far behind the head: reading on to the head in small chunks would run
+        // out of requests and leave the answer incomplete.
+        let head = 1_000_000;
+        let queued_at = 1_000_000 + 2 * 500_000;
+        let added = ChainLog {
+            address: MODULE,
+            topics: vec![
+                TransactionAdded::SIGNATURE_HASH,
+                B256::from(U256::from(4)),
+                B256::ZERO,
+            ],
+            data: Bytes::new(),
+            block_number: 500_000,
+            tx_hash: B256::repeat_byte(1),
+            log_index: 0,
+        };
+        let chain = FixtureChain::new()
+            .with_head(1, head)
+            .with_clock(1, 1_000_000, 2)
+            .with_call(
+                1,
+                MODULE,
+                call_of(&txCreatedAtCall {
+                    nonce: U256::from(4),
+                }),
+                word(queued_at),
+            )
+            .with_logs(1, vec![added]);
+        let settings = ScanSettings {
+            chunk_blocks: 10,
+            budget: Duration::from_secs(5),
+        };
+        let found = find_items(
+            &chain,
+            1,
+            MODULE,
+            U256::from(4),
+            U256::from(5),
+            head,
+            &settings,
+        )
+        .await
+        .unwrap();
+        assert_eq!(found.logs.len(), 1);
+        assert!(found.complete);
+        assert!(!found.more);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_time_deep_in_the_history_is_still_found() {
+        let chain = FixtureChain::new()
+            .with_head(1, 10_000)
+            .with_clock(1, 1_000_000, 12);
+        let found = first_block_at_or_after(&chain, 1, 1_000_000 + 12 * 1_234, 10_000)
+            .await
+            .unwrap();
+        assert_eq!(found, 1_233);
     }
 
     #[tokio::test(flavor = "current_thread")]

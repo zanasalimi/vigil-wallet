@@ -6,18 +6,24 @@
 //! only opens as the slot it was sealed for.
 //!
 //! Plaintext, 512 bytes: content version (1), entropy length (1), imported key count (1),
-//! flags (1: bit 0 presence key set, bit 1 backup section set), entropy padded to 32,
+//! flags (1: bit 0 presence key set, bit 1 backup section key set, bit 2 backup section set,
+//! bit 3 no wallet discovery), entropy padded to 32,
 //! persona data key (32), presence public key (65), eight imported keys (256), backup section
 //! key (32), backup section index (1), imported key occupancy mask (1), backup section salt
-//! (16), install mode (1), reserved (72). Every unused byte comes from the system RNG, so an
-//! empty field looks like a full one.
+//! (16), account 0 byte (1), guardian entropy length (1), guardian entropy padded to 32,
+//! reserved (39). Every unused byte comes from the system RNG, so an empty field looks like a
+//! full one.
 //!
-//! Content version 2 added the mode. Version 1 slots hold random bytes there and read as wallet
-//! slots; they are written as version 2 the next time the slot is sealed.
+//! Content version 3 added the guardian entropy. Version 2 added the account 0 byte, which then
+//! said whether the install was a guardian; a guardian's account 0 is its key on chain, so
+//! the value 1 now reserves that account for guarding. Version 1 slots hold random bytes there
+//! and read as normal. Older slots read with no guardian entropy and are written as version 3
+//! the next time they are sealed.
 
 use zeroize::Zeroizing;
 
 use super::aead::{self, NONCE_LEN, TAG_LEN};
+use super::guardian::{GUARDIAN_ENTROPY_LEN, GuardianEntropy};
 use super::kdf::{DEVICE_FLOOR, KdfParams, Kek};
 use super::{KeyError, SlotId, fill_random};
 
@@ -26,7 +32,8 @@ pub const MAX_IMPORTED_KEYS: usize = 8;
 
 const MAGIC: &[u8; 4] = b"VGSL";
 const FORMAT_VERSION: u8 = 0x01;
-const CONTENT_VERSION: u8 = 0x02;
+const CONTENT_VERSION: u8 = 0x03;
+const CONTENT_VERSION_V2: u8 = 0x02;
 const CONTENT_VERSION_V1: u8 = 0x01;
 const HEADER_LEN: usize = 4 + 1 + 16 + 4 + 4 + 1;
 const PLAINTEXT_LEN: usize = 512;
@@ -34,6 +41,7 @@ const PLAINTEXT_LEN: usize = 512;
 const FLAG_PRESENCE: u8 = 0b01;
 const FLAG_BACKUP: u8 = 0b10;
 const FLAG_SECTION: u8 = 0b100;
+const FLAG_NO_DISCOVERY: u8 = 0b1000;
 
 const OFFSET_ENTROPY: usize = 4;
 const OFFSET_PERSONA_KEY: usize = 36;
@@ -43,28 +51,31 @@ const OFFSET_BACKUP_KEY: usize = 389;
 const OFFSET_BACKUP_INDEX: usize = 421;
 const OFFSET_MASK: usize = 422;
 const OFFSET_BACKUP_SALT: usize = 423;
-const OFFSET_MODE: usize = 439;
+const OFFSET_ACCOUNT_ZERO: usize = 439;
+const OFFSET_GUARDIAN_LEN: usize = 440;
+const OFFSET_GUARDIAN: usize = 441;
 
-/// What this install is for. It is fixed when both slots are first written and never changes:
-/// a phone that is a wallet cannot become a guardian without being erased.
+/// What wallet account 0 is for. On an install that was a guardian before every install became
+/// a wallet, account 0 is the guardian key of its existing vaults: the generic signing path
+/// refuses it and wallet accounts start at 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotMode {
-    Wallet,
-    Guardian,
+pub enum AccountZero {
+    Normal,
+    ReservedForGuarding,
 }
 
-impl SlotMode {
+impl AccountZero {
     const fn byte(self) -> u8 {
         match self {
-            Self::Wallet => 0,
-            Self::Guardian => 1,
+            Self::Normal => 0,
+            Self::ReservedForGuarding => 1,
         }
     }
 
     const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
-            0 => Some(Self::Wallet),
-            1 => Some(Self::Guardian),
+            0 => Some(Self::Normal),
+            1 => Some(Self::ReservedForGuarding),
             _ => None,
         }
     }
@@ -79,7 +90,12 @@ pub(crate) struct SlotContents {
     pub presence_key: Option<[u8; 65]>,
     pub imported: [Option<SecretKey>; MAX_IMPORTED_KEYS],
     pub backup: Option<BackupLink>,
-    pub mode: SlotMode,
+    pub account_zero: AccountZero,
+    /// `None` only in a slot read from before content version 3; filled before it is sealed.
+    pub guardian: Option<GuardianEntropy>,
+    /// Set on a persona made by sealing the other slot: it never looks for earlier wallets,
+    /// so its first open asks the network for nothing that other opens do not.
+    pub no_discovery: bool,
 }
 
 /// Which section of the backup file is this slot's. The index is fixed when the slot is
@@ -202,6 +218,9 @@ impl SlotContents {
                 flags |= FLAG_BACKUP;
             }
         }
+        if self.no_discovery {
+            flags |= FLAG_NO_DISCOVERY;
+        }
         let mut mask = 0u8;
         for (position, key) in self.imported.iter().enumerate() {
             if key.is_some() {
@@ -232,7 +251,11 @@ impl SlotContents {
             put(&mut out, OFFSET_BACKUP_INDEX, &[link.index])?;
         }
         put(&mut out, OFFSET_MASK, &[mask])?;
-        put(&mut out, OFFSET_MODE, &[self.mode.byte()])?;
+        put(&mut out, OFFSET_ACCOUNT_ZERO, &[self.account_zero.byte()])?;
+        let guardian = self.guardian.as_ref().ok_or(KeyError::Internal)?;
+        let guardian_len = u8::try_from(GUARDIAN_ENTROPY_LEN).map_err(|_| KeyError::Internal)?;
+        put(&mut out, OFFSET_GUARDIAN_LEN, &[guardian_len])?;
+        put(&mut out, OFFSET_GUARDIAN, guardian.as_bytes())?;
         Ok(out)
     }
 
@@ -240,10 +263,22 @@ impl SlotContents {
         if plaintext.len() != PLAINTEXT_LEN {
             return None;
         }
-        let mode = match *plaintext.first()? {
-            CONTENT_VERSION_V1 => SlotMode::Wallet,
-            CONTENT_VERSION => SlotMode::from_byte(*plaintext.get(OFFSET_MODE)?)?,
+        let version = *plaintext.first()?;
+        let account_zero = match version {
+            CONTENT_VERSION_V1 => AccountZero::Normal,
+            CONTENT_VERSION_V2 | CONTENT_VERSION => {
+                AccountZero::from_byte(*plaintext.get(OFFSET_ACCOUNT_ZERO)?)?
+            }
             _ => return None,
+        };
+        let guardian = if version == CONTENT_VERSION {
+            if usize::from(*plaintext.get(OFFSET_GUARDIAN_LEN)?) != GUARDIAN_ENTROPY_LEN {
+                return None;
+            }
+            let bytes = plaintext.get(OFFSET_GUARDIAN..OFFSET_GUARDIAN + GUARDIAN_ENTROPY_LEN)?;
+            Some(GuardianEntropy::from_bytes(bytes).ok()?)
+        } else {
+            None
         };
         let entropy_len = usize::from(*plaintext.get(1)?);
         let count = usize::from(*plaintext.get(2)?);
@@ -251,7 +286,7 @@ impl SlotContents {
         let mask = *plaintext.get(OFFSET_MASK)?;
         if !(entropy_len == 16 || entropy_len == 32)
             || usize::try_from(mask.count_ones()).ok()? != count
-            || flags & !(FLAG_PRESENCE | FLAG_BACKUP | FLAG_SECTION) != 0
+            || flags & !(FLAG_PRESENCE | FLAG_BACKUP | FLAG_SECTION | FLAG_NO_DISCOVERY) != 0
             // A section key without a section to open is not a state the core writes.
             || (flags & FLAG_BACKUP != 0 && flags & FLAG_SECTION == 0)
         {
@@ -300,7 +335,9 @@ impl SlotContents {
             presence_key,
             imported,
             backup,
-            mode,
+            account_zero,
+            guardian,
+            no_discovery: flags & FLAG_NO_DISCOVERY != 0,
         })
     }
 }
@@ -331,7 +368,9 @@ mod tests {
                 salt: [0xdd; 16],
                 index: 1,
             }),
-            mode: SlotMode::Wallet,
+            account_zero: AccountZero::Normal,
+            guardian: Some(GuardianEntropy::from_bytes(&[0xee; 16]).unwrap()),
+            no_discovery: false,
         }
     }
 
@@ -469,12 +508,12 @@ mod tests {
     fn plaintext_with_an_inconsistent_count_or_entropy_length_is_rejected() {
         let kek = Kek::from_bytes([9; 32]);
         let good = contents().to_plaintext().unwrap();
-        // Bit 3 is unknown, and a section key without its flag for the section is not a state
+        // Bit 4 is unknown, and a section key without its flag for the section is not a state
         // the core writes.
         for (offset, value) in [
             (1usize, 20u8),
             (2, 3),
-            (3, 0b1000),
+            (3, 0b1_0000),
             (3, FLAG_PRESENCE | FLAG_BACKUP),
         ] {
             let mut bad = good.to_vec();
@@ -489,44 +528,86 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_round_trips_and_is_written_as_content_version_two() {
+    fn account_zero_and_guardian_entropy_round_trip_as_content_version_three() {
         let kek = Kek::from_bytes([9; 32]);
-        for mode in [SlotMode::Wallet, SlotMode::Guardian] {
+        for account_zero in [AccountZero::Normal, AccountZero::ReservedForGuarding] {
             let mut claimed = contents();
-            claimed.mode = mode;
+            claimed.account_zero = account_zero;
             let plaintext = claimed.to_plaintext().unwrap();
-            assert_eq!(plaintext[0], 2);
+            assert_eq!(plaintext[0], 3);
+            assert_eq!(plaintext[OFFSET_ACCOUNT_ZERO], account_zero.byte());
+            assert_eq!(plaintext[OFFSET_GUARDIAN_LEN], 16);
+            assert_eq!(
+                &plaintext[OFFSET_GUARDIAN..OFFSET_GUARDIAN + 16],
+                &[0xee; 16]
+            );
             let blob = seal(&claimed, &kek, &[3; 16], &DEVICE_FLOOR, SlotId::A).unwrap();
             let opened = parse_header(&blob).unwrap().open(&kek, SlotId::A).unwrap();
-            assert_eq!(opened.mode, mode);
+            assert_eq!(opened.account_zero, account_zero);
+            assert_eq!(opened.guardian.unwrap().as_bytes(), &[0xee; 16]);
         }
     }
 
     #[test]
-    fn content_version_one_reads_as_a_wallet_whatever_its_unused_bytes_hold() {
-        let mut claimed = contents();
-        claimed.mode = SlotMode::Guardian;
-        let mut plaintext = claimed.to_plaintext().unwrap().to_vec();
-        plaintext[0] = 1;
-        plaintext[OFFSET_MODE] = 0xa7;
-        let opened = SlotContents::from_plaintext(&plaintext).unwrap();
-        assert_eq!(opened.mode, SlotMode::Wallet);
-        let kek = Kek::from_bytes([9; 32]);
-        let resealed = seal(&opened, &kek, &[3; 16], &DEVICE_FLOOR, SlotId::A).unwrap();
-        let again = parse_header(&resealed)
-            .unwrap()
-            .open(&kek, SlotId::A)
-            .unwrap();
-        assert_eq!(again.mode, SlotMode::Wallet);
+    fn the_guardian_field_is_padded_with_random_bytes_up_to_its_reserved_area() {
+        let first = contents().to_plaintext().unwrap();
+        let second = contents().to_plaintext().unwrap();
+        let padding = OFFSET_GUARDIAN + 16..OFFSET_GUARDIAN + 32;
+        assert_ne!(first[padding.clone()], second[padding]);
+        assert_ne!(
+            first[OFFSET_GUARDIAN + 32..],
+            second[OFFSET_GUARDIAN + 32..]
+        );
     }
 
     #[test]
-    fn an_unknown_mode_or_content_version_is_rejected() {
+    fn a_guardian_length_other_than_sixteen_is_rejected() {
         let mut plaintext = contents().to_plaintext().unwrap().to_vec();
-        plaintext[OFFSET_MODE] = 2;
+        for length in [0u8, 15, 17, 32, 0xff] {
+            plaintext[OFFSET_GUARDIAN_LEN] = length;
+            assert!(
+                SlotContents::from_plaintext(&plaintext).is_none(),
+                "{length}"
+            );
+        }
+    }
+
+    #[test]
+    fn older_content_versions_read_without_guardian_entropy() {
+        let mut plaintext = contents().to_plaintext().unwrap().to_vec();
+        plaintext[0] = 2;
+        plaintext[OFFSET_ACCOUNT_ZERO] = 1;
+        plaintext[OFFSET_GUARDIAN_LEN] = 0xa7;
+        let opened = SlotContents::from_plaintext(&plaintext).unwrap();
+        assert_eq!(opened.account_zero, AccountZero::ReservedForGuarding);
+        assert!(opened.guardian.is_none());
+
+        plaintext[0] = 1;
+        let opened = SlotContents::from_plaintext(&plaintext).unwrap();
+        assert_eq!(opened.account_zero, AccountZero::Normal);
+        assert!(opened.guardian.is_none());
+    }
+
+    #[test]
+    fn a_slot_without_guardian_entropy_is_never_sealed() {
+        let mut claimed = contents();
+        claimed.guardian = None;
+        let kek = Kek::from_bytes([9; 32]);
+        assert_eq!(
+            seal(&claimed, &kek, &[3; 16], &DEVICE_FLOOR, SlotId::A).err(),
+            Some(KeyError::Internal)
+        );
+    }
+
+    #[test]
+    fn an_unknown_account_zero_byte_or_content_version_is_rejected() {
+        let mut plaintext = contents().to_plaintext().unwrap().to_vec();
+        plaintext[OFFSET_ACCOUNT_ZERO] = 2;
         assert!(SlotContents::from_plaintext(&plaintext).is_none());
-        plaintext[OFFSET_MODE] = 0;
-        plaintext[0] = 3;
-        assert!(SlotContents::from_plaintext(&plaintext).is_none());
+        plaintext[OFFSET_ACCOUNT_ZERO] = 0;
+        for version in [0u8, 4] {
+            plaintext[0] = version;
+            assert!(SlotContents::from_plaintext(&plaintext).is_none());
+        }
     }
 }

@@ -10,7 +10,7 @@ import org.junit.Test
 class RequesterTrustTest {
   private val request = mapOf(
     "kind" to "transaction",
-    "signer" to mapOf("kind" to "derived", "index" to 0),
+    "walletId" to 0,
     "chainId" to "11155111",
     "payload" to "02c0",
   )

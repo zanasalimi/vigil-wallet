@@ -4,6 +4,9 @@ appId: app.vigil.wallet
 - launchApp:
     clearState: true
     stopApp: true
+    # Review pictures turn on the simulator-only switch that draws the secure fields in them.
+    arguments:
+      VigilPlainCanvas: "${PLAIN_CANVAS == 'on' ? 'on' : 'off'}"
     # The emulator image grants the camera at install; a new user has not been asked yet.
     permissions:
       camera: unset
@@ -15,7 +18,35 @@ appId: app.vigil.wallet
       - extendedWaitUntil:
           visible: Development Build
           timeout: 60000
-      - openLink: exp+vigil://expo-development-client/?url=${encodeURIComponent(METRO_URL)}
+      # The switches skip the developer menu's first-run sheet and hide its floating button,
+      # whose endless glow keeps the app busy so the test driver reads stale or empty screens.
+      - openLink: exp+vigil://expo-development-client/?url=${encodeURIComponent(METRO_URL)}&__expo_disable_onboarding=1&__expo_disable_fab=1&__expo_disable_auto_launch=1
+      # iOS asks before a link opens the app; on a busy runner the prompt can take a minute to appear.
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - extendedWaitUntil:
+                visible:
+                  text: Open
+                  enabled: true
+                timeout: 60000
+                optional: true
+            - tapOn:
+                text: Open
+                optional: true
+            # On the small simulator the first tap can land while the prompt is still sliding in
+            # and is lost; the prompt then stays up until it is tapped again.
+            - repeat:
+                times: 2
+                commands:
+                  - runFlow:
+                      when:
+                        visible: Open in.*
+                      commands:
+                        - tapOn:
+                            text: Open
+                            optional: true
       # The first load of a development build opens the developer menu; close it.
       - extendedWaitUntil:
           visible: This is the developer menu.*
@@ -25,13 +56,48 @@ appId: app.vigil.wallet
           when:
             visible: This is the developer menu.*
           commands:
-            - tapOn: Continue
+            # On a small screen the button is below the sheet's fold; a drag down closes it too.
+            - tapOn:
+                text: Continue
+                optional: true
+            - runFlow:
+                when:
+                  visible: This is the developer menu.*
+                  platform: iOS
+                commands:
+                  - swipe:
+                      start: 50%, 48%
+                      end: 50%, 98%
+                      duration: 300
       # Some devices close the menu with Continue; Back then would leave the app.
       - runFlow:
           when:
             visible: Go home|Reload
+            platform: Android
           commands:
             - pressKey: back
+      # On iOS the menu is a sheet over the app; a drag down closes it.
+      - extendedWaitUntil:
+          visible: Go home|Reload
+          timeout: 20000
+          optional: true
+      - runFlow:
+          when:
+            visible: Go home|Reload
+            platform: iOS
+          commands:
+            # The sheet's own close button works on every screen size; a drag misses on a small one.
+            - tapOn:
+                text: Close
+                optional: true
+            - runFlow:
+                when:
+                  visible: Go home|Reload
+                commands:
+                  - swipe:
+                      start: 50%, 60%
+                      end: 50%, 98%
+                      duration: 300
 # A cleared install always opens on the welcome screen; a development build first loads its
 # bundle from Metro, which takes a while on an emulator.
 - extendedWaitUntil:

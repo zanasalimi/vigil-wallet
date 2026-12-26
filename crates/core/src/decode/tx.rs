@@ -17,9 +17,15 @@ pub fn decode_transaction(ctx: &DecodeContext<'_>, raw: &[u8]) -> Result<Summary
         return Err(Refusal::new(ReasonCode::ChainIdMismatch));
     }
     let mut summary = Summary::new(SummaryKind::Transaction);
-    summary.info(format!("Network: chain {}", tx.chain_id));
+    summary.info(format!("Network: {}", network_name(tx.chain_id)));
     describe_body(ctx, &tx, &mut summary)?;
     Ok(summary)
+}
+
+/// A supported chain by name; any other by its number.
+fn network_name(chain_id: u64) -> String {
+    crate::policy::chain::lookup(chain_id)
+        .map_or_else(|| format!("chain {chain_id}"), |c| c.name.to_owned())
 }
 
 /// The fields of an unsigned transaction that the signing policy judges, owned so they can

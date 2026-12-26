@@ -2,7 +2,14 @@ import { fakeVault, type FakeVault } from '../../test/fakes/vault';
 import { encodeDocument } from '../store/document';
 import { emptyPersona } from '../store/persona';
 import { defaultSettings } from '../wallet/settings';
-import { createShell, unlockFloorMs, type Shell, type ShellPhase } from './controller';
+import * as systemUi from './systemUi';
+import {
+  createShell,
+  EraseRefusedError,
+  unlockFloorMs,
+  type Shell,
+  type ShellPhase,
+} from './controller';
 
 const minute = 60_000;
 const document = encodeDocument({
@@ -109,7 +116,7 @@ describe('app shell', () => {
     const vault = fakeVault({ exists: false, stores: { A: '', B: '' } });
     const { shell } = harness(vault);
     shell.start();
-    await vault.provision('seed-1' as never, 'wallet');
+    await vault.provision('seed-1' as never);
     await shell.finishSetup();
     expect(kind(shell)).toBe('unlocked');
   });
@@ -118,7 +125,7 @@ describe('app shell', () => {
     const vault = fakeVault({ exists: false });
     const { shell } = harness(vault);
     shell.start();
-    await vault.provision('seed-1' as never, 'wallet');
+    await vault.provision('seed-1' as never);
     await shell.finishSetup((data) => ({ ...data, receiveBackupSheetSeen: true }));
     const phase = shell.phase.get();
     expect(phase.kind === 'unlocked' && phase.session.persona.get().receiveBackupSheetSeen).toBe(
@@ -138,7 +145,7 @@ describe('app shell', () => {
     const vault = fakeVault({ exists: false });
     const { shell } = harness(vault);
     shell.start();
-    await vault.provision('seed-1' as never, 'wallet');
+    await vault.provision('seed-1' as never);
     await vault.lock();
     await shell.finishSetup((data) => ({ ...data, receiveBackupSheetSeen: true }));
     expect(kind(shell)).toBe('locked');
@@ -225,6 +232,31 @@ describe('app shell', () => {
       expect(kind(parts.shell)).toBe('locked');
     });
 
+    it('does not count a trip to system UI toward auto-lock, even past the delay', async () => {
+      const parts = await unlocked();
+      jest.spyOn(systemUi, 'systemUiOpen').mockReturnValue(true);
+      await parts.shell.appState('background');
+      parts.time.mono += 10 * minute;
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('unlocked');
+      jest.restoreAllMocks();
+      await parts.shell.appState('background');
+      parts.time.mono += minute;
+      await parts.shell.appState('active');
+      expect(kind(parts.shell)).toBe('locked');
+    });
+
+    it('stays open on an immediate-lock setting when the trip was to system UI', async () => {
+      const parts = await unlocked();
+      const phase = parts.shell.phase.get();
+      if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+      phase.session.settings.set((value) => ({ ...value, autoLock: 'immediately' }));
+      jest.spyOn(systemUi, 'systemUiOpen').mockReturnValue(true);
+      await parts.shell.appState('background');
+      expect(kind(parts.shell)).toBe('unlocked');
+      jest.restoreAllMocks();
+    });
+
     it('ignores the inactive state, which only means a system dialog or the switcher', async () => {
       const parts = await unlocked();
       await parts.shell.appState('inactive');
@@ -247,9 +279,13 @@ describe('app shell', () => {
       const parts = harness();
       parts.shell.start();
       await parts.shell.unlock();
-      await parts.shell.erase('pin', 'welcome');
-      expect(parts.vault.calls).toContain('erase:pin');
-      expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'welcome' });
+      await parts.shell.erase('password', 'welcome');
+      expect(parts.vault.calls).toContain('erase:password');
+      expect(parts.shell.phase.get()).toEqual({
+        kind: 'onboarding',
+        entry: 'welcome',
+        erased: true,
+      });
       expect(parts.walletConnect.stop).toHaveBeenCalled();
     });
 
@@ -258,7 +294,22 @@ describe('app shell', () => {
       parts.shell.start();
       await parts.shell.erase('device', 'restore');
       expect(parts.vault.calls).toEqual(['erase:device']);
-      expect(parts.shell.phase.get()).toEqual({ kind: 'onboarding', entry: 'restore' });
+      expect(parts.shell.phase.get()).toEqual({
+        kind: 'onboarding',
+        entry: 'restore',
+        erased: true,
+      });
+    });
+
+    it('throws and stays put when the phone refuses the path', async () => {
+      const parts = harness();
+      parts.vault.results.erase = 'refused';
+      parts.shell.start();
+      await expect(parts.shell.erase('device', 'restore')).rejects.toBeInstanceOf(
+        EraseRefusedError,
+      );
+      expect(kind(parts.shell)).toBe('locked');
+      expect(parts.walletConnect.stop).not.toHaveBeenCalled();
     });
 
     it('stays put when the user cancels the credential prompt', async () => {
@@ -337,10 +388,81 @@ describe('store writes across a lock', () => {
     parts.shell.start();
     await parts.shell.unlock();
     await parts.shell.lock();
+    // The lock itself saves the screen stack once, before the token dies.
+    const afterLock = parts.vault.sealed.length;
     // A delayed write still holding the first session's token, as a late timer would.
     await expect(parts.vault.sealStore('token-1', 'x')).rejects.toThrow();
     await parts.shell.unlock();
     await expect(parts.vault.sealStore('token-1', 'x')).rejects.toThrow();
-    expect(parts.vault.sealed).toEqual([]);
+    expect(parts.vault.sealed).toHaveLength(afterLock);
+  });
+});
+
+describe('the automatic biometric prompt and the app being away', () => {
+  async function lockedWhileAway() {
+    const parts = harness();
+    parts.shell.start();
+    await parts.shell.unlock();
+    const phase = parts.shell.phase.get();
+    if (phase.kind !== 'unlocked') throw new Error('not unlocked');
+    phase.session.settings.set((value) => ({ ...value, autoLock: 'immediately' }));
+    await parts.shell.appState('background');
+    expect(kind(parts.shell)).toBe('locked');
+    return parts;
+  }
+
+  it('does not hand out the automatic prompt while the app is in the background', async () => {
+    const { shell } = await lockedWhileAway();
+    expect(shell.foreground.get()).toBe(false);
+    expect(shell.claimAutoUnlock()).toBe(false);
+    // Being refused must not use up the one claim the lock owns.
+    await shell.appState('active');
+    expect(shell.foreground.get()).toBe(true);
+    expect(shell.claimAutoUnlock()).toBe(true);
+    expect(shell.claimAutoUnlock()).toBe(false);
+  });
+
+  it('still lets a tap on the button open the prompt after the return', async () => {
+    const { shell, vault } = await lockedWhileAway();
+    await shell.appState('active');
+    vault.results.unlock = { status: 'cancelled' };
+    await shell.unlock();
+    await shell.unlock();
+    expect(vault.calls.filter((call) => call === 'unlock')).toHaveLength(3);
+  });
+});
+
+describe('a biometric answer that races the password', () => {
+  it('opens the wallet once when the prompt answers while the password is still opening', async () => {
+    const { shell, vault, walletConnect } = harness();
+    let answer: (value: Awaited<ReturnType<FakeVault['unlock']>>) => void = () => undefined;
+    vault.unlock = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    shell.start();
+    const prompt = shell.unlock();
+    const typed = shell.opened(true);
+    answer({ status: 'unlocked', mustSetPassword: false });
+    await Promise.all([prompt, typed]);
+    expect(kind(shell)).toBe('migrating');
+    expect(walletConnect.start).not.toHaveBeenCalled();
+  });
+
+  it('closes the session a late prompt opened when no wallet screen is left to use it', async () => {
+    const { shell, vault } = harness();
+    let answer: (value: Awaited<ReturnType<FakeVault['unlock']>>) => void = () => undefined;
+    vault.unlock = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    shell.start();
+    const prompt = shell.unlock();
+    shell.phase.set({ kind: 'unavailable' });
+    vault.unlocked = true;
+    answer({ status: 'unlocked', mustSetPassword: false });
+    await prompt;
+    expect(vault.calls).toContain('lock');
+    expect(vault.unlocked).toBe(false);
   });
 });

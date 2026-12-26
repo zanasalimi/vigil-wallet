@@ -110,8 +110,8 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
       throw HardwareFailure(HardwareFailureCode.Failed).initCause(error)
     }
 
-  /** The AES key every stored blob is wrapped under. Usable after first unlock, for the push handler. */
-  fun wrapper(): Wrapper = KeystoreWrapper(::wrapKey)
+  /** The AES key that wraps the data key of every stored blob. Usable after first unlock, for the push handler. */
+  fun wrapper(): Wrapper = EnvelopeWrapper(KeystoreWrapper(::wrapKey, DEK_CONTEXT), KeystoreWrapper(::wrapKey))
 
   private fun wrapKey(): SecretKey {
     (keystore.getKey(WRAP_ALIAS, null) as? SecretKey)?.let { return it }
@@ -159,6 +159,8 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
   }
 
   fun hasPresenceKey(slot: SlotLetter): Boolean = keystore.containsAlias(presenceAlias(slot))
+
+  fun deletePresenceKey(slot: SlotLetter) = delete(presenceAlias(slot))
 
   /** A signature object ready for BiometricPrompt, or null if the key is gone or unusable. */
   fun presenceSignature(slot: SlotLetter): Signature? =
@@ -234,6 +236,9 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
     private const val WRAP_ALIAS = "wrap"
     private const val BIO_ALIAS = "bio"
 
+    // Authenticated context of a wrapped data key; the earlier whole-blob format has none, so the two never open each other.
+    private val DEK_CONTEXT = "vigil-dek-v1".toByteArray()
+
     fun kekAlias(slot: SlotLetter) = "kek.${slot.name}"
 
     fun presenceAlias(slot: SlotLetter) = "presence.${slot.name}"
@@ -242,9 +247,12 @@ class KeystoreKeys(private val context: Context) : HardwareDevice {
 
 /** AES-256-GCM under the Keystore `wrap` key. Layout: nonce (12) ‖ ciphertext ‖ tag (16). */
 // The key is looked up on every call, so a reset that deletes it cannot leave a stale handle behind.
-private class KeystoreWrapper(private val key: () -> SecretKey) : Wrapper {
+private class KeystoreWrapper(private val key: () -> SecretKey, private val context: ByteArray? = null) : Wrapper {
   override fun wrap(plain: ByteArray): ByteArray {
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+      init(Cipher.ENCRYPT_MODE, key())
+      context?.let(::updateAAD)
+    }
     return cipher.iv + cipher.doFinal(plain)
   }
 
@@ -253,6 +261,7 @@ private class KeystoreWrapper(private val key: () -> SecretKey) : Wrapper {
     return try {
       val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
         init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BYTES * 8, wrapped, 0, NONCE_BYTES))
+        context?.let(::updateAAD)
       }
       cipher.doFinal(wrapped, NONCE_BYTES, wrapped.size - NONCE_BYTES)
     } catch (_: GeneralSecurityException) {

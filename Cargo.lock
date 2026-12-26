@@ -6291,6 +6291,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "vigil-risk",
 ]
 
 [[package]]

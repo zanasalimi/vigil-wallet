@@ -1,5 +1,5 @@
 # Brings an existing install back to where it was, whether or not it locked itself meanwhile.
-# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PIN,
+# Nothing is cleared, so a vault or a pairing made by an earlier flow is still there. Pass PASSWORD,
 # and COLD: 'true' right after a stopApp.
 appId: app.vigil.wallet
 ---
@@ -12,8 +12,14 @@ appId: app.vigil.wallet
       true: ${COLD == 'true'}
     commands:
       - extendedWaitUntil:
-          visible: Welcome back
+          visible: '(Welcome back|Runtime version: .*)'
           timeout: 120000
+# A development build can open its developer menu over the app on a cold start; close it.
+- runFlow:
+    when:
+      visible: 'Runtime version: .*'
+    commands:
+      - tapOn: Close
 - extendedWaitUntil:
     visible: Welcome back
     timeout: 20000
@@ -23,6 +29,6 @@ appId: app.vigil.wallet
       visible: Welcome back
     commands:
       - runFlow:
-          file: enter-pin.yaml
+          file: unlock.yaml
           env:
-            PIN: ${PIN}
+            PASSWORD: ${PASSWORD}

@@ -15,6 +15,8 @@ mod verify;
 
 use alloy_primitives::{Address, U256};
 
+#[cfg(feature = "signer")]
+pub(crate) use plan::{Eip1559, encode_eip1559};
 pub(crate) use safe::recover;
 
 pub use admin::{
@@ -25,7 +27,9 @@ pub use delay::{
     DelayItem, DelayState, delay_execute_call, delay_item_hash, delay_queue_call,
     delay_release_request, delay_skip_expired_call, guardian_cancel_call,
 };
-pub use pad::{PAD_DEPLOYER, PAD_OWNER, PadVault, pad_vaults};
+#[cfg(feature = "signer")]
+pub(crate) use pad::pad_guardian_address_list;
+pub use pad::{PAD_DEPLOYER, PAD_OWNER, PadVault, pad_guardian_addresses, pad_vaults};
 pub use pins::*;
 pub use plan::{
     SetupStep, VaultConfig, VaultError, VaultField, VaultParams, VaultPlan, setup_batch,
@@ -36,8 +40,8 @@ pub use safe::{
     safe_tx_hash,
 };
 pub use verify::{
-    VaultSnapshot, canceller_guardian, expected_canceller_code, is_delay_code, vault_read_calls,
-    vault_verify,
+    VaultSnapshot, canceller_guardian, config_from_chain, expected_canceller_code, is_delay_code,
+    vault_read_calls, vault_verify,
 };
 
 use crate::policy::{ReasonCode, SignError};

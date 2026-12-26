@@ -1,0 +1,13 @@
+# A development build opens its developer menu over the first screen after a cold start; this
+# waits for either that menu or the lock screen and closes the menu. A release build has none.
+appId: app.vigil.wallet
+---
+- extendedWaitUntil:
+    visible: Welcome back|Go home|Reload
+    timeout: 90000
+- runFlow:
+    when:
+      visible: Go home|Reload
+      platform: Android
+    commands:
+      - pressKey: back

@@ -52,6 +52,7 @@ lint: bindings
     {{ js }} | xargs -0 -r -n 50 pnpm exec eslint
     pnpm -r --if-present run typecheck
     pnpm --filter @vigil/mobile run check:theme
+    pnpm --filter @vigil/mobile run check:native-copy
     if [ "{{ rust }}" = yes ]; then cargo fmt --all --check; else echo "No Rust crates; skipping rustfmt."; fi
     if [ "{{ rust }}" = yes ]; then cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; else echo "No Rust crates; skipping clippy."; fi
 
@@ -59,6 +60,9 @@ test: bindings
     pnpm -r --if-present run test
     node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
+    # `--all-features` turns on `dev-key`, so only a build without it shows that the server
+    # refuses the development key.
+    if [ "{{ rust }}" = yes ]; then cargo test --locked -p vigil-api --lib signing::; fi
 
 # Builds the canceller, checks the build against the bytecode lock the core embeds, and runs the
 # vault tests: the Safe, the Delay and the factories at their pinned addresses, driven with the
@@ -88,6 +92,25 @@ pinned-code-check:
 e2e *args='apps/mobile/e2e':
     maestro test {{ args }}
 
+# Simulation latency over recorded state: p50 and p95 for a transfer, an approval, a permit
+# and a swap-like call, as one run and as the eight runs of an API request.
+bench-simulation:
+    cargo bench --locked -p vigil-simulator --bench latency
+
+# Time from a flagged contract to the wake reaching the push service, in virtual time, with the
+# production watcher configuration. Needs no containers.
+bench-alerts:
+    cargo test --locked -p vigil-api --test alert_latency -- --nocapture --test-threads=1
+
+# Line coverage of the crates the testing rules hold above 80%. Needs cargo-llvm-cov.
+coverage:
+    cargo llvm-cov --locked --all-features -p vigil-core -p vigil-simulator -p vigil-risk --summary-only
+
+# Mutation testing of the crates that decide what the user is told. Slow: run it on its own.
+# Pass a crate to narrow it, for example `just mutants -p vigil-risk`.
+mutants *crates='-p vigil-core -p vigil-simulator -p vigil-risk':
+    cargo mutants {{ crates }} --jobs 2 -- --locked
+
 # Stryker on the signing-adjacent and formatting logic of the app. Slow: run it on its own.
 mutation:
     pnpm --filter @vigil/mobile run mutation
@@ -98,4 +121,6 @@ audit:
     # crates. cargo tree fails when the package is absent, which is the passing case.
     if [ "{{ rust }}" = yes ] && cargo tree --locked -p vigil-core -p vigil-core-ffi --all-features -e normal --target all -i crypto-bigint@0.5.5 2>/dev/null | grep -q crypto-bigint; then echo "crypto-bigint 0.5 is reachable from vigil-core or vigil-core-ffi" >&2; exit 1; fi
     if [ "{{ rust }}" = yes ]; then cargo deny --locked check; else echo "No Rust crates; skipping cargo deny."; fi
-    if [ "{{ rust }}" = yes ]; then cargo audit; else echo "No Rust crates; skipping cargo audit."; fi
+    # One ignore list in three files, which the tools cannot share.
+    ids() { grep -oE '"RUSTSEC-[0-9]{4}-[0-9]{4}"' "$1" | sort; }; diff <(ids deny.toml) <(ids .cargo/audit.toml); diff <(ids deny.toml) <(ids fuzz/.cargo/audit.toml)
+    if [ "{{ rust }}" = yes ]; then cargo audit; (cd fuzz && cargo audit); else echo "No Rust crates; skipping cargo audit."; fi

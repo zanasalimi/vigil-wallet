@@ -77,3 +77,15 @@ fn account_key_uses_the_bip44_ethereum_path() {
         );
     }
 }
+
+#[test]
+fn private_keys_in_a_batch_equal_each_key_on_its_own() {
+    let entropy = Entropy::from_bytes(&[3; 16]).unwrap();
+    let wallet = entropy.wallet();
+    let keys = wallet.private_keys(5).unwrap();
+    assert_eq!(keys.len(), 5);
+    for (index, key) in (0u32..).zip(&keys) {
+        assert_eq!(**key, *wallet.private_key(index).unwrap());
+    }
+    assert!(wallet.private_keys(0).unwrap().is_empty());
+}

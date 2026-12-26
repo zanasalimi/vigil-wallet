@@ -1,6 +1,12 @@
 import type { TransferLog } from '../rpc/reader';
-import type { SentRecord } from '../store/persona';
-import { buildHistory, filterEntries, type HistoryInput, type LogObservation } from './build';
+import type { ApprovalEvent, SentRecord } from '../store/persona';
+import {
+  buildHistory,
+  filterEntries,
+  searchEntries,
+  type HistoryInput,
+  type LogObservation,
+} from './build';
 
 const me = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const sara = `0x1234${'a'.repeat(32)}5678` as const;
@@ -68,6 +74,32 @@ function local(overrides: Partial<SentRecord> = {}): SentRecord {
 }
 
 describe('buildHistory', () => {
+  it('shows an ETH transfer read from the chain as ETH, sent or received', () => {
+    const result = buildHistory({
+      ...base,
+      logs: [
+        seen(log({ token: null, from: me, to: stranger, value: 1_001_000_000_000_000n }), {
+          atMs: 2,
+        }),
+        seen(log({ token: null, value: 7n * 10n ** 15n, transactionHash: txHash(2) }), { atMs: 1 }),
+      ],
+      tokenInfo: () => ({ symbol: 'Unknown', decimals: 0, spam: true }),
+    });
+    expect(result.hidden).toEqual([]);
+    expect(
+      result.visible.map((entry) => [
+        entry.direction,
+        entry.token,
+        entry.symbol,
+        entry.decimals,
+        entry.amount,
+      ]),
+    ).toEqual([
+      ['sent', null, 'ETH', 18, 1_001_000_000_000_000n],
+      ['received', null, 'ETH', 18, 7n * 10n ** 15n],
+    ]);
+  });
+
   it('lists received transfers and what Vigil sent, newest first', () => {
     const result = buildHistory({ ...base, sent: [local()], logs: [seen(log())] });
     expect(result.visible.map((entry) => [entry.direction, entry.symbol, entry.amount])).toEqual([
@@ -116,6 +148,22 @@ describe('buildHistory', () => {
     expect(result.hidden[0]?.hidden).toBe('zero-value');
   });
 
+  it('hides a dust amount of the native coin from an address the account does not know', () => {
+    const result = buildHistory({ ...base, logs: [seen(log({ token: null, value: 1n }))] });
+    expect(result.hidden[0]?.hidden).toBe('dust');
+  });
+
+  it('shows native coin from a stranger above dust, and dust from a known address', () => {
+    const result = buildHistory({
+      ...base,
+      logs: [
+        seen(log({ token: null, value: 10n ** 12n, transactionHash: txHash(2) })),
+        seen(log({ token: null, value: 1n, from: sara, transactionHash: txHash(3) })),
+      ],
+    });
+    expect(result.visible).toHaveLength(2);
+  });
+
   it('does not treat the known address itself as a lookalike', () => {
     const result = buildHistory({ ...base, logs: [seen(log({ from: sara }))] });
     expect(result.visible).toHaveLength(1);
@@ -143,5 +191,98 @@ describe('filterEntries', () => {
     expect(filterEntries(result.visible, 'sent')).toHaveLength(1);
     expect(filterEntries(result.visible, 'received')).toHaveLength(1);
     expect(filterEntries(result.visible, 'all')).toHaveLength(2);
+  });
+
+  it('keeps revokes under Approvals and out of Sent', () => {
+    const revoke = local({ kind: 'revoke', hash: txHash(10), token: usdc, amount: 0n });
+    const result = buildHistory({ ...base, sent: [local(), revoke], logs: [] });
+    expect(filterEntries(result.visible, 'approvals').map((entry) => entry.local?.kind)).toEqual([
+      'revoke',
+    ]);
+    expect(filterEntries(result.visible, 'sent').map((entry) => entry.local?.kind)).toEqual([
+      'send',
+    ]);
+  });
+});
+
+describe('searchEntries', () => {
+  const result = buildHistory({
+    ...base,
+    sent: [local({ to: sara, recipientName: 'Sara' })],
+    logs: [seen(log())],
+  });
+
+  it('keeps everything for an empty query', () => {
+    expect(searchEntries(result.visible, '  ')).toHaveLength(2);
+  });
+
+  it('finds a row by the name of the person, ignoring case', () => {
+    expect(searchEntries(result.visible, 'sARa')).toHaveLength(1);
+  });
+
+  it('finds a row by token symbol', () => {
+    expect(searchEntries(result.visible, 'usdc')).toHaveLength(1);
+  });
+
+  it('finds a row by the start of an address, with or without 0x', () => {
+    expect(searchEntries(result.visible, '0x1234')).toHaveLength(1);
+    expect(searchEntries(result.visible, '1234aa')).toHaveLength(1);
+    expect(searchEntries(result.visible, '0x2222')).toHaveLength(1);
+  });
+
+  it('finds nothing for words that match no row', () => {
+    expect(searchEntries(result.visible, 'nobody')).toEqual([]);
+  });
+});
+
+describe('approvals an app asked for', () => {
+  const event: ApprovalEvent = {
+    id: txHash(20),
+    outcome: 'granted',
+    chainId: 11155111,
+    from: me,
+    token: usdc,
+    symbol: 'USDC',
+    decimals: 6,
+    spender: stranger,
+    amount: 250_000_000n,
+    limited: true,
+    atMs: 5_000,
+    hash: txHash(20),
+    status: 'confirmed',
+    feePaid: null,
+  };
+
+  it('lists a grant and a block under Approvals, newest first', () => {
+    const blocked = {
+      ...event,
+      id: 'blocked:1',
+      outcome: 'blocked' as const,
+      hash: null,
+      atMs: 9_000,
+    };
+    const result = buildHistory({
+      ...base,
+      sent: [local()],
+      approvals: [event, blocked],
+      logs: [],
+    });
+    const approvals = filterEntries(result.visible, 'approvals');
+    expect(approvals.map((entry) => entry.event?.outcome)).toEqual(['blocked', 'granted']);
+    expect(filterEntries(result.visible, 'sent').every((entry) => entry.event === undefined)).toBe(
+      true,
+    );
+  });
+
+  it('keeps other networks and accounts out', () => {
+    const result = buildHistory({
+      ...base,
+      approvals: [
+        { ...event, chainId: 1 },
+        { ...event, from: stranger },
+      ],
+      logs: [],
+    });
+    expect(result.visible).toEqual([]);
   });
 });

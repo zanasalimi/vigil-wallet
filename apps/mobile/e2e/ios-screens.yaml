@@ -1,0 +1,124 @@
+# Walks the screens a new wallet meets and saves a picture of each. It checks nothing the
+# regular flows do not, and is run on its own to collect the pictures for design review.
+appId: app.vigil.wallet
+tags:
+  - screens
+env:
+  PASSWORD: 'vigil e2e password 1'
+  WRONG_PASSWORD: 'not the password at all'
+---
+- runFlow:
+    file: subflows/launch.yaml
+    env:
+      PLAIN_CANVAS: 'on'
+- takeScreenshot: welcome
+- tapOn:
+    id: have-wallet
+- extendedWaitUntil:
+    visible:
+      id: step-source
+- takeScreenshot: source
+- tapOn:
+    id: onboarding-back
+- tapOn:
+    id: create
+- extendedWaitUntil:
+    visible:
+      id: step-password
+    timeout: 60000
+- takeScreenshot: password-create
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: New password
+      PASSWORD: 'password'
+      SUBMIT: Continue
+- takeScreenshot: password-weak
+- runFlow:
+    file: subflows/new-password-pair.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+      REPEAT: 'vigil e2e password 2'
+- tapOn: Continue
+- assertVisible: Those don't match. Type it again.
+- takeScreenshot: password-mismatch
+- tapOn: Type it again
+- eraseText: 40
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Type it again
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Continue
+- extendedWaitUntil:
+    visible:
+      id: biometrics-skip|backup-later
+    timeout: 60000
+- takeScreenshot: biometrics-or-backup
+- runFlow:
+    when:
+      visible:
+        id: biometrics-skip
+    commands:
+      - tapOn:
+          id: biometrics-skip
+- takeScreenshot: backup-choice
+- tapOn:
+    id: backup-later
+- takeScreenshot: backup-later-dialog
+- tapOn:
+    id: leave-dialog-confirm
+- extendedWaitUntil:
+    visible:
+      id: step-done
+- takeScreenshot: ready
+- tapOn:
+    id: open-wallet
+- extendedWaitUntil:
+    visible:
+      id: home-balance
+- takeScreenshot: home
+
+- tapOn: Receive
+# A wallet with no backup is asked to back up before its address is shown.
+- extendedWaitUntil:
+    visible: Back up before you receive
+- takeScreenshot: receive-backup-first
+- tapOn: Later
+- assertVisible:
+    id: receive-qr
+- takeScreenshot: receive
+- tapOn:
+    id: nav-back
+- tapOn: Send
+- assertVisible:
+    id: send-recipient-input
+- takeScreenshot: send
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: tab-settings
+- takeScreenshot: settings
+- tapOn:
+    id: settings-auto-lock
+- takeScreenshot: settings-auto-lock
+- tapOn: Immediately
+
+# The lock screen, a wrong password, and the forgot-password sheet.
+- pressKey: home
+- launchApp
+- assertVisible:
+    id: lock-screen
+- takeScreenshot: lock
+- runFlow:
+    file: subflows/enter-password.yaml
+    env:
+      LABEL: Password
+      PASSWORD: ${WRONG_PASSWORD}
+      SUBMIT: Unlock
+- assertVisible: That password isn't right.|Wrong password
+- takeScreenshot: lock-wrong-password
+- tapOn:
+    id: forgot-password
+- assertVisible: Forgot your password?
+- takeScreenshot: forgot-password

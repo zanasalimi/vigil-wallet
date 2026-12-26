@@ -55,6 +55,8 @@ data class TransactionView(
   val feeCap: SheetAmount,
   val l1FeeEstimate: SheetAmount?,
   val dataHex: String,
+  /** The core's verified registry name for [to]; null for an unnamed contract. */
+  val toName: String? = null,
 )
 
 /** One decoded leaf of typed data or one argument of a call, already sanitised by the core. */
@@ -117,6 +119,18 @@ data class VaultView(val safe: String, val kind: VaultKind, val guardian: VaultG
 /** The guardian of a vault being created, as this phone's own pairing stored it rather than as the app described it. */
 data class VaultGuardian(val label: String, val address: String)
 
+/** A grant over every item the wallet holds in a collection, as the core read it from the call. */
+data class OperatorGrantView(
+  val operator: String,
+  val operatorLabel: String,
+  val operatorVerified: Boolean,
+  val collection: String,
+  val collectionLabel: String,
+  val allItems: Boolean,
+  val lasts: String,
+  val leavesNothingNow: Boolean,
+)
+
 /** One EIP-7702 authorisation of a type-4 transaction. */
 data class DelegationView(val delegate: String, val chainId: String, val nonce: ULong, val clears: Boolean)
 
@@ -128,7 +142,10 @@ data class SheetModel(
   val kind: RequestKind,
   /** The dapp's host, or null when the wallet built the request itself. */
   val requester: String?,
+  /** The address the request signs from. */
   val from: String,
+  /** The user's name for that wallet; empty where no list was consulted. */
+  val fromName: String = "",
   val chainId: ULong,
   val chainName: String,
   val lines: List<SheetLine>,
@@ -149,7 +166,19 @@ data class SheetModel(
   /** What the core found when it compared that answer with the request. */
   val intentResult: IntentComparison? = null,
   val vault: VaultView? = null,
+  val operatorGrant: OperatorGrantView? = null,
 )
 
 /** The core's own verdict on the stated intent; no screen infers it from other reasons. */
-enum class IntentComparison { Matched, Mismatch, Unsure, NotCompared }
+enum class IntentComparison {
+  Matched,
+  Mismatch,
+  Unsure,
+
+  /** The pick was the core's own reading of the request. It is noted, never counted as a check. */
+  Acknowledged,
+
+  /** The pick named what the request is, but the core had nothing to compare it with. It is never worded as checked. */
+  Described,
+  NotCompared,
+}

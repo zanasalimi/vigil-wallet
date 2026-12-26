@@ -118,10 +118,19 @@ pub struct ChainHead {
     pub timestamp: u64,
 }
 
+/// Which end of a vault this install holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultRole {
+    Owner,
+    Guardian,
+}
+
 /// A vault this install is paired for, as the native code reads it from the sealed store.
-/// Only the addresses the core needs to recognise the vault's own transactions.
+/// Only the addresses the core needs to recognise the vault's own transactions, and the role
+/// this install holds for it: what an owner may do with its own vault, its guardian may not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VaultRef {
+    pub role: VaultRole,
     pub chain_id: u64,
     pub safe: Address,
     pub delay: Address,
@@ -187,6 +196,23 @@ pub enum Intent {
     },
     SignIn,
     NotSure,
+    /// The one option the core derived from the request's own calldata. The core rebuilds it
+    /// from the signed bytes, so nothing the app or a dapp says can shape what it compares.
+    Derived,
+    /// An option of a different kind than the request, which can never be what it does.
+    Decoy(Pretext),
+}
+
+/// What a decoy option claims the request is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pretext {
+    Claim,
+    SignIn,
+    /// Moving money to someone, which a signature that moves nothing can never be.
+    Send,
+    /// Keeping the wallet in order, which no transaction is: the pretext a scam offers where an
+    /// airdrop claim would be an honest answer.
+    Validate,
 }
 
 /// Longest token metadata list the policy accepts.
@@ -223,6 +249,9 @@ pub struct TokenTransfer {
 pub struct TransactionSummary {
     /// `None` for contract creation.
     pub to: Option<Address>,
+    /// The verified registry's name for `to`, set only for a call with data. Never a name a
+    /// dapp supplied.
+    pub to_name: Option<String>,
     pub value: Amount,
     /// Exact ERC-20 `transfer(address,uint256)` calldata.
     pub transfer: Option<TokenTransfer>,
@@ -361,6 +390,29 @@ pub struct Summary {
     pub intent_status: Option<IntentResult>,
     /// Set for requests that act on a vault.
     pub vault: Option<VaultSummary>,
+    /// Set for a `setApprovalForAll` that grants.
+    pub operator_grant: Option<OperatorGrant>,
+}
+
+/// A grant that lets an operator move every item the wallet holds in one collection. Read from
+/// the decoded call alone, so the names come from the core's own lists and nothing a dapp says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorGrant {
+    pub operator: Address,
+    /// The registry's brand for the operator, otherwise its shortened checksummed address.
+    pub operator_label: String,
+    /// True only when `operator_label` is a name from the core's verified registry, not a short
+    /// address.
+    pub operator_verified: bool,
+    pub collection: Address,
+    /// The registry's or token list's name for the collection, otherwise its short address.
+    pub collection_label: String,
+    /// Always true: this approval has no per-item form.
+    pub all_items: bool,
+    /// How long it lasts, in words: nothing ends it but a revoke.
+    pub lasts: String,
+    /// True when the transaction carries no value, so nothing leaves the wallet with it.
+    pub leaves_nothing_now: bool,
 }
 
 /// How the stated intent compares with the request, decided by the core so no screen has to
@@ -368,6 +420,12 @@ pub struct Summary {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntentResult {
     Matched,
+    /// The user picked the option the core derived from the request itself. It says what the
+    /// request does, not what the user meant, so it is never `Matched`.
+    Acknowledged,
+    /// The user picked "Something else", which names what the request is but has nothing to
+    /// compare it with. Nothing was checked, so no screen may say it was.
+    Described,
     Mismatch,
     /// The user said they were not sure, so there is nothing to compare.
     Unsure,
@@ -401,7 +459,7 @@ pub enum PolicyOutcome {
     Blocked {
         reasons: Vec<ReasonCode>,
     },
-    /// An admin call the core built itself. It needs the PIN, never presence alone, and the
+    /// An admin call the core built itself. It needs the password, never presence alone, and the
     /// reasons are shown so the user knows what is being changed.
     Guarded {
         reasons: Vec<ReasonCode>,

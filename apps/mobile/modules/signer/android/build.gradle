@@ -12,11 +12,42 @@ version = '0.1.0'
 def generatedBindings = file('../../core-ffi/android/src/main/java/uniffi/vigil_core_ffi/vigil_core_ffi.kt')
 def coreHasKeys = generatedBindings.exists() && generatedBindings.text.contains('fun `provision`(')
 
+// The release certificate fingerprint, one SHA-256 or several separated by commas, given to the
+// release build as -PvigilReleaseCertSha256=... or ORG_GRADLE_PROJECT_vigilReleaseCertSha256.
+// Debug builds never carry it: they are signed with a throwaway key and report an unverified build.
+def releaseCertSha256 = (project.findProperty('vigilReleaseCertSha256') ?: '').toString().trim()
+
+// A release without a fingerprint would report "unverified build", which shows nothing, so the
+// build stops instead. The value is checked as given and never cleaned up.
+gradle.taskGraph.whenReady { graph ->
+  def releaseRequested = graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }
+  if (!releaseRequested) return
+  def entries = releaseCertSha256.split('[,;]').collect { it.trim().replace(':', '') }
+  def valid = !releaseCertSha256.isEmpty() && entries.every { it ==~ /[0-9A-Fa-f]{64}/ }
+  if (!valid) {
+    throw new GradleException('vigilReleaseCertSha256 must list one or more SHA-256 certificate fingerprints (64 hex digits each, colons allowed) for a release build.')
+  }
+}
+
 android {
   namespace "app.vigil.signer"
+  buildFeatures {
+    buildConfig = true
+  }
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+  }
+  buildTypes {
+    debug {
+      buildConfigField 'String', 'EXPECTED_SIGNING_CERT_SHA256', '""'
+      // Lets design review capture secret screens. Read only together with BuildConfig.DEBUG.
+      buildConfigField 'boolean', 'DEV_FIXTURES', (System.getenv('VIGIL_DEV_FIXTURES') == '1').toString()
+    }
+    release {
+      buildConfigField 'String', 'EXPECTED_SIGNING_CERT_SHA256', "\"${releaseCertSha256}\""
+      buildConfigField 'boolean', 'DEV_FIXTURES', 'false'
+    }
   }
   sourceSets {
     main.java.srcDir coreHasKeys ? 'src/withKeys/java' : 'src/withoutKeys/java'

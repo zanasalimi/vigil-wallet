@@ -1,6 +1,7 @@
 import { getAddress, isAddress, isAddressEqual, stringToHex } from 'viem';
 
-import type { SigningOutcome, SigningService } from '../signing/types';
+import type { WalletId } from '../../modules/signer';
+import type { ApprovalNote, ReadRetry, SigningOutcome, SigningService } from '../signing/types';
 import {
   chainName,
   chainStatus,
@@ -11,6 +12,9 @@ import {
 } from './chains';
 import type { PhishingList } from './phishing';
 import { routeMethod, rpcCodes } from './methods';
+import { formatTokenDetail } from '../money/amount';
+import { approvedCopy } from './copy';
+import { sanitizeDappText } from './sanitize';
 
 export interface SessionRequest {
   topic: string;
@@ -30,6 +34,8 @@ export interface SessionView {
   /** Lowercase host that identified the dapp when the session was approved. */
   domain: string;
   account: string;
+  /** The wallet the session was approved for. Null when it cannot be told, which ends the session at its next request. */
+  walletId: WalletId | null;
   chains: readonly number[];
   /** Verify confirmed the dapp's origin when the session was approved. */
   verified: boolean;
@@ -53,6 +59,7 @@ export type RefusalCode =
   | 'chain_not_in_session'
   | 'request_invalid'
   | 'network_unreachable'
+  | 'sources_disagree'
   | 'would_fail'
   | 'limit_failed'
   | 'signing_unavailable'
@@ -64,33 +71,60 @@ export interface RefusalInfo {
   method: string;
   domain: string;
   chainId?: number;
+  /** The account the request named, so the sheet can say whose signature was asked for. */
+  account?: string;
+  /** What a blind signature would have signed, as the app sent it; shown shortened and never trusted. */
+  signed?: string;
 }
 
 export type ToastCode =
   | 'session_connected'
+  | 'connect_failed'
   | 'session_disconnected'
   | 'network_switched'
   | 'request_expired'
+  | 'request_timed_out'
   | 'request_rate_limited';
 
 export type WatchAssetPrompt =
-  | { kind: 'listed'; domain: string; symbol: string; address: string; decimals: number }
+  | {
+      kind: 'listed';
+      domain: string;
+      chainId: number;
+      symbol: string;
+      /** The contract's own name when it differs from the symbol, bounded and made safe to draw. */
+      name?: string;
+      address: string;
+      decimals: number;
+    }
   | {
       kind: 'symbol_mismatch';
       domain: string;
+      chainId: number;
       /** The name on the token list, which is what the token will be called. */
       symbol: string;
+      name?: string;
       claimedSymbol: string;
       address: string;
       decimals: number;
     }
-  | { kind: 'unlisted'; domain: string; symbol: string; address: string; decimals: number };
+  | {
+      kind: 'unlisted';
+      domain: string;
+      chainId: number;
+      symbol: string;
+      name?: string;
+      address: string;
+      decimals: number;
+    };
 
 export interface RequestPresenter {
   /** Informational sheet with no confirm control. Resolves when the user dismisses it. */
   showRefusal(info: RefusalInfo): Promise<void>;
   confirmWatchAsset(prompt: WatchAssetPrompt): Promise<'add' | 'cancel'>;
   toast(code: ToastCode, domain: string, detail?: string): void;
+  /** An approval the app asked for was granted; `amount` reads "up to 100 USDC" when it is known. */
+  approved?(info: { domain: string; amount: string | null }): void;
 }
 
 /** What `wallet_watchAsset` needs from the wallet's token data. */
@@ -99,7 +133,7 @@ export interface TokenGateway {
   onChainInfo(
     chainId: number,
     address: string,
-  ): Promise<{ symbol: string; decimals: number } | null>;
+  ): Promise<{ symbol: string; decimals: number; name?: string } | null>;
   /** The token's entry on a known list, or null. */
   listedToken(chainId: number, address: string): Promise<{ symbol: string } | null>;
   add(chainId: number, address: string, hidden: boolean): Promise<void>;
@@ -107,6 +141,12 @@ export interface TokenGateway {
 
 export interface CoordinatorDeps {
   nowSeconds(): number;
+  /** Milliseconds, for how long a request has been waiting on the network. Defaults to the clock. */
+  nowMs?(): number;
+  /** How long the phase before the signing sheet may last. Defaults to 30 seconds. */
+  preSheetTimeoutMs?: number;
+  /** The wallet this session may sign with now, or null when it is gone from the list or no longer holds the address. */
+  signerFor(session: SessionView): Promise<WalletId | null | 'unavailable'>;
   sessions: {
     get(topic: string): SessionView | undefined;
     switchChain(topic: string, chainId: number): Promise<void>;
@@ -118,6 +158,8 @@ export interface CoordinatorDeps {
   endSession(topic: string): Promise<void>;
   respond(topic: string, id: number, response: RpcResponse): Promise<void>;
   signing: SigningService;
+  /** Where an approval a dapp asked for is noted for the Activity list; the account signed it. */
+  onApproval?: (account: string, note: ApprovalNote) => void;
   presenter: RequestPresenter;
   tokens: TokenGateway;
 }
@@ -125,17 +167,32 @@ export interface CoordinatorDeps {
 const rateWindowSeconds = 60;
 const maxRequestsPerWindow = 10;
 const maxQueuedPerSession = 5;
+const defaultPreSheetTimeoutMs = 30_000;
 const maxSeenIds = 1_000;
 const maxMessageChars = 100_000;
 // The core refuses larger typed data; saying so here spares it the bytes.
 const maxTypedDataBytes = 65_536;
-const maxSymbolChars = 32;
+/** The grant as the done island words it, or null when the token is not one Vigil can name. */
+function approvedAmount(note: ApprovalNote): string | null {
+  if (note.symbol === null || note.decimals === null) return null;
+  const symbol = sanitizeDappText(note.symbol, 12);
+  return note.limited
+    ? approvedCopy.upTo(formatTokenDetail(note.amount, note.decimals), symbol)
+    : approvedCopy.noLimit(symbol);
+}
 
+const maxSymbolChars = 32;
+const maxTokenNameChars = 40;
+
+const noop = (): void => undefined;
 const failure = (code: number, message: string): RpcResponse => ({ error: { code, message } });
 const rejected = failure(rpcCodes.userRejected, 'User rejected the request');
 /** What a dapp is told when a lock ended its request: the same neutral answer as a refusal. */
 export const lockDecline: RpcResponse = rejected;
 const invalidParams = failure(rpcCodes.invalidParams, 'Invalid params');
+/** Longer data is not echoed back to the screen, only refused. */
+const maxSignedPayload = 4096;
+
 const unsupported = failure(rpcCodes.unsupportedMethod, 'Method not supported');
 const chainMismatch = failure(
   rpcCodes.invalidParams,
@@ -144,6 +201,7 @@ const chainMismatch = failure(
 const accountNotConnected = failure(rpcCodes.unauthorizedAccount, 'Account not connected');
 const chainNotApproved = failure(rpcCodes.unsupportedChain, 'Chain not approved');
 const expired = failure(rpcCodes.expired, 'Request expired');
+const timedOut = failure(rpcCodes.expired, 'Request timed out');
 
 interface SessionState {
   seen: Set<number>;
@@ -162,6 +220,20 @@ function transactionChainMatches(encoded: unknown, requestChain: number): boolea
   return parseHexChainId(encoded) === requestChain;
 }
 
+/** The data of an `eth_sign` call, when it is plain hex, for the refusal sheet to show shortened. */
+function signedPayload(request: SessionRequest): { signed?: string } {
+  if (request.method !== 'eth_sign' || !Array.isArray(request.params)) return {};
+  const data: unknown = request.params[1];
+  return typeof data === 'string' && data.length <= maxSignedPayload && /^0x[0-9a-f]+$/iu.test(data)
+    ? { signed: data }
+    : {};
+}
+
+function chainOf(request: SessionRequest): { chainId?: number } {
+  const chainId = parseEip155Chain(request.chainId);
+  return chainId === null ? {} : { chainId };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -172,6 +244,18 @@ function singleObject(params: unknown): Record<string, unknown> | null {
   }
   return isRecord(params) ? params : null;
 }
+
+/** A request that is still reading the chain and has not reached the signing sheet. */
+export interface WaitingRead {
+  topic: string;
+  id: number;
+  domain: string;
+  /** The network the request is on, so the wait can name who is slow. */
+  chainId?: number;
+  startedAtMs: number;
+}
+
+const maxHandedOver = 20;
 
 interface OpenRequest {
   domain: string;
@@ -203,6 +287,18 @@ export class RequestCoordinator {
   private readonly received = new Set<string>();
   private running = false;
   private closed = false;
+  /** Requests in the phase before the sheet, with how to end each one early. */
+  private readonly reading = new Map<
+    string,
+    { info: WaitingRead; end: (why: 'declined') => void; retry: () => void }
+  >();
+  private readonly handOvers = new WeakMap<AbortSignal, () => void>();
+  // The latest requests that reached the signing sheet, so the waiting sheet can tell a real hand-over from a failed read.
+  private readonly handedOverKeys: string[] = [];
+  private readonly retries = new WeakMap<AbortSignal, ReadRetry>();
+  /** When each open request stops being waited for, in the clock of `nowMs`. */
+  private readonly deadlines = new WeakMap<AbortSignal, number>();
+  private readonly waitingListeners = new Set<() => void>();
 
   constructor(private readonly deps: CoordinatorDeps) {}
 
@@ -292,6 +388,7 @@ export class RequestCoordinator {
           code: 'site_flagged',
           method: request.method,
           domain: session.domain,
+          account: session.account,
         }),
       );
       return;
@@ -312,7 +409,10 @@ export class RequestCoordinator {
     state.window = state.window.filter((at) => now - at < rateWindowSeconds);
     if (state.window.length >= maxRequestsPerWindow || state.queued >= maxQueuedPerSession) {
       state.blockedUntil = now + rateWindowSeconds;
-      void this.reply(request, failure(rpcCodes.rateLimited, 'Too many requests'));
+      // A full queue is told apart from a busy minute so the app knows to wait, not to resend.
+      const message =
+        state.queued >= maxQueuedPerSession ? 'Too many requests waiting' : 'Too many requests';
+      void this.reply(request, failure(rpcCodes.rateLimited, message));
       this.deps.presenter.toast('request_rate_limited', session.domain);
       return;
     }
@@ -330,6 +430,8 @@ export class RequestCoordinator {
           code: route.code,
           method: request.method,
           domain: session.domain,
+          account: session.account,
+          ...signedPayload(request),
         }),
       );
       return;
@@ -345,12 +447,33 @@ export class RequestCoordinator {
         await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Site flagged'));
         return;
       }
+      // The wallet must still be listed, able to sign and holding the session's address. If not, the
+      // session ends here and the app is told it is gone, without a sheet.
+      const signer = await this.deps.signerFor(current);
+      if (signer === 'unavailable') {
+        // The list could not be read, which does not mean the wallet is gone: this request fails closed and
+        // the session stays for the next one.
+        await this.reply(request, rejected);
+        return;
+      }
+      if (signer === null) {
+        await this.reply(request, failure(rpcCodes.unauthorizedAccount, 'Session not found'));
+        void this.deps.endSession(request.topic).catch(() => undefined);
+        this.dropQueued(request.topic);
+        this.withdraw(request.topic, 'ended');
+        return;
+      }
+      const bound: SessionView = { ...session, walletId: signer };
       const controller = new AbortController();
       const open = this.open.get(request.topic) ?? new Map<AbortController, OpenRequest>();
       open.set(controller, { domain: session.domain, request });
       this.open.set(request.topic, open);
+      const gate = this.watchRead(request, session.domain, controller);
       try {
-        await this.dispatch(route.kind, request, session, controller.signal);
+        await Promise.race([
+          this.dispatch(route.kind, request, bound, controller.signal),
+          gate.ended,
+        ]);
       } catch {
         if (controller.signal.aborted) {
           await this.reply(request, this.withdrawnReply(controller.signal));
@@ -360,14 +483,125 @@ export class RequestCoordinator {
         await this.reply(request, rejected);
         if (this.isWithdrawn(controller.signal)) return;
         await this.deps.presenter
-          .showRefusal({ code: 'request_failed', method: request.method, domain: session.domain })
+          .showRefusal({
+            code: 'request_failed',
+            method: request.method,
+            domain: session.domain,
+            account: session.account,
+          })
           .catch(() => undefined);
       } finally {
+        gate.stop();
         open.delete(controller);
         this.answered.delete(controller.signal);
         if (open.size === 0) this.open.delete(request.topic);
       }
     });
+  }
+
+  /** The requests that are still reading the chain, oldest first. */
+  waiting(): readonly WaitingRead[] {
+    return [...this.reading.values()].map((entry) => entry.info);
+  }
+
+  /** Keys (`topic:id`) of the latest requests whose read finished and whose sheet opened. */
+  handedOver(): readonly string[] {
+    return [...this.handedOverKeys];
+  }
+
+  onWaitingChange(listener: () => void): () => void {
+    this.waitingListeners.add(listener);
+    return () => this.waitingListeners.delete(listener);
+  }
+
+  /** The user's choice to run the chain read again. Nothing is signed or sent twice by it. */
+  retry(topic: string, id: number): void {
+    this.reading.get(`${topic}:${String(id)}`)?.retry();
+  }
+
+  /** The user's own choice to stop waiting: the app is told it was rejected and the queue moves on. */
+  decline(topic: string, id: number): void {
+    this.reading.get(`${topic}:${String(id)}`)?.end('declined');
+  }
+
+  private notifyWaiting(): void {
+    [...this.waitingListeners].forEach((listener) => {
+      listener();
+    });
+  }
+
+  /**
+   * Bounds the phase before the signing sheet. Once the sheet or a card that asks the user is
+   * up, the clock stops for good: a person may take as long as they need, and a timer that fired
+   * then would drop a signature instead of answering the app. Past the bound the request is
+   * aborted, so a late read cannot ask for a signature, and the app gets one clear refusal.
+   */
+  private watchRead(
+    request: SessionRequest,
+    domain: string,
+    controller: AbortController,
+  ): { ended: Promise<void>; stop: () => void } {
+    const key = `${request.topic}:${String(request.id)}`;
+    let finish: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (this.reading.delete(key)) this.notifyWaiting();
+    };
+    const end = (why: 'timeout' | 'declined') => {
+      if (controller.signal.aborted) return;
+      stop();
+      controller.abort(why);
+      void this.reply(request, why === 'timeout' ? timedOut : rejected);
+      this.declinedOnClose.add(request);
+      if (why === 'timeout') this.deps.presenter.toast('request_timed_out', domain);
+      finish();
+    };
+    const retryListeners = new Set<() => void>();
+    this.retries.set(controller.signal, {
+      subscribe: (listener) => {
+        retryListeners.add(listener);
+        return () => retryListeners.delete(listener);
+      },
+    });
+    this.reading.set(key, {
+      retry: () => {
+        [...retryListeners].forEach((listener) => {
+          listener();
+        });
+      },
+      info: {
+        topic: request.topic,
+        id: request.id,
+        domain,
+        ...chainOf(request),
+        startedAtMs: (this.deps.nowMs ?? Date.now)(),
+      },
+      end,
+    });
+    const waitMs = this.deps.preSheetTimeoutMs ?? defaultPreSheetTimeoutMs;
+    const expiresInMs =
+      request.expiryTimestamp === undefined
+        ? Infinity
+        : (request.expiryTimestamp - this.deps.nowSeconds()) * 1000;
+    this.deadlines.set(
+      controller.signal,
+      (this.deps.nowMs ?? Date.now)() + Math.min(waitMs, expiresInMs),
+    );
+    timer = setTimeout(() => {
+      end('timeout');
+    }, waitMs);
+    this.handOvers.set(controller.signal, () => {
+      this.handedOverKeys.push(key);
+      if (this.handedOverKeys.length > maxHandedOver) this.handedOverKeys.shift();
+      stop();
+    });
+    this.notifyWaiting();
+    return { ended, stop };
   }
 
   /** Connect-time checks do not carry over: the lists and Verify are asked again every time. */
@@ -392,9 +626,9 @@ export class RequestCoordinator {
   }
 
   private isExpired(request: SessionRequest): boolean {
-    return (
-      request.expiryTimestamp !== undefined && request.expiryTimestamp <= this.deps.nowSeconds()
-    );
+    const expiry = request.expiryTimestamp;
+    // The dapp supplies it. One that is not a number cannot be held to, so it counts as passed.
+    return expiry !== undefined && !(Number.isFinite(expiry) && expiry > this.deps.nowSeconds());
   }
 
   private expire(request: SessionRequest, session: SessionView, state: SessionState): void {
@@ -462,6 +696,7 @@ export class RequestCoordinator {
       code: info.code,
       method: request.method,
       domain: session.domain,
+      account: session.account,
       ...(info.chainId === undefined ? {} : { chainId: info.chainId }),
     });
   }
@@ -516,6 +751,7 @@ export class RequestCoordinator {
       code: outcome.reason,
       method: request.method,
       domain: session.domain,
+      account: session.account,
     });
   }
 
@@ -559,12 +795,27 @@ export class RequestCoordinator {
         },
       );
     }
+    const retry = this.retries.get(signal);
+    const answerByMs = this.deadlines.get(signal);
     const outcome = await this.deps.signing.sendTransaction({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
+      ...(session.walletId === null ? {} : { walletId: session.walletId }),
       chainId,
       transaction,
       signal,
+      onSheet: this.handOvers.get(signal) ?? noop,
+      ...(retry === undefined ? {} : { retry }),
+      ...(answerByMs === undefined ? {} : { answerByMs }),
+      onApproval: (note: ApprovalNote) => {
+        this.deps.onApproval?.(session.account, note);
+        if (note.outcome === 'granted') {
+          this.deps.presenter.approved?.({
+            domain: session.domain,
+            amount: approvedAmount(note),
+          });
+        }
+      },
     });
     return this.answer(request, session, outcome, signal);
   }
@@ -598,9 +849,11 @@ export class RequestCoordinator {
     const outcome = await this.deps.signing.signPersonalMessage({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
+      ...(session.walletId === null ? {} : { walletId: session.walletId }),
       chainId,
       messageHex,
       signal,
+      onSheet: this.handOvers.get(signal) ?? noop,
     });
     return this.answer(request, session, outcome, signal);
   }
@@ -632,9 +885,11 @@ export class RequestCoordinator {
     const outcome = await this.deps.signing.signTypedData({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
+      ...(session.walletId === null ? {} : { walletId: session.walletId }),
       chainId,
       json,
       signal,
+      onSheet: this.handOvers.get(signal) ?? noop,
     });
     return this.answer(request, session, outcome, signal);
   }
@@ -704,7 +959,14 @@ export class RequestCoordinator {
     if (onChain === null) return this.reply(request, invalidParams);
     const listed = await this.deps.tokens.listedToken(chainId, token);
 
-    const base = { domain: session.domain, address: token, decimals: onChain.decimals };
+    const tokenName = sanitizeDappText(onChain.name ?? '', maxTokenNameChars);
+    const base = {
+      domain: session.domain,
+      chainId,
+      address: token,
+      decimals: onChain.decimals,
+      ...(tokenName === '' || tokenName === onChain.symbol ? {} : { name: tokenName }),
+    };
     let prompt: WatchAssetPrompt;
     if (listed === null) {
       prompt = { kind: 'unlisted', ...base, symbol: onChain.symbol };

@@ -92,3 +92,13 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# The proof-of-work loop runs on phones in debug builds too; unoptimised it pins a core.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.vigil-core]
+opt-level = 3
+
+[profile.dev.package.vigil-core-ffi]
+opt-level = 3

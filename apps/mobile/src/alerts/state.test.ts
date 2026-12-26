@@ -1,12 +1,18 @@
 import {
   acknowledge,
   applyDrafts,
+  closeStopped,
   expireExpected,
+  groupVaultChanges,
   markExpected,
   openAlerts,
   resolveAlert,
   undoExpected,
+  vaultAlertKey,
   vaultNews,
+  openVaultAlert,
+  vaultsWithOpenAlerts,
+  vaultsToSettle,
 } from './state';
 import { emptyAlerts, maxAlerts, type AlertDraft, type AlertsData } from './types';
 
@@ -130,6 +136,60 @@ describe('acknowledge and resolve', () => {
   });
 });
 
+const change = (nonce: string, overrides: Partial<AlertDraft> = {}) =>
+  draft({
+    key: `vault_config_changed|1|0xv|${nonce}`,
+    kind: 'vault_config_changed',
+    level: 'red',
+    role: 'vault',
+    address: '0x1111111111111111111111111111111111111111',
+    nonce,
+    ...overrides,
+  });
+
+describe('vault setting changes', () => {
+  const four = [change('1'), change('2'), change('3'), change('4')];
+
+  it('shows several changes of one vault as one card with the times added up', () => {
+    let data = emptyAlerts;
+    four.forEach((one, at) => {
+      data = applyDrafts(data, [one], 1000 + at).data;
+    });
+    const grouped = groupVaultChanges(openAlerts(data));
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]).toMatchObject({ key: four[3]?.key, count: 4, lastSeenMs: 1003 });
+  });
+
+  it('keeps changes of different vaults apart and leaves other kinds alone', () => {
+    let data = applyDrafts(
+      emptyAlerts,
+      [
+        change('1'),
+        change('1', { key: 'x', address: '0x2222222222222222222222222222222222222222' }),
+        draft(),
+      ],
+      1000,
+    ).data;
+    data = applyDrafts(data, [], 1000).data;
+    expect(groupVaultChanges(openAlerts(data))).toHaveLength(3);
+  });
+
+  it('handles every change of the vault when one is handled', () => {
+    let data = emptyAlerts;
+    four.forEach((one, at) => {
+      data = applyDrafts(data, [one], 1000 + at).data;
+    });
+    const next = acknowledge(data, four[3]?.key ?? '', 5000);
+    expect(next.items.every((alert) => alert.state === 'acknowledged')).toBe(true);
+  });
+
+  it('does not touch another vault or a hack alert when one change is handled', () => {
+    let data = applyDrafts(emptyAlerts, [change('1'), draft()], 1000).data;
+    data = acknowledge(data, change('1').key, 2000);
+    expect(data.items.find((alert) => alert.kind === 'contract_hacked')?.state).toBe('open');
+  });
+});
+
 describe('expected', () => {
   it('hides a caution for 30 days and can be undone', () => {
     const data = applyDrafts(emptyAlerts, [caution()], 1000).data;
@@ -166,6 +226,62 @@ describe('openAlerts', () => {
   });
 });
 
+describe('a stop on the chain', () => {
+  const vault = '0x1111111111111111111111111111111111111111' as const;
+  const queued = (nonce: string) =>
+    draft({
+      key: `vault_withdrawal_queued|84532|${vault}|${nonce}`,
+      kind: 'vault_withdrawal_queued',
+      level: 'red',
+      role: 'vault',
+      chainId: 84532,
+      address: vault,
+      nonce,
+    });
+  const stopped = (upTo: string, address: `0x${string}` = vault) =>
+    draft({
+      key: `vault_config_changed|84532|${address}|delay_nonce_set:${upTo}`,
+      kind: 'vault_config_changed',
+      level: 'caution',
+      role: 'vault',
+      chainId: 84532,
+      address,
+      nonce: `delay_nonce_set:${upTo}`,
+    });
+  const stateOf = (data: AlertsData, nonce: string) =>
+    data.items.find((alert) => alert.kind === 'vault_withdrawal_queued' && alert.nonce === nonce)
+      ?.state;
+
+  it('closes only what the chain counter shows stopped, never on the flag number alone', () => {
+    let data = applyDrafts(emptyAlerts, [queued('0'), queued('1')], 1000).data;
+    // A forged or wrong number in the stop flag closes nothing by itself.
+    data = applyDrafts(data, [stopped('99999999')], 2000).data;
+    expect(stateOf(data, '0')).toBe('open');
+    data = closeStopped(data, { chainId: 84532, address: vault, txNonce: 1n }, 3000);
+    expect(stateOf(data, '0')).toBe('resolved');
+    expect(stateOf(data, '1')).toBe('open');
+  });
+
+  it('closes nothing without a stop, since the item may have been paid out', () => {
+    const data = applyDrafts(emptyAlerts, [queued('0')], 1000).data;
+    expect(vaultsToSettle(data).size).toBe(0);
+    const after = closeStopped(data, { chainId: 84532, address: vault, txNonce: 5n }, 2000);
+    expect(stateOf(after, '0')).toBe('open');
+  });
+
+  it('leaves another vault alone', () => {
+    let data = applyDrafts(emptyAlerts, [queued('0')], 1000).data;
+    data = applyDrafts(
+      data,
+      [stopped('5', '0x2222222222222222222222222222222222222222')],
+      2000,
+    ).data;
+    expect(vaultsToSettle(data).size).toBe(0);
+    data = closeStopped(data, { chainId: 84532, address: vault, txNonce: 5n }, 3000);
+    expect(stateOf(data, '0')).toBe('open');
+  });
+});
+
 describe('vaultNews', () => {
   it('changes with the vault alerts and with nothing else', () => {
     const withSpender = applyDrafts(emptyAlerts, [draft()], 0).data;
@@ -178,5 +294,52 @@ describe('vaultNews', () => {
     const withStop = applyDrafts(withSpender, [stopped], 0).data;
     expect(vaultNews(withStop)).not.toBe(vaultNews(withSpender));
     expect(vaultNews(acknowledge(withStop, stopped.key, 1))).toBe(vaultNews(withStop));
+  });
+});
+
+describe('openVaultAlert', () => {
+  const vault = '0x1111111111111111111111111111111111111111';
+
+  it('finds the newest open alert about one vault, whatever the address case', () => {
+    const data = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    const newer = applyDrafts(data, [change('2')], 2000).data;
+    expect(openVaultAlert(newer, 1, vault.toUpperCase())?.nonce).toBe('2');
+  });
+
+  it('is undefined once the alert is handled, for another vault or for another network', () => {
+    const data = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    expect(openVaultAlert(acknowledge(data, change('1').key, 2000), 1, vault)).toBeUndefined();
+    expect(openVaultAlert(data, 1, '0x2222222222222222222222222222222222222222')).toBeUndefined();
+    expect(openVaultAlert(data, 10, vault)).toBeUndefined();
+  });
+});
+
+describe('vaultsWithOpenAlerts', () => {
+  const vault = '0x1111111111111111111111111111111111111111';
+
+  it('names the vaults that have an open alert, by network and lower-case address', () => {
+    const data = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    expect([...vaultsWithOpenAlerts(data)]).toEqual([vaultAlertKey(1, vault.toUpperCase())]);
+    expect(vaultAlertKey(1n, vault)).toBe(vaultAlertKey(1, vault));
+  });
+
+  it('drops a vault once its alerts are handled', () => {
+    const first = applyDrafts(emptyAlerts, [change('1')], 1000).data;
+    const data = acknowledge(first, change('1').key, 2000);
+    expect(vaultsWithOpenAlerts(data).size).toBe(0);
+  });
+
+  it('leaves a queued withdrawal to the queue read from the chain', () => {
+    const queued = change('7', {
+      key: 'vault_withdrawal_queued|1|0xv|7',
+      kind: 'vault_withdrawal_queued',
+    });
+    const data = applyDrafts(emptyAlerts, [queued], 1000).data;
+    expect(vaultsWithOpenAlerts(data).size).toBe(0);
+  });
+
+  it('ignores alerts that are not about a vault', () => {
+    const data = applyDrafts(emptyAlerts, [draft()], 1000).data;
+    expect(vaultsWithOpenAlerts(data).size).toBe(0);
   });
 });

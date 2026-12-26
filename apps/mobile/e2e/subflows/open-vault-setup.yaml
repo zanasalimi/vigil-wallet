@@ -1,22 +1,11 @@
-# From the explainer to the setup form on a phone that is backed up and funded: the three
-# prerequisite rows pass once the user confirms the second phone, then Continue opens the form.
+# From the Vault tab of a wallet with no vault to the setup form: the intro's one button.
 appId: app.vigil.wallet
 ---
 - tapOn:
-    id: vault-set-up
+    id: tab-vault
 - extendedWaitUntil:
     visible:
-      id: vault-prerequisites
-- tapOn:
-    id: vault-prereq-phone-confirm
-# The fee row passes once the balance has been read.
+      id: vault-intro
+- tapOn: Create a vault
 - extendedWaitUntil:
-    visible:
-      id: vault-prereq-continue
-      enabled: true
-    timeout: 60000
-- tapOn:
-    id: vault-prereq-continue
-- extendedWaitUntil:
-    visible:
-      id: vault-setup
+    visible: Set up a vault

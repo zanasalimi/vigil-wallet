@@ -3,8 +3,9 @@ import { encodeAbiParameters, type Hex } from 'viem';
 import type { Flag, FlagsResult } from '../api/flags';
 import { createStore } from '../store/store';
 import { emptyPersona, type PersonaData } from '../store/persona';
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeMatcher } from '../../test/fakes/matcher';
-import { fakeReader } from '../../test/fakes/reader';
+import { answerBatches, fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
@@ -15,11 +16,14 @@ import {
   type InstallFlags,
   type InstallStorage,
 } from './cache';
-import { emptyAlerts } from './types';
+import { applyDrafts } from './state';
+import { emptyAlerts, type AlertDraft } from './types';
 import { createAlertsController, type AlertsControllerDeps } from './controller';
 import { createFeedHealth } from './freshness';
 import type { ExposureDeps } from './exposure';
 import type { WatchedVault } from './types';
+import { vaultChainId } from '../vaultbook/network';
+import { vaultSlots } from '../vaults/padding';
 
 const spender = '0x52908400098527886E0F7030069857D2E4169EE7' as const;
 const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const;
@@ -45,6 +49,7 @@ const withApproval: PersonaData = {
     '11155111:x': {
       chainId: 11155111,
       account: me,
+      walletId: walletIdOf(1),
       records: [
         {
           token,
@@ -71,7 +76,9 @@ function ok(flags: Flag[], next: string, restarted = false): FlagsResult {
     pages: [],
     next,
     restarted,
+    complete: true,
     watcherHead: [{ chainId: 11155111, blockNumber: 100n }],
+    simulation: [],
   };
 }
 
@@ -112,6 +119,7 @@ function setup(
     access: options.access ?? accessWith([reader]),
     chains: () => [chainById(11155111)],
     vaults: () => options.vaults ?? [],
+    slots: () => Promise.resolve(vaultSlots(options.vaults ?? [], vaultChainId)),
     match: fakeMatcher,
     nowMs: () => clock.now,
     exposure: () =>
@@ -278,6 +286,65 @@ describe('handling alerts', () => {
     expect(persona.get().alerts.items[0]?.state).toBe('resolved');
   });
 
+  it('reads the exposure of the wallet the alert belongs to, not of another one', async () => {
+    const other = '0x00000000000000000000000000000000000000a2' as const;
+    const first = withApproval.approvals['11155111:x'];
+    if (first === undefined) throw new Error('fixture');
+    const asked: string[] = [];
+    const persona: PersonaData = {
+      ...withApproval,
+      approvals: {
+        ...withApproval.approvals,
+        '11155111:y': { ...first, account: other, walletId: walletIdOf(2) },
+      },
+    };
+    const parts = setup({
+      persona,
+      feed: [ok([flag(1)], '1')],
+    });
+    parts.deps.exposure = (_chain, account) => {
+      asked.push(account);
+      return {
+        confirm: () => Promise.resolve([{ kind: 'gone' }]),
+        balanceOf: () => Promise.resolve(0n),
+      };
+    };
+    const rebuilt = createAlertsController(parts.deps);
+    await rebuilt.refresh('start');
+    const second = parts.persona.get().alerts.items.find((item) => item.walletId === walletIdOf(2));
+    expect(parts.persona.get().alerts.items).toHaveLength(2);
+    await rebuilt.acknowledge(second?.key ?? '', false);
+    expect(asked).toEqual([other]);
+  });
+
+  it('only acknowledges an alert that names no wallet, since there is nothing to read', async () => {
+    const first = withApproval.approvals['11155111:x'];
+    if (first === undefined) throw new Error('fixture');
+    const legacy = {
+      chainId: first.chainId,
+      account: first.account,
+      records: first.records,
+      risk: first.risk,
+      toBlock: first.toBlock,
+      headBlock: first.headBlock,
+      atMs: first.atMs,
+    };
+    const asked: string[] = [];
+    const parts = setup({
+      persona: { ...withApproval, approvals: { '11155111:x': legacy } },
+      feed: [ok([flag(1)], '1')],
+    });
+    parts.deps.exposure = (_chain, account) => {
+      asked.push(account);
+      return { confirm: () => Promise.resolve([]), balanceOf: () => Promise.resolve(0n) };
+    };
+    const rebuilt = createAlertsController(parts.deps);
+    await rebuilt.refresh('start');
+    const key = parts.persona.get().alerts.items[0]?.key ?? '';
+    expect(await rebuilt.acknowledge(key, false)).toBe('acknowledged');
+    expect(asked).toEqual([]);
+  });
+
   it('asks first when a red alert still has a live exposure', async () => {
     const { controller, persona, key } = await withAlert({
       confirm: () => Promise.resolve([{ kind: 'active', amount: 5n }]),
@@ -346,13 +413,16 @@ describe('a persona that is behind the cache', () => {
     const reader = (url: string, extra: () => bigint) =>
       fakeReader(url, {
         head: () => Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n }),
-        call: (_to, data) => {
-          const answers: Record<string, bigint> = {
-            '0xc66323e5': txNonce,
-            '0xde8dd91d': queueNonce + extra(),
-          };
-          return Promise.resolve(uint(answers[data.slice(0, 10)] ?? 86_400n));
-        },
+        call: answerBatches(
+          (_to, data) => {
+            const answers: Record<string, bigint> = {
+              '0xc66323e5': txNonce,
+              '0xde8dd91d': queueNonce + extra(),
+            };
+            return Promise.resolve(uint(answers[data.slice(0, 10)] ?? 86_400n));
+          },
+          () => 1n,
+        ),
       });
     return accessWith([reader('a', () => 0n), reader('b', () => (agree() ? 0n : 1n))]);
   }
@@ -418,6 +488,78 @@ describe('a persona that is behind the cache', () => {
     expect(items[0]?.count).toBe(1);
   });
 
+  describe('after a stop', () => {
+    const base = { chainId: vault.chainId, address: safe, role: 'vault' as const, flagId: '1' };
+    const queued: AlertDraft = {
+      ...base,
+      key: `vault_withdrawal_queued|${String(vault.chainId)}|${safe.toLowerCase()}|3`,
+      kind: 'vault_withdrawal_queued',
+      level: 'red',
+      nonce: '3',
+      blockNumber: 1n,
+      facts: {},
+      count: 1,
+    };
+    const stop: AlertDraft = {
+      ...queued,
+      key: `vault_config_changed|${String(vault.chainId)}|${safe.toLowerCase()}|delay_nonce_set:4`,
+      kind: 'vault_config_changed',
+      level: 'caution',
+      nonce: 'delay_nonce_set:4',
+    };
+    const stopped: PersonaData = {
+      ...emptyPersona,
+      alerts: applyDrafts(emptyAlerts, [queued, stop], 1).data,
+    };
+    const queuedState = (parts: ReturnType<typeof setup>) =>
+      parts.persona.get().alerts.items.find((alert) => alert.key === queued.key)?.state;
+
+    it('closes the queued alert once the chain shows the stop took it out', async () => {
+      const parts = setup({
+        persona: stopped,
+        vaults: [vault],
+        access: chain(4n, 4n),
+        feed: [ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      expect(queuedState(parts)).toBe('resolved');
+    });
+
+    it('keeps it open while the chain still holds it, whatever the stop alert says', async () => {
+      const parts = setup({
+        persona: stopped,
+        vaults: [vault],
+        access: chain(3n, 4n),
+        feed: [ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      expect(queuedState(parts)).toBe('open');
+    });
+
+    const queuedOnly: PersonaData = {
+      ...emptyPersona,
+      alerts: applyDrafts(emptyAlerts, [queued], 1).data,
+    };
+
+    it("closes it after this phone's own stop, which brings no stop alert", async () => {
+      const parts = setup({ persona: queuedOnly, vaults: [vault], access: chain(4n, 4n) });
+      await parts.controller.stoppedHere(vault.chainId, safe);
+      expect(queuedState(parts)).toBe('resolved');
+    });
+
+    it("keeps it open after this phone's own stop while the chain still holds it", async () => {
+      const parts = setup({ persona: queuedOnly, vaults: [vault], access: chain(3n, 4n) });
+      await parts.controller.stoppedHere(vault.chainId, safe);
+      expect(queuedState(parts)).toBe('open');
+    });
+
+    it('closes nothing on a chain read without a stop from anywhere', async () => {
+      const parts = setup({ persona: queuedOnly, vaults: [vault], access: chain(4n, 4n) });
+      await parts.controller.rescanNow();
+      expect(queuedState(parts)).toBe('open');
+    });
+  });
+
   describe('the reads a rescan makes', () => {
     // Every address the two sources were asked about, with the call that asked.
     function recordedReads(): { access: ChainAccess; calls: string[] } {
@@ -428,10 +570,13 @@ describe('a persona that is behind the cache', () => {
             calls.push(`${url}:head`);
             return Promise.resolve({ number: 100n, timestamp: 1n, baseFeePerGas: 1n });
           },
-          call: (_to, data) => {
-            calls.push(`${url}:${data.slice(0, 10)}`);
-            return Promise.resolve(uint(3n));
-          },
+          call: answerBatches(
+            (_to, data) => {
+              calls.push(`${url}:${data.slice(0, 10)}`);
+              return Promise.resolve(uint(3n));
+            },
+            () => 1n,
+          ),
         });
       return { access: accessWith([reader('a'), reader('b')]), calls };
     }
@@ -488,6 +633,24 @@ describe('a persona that is behind the cache', () => {
       expect(parts.persona.get().alerts.items).toEqual([]);
     });
 
+    it('reads the vault queues once for a gap it has already covered, not on every poll', async () => {
+      const reads = recordedReads();
+      const parts = setup({
+        persona: behind,
+        install: stale,
+        vaults: [vault],
+        access: reads.access,
+        feed: [ok([], '100'), ok([], '100'), ok([], '100')],
+      });
+      await parts.controller.refresh('start');
+      const first = reads.calls.length;
+      expect(first).toBeGreaterThan(0);
+      await parts.controller.refresh('poll');
+      await parts.controller.refresh('poll');
+      const later = reads.calls.slice(first).filter((call) => !call.endsWith(':head'));
+      expect(later).toEqual([]);
+    });
+
     it('does not ask about a persona with no vault when it is up to date', async () => {
       const reads = recordedReads();
       await setup({
@@ -529,5 +692,51 @@ describe('a persona that is behind the cache', () => {
     agree = true;
     await parts.controller.refresh('poll');
     expect(parts.persona.get().alerts.items).toHaveLength(2);
+  });
+});
+
+describe('addDrafts', () => {
+  const unlimited = {
+    key: `unlimited_approval|1|${spender.toLowerCase()}|${token.toLowerCase()}`,
+    kind: 'unlimited_approval' as const,
+    level: 'caution' as const,
+    chainId: 1,
+    address: spender,
+    role: 'spender' as const,
+    nonce: '',
+    token,
+    flagId: '',
+    blockNumber: 21_000_000n,
+    facts: {},
+    count: 1,
+  };
+
+  it('puts a draft made on the phone into the list and counts it as needing attention', () => {
+    const { controller, persona } = setup();
+    expect(controller.addDrafts([unlimited])).toBe(true);
+    expect(persona.get().alerts.items.map((item) => item.key)).toEqual([unlimited.key]);
+    expect(persona.get().alerts.items[0]?.token).toBe(token);
+    expect(controller.state.get().openCount).toBe(1);
+  });
+
+  it('counts the changes of one vault as the single card the Alerts screen shows', () => {
+    const { controller } = setup();
+    const change = (nonce: string) => ({
+      ...unlimited,
+      key: `vault_config_changed|1|0xv|${nonce}`,
+      kind: 'vault_config_changed' as const,
+      level: 'red' as const,
+      role: 'vault' as const,
+      nonce,
+    });
+    controller.addDrafts([change('1'), change('2'), change('3')]);
+    expect(controller.state.get()).toMatchObject({ openCount: 1, redOpen: 1 });
+  });
+
+  it('does not bump the count of an alert it already holds, so a rescan stays quiet', () => {
+    const { controller, persona } = setup();
+    controller.addDrafts([unlimited]);
+    expect(controller.addDrafts([unlimited])).toBe(false);
+    expect(persona.get().alerts.items[0]?.count).toBe(1);
   });
 });

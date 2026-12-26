@@ -15,6 +15,21 @@ final class SheetFactsTests: XCTestCase {
       l1FeeEstimate: amount("0.00001 ETH"), dataHex: "a9059cbb")
   }
 
+  func testAPlainContractCallShowsTheCoresRegistryNameAsVerifiedOrNotVerified() {
+    var named = transaction(to: spender)
+    named.toName = "Uniswap"
+    XCTAssertEqual(SheetFacts.contractNote(model(named)), "Uniswap · verified")
+    XCTAssertEqual(SheetFacts.contractNote(model(transaction(to: spender))), "Not verified")
+  }
+
+  func testACreationOrAPlainSendHasNoContractNote() {
+    XCTAssertNil(SheetFacts.contractNote(model(transaction(to: nil))))
+    let send = TransactionView(
+      to: spender, value: amount("1 ETH"), transfer: nil, nonce: 7, gasLimit: 21_000, feeCap: amount("0.0002 ETH"),
+      l1FeeEstimate: nil, dataHex: "", toName: "Uniswap")
+    XCTAssertNil(SheetFacts.contractNote(model(send)))
+  }
+
   private func grant(
     _ text: String = "1,000 USDC", readable: Bool = true, unlimited: Bool = false, expires: UInt64? = 1_796_738_580,
     singleUse: Bool = false
@@ -145,6 +160,17 @@ final class SheetFactsTests: XCTestCase {
     XCTAssertTrue(SheetFacts.warnings(model(nil, lines: lines))[0].text.hasPrefix("Another app is drawing over Vigil"))
   }
 
+  func testAModifiedPhoneAddsOneCautionLineAfterTheRedOnes() {
+    let lines = [
+      SheetLine(severity: .caution, code: "far_expiry", text: "Lasts a year"),
+      SheetLine(severity: .red, code: "spender_is_eoa", text: "Spender is a person"),
+    ]
+    let rows = SheetFacts.warnings(model(nil, lines: lines), deviceWarning: true)
+    XCTAssertEqual(rows.map(\.text), ["Spender is a person", Copy.deviceWarning, "Lasts a year"])
+    XCTAssertEqual(rows[1].severity, .caution)
+    XCTAssertEqual(SheetFacts.warnings(model(nil, lines: lines)).count + 1, rows.count)
+  }
+
   func testTheIntentResultIsTheOneTheCoreDecided() {
     func status(_ result: IntentComparison?, _ codes: [String] = []) -> IntentStatus? {
       var sheet = model(nil)
@@ -197,15 +223,145 @@ final class SheetFactsTests: XCTestCase {
       XCTAssertTrue(rendered.contains { $0.contains(field) }, "\(field) is not rendered")
     }
   }
+  private let feeLine = SheetLine(
+    severity: .info, code: nil,
+    text: "Network fee: at most 0.00000000000084 ETH (gas limit 21000 at up to 0.00000004 gwei per gas); transaction number 3")
+  private let callLine = SheetLine(severity: .info, code: nil, text: "Calls swap on the router")
+
+  private func plainSend(fee: String = "0.0002 ETH", readable: Bool = true) -> TransactionView {
+    TransactionView(
+      to: recipient, value: amount("0.001 ETH"), transfer: nil, nonce: 3, gasLimit: 21_000,
+      feeCap: SheetAmount(text: fee, readable: readable), l1FeeEstimate: nil, dataHex: "")
+  }
+
+  func testAFeeTooSmallForFourDecimalsReadsAsLessThanNeverAsZero() {
+    XCTAssertEqual(SheetFacts.feeBrief(model(plainSend(fee: "0.00000000000084 ETH"))), "Less than 0.0001 ETH")
+    XCTAssertEqual(SheetFacts.feeBrief(model(plainSend())), "0.0002 ETH")
+  }
+
+  func testAnUnreadableFeeIsLeftAsTheCoreWroteIt() {
+    XCTAssertEqual(SheetFacts.feeBrief(model(plainSend(fee: "84 base units", readable: false))), "84 base units")
+  }
+
+  func testTheFeeLineThatRepeatsTheRowsIsLeftOutAndTheExactNumbersStayInTheDetails() {
+    let sheet = model(plainSend(), lines: [feeLine])
+    XCTAssertTrue(SheetFacts.summaryLines(sheet).isEmpty)
+    XCTAssertTrue(SheetFacts.detailRows(sheet).contains { $0.value == "0.0002 ETH" })
+  }
+
+  func testAContractCallKeepsTheLinesThatSayWhatItDoesAndDropsOnlyTheFeeLine() {
+    let sheet = model(transaction(to: token), lines: [callLine, feeLine])
+    XCTAssertEqual(SheetFacts.summaryLines(sheet), [callLine])
+  }
+
+  func testAMessageWithNoTransactionKeepsAllItsInfoLines() {
+    XCTAssertEqual(SheetFacts.summaryLines(model(nil, lines: [callLine])), [callLine])
+  }
+
+  func testTheRecipientIsShownShortWithTheFullAddressInTheDetails() {
+    let sheet = model(plainSend())
+    XCTAssertEqual(SheetFacts.recipientShort(sheet), IntentText.short(recipient))
+    XCTAssertTrue(SheetFacts.detailRows(sheet).contains { $0.value == recipient })
+  }
+  private func grantedApproval(_ spender: String, granted: Bool = true) -> SheetApproval {
+    SheetApproval(spender: spender, token: token, amount: nil, unlimited: true, granted: granted)
+  }
+
+  private func rendered(_ address: String) -> String {
+    AddressGroups.rows(address).flatMap { $0 }.map(\.text).joined()
+  }
+
+  func testTheWholeRecipientAddressIsAlwaysDrawnForASendAndATokenTransfer() {
+    let send = model(plainSend())
+    let transfer = model(
+      TransactionView(
+        to: token, value: amount("0 ETH"), transfer: SheetTransfer(recipient: recipient, amount: amount("25 USDC")),
+        nonce: 7, gasLimit: 60_000, feeCap: amount("0.0002 ETH"), l1FeeEstimate: nil, dataHex: "a9059cbb"))
+    for sheet in [send, transfer] {
+      let drawn = SheetFacts.cardAddresses(sheet).filter { $0.role == .recipient }
+      XCTAssertEqual(drawn.map(\.address), [recipient])
+      XCTAssertEqual(rendered(recipient), recipient)
+    }
+  }
+
+  func testTheWholeSpenderAddressOfEveryGrantedApprovalIsDrawn() {
+    let sheet = model(
+      transaction(to: token),
+      simulation: .success(
+        deltas: [], approvals: [grantedApproval(recipient), grantedApproval(spender, granted: false), grantedApproval(spender)]))
+    XCTAssertEqual(SheetFacts.cardAddresses(sheet).filter { $0.role == .spender }.map(\.address), [recipient, spender])
+  }
+
+  func testTheWholeOperatorAddressOfAGrantIsDrawn() {
+    var sheet = model(nil)
+    sheet.operatorGrant = OperatorGrantView(
+      operatorAddress: spender, operatorLabel: "OpenSea", operatorVerified: false, collection: token, collectionLabel: "Pudgy Penguins",
+      allItems: true, lasts: "Until you revoke it", leavesNothingNow: true)
+    XCTAssertEqual(SheetFacts.cardAddresses(sheet).filter { $0.role == .operatorGrant }.map(\.address), [spender])
+    XCTAssertEqual(rendered(spender), spender)
+  }
+
+  func testARequestWithNoAddressToShowDrawsNone() {
+    XCTAssertTrue(SheetFacts.cardAddresses(model(nil)).isEmpty)
+  }
+
+}
+
+final class OperatorGrantTests: XCTestCase {
+  private let operatorAddress = "0x1E0049783F008A0085193E00003D00cd54003c71"
+  private let collectionAddress = "0xBd3531dA5CF5857e7CfAA92426877b022e612cf8"
+
+  private func sheet(allItems: Bool = true, leavesNothingNow: Bool = true, granting: Bool = true) -> SheetModel {
+    var sheet = model(nil)
+    if granting {
+      sheet.operatorGrant = OperatorGrantView(
+        operatorAddress: operatorAddress, operatorLabel: "OpenSea", operatorVerified: true, collection: collectionAddress,
+        collectionLabel: "Pudgy Penguins", allItems: allItems, lasts: "Until you revoke it",
+        leavesNothingNow: leavesNothingNow)
+    }
+    return sheet
+  }
+
+  func testAnOperatorGrantIsDrawnFromTheCoresLabelsAndTheFixedCopy() {
+    let card = SheetFacts.grantCard(sheet())
+    XCTAssertEqual(card?.title, Copy.operatorCanMove("OpenSea"))
+    XCTAssertEqual(card?.collection, "Pudgy Penguins")
+    XCTAssertEqual(card?.scope, Copy.allItems)
+    XCTAssertEqual(card?.lasts, "Until you revoke it")
+    XCTAssertEqual(card?.leavesNothing, true)
+    XCTAssertEqual(card?.operatorShort, IntentText.short(operatorAddress))
+    XCTAssertEqual(card?.chainName, "Ethereum")
+  }
+
+  func testARequestWithoutAGrantHasNoGrantCard() {
+    XCTAssertNil(SheetFacts.grantCard(sheet(granting: false)))
+  }
+
+  func testAGrantThatIsNotForEveryItemIsNotDrawnAsOneSoThePlainCardStays() {
+    XCTAssertNil(SheetFacts.grantCard(sheet(allItems: false)))
+  }
+
+  func testNothingIsClaimedAboutWhatLeavesWhenTheCoreDidNotSayIt() {
+    XCTAssertEqual(SheetFacts.grantCard(sheet(leavesNothingNow: false))?.leavesNothing, false)
+  }
+
+  func testTheDetailsGiveTheFullOperatorAndCollectionAddresses() {
+    XCTAssertEqual(
+      SheetFacts.grantDetailRows(sheet()),
+      [SheetField(path: Copy.operatorTitle, value: operatorAddress), SheetField(path: Copy.collection, value: collectionAddress)])
+    XCTAssertTrue(SheetFacts.grantDetailRows(sheet(granting: false)).isEmpty)
+  }
+
 }
 
 /// A plain sheet for one request, shared by the sheet and intent tests.
 private func model(
-  _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction
+  _ transaction: TransactionView?, lines: [SheetLine] = [], kind: RequestKind = .transaction,
+  simulation: SimulationView = .none
 ) -> SheetModel {
   SheetModel(
     kind: kind, requester: nil, from: "0x" + String(repeating: "33", count: 20), chainId: 1, chainName: "Ethereum",
-    lines: lines, reasons: [], simulation: .none, transaction: transaction, message: nil, verdictExpiresAt: nil)
+    lines: lines, reasons: [], simulation: simulation, transaction: transaction, message: nil, verdictExpiresAt: nil)
 }
 
 final class IntentTextTests: XCTestCase {
@@ -302,5 +458,13 @@ final class IntentTextTests: XCTestCase {
     XCTAssertFalse(Copy.guardedReason("safe_admin_call").contains("blocks"))
     XCTAssertFalse(Copy.guardedReason("delay_config_change").contains("blocks"))
     XCTAssertEqual(Copy.guardedReason("delay_bypass"), Copy.reasonCopy["delay_bypass"])
+  }
+
+  func testFromRowNamesTheWalletBesideAShortAddress() {
+    let base = model(nil)
+    XCTAssertEqual(SheetFacts.fromRow(base), IntentText.short(base.from))
+    var named = base
+    named.fromName = "Savings"
+    XCTAssertEqual(SheetFacts.fromRow(named), "Savings · \(IntentText.short(base.from))")
   }
 }

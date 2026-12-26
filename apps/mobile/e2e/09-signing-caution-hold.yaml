@@ -4,13 +4,13 @@ appId: app.vigil.wallet
 tags:
   - signing
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   MESSAGE: Sign in to app.example.org today.
 ---
 - runFlow:
     file: subflows/connect-dapp.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # A message: shown as untrusted text under the dapp's own domain.
 - runFlow:
@@ -24,9 +24,14 @@ env:
 - assertVisible:
     id: sign-requester
     text: app.example.org
-- assertVisible:
-    id: sign-badge
-    text: Check this
+# A message asks what the person expects before it shows a verdict; "Not sure" keeps Caution.
+- tapOn:
+    id: intent-chip-not_sure
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Only sign if you started this
+    timeout: 10000
 - assertVisible: 'Signs this message: ${MESSAGE}'
 - assertVisible: ${MESSAGE}
 - assertNotVisible:
@@ -49,10 +54,10 @@ env:
 - longPressOn:
     id: sign-hold
 - extendedWaitUntil:
-    visible: (Confirm with|Enter) your PIN|Confirm to sign
+    visible: (Confirm with|Enter) your password|Confirm to sign
     timeout: 30000
 # This is the cancel path, so it does not use presence.yaml, which completes the confirmation.
-# With a screen lock the system prompt shows instead of the PIN pad, and Back dismisses it.
+# With a screen lock the system prompt shows instead of the password window, and Back dismisses it.
 - runFlow:
     when:
       visible: Confirm to sign
@@ -60,7 +65,7 @@ env:
       - pressKey: back
 - runFlow:
     when:
-      visible: (Confirm with|Enter) your PIN
+      visible: (Confirm with|Enter) your password
     commands:
       - tapOn: Cancel
 - assertVisible:
@@ -68,13 +73,13 @@ env:
 - assertVisible:
     id: sign-hold
 
-# A full hold and the PIN sign it. The dapp gets a 65-byte signature.
+# A full hold and the password sign it. The dapp gets a 65-byte signature.
 - longPressOn:
     id: sign-hold
 - runFlow:
     file: subflows/presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runScript:
     file: scripts/dapp.js
     env:
@@ -93,10 +98,15 @@ env:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Check this
-- assertVisible: '.*Calls a function Vigil does not recognise.*'
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Only sign if you started this
+    timeout: 10000
+# The answer was given further down the sheet, so the call's description is scrolled back to.
+- scrollUntilVisible:
+    element: 'If you didn’t start this, reject it. It calls 0xfFf9…6B14.'
+    direction: UP
 # A transaction offers the control only once its whole review has been scrolled through.
 - scrollUntilVisible:
     element:

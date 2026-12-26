@@ -506,6 +506,7 @@ pub enum AlertKind {
     ContractOwnerChanged,
     VaultWithdrawalQueued,
     VaultConfigChanged,
+    UnlimitedApproval,
 }
 
 impl From<core::AlertKind> for AlertKind {
@@ -516,6 +517,7 @@ impl From<core::AlertKind> for AlertKind {
             core::AlertKind::ContractOwnerChanged => Self::ContractOwnerChanged,
             core::AlertKind::VaultWithdrawalQueued => Self::VaultWithdrawalQueued,
             core::AlertKind::VaultConfigChanged => Self::VaultConfigChanged,
+            core::AlertKind::UnlimitedApproval => Self::UnlimitedApproval,
         }
     }
 }
@@ -546,6 +548,8 @@ pub struct AlertDraft {
     pub chain_id: String,
     /// EIP-55.
     pub address: String,
+    /// EIP-55. The token of an `UnlimitedApproval`; `None` for every alert from a flag.
+    pub token: Option<String>,
     pub role: AlertRole,
     /// Tells two alerts of one kind on one address apart.
     pub nonce: Option<String>,
@@ -565,6 +569,7 @@ impl From<&core::AlertDraft> for AlertDraft {
             level: draft.level.into(),
             chain_id: draft.chain_id.to_string(),
             address: checksum(&draft.address),
+            token: draft.token.as_ref().map(checksum),
             role: draft.role.into(),
             nonce: draft.nonce.clone(),
             flag_id: draft.flag_id.to_string(),
@@ -655,6 +660,59 @@ pub fn match_flags(
             .collect();
         Ok(
             core::match_flags(&flags, &view.to_core(), &own_cancels_to_core(&own_cancels))
+                .iter()
+                .map(AlertDraft::from)
+                .collect(),
+        )
+    })
+}
+
+/// One ERC-20 allowance from the persona's stored approval scan. Amounts and block numbers are
+/// decimal strings, as the scan stores them.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Allowance {
+    pub chain_id: String,
+    pub token: String,
+    pub spender: String,
+    pub amount: String,
+    pub block_number: String,
+}
+
+impl Allowance {
+    fn to_core(&self) -> Option<core::Allowance> {
+        Some(core::Allowance {
+            chain_id: self.chain_id.parse().ok()?,
+            token: address(&self.token)?,
+            spender: address(&self.spender)?,
+            amount: decimal_u256(&self.amount)?,
+            block_number: self.block_number.parse().ok()?,
+        })
+    }
+}
+
+fn allowances_to_core(allowances: &[Allowance]) -> Vec<core::Allowance> {
+    allowances
+        .iter()
+        .take(MAX_VIEW_ENTRIES)
+        .filter_map(Allowance::to_core)
+        .collect()
+}
+
+/// Alerts for the unlimited ERC-20 approvals in `current` that `previous` did not already hold
+/// as unlimited, one per chain, token and spender. Pass the persona's ERC-20 rows only, the
+/// stored scan as `previous` (`None` before its first scan) and the merged new one as
+/// `current`. Entries that are not a chain id, two addresses, an amount and a block are ignored.
+///
+/// Pure and local: every persona runs it on its own scans and nothing is sent anywhere.
+#[uniffi::export]
+pub fn new_unlimited_approvals(
+    previous: Option<Vec<Allowance>>,
+    current: Vec<Allowance>,
+) -> Result<Vec<AlertDraft>, AlertError> {
+    guarded(|| {
+        let previous = previous.as_deref().map(allowances_to_core);
+        Ok(
+            core::new_unlimited_approvals(previous.as_deref(), &allowances_to_core(&current))
                 .iter()
                 .map(AlertDraft::from)
                 .collect(),

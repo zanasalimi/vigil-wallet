@@ -1,23 +1,21 @@
-# The guardian phone's half of pairing for a new vault, from "Not paired yet" to the vault being
-# named on this phone. The other phone runs pair-owner.yaml.
-# Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+# The guardian phone's half of pairing, from "Join someone's vault" on the Guarding list to the vault
+# being named on this phone. The other phone runs pair-owner.yaml.
+# Pass RUN (the prefix of the mailbox slots), RELAY_URL and PASSWORD.
 appId: app.vigil.wallet
 ---
-- runFlow:
-    file: await-signal.yaml
-    env:
-      SLOT: ${RUN}-pairing
-      RELAY_URL: ${RELAY_URL}
-- tapOn: Pair with the main phone
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- tapOn: Join someone's vault
 - runFlow:
     file: pair-exchange-guardian.yaml
     env:
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
+      PASSWORD: ${PASSWORD}
 - extendedWaitUntil:
-    visible:
-      id: pair-scan
-- assertVisible: Scan the vault details
+    visible: Enter the owner's vault code
+    timeout: 60000
 - runFlow:
     file: frame-in.yaml
     env:
@@ -27,12 +25,7 @@ appId: app.vigil.wallet
 - extendedWaitUntil:
     visible:
       id: pair-done
-    timeout: 30000
-- assertVisible: Joined
-- runFlow:
-    file: signal.yaml
-    env:
-      SLOT: ${RUN}-joined
-      RELAY_URL: ${RELAY_URL}
-- tapOn:
-    id: pair-close
+    timeout: 90000
+- assertVisible: You're now a guardian of .*
+- assertVisible: Find it under Vault, then Guarding.
+- tapOn: Back to Vault

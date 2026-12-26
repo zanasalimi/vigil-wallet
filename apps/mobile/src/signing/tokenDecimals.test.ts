@@ -20,7 +20,14 @@ function answering(result: () => Promise<Hex>): ChainReader {
 }
 
 function accessFor(pair: readonly [ChainReader, ChainReader] | null): ChainAccess {
-  return { signingPair: () => pair, display: () => [], ensPair: () => null, allDown: () => false };
+  return {
+    signingPair: () => pair,
+    display: () => [],
+    ensPair: () => null,
+    allDown: () => false,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
+  };
 }
 
 describe('readTokenDecimals', () => {

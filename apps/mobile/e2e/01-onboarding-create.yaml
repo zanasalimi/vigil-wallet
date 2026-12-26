@@ -1,114 +1,117 @@
-# A new user creates a wallet, sets a PIN and reaches Home on Sepolia.
+# A new user creates a wallet, chooses a password and reaches Home on Sepolia.
 appId: app.vigil.wallet
 tags:
   - onboarding
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow: subflows/launch.yaml
 - assertVisible: Hi, I'm Vigil.
 - assertVisible: Your keys never leave this phone
-- tapOn: Create a new wallet
-
-# The backup choice comes first: the keys exist before the PIN seals them. Continue stays off
-# until a card is picked, and "Do it later" skips the backup.
-- extendedWaitUntil:
-    visible: Back up your wallet
-    timeout: 30000
-# Each card reads out as one element, title first, so the titles are matched as prefixes.
-- assertVisible: Encrypted backup file.*
-- assertVisible: Write down 12 words.*
 - assertVisible:
-    id: backup-continue
-    enabled: false
-- tapOn: Do it later
+    id: have-wallet
+- tapOn:
+    id: create
+
+# The keys are made first, then the password seals them.
 - extendedWaitUntil:
-    visible: Create a PIN
-    timeout: 20000
+    visible:
+      id: step-password
+    timeout: 60000
+- assertVisible: Create a password
 
-# A weak PIN is refused with the generic copy, and nothing is stored.
+# A weak password is refused in words, and the field stays.
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/enter-password.yaml
     env:
-      PIN: '123456'
-- assertVisible: This PIN is too easy to guess. Choose another.
+      LABEL: New password
+      PASSWORD: 'password'
+      SUBMIT: Continue
+- assertVisible:
+    id: step-password
 
-# A mismatch wipes both entries and returns to the first screen.
+# One page holds both fields; a mismatch says so and stays on it.
 - runFlow:
-    file: subflows/enter-pin.yaml
+    file: subflows/new-password-pair.yaml
     env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Enter it again
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: '482616'
-- assertVisible: Those PINs don't match. Try again.
-- assertVisible: Create a PIN
+      PASSWORD: ${PASSWORD}
+      REPEAT: 'vigil e2e password 2'
+- tapOn: Continue
+- assertVisible: Those don't match. Type it again.
+- assertVisible:
+    id: step-password
 
-# Back from the first PIN screen returns to the backup choice, where leaving asks before it
-# discards the new wallet (Android).
+# Leaving asks before it discards the keys (Android).
 - runFlow:
     when:
       platform: Android
     commands:
+      # An open keyboard takes the first Back for itself.
       - back
-      - extendedWaitUntil:
-          visible: Back up your wallet
-      - back
-      - assertVisible: Start over?
-      - tapOn: Keep going
-      - assertVisible: Back up your wallet
-      - tapOn: Do it later
-      - extendedWaitUntil:
-          visible: Create a PIN
+      - runFlow:
+          when:
+            notVisible:
+              id: leave-dialog
+          commands:
+            - back
+      - assertVisible:
+          id: leave-dialog
+      - tapOn:
+          id: leave-dialog-cancel
+      - assertVisible:
+          id: step-password
 
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Enter it again
-- runFlow:
-    file: subflows/enter-pin.yaml
-    env:
-      PIN: ${PIN}
+- tapOn: Type it again
+- eraseText: 40
+- inputText: ${PASSWORD}
+- runFlow: subflows/dismiss-keyboard.yaml
+- tapOn: Continue
 
 # The biometric offer only appears when something is enrolled.
 - extendedWaitUntil:
-    visible: Not now|Set a screen lock first|Add a second PIN\?
-    timeout: 30000
+    visible:
+      id: biometrics-skip|backup-later
+    timeout: 60000
 - runFlow:
     when:
-      visible: Not now
+      visible:
+        id: biometrics-skip
     commands:
-      - tapOn: Not now
-# A phone with no screen lock gets a one-time notice and carries on with the PIN alone.
-- runFlow:
-    when:
-      visible: Set a screen lock first
-    commands:
-      - tapOn: Continue
+      - tapOn:
+          id: biometrics-skip
 
-# The second PIN is offered once; the duress parity flow covers setting it.
+# The backup choice offers the phrase and the file, and "Do it later" asks first.
+- assertVisible:
+    id: backup-option-phrase
+- assertVisible:
+    id: backup-option-file
+- tapOn:
+    id: backup-later
+- assertVisible:
+    id: leave-dialog
+- tapOn:
+    id: leave-dialog-confirm
 - extendedWaitUntil:
-    visible: Add a second PIN?
-    timeout: 30000
-- tapOn: Skip
-- extendedWaitUntil:
-    visible: You're protected
-- assertVisible: Your wallet is ready on Sepolia, a test network.
-- tapOn: Open wallet
+    visible:
+      id: step-done
+- assertVisible: You're protected
+- tapOn:
+    id: open-wallet
 - extendedWaitUntil:
     visible:
       id: home-balance
-- assertVisible: Sepolia
+- extendedWaitUntil:
+    visible: Sepolia.*
+    timeout: 30000
 - assertVisible:
-    id: home-banner-backup
+    id: banner-backup
 
 # A killed app comes back to the lock screen, not to Welcome: the wallet exists now.
 - stopApp
 - launchApp
+- runFlow: subflows/close-dev-menu.yaml
+- assertVisible:
+    id: lock-screen
 - assertVisible: Welcome back
-- assertNotVisible: Create a new wallet
+- assertNotVisible:
+    id: create

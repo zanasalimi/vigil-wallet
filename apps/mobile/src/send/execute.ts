@@ -2,15 +2,12 @@ import type { Hex } from 'viem';
 
 import type { ChainAccess } from '../rpc/access';
 import { implementationChanged } from '../signing/implementation';
-import {
-  transactionRiskVerdicts,
-  type RiskLookup,
-  type SubjectLookup,
-} from '../signing/riskVerdicts';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { RiskLookup, SubjectLookup } from '../signing/riskVerdicts';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import { recordSend, rememberResolution, type PersonaData, type SentKind } from '../store/persona';
 import type { Store } from '../store/store';
 import { broadcastTransaction, type BroadcastFailure } from './broadcast';
+import { checkSend, type SendChecks } from './checks';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { PreparedSend, SendDraft } from './prepare';
 
@@ -30,13 +27,15 @@ export interface ExecuteDeps {
 export interface ExecuteInput {
   draft: SendDraft;
   prepared: PreparedSend;
-  signer: SignerRef;
+  walletId: WalletId;
   /** The ENS name the user typed, remembered after a successful send. */
   recipientName: string | null;
   symbol: string;
   decimals: number;
   kind?: SentKind;
   replaces?: Hex;
+  /** Answers the checks stage already collected for these exact bytes; asked again when absent. */
+  checks?: SendChecks;
 }
 
 export type ExecuteResult =
@@ -47,30 +46,66 @@ export type ExecuteResult =
   | { kind: 'unavailable' }
   | { kind: 'broadcast-failed'; reason: BroadcastFailure };
 
+/** What the native sheet signed, kept until it is broadcast. */
+export interface SignedSend {
+  rawTransaction: Hex;
+  checks: SendChecks;
+}
+
+export type SignResult =
+  | { kind: 'signed'; signed: SignedSend }
+  | { kind: 'cancelled' }
+  | { kind: 'blocked'; reasons: readonly string[] }
+  | { kind: 'locked' }
+  | { kind: 'unavailable' };
+
+export type BroadcastResult =
+  | { kind: 'sent'; hash: Hex }
+  | { kind: 'blocked'; reasons: readonly string[] }
+  | { kind: 'broadcast-failed'; reason: BroadcastFailure };
+
 /**
- * Hands the transaction to the native sheet and, only if the user signs there, broadcasts it
- * and keeps the raw bytes for speed up, cancel and "send again".
+ * How long answers from the checks stage are handed on as they are. The server signs a
+ * simulation for 60 seconds, and the hold and the fingerprint still come after this point, so
+ * an answer older than this is asked for again rather than reaching the core expired.
  */
-export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promise<ExecuteResult> {
+export const checksReuseMs = 40_000;
+
+/**
+ * Hands the transaction to the native sheet. The wait here is the person reading and confirming,
+ * so it is kept apart from the broadcast, whose wait is the network's and has its own ladder.
+ */
+export async function signSend(deps: ExecuteDeps, input: ExecuteInput): Promise<SignResult> {
   // A missing verdict is not an error: the core marks the transaction as unchecked and asks
   // for more from the user, so every failure here only narrows what is handed over.
-  const query = {
-    chainId: input.draft.chain.id,
-    from: input.draft.from,
-    unsignedTransaction: input.prepared.unsignedTransaction,
-    headBlock: input.prepared.headBlock ?? null,
-  };
-  const [verdict, riskVerdicts] = await Promise.all([
-    deps.verdict?.(query).catch(() => null),
-    transactionRiskVerdicts(deps, query),
-  ]);
+  const reusable =
+    input.checks?.checkedAtMs !== undefined &&
+    deps.nowMs() - input.checks.checkedAtMs < checksReuseMs;
+  const checks =
+    (reusable ? input.checks : undefined) ??
+    (await checkSend(deps, {
+      chainId: input.draft.chain.id,
+      from: input.draft.from,
+      unsignedTransaction: input.prepared.unsignedTransaction,
+      headBlock: input.prepared.headBlock ?? null,
+    }));
+  const verdict = checks.verdict;
   const outcome = await deps.signer.requestSignature({
     ...input.prepared.request,
-    signer: input.signer,
-    verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
+    walletId: input.walletId,
+    verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...checks.riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
+  return { kind: 'signed', signed: { rawTransaction: outcome.rawTransaction, checks } };
+}
 
+/** Broadcasts what was signed and keeps the raw bytes for speed up, cancel and "send again". */
+export async function broadcastSend(
+  deps: ExecuteDeps,
+  input: ExecuteInput,
+  signed: SignedSend,
+): Promise<BroadcastResult> {
+  const verdict = signed.checks.verdict;
   // An upgrade between simulation and inclusion is the attack the simulation cannot see, so a
   // proxy that now points elsewhere stops the broadcast.
   if (
@@ -80,7 +115,7 @@ export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promi
     return { kind: 'blocked', reasons: ['implementation_changed'] };
   }
 
-  const sent = await broadcastTransaction(deps.access, input.draft.chain, outcome.rawTransaction);
+  const sent = await broadcastTransaction(deps.access, input.draft.chain, signed.rawTransaction);
   if (!sent.ok) return { kind: 'broadcast-failed', reason: sent.reason };
 
   deps.persona.set((data) => {
@@ -95,7 +130,7 @@ export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promi
       symbol: input.symbol,
       decimals: input.decimals,
       nonce: input.prepared.nonce,
-      rawTransaction: outcome.rawTransaction,
+      rawTransaction: signed.rawTransaction,
       sentAtMs: deps.nowMs(),
       kind: input.kind ?? 'send',
       replaces: input.replaces ?? null,
@@ -112,4 +147,11 @@ export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promi
       : rememberResolution(withRecord, input.recipientName, input.draft.recipient);
   });
   return { kind: 'sent', hash: sent.hash };
+}
+
+/** Signs and broadcasts in one go, for flows with nothing to show between the two. */
+export async function executeSend(deps: ExecuteDeps, input: ExecuteInput): Promise<ExecuteResult> {
+  const result = await signSend(deps, input);
+  if (result.kind !== 'signed') return result;
+  return broadcastSend(deps, input, result.signed);
 }

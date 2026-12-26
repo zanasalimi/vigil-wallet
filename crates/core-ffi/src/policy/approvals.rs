@@ -147,6 +147,34 @@ pub fn permit2_allowance_reads(
     })
 }
 
+/// The call that sets a new, bounded ERC-20 allowance, `approve(spender, amount)`, in the same
+/// shape as a revoke so it is signed and summarised the same way. `amount` is a decimal string;
+/// zero (a revoke), the zero spender and any amount at or above the broad-grant line are
+/// refused. `decimals` are the token's, for a token the core does not list.
+#[uniffi::export]
+pub fn limit_approve_call(
+    chain_id: u64,
+    token: String,
+    spender: String,
+    amount: String,
+    decimals: Option<u8>,
+) -> Result<RevokeCall, SignError> {
+    guarded(|| {
+        let call = core::limit_approve_call(
+            chain_id,
+            parse_address(&token)?,
+            parse_address(&spender)?,
+            parse_amount(&amount)?,
+            decimals,
+        )
+        .map_err(|_| malformed())?;
+        Ok(RevokeCall {
+            to: call.to.to_string(),
+            data: call.data,
+        })
+    })
+}
+
 /// Replaces the amount of an exact, unlimited ERC-20 `approve(spender, amount)` transaction
 /// that carries no value. `decimals` are the token's, from the server's facts, for a token the
 /// core does not list. The caller has to simulate and prepare the result again.
@@ -180,4 +208,13 @@ pub fn is_broad_grant(
             decimals,
         ))
     })
+}
+
+/// The name the core's verified contract registry gives `address` on `chain_id`, such as
+/// "Uniswap". Only that registry names a contract: a name a dapp or the app supplies is never
+/// passed in, and an address that is not listed for the chain, or is not an address, has none.
+#[uniffi::export]
+pub fn contract_name(chain_id: u64, address: String) -> Option<String> {
+    let address = parse_address(&address).ok()?;
+    vigil_core::decode::contract_name(chain_id, address).map(str::to_owned)
 }

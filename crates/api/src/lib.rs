@@ -12,6 +12,7 @@ pub mod error;
 mod flags;
 mod health;
 mod http;
+pub mod indexer;
 pub mod lookup;
 pub mod nonce;
 mod phishing;
@@ -31,6 +32,7 @@ mod risk;
 pub mod server;
 pub mod signing;
 mod simulate;
+pub mod simulation_health;
 pub mod store;
 pub mod telemetry;
 mod time;
@@ -75,6 +77,9 @@ pub struct Services {
     pub nonce_epoch: nonce::NonceEpoch,
     pub lookup: lookup::Lookup,
     pub scan: ScanSettings,
+    /// Where an owner's approval history is read from before the RPC scan takes over for the
+    /// recent blocks; `None` scans every block through the RPC.
+    pub indexer: Option<Arc<dyn indexer::LogIndexer>>,
 }
 
 /// How `POST /v1/approvals` reads logs.
@@ -101,6 +106,8 @@ pub struct AppState {
     redis: ConnectionManager,
     ip_hasher: Arc<rate_limit::IpHasher>,
     simulations: Arc<tokio::sync::Semaphore>,
+    requests: Arc<tokio::sync::Semaphore>,
+    simulation_health: simulation_health::SimulationHealth,
     services: Arc<Services>,
 }
 
@@ -111,8 +118,23 @@ impl AppState {
             redis,
             ip_hasher: Arc::default(),
             simulations: Arc::new(tokio::sync::Semaphore::new(busy::MAX_SIMULATIONS)),
+            requests: Arc::new(tokio::sync::Semaphore::new(busy::MAX_REQUESTS)),
+            simulation_health: simulation_health::SimulationHealth::default(),
             services: Arc::new(services),
         }
+    }
+
+    /// Replaces the cap on requests worked on at once, so that a test can fill the server.
+    #[must_use]
+    pub fn with_requests_in_flight(mut self, limit: usize) -> Self {
+        self.requests = Arc::new(tokio::sync::Semaphore::new(limit));
+        self
+    }
+
+    /// The record the liveness probe writes and the flag feed reads.
+    #[must_use]
+    pub fn simulation_health(&self) -> simulation_health::SimulationHealth {
+        self.simulation_health.clone()
     }
 
     pub(crate) fn store(&self) -> store::Store {

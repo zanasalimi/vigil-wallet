@@ -62,6 +62,13 @@ describe('AlertCard actions', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it('opens from a tap on the words under the title, not only the header', async () => {
+    const onOpen = jest.fn();
+    await render(<AlertCard variant="warning" {...base} onOpen={onOpen} />);
+    await fireEvent.press(screen.getByText('Body here.'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a count when the same alert came back', async () => {
     await render(<AlertCard variant="warning" {...base} repeats={3} />);
     expect(screen.getByText('Seen 3 times')).toBeOnTheScreen();
@@ -71,5 +78,24 @@ describe('AlertCard actions', () => {
     await render(<AlertCard variant="expected" {...base} note="Expected until 8 Jan" />);
     expect(screen.getByText('Expected until 8 Jan')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Revoke now' })).toBeNull();
+  });
+});
+
+describe('AlertCard look', () => {
+  it('writes a critical body in the danger text colour', async () => {
+    await render(<AlertCard variant="critical" {...base} />);
+    expect(screen.getByText('Body here.')).toHaveStyle({
+      color: theme.color.status['danger-text'],
+    });
+  });
+
+  it('puts the time in the tertiary colour', async () => {
+    await render(<AlertCard variant="warning" {...base} />);
+    expect(screen.getByText('2m')).toHaveStyle({ color: theme.color.text.tertiary });
+  });
+
+  it('lets a card name its own glyph', async () => {
+    await render(<AlertCard variant="warning" icon="timer" {...base} />);
+    expect(screen.getByRole('button')).toBeOnTheScreen();
   });
 });

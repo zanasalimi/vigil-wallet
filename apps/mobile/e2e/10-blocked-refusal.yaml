@@ -4,12 +4,12 @@ appId: app.vigil.wallet
 tags:
   - signing
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow:
     file: subflows/connect-dapp.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # Raw data that is not text: a 32-byte digest could be a transaction hash in disguise.
 - runFlow:
@@ -20,9 +20,11 @@ env:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Blocked
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Blocked. Nothing was signed.
+    timeout: 10000
 - assertVisible: .*The message looks like a hash, which could stand for anything
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - assertVisible:
@@ -56,19 +58,21 @@ env:
 - extendedWaitUntil:
     notVisible:
       id: wc-refusal-sheet
+    timeout: 90000
 
 # A legacy transaction that names no chain is never signed without one, which would let it be
 # replayed on other networks: it is bound to the network the request was made on.
 - runFlow:
     file: subflows/dapp-request.yaml
     env:
-      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x1","gasPrice":"0x3b9aca00","omitChainId":true}]}'
+      REQUEST_BODY: '{"method":"eth_sendTransaction","params":[{"to":"0x0000000000000000000000000000000000000B0b","value":"0x0","gasPrice":"0x3b9aca00","omitChainId":true}]}'
 - runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible: 'Network: chain 11155111'
+# Bound to the request's network, shown by name.
+- assertVisible: Sepolia
 - tapOn:
     id: sign-reject
 - extendedWaitUntil:

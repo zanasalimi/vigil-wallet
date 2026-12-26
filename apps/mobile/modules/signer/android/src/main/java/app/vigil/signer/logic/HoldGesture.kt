@@ -4,7 +4,7 @@ package app.vigil.signer.logic
  * Time bookkeeping for hold-to-confirm. The view feeds it frame times; it never reads a clock
  * itself, so the 1.2 s rule is tested without sleeping.
  */
-class HoldGesture(private val durationMillis: Long = HOLD_MILLIS) {
+class HoldGesture(val durationMillis: Long = HOLD_MILLIS) {
   private var startedAt: Long? = null
 
   val holding: Boolean

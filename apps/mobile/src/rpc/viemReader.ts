@@ -33,6 +33,10 @@ const transactionAddedEvent = parseAbiItem(
   'event TransactionAdded(uint256 indexed queueNonce, bytes32 indexed txHash, address to, uint256 value, bytes data, uint8 operation)',
 );
 
+// Since EIP-7708 a plain ETH transfer emits an ERC-20 shaped log from this system address. It
+// holds no code, so no token contract can emit from it.
+const nativeEmitter: Address = '0xfffffffffffffffffffffffffffffffffffffffe';
+
 async function limitedCall(
   client: PublicClient,
   token: Address,
@@ -43,6 +47,16 @@ async function limitedCall(
   const returned = result.data;
   if (returned === undefined || (returned.length - 2) / 2 > maxReturnBytes) return null;
   return returned;
+}
+
+/** The token's own name, or its symbol when the name is missing or unreadable. */
+function nameFrom(data: Hex | null, symbol: string): string {
+  if (data === null) return symbol;
+  try {
+    return decodeFunctionResult({ abi: erc20Abi, functionName: 'name', data }) || symbol;
+  } catch {
+    return symbol;
+  }
 }
 
 /** Wraps a viem client in the narrow reader interface the wallet reads through. */
@@ -106,13 +120,19 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
       try {
         const [symbolData, nameData, decimalsData] = await Promise.all([
           limitedCall(client, token, 'symbol'),
-          limitedCall(client, token, 'name'),
+          // Some tokens have no name() or answer it in another shape; they still have a symbol.
+          limitedCall(client, token, 'name').catch(() => null),
           limitedCall(client, token, 'decimals'),
         ]);
-        if (symbolData === null || nameData === null || decimalsData === null) return null;
+        if (symbolData === null || decimalsData === null) return null;
+        const symbol = decodeFunctionResult({
+          abi: erc20Abi,
+          functionName: 'symbol',
+          data: symbolData,
+        });
         return {
-          symbol: decodeFunctionResult({ abi: erc20Abi, functionName: 'symbol', data: symbolData }),
-          name: decodeFunctionResult({ abi: erc20Abi, functionName: 'name', data: nameData }),
+          symbol,
+          name: nameFrom(nameData, symbol),
           decimals: decodeFunctionResult({
             abi: erc20Abi,
             functionName: 'decimals',
@@ -144,7 +164,7 @@ export function viemReader(client: PublicClient, url: string): ChainReader {
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({
-          token: getAddress(log.address),
+          token: log.address.toLowerCase() === nativeEmitter ? null : getAddress(log.address),
           from: getAddress(log.args.from),
           to: getAddress(log.args.to),
           value: log.args.value,

@@ -1,5 +1,6 @@
 import { encodeAbiParameters, encodeFunctionData, parseAbi, type Hex } from 'viem';
 
+import { signerAccount, walletIdOf } from '../../test/fakes/wallets';
 import { fakeReader } from '../../test/fakes/reader';
 
 import type { ChainAccess } from '../rpc/access';
@@ -13,7 +14,10 @@ import { createSigningService } from './service';
 import type { TransactionRequest } from './signer';
 import { permit2 } from '../approvals/confirm';
 
-jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
+jest.mock('../send/prepare', () => ({
+  ...jest.requireActual<object>('../send/prepare'),
+  prepareCall: jest.fn(),
+}));
 jest.mock('../send/broadcast', () => ({ broadcastTransaction: jest.fn() }));
 jest.mock('./implementation', () => ({ implementationChanged: jest.fn() }));
 
@@ -29,6 +33,8 @@ const access: ChainAccess = {
   display: () => [],
   ensPair: () => null,
   allDown: () => false,
+  setUserUrls: () => undefined,
+  probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
 };
 
 const prepared = {
@@ -45,7 +51,7 @@ const prepared = {
 function signing(overrides: Partial<DappSigning> = {}) {
   const requests: TransactionRequest[] = [];
   const native: DappSigning = {
-    accounts: () => Promise.resolve([{ signer: { kind: 'derived', index: 0 }, address: account }]),
+    accounts: () => Promise.resolve([signerAccount(0, account)]),
     requestSignature: (request) => {
       requests.push(request);
       return Promise.resolve({ kind: 'signed', rawTransaction: '0x02ab' });
@@ -89,7 +95,43 @@ describe('signing service, transactions', () => {
       }),
     );
     expect(requests[0]?.requester).toEqual(requester);
-    expect(requests[0]?.signer).toEqual({ kind: 'derived', index: 0 });
+    expect(requests[0]?.walletId).toEqual(walletIdOf(0));
+  });
+
+  it('starts the read before the sheet again when asked, and signs once', async () => {
+    const { native, requests } = signing();
+    let ask: () => void = () => undefined;
+    let stopped = 0;
+    const retry = {
+      subscribe: (listener: () => void) => {
+        ask = listener;
+        return () => {
+          stopped += 1;
+        };
+      },
+    };
+    let release: (value: Awaited<ReturnType<typeof prepareCall>>) => void = () => undefined;
+    prepare.mockReset();
+    prepare.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    prepare.mockResolvedValue({ ok: true, prepared });
+    const pending = createSigningService({ signing: native, access }).sendTransaction({
+      ...input({ to: recipient }),
+      retry,
+    });
+    while (prepare.mock.calls.length === 0) await Promise.resolve();
+    ask();
+    const outcome = await pending;
+    release({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    expect(outcome).toEqual({ status: 'signed', result: '0xhash' });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(1);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(stopped).toBeGreaterThan(0);
   });
 
   it('ignores the fees and gas the dapp suggested', async () => {
@@ -165,6 +207,27 @@ describe('signing service, transactions', () => {
     expect(requests).toEqual([]);
   });
 
+  it('signs with the wallet the request is bound to, and names it to the signer', async () => {
+    const { native, requests } = signing();
+    await createSigningService({ signing: native, access }).sendTransaction({
+      ...input({ to: recipient }),
+      walletId: walletIdOf(0),
+    });
+    expect(requests[0]?.walletId).toBe(walletIdOf(0));
+  });
+
+  it('refuses a request bound to a wallet that does not hold the account, or is not listed', async () => {
+    const { native, requests } = signing();
+    const service = createSigningService({ signing: native, access });
+    for (const walletId of [walletIdOf(5)]) {
+      expect(await service.sendTransaction({ ...input({ to: recipient }), walletId })).toEqual({
+        status: 'refused',
+        reason: 'signing_unavailable',
+      });
+    }
+    expect(requests).toEqual([]);
+  });
+
   it('matches the account case-insensitively', async () => {
     const { native } = signing();
     const outcome = await createSigningService({ signing: native, access }).sendTransaction({
@@ -177,7 +240,8 @@ describe('signing service, transactions', () => {
   it('refuses when the chain cannot be read or the call would fail', async () => {
     const { native, requests } = signing();
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'unreachable' } });
-    const service = createSigningService({ signing: native, access });
+    const sleep = () => Promise.resolve();
+    const service = createSigningService({ signing: native, access, sleep });
     expect(await service.sendTransaction(input({ to: recipient }))).toEqual({
       status: 'refused',
       reason: 'network_unreachable',
@@ -190,19 +254,17 @@ describe('signing service, transactions', () => {
     expect(requests).toEqual([]);
   });
 
-  it('says why a swap that would fail on chain is not shown, and does not ask the intent first', async () => {
+  it('says why a swap that would fail on chain is not shown', async () => {
     // The fixture s7-swap-hidden-recipient reverts for an account without the input token, so no
     // transaction can be built for the sheet. That used to end as a silent rejection.
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: null } });
-    const askIntent = jest.fn(() => Promise.resolve({ kind: 'not_sure' } as const));
     const { native, requests } = signing();
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent }),
+      prompts: prompts(),
     }).sendTransaction(input({ to: recipient, data: '0x04e45aaf' }));
     expect(outcome).toEqual({ status: 'refused', reason: 'would_fail' });
-    expect(askIntent).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
   });
 
@@ -268,17 +330,8 @@ describe('signing service, personal messages', () => {
   });
 });
 
-const sendIntent = {
-  kind: 'send',
-  asset: { kind: 'native' },
-  recipient,
-  amount: '1',
-} as const;
-
 function prompts(overrides: Partial<SigningPrompts> = {}): SigningPrompts {
   return {
-    askIntent: () => Promise.resolve(sendIntent),
-    mismatch: () => Promise.resolve('close'),
     limitApproval: () => Promise.resolve({ kind: 'unlimited' }),
     implementationChanged: () => Promise.resolve(),
     ...overrides,
@@ -286,53 +339,15 @@ function prompts(overrides: Partial<SigningPrompts> = {}): SigningPrompts {
 }
 
 describe('signing service, intent', () => {
-  it('passes the stated intent to the sheet', async () => {
+  it('sends no intent: the question is asked and compared inside the native sheet', async () => {
     const { native, requests } = signing();
     await createSigningService({ signing: native, access, prompts: prompts() }).sendTransaction(
       input({ to: recipient }),
     );
-    expect(requests[0]?.intent).toEqual(sendIntent);
+    expect(requests[0]).not.toHaveProperty('intent');
   });
 
-  it('rejects when the card is closed without an answer', async () => {
-    const { native, requests } = signing();
-    const service = createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({ askIntent: () => Promise.resolve(null) }),
-    });
-    expect(await service.sendTransaction(input({ to: recipient }))).toEqual({ status: 'rejected' });
-    expect(requests).toEqual([]);
-  });
-
-  it('asks again after a mismatch and marks the retry with intent_changed', async () => {
-    const answers = [sendIntent, { kind: 'not_sure' } as const];
-    const requests: TransactionRequest[] = [];
-    const { native } = signing({
-      requestSignature: (request) => {
-        requests.push(request);
-        return Promise.resolve(
-          requests.length === 1
-            ? { kind: 'blocked', reasons: ['intent_mismatch'] }
-            : { kind: 'signed', rawTransaction: '0x02ab' },
-        );
-      },
-    });
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({
-        askIntent: () => Promise.resolve(answers.shift() ?? null),
-        mismatch: () => Promise.resolve('change'),
-      }),
-    }).sendTransaction(input({ to: recipient }));
-    expect(outcome.status).toBe('signed');
-    expect(requests[0]?.cautions).not.toContain('intent_changed');
-    expect(requests[1]?.cautions).toContain('intent_changed');
-    expect(requests[1]?.intent).toEqual({ kind: 'not_sure' });
-  });
-
-  it('rejects when the user gives up after a mismatch', async () => {
+  it('does not retry a blocked mismatch from the app', async () => {
     const { native } = signing({
       requestSignature: () => Promise.resolve({ kind: 'blocked', reasons: ['intent_mismatch'] }),
     });
@@ -341,7 +356,7 @@ describe('signing service, intent', () => {
       access,
       prompts: prompts(),
     }).sendTransaction(input({ to: recipient }));
-    expect(outcome).toEqual({ status: 'rejected' });
+    expect(outcome.status).toBe('refused');
     expect(broadcast).not.toHaveBeenCalled();
   });
 });
@@ -374,6 +389,58 @@ describe('signing service, exact amount', () => {
 
   // A token the app has no list entry for still has decimals on chain; without them the card
   // told the user it could not limit the amount at all.
+  it('notes a granted approval with the amount that was signed, not the one asked for', async () => {
+    const { native } = signing();
+    const onApproval = jest.fn();
+    await createSigningService({
+      signing: native,
+      access,
+      knownAssets: () => known,
+      prompts: prompts({
+        limitApproval: () => Promise.resolve({ kind: 'exact', amount: 5_000_000n }),
+      }),
+      limitApproval: () => '0x02cc',
+      isBroadGrant: (_chain, _token, amount) => amount > 10_000_000n,
+    }).sendTransaction({ ...input({ to: token, data: unlimited }), onApproval });
+    expect(onApproval).toHaveBeenCalledTimes(1);
+    expect(onApproval).toHaveBeenCalledWith({
+      outcome: 'granted',
+      chainId: 11155111,
+      token,
+      spender: recipient,
+      amount: 5_000_000n,
+      symbol: 'USDC',
+      decimals: 6,
+      limited: true,
+      hash: '0xhash',
+    });
+  });
+
+  it('notes a blocked approval with no hash, and says nothing for a rejection', async () => {
+    const { native: blockedNative } = signing({
+      requestSignature: () => Promise.resolve({ kind: 'blocked', reasons: ['spender_flagged'] }),
+    });
+    const onApproval = jest.fn();
+    await createSigningService({
+      signing: blockedNative,
+      access,
+      knownAssets: () => known,
+    }).sendTransaction({ ...input({ to: token, data: unlimited }), onApproval });
+    expect(onApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'blocked', hash: null }),
+    );
+    const { native: rejectedNative } = signing({
+      requestSignature: () => Promise.resolve({ kind: 'cancelled' }),
+    });
+    const quiet = jest.fn();
+    await createSigningService({
+      signing: rejectedNative,
+      access,
+      knownAssets: () => known,
+    }).sendTransaction({ ...input({ to: token, data: unlimited }), onApproval: quiet });
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
   it('reads the decimals from the chain for a token that is not in the known set', async () => {
     const { native } = signing();
     const reader = fakeReader('r', {
@@ -706,27 +773,6 @@ describe('signing service, typed data', () => {
       status: 'rejected',
     });
   });
-
-  it('asks the intent and retries after a mismatch', async () => {
-    let n = 0;
-    const { native } = signing({
-      signTypedData: () => {
-        n += 1;
-        return Promise.resolve(
-          n === 1
-            ? { kind: 'blocked', reasons: ['intent_mismatch'] }
-            : { kind: 'signed', signature: `0x${'cd'.repeat(65)}` },
-        );
-      },
-    });
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({ mismatch: () => Promise.resolve('change') }),
-    }).signTypedData(typed);
-    expect(outcome.status).toBe('signed');
-    expect(n).toBe(2);
-  });
 });
 
 describe('signing service, risk verdicts', () => {
@@ -975,6 +1021,31 @@ describe('signing service, the head for typed data and messages', () => {
     expect(seen[0]).toMatchObject({ timestamp: 1_700_000_000n });
   });
 
+  it('bounds the age of risk answers by the newer head of the two readers', async () => {
+    const at = (url: string, number: bigint) =>
+      fakeReader(url, {
+        head: () => Promise.resolve({ number, timestamp: 1n, baseFeePerGas: 1n }),
+        code: () => Promise.resolve('0x60'),
+      });
+    const asked: (bigint | null)[] = [];
+    const { native } = signing({
+      signTypedData: () => Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` }),
+    });
+    await createSigningService({
+      signing: native,
+      access: {
+        ...access,
+        signingPair: () => [at('https://a.example', 5n), at('https://b.example', 9n)],
+      },
+      riskSubjects: () => [{ address: recipient, role: 'target' }],
+      risk: (query) => {
+        asked.push(query.headBlock);
+        return Promise.resolve({ ok: false, reason: 'unavailable' });
+      },
+    }).signTypedData(typed);
+    expect(asked).toEqual([9n]);
+  });
+
   it('keeps null when the head cannot be read, so the core uses the clock', async () => {
     const seen: unknown[] = [];
     const { native } = signing({
@@ -1028,61 +1099,13 @@ describe('signing service, a withdrawn request', () => {
       return Promise.resolve({ ok: true, prepared });
     });
     const { native, requests } = signing();
-    const askIntent = jest.fn(() => Promise.resolve(sendIntent));
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent }),
+      prompts: prompts(),
     }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
     expect(outcome.status).toBe('refused');
-    expect(askIntent).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
-  });
-
-  it('shows no limit card when the request is withdrawn behind the intent card', async () => {
-    const controller = new AbortController();
-    const token = '0x2222222222222222222222222222222222222222';
-    const grant = encodeFunctionData({
-      abi: parseAbi(['function approve(address spender, uint256 amount)']),
-      functionName: 'approve',
-      args: [recipient, 2n ** 256n - 1n],
-    });
-    const { native, requests } = signing();
-    const limitApproval = jest.fn(() => Promise.resolve({ kind: 'unlimited' } as const));
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({
-        askIntent: () => {
-          controller.abort();
-          return Promise.resolve(sendIntent);
-        },
-        limitApproval,
-      }),
-      limitApproval: () => '0x02cc',
-      isBroadGrant: () => true,
-    }).sendTransaction({ ...input({ to: token, data: grant }), signal: controller.signal });
-    expect(outcome.status).toBe('refused');
-    expect(limitApproval).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
-  });
-
-  it('shows no mismatch card when the request is withdrawn during signing', async () => {
-    const controller = new AbortController();
-    const { native } = signing({
-      requestSignature: () => {
-        controller.abort();
-        return Promise.resolve({ kind: 'blocked', reasons: ['intent_mismatch'] });
-      },
-    });
-    const mismatch = jest.fn(() => Promise.resolve('close' as const));
-    const outcome = await createSigningService({
-      signing: native,
-      access,
-      prompts: prompts({ mismatch }),
-    }).sendTransaction({ ...input({ to: recipient }), signal: controller.signal });
-    expect(outcome.status).toBe('refused');
-    expect(mismatch).not.toHaveBeenCalled();
   });
 
   it('shows no card and signs nothing for typed data withdrawn before its card', async () => {
@@ -1090,11 +1113,10 @@ describe('signing service, a withdrawn request', () => {
     controller.abort();
     const signTypedData = jest.fn();
     const { native } = signing({ signTypedData });
-    const askIntent = jest.fn(() => Promise.resolve(sendIntent));
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent }),
+      prompts: prompts(),
     }).signTypedData({
       requester,
       account,
@@ -1103,7 +1125,6 @@ describe('signing service, a withdrawn request', () => {
       signal: controller.signal,
     });
     expect(outcome.status).toBe('refused');
-    expect(askIntent).not.toHaveBeenCalled();
     expect(signTypedData).not.toHaveBeenCalled();
   });
 
@@ -1120,7 +1141,7 @@ describe('signing service, a withdrawn request', () => {
     const outcome = await createSigningService({
       signing: native,
       access,
-      prompts: prompts({ askIntent: () => Promise.resolve(sendIntent), limitApproval }),
+      prompts: prompts({ limitApproval }),
       limitApproval: () => '0x02cc',
       isBroadGrant: () => true,
       balanceOf: () => {
@@ -1228,5 +1249,166 @@ describe('signing service, regression coverage for an unlimited approve to a per
       riskSubjects: () => [{ address: eoaSpender, role: 'spender' }],
     }).sendTransaction(fixture);
     expect(outcome).toEqual({ status: 'refused' });
+  });
+});
+
+describe('signing service, looking again before the sheet', () => {
+  const unreachable = { ok: false, reason: { kind: 'unreachable' } } as const;
+  const offline = { status: 'refused', reason: 'network_unreachable' } as const;
+
+  /** A service whose pauses only move its own clock. */
+  function timed() {
+    const { native, requests } = signing();
+    const clock = { now: 0 };
+    const sheet = jest.fn();
+    const service = createSigningService({
+      signing: native,
+      access,
+      nowMs: () => clock.now,
+      sleep: (ms) => {
+        clock.now += ms;
+        return Promise.resolve();
+      },
+    });
+    const send = (more: { answerByMs?: number; signal?: AbortSignal } = {}) =>
+      service.sendTransaction({ ...input({ to: recipient }), onSheet: sheet, ...more });
+    return { send, clock, sheet, requests };
+  }
+
+  it('reads again when a busy node turns the read away, and opens the sheet once', async () => {
+    prepare.mockResolvedValueOnce(unreachable);
+    const { send, sheet, requests } = timed();
+    expect((await send({ answerByMs: 30_000 })).status).toBe('signed');
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(sheet).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('says the sources disagree once they still do after looking again', async () => {
+    prepare.mockResolvedValue({ ok: false, reason: { kind: 'sources-disagree' } });
+    const { send, sheet } = timed();
+    expect(await send()).toEqual({ status: 'refused', reason: 'sources_disagree' });
+    expect(prepare).toHaveBeenCalledTimes(4);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  it('gives up after three more looks when nothing bounds the request', async () => {
+    prepare.mockResolvedValue(unreachable);
+    const { send, sheet } = timed();
+    expect(await send()).toEqual(offline);
+    expect(prepare).toHaveBeenCalledTimes(4);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  // Another look needs its 3 s pause and up to 5 s for the read itself.
+  it.each([
+    [8_000, 1],
+    [8_001, 2],
+    [12_000, 3],
+  ])('with %i ms left looks %i times and no more', async (answerByMs, looks) => {
+    prepare.mockResolvedValue(unreachable);
+    const { send, clock, sheet } = timed();
+    expect(await send({ answerByMs })).toEqual(offline);
+    expect(prepare).toHaveBeenCalledTimes(looks);
+    expect(clock.now).toBeLessThan(answerByMs);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  it('never opens the sheet for a read that came back after the request ran out', async () => {
+    const { send, clock, sheet, requests } = timed();
+    prepare.mockImplementationOnce(() => {
+      clock.now = 20_000;
+      return Promise.resolve({ ok: true, prepared });
+    });
+    expect(await send({ answerByMs: 10_000 })).toEqual(offline);
+    expect(sheet).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it('stops reading once the request is withdrawn', async () => {
+    const controller = new AbortController();
+    prepare.mockImplementation(() => {
+      controller.abort();
+      return Promise.resolve(unreachable);
+    });
+    const { send, sheet } = timed();
+    await send({ signal: controller.signal });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  /** A service held in its first pause until `wake` is called, with the person's Try again. */
+  function paused() {
+    const { native, requests } = signing();
+    let wake: () => void = () => undefined;
+    let ask: () => void = () => undefined;
+    const service = createSigningService({
+      signing: native,
+      access,
+      sleep: () =>
+        new Promise<void>((resolve) => {
+          wake = resolve;
+        }),
+    });
+    const retry = {
+      subscribe: (listener: () => void) => {
+        ask = listener;
+        return () => undefined;
+      },
+    };
+    const controller = new AbortController();
+    const outcome = service.sendTransaction({
+      ...input({ to: recipient }),
+      retry,
+      signal: controller.signal,
+    });
+    const settle = async () => {
+      for (let index = 0; index < 30; index += 1) await Promise.resolve();
+    };
+    return {
+      outcome,
+      requests,
+      controller,
+      settle,
+      wake: () => {
+        wake();
+      },
+      ask: () => {
+        ask();
+      },
+    };
+  }
+
+  it('stops the old reads once the person asks to try again', async () => {
+    prepare.mockResolvedValueOnce(unreachable);
+    const h = paused();
+    await h.settle();
+    h.ask();
+    expect((await h.outcome).status).toBe('signed');
+    h.wake();
+    await h.settle();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('does not read again when the request is withdrawn during a pause', async () => {
+    prepare.mockResolvedValue(unreachable);
+    const h = paused();
+    await h.settle();
+    h.controller.abort();
+    h.wake();
+    await h.outcome;
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(h.requests).toEqual([]);
+  });
+
+  it('takes a refusal by the chain at once', async () => {
+    prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    const { send } = timed();
+    expect(await send({ answerByMs: 30_000 })).toEqual({
+      status: 'refused',
+      reason: 'would_fail',
+    });
+    expect(prepare).toHaveBeenCalledTimes(1);
   });
 });

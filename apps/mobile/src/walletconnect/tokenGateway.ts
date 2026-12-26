@@ -26,7 +26,9 @@ export function createTokenGateway({ access, persona }: TokenGatewayDeps): Token
       for (const reader of readers) {
         try {
           const metadata = await reader.tokenMetadata(getAddress(address));
-          if (metadata !== null) return { symbol: metadata.symbol, decimals: metadata.decimals };
+          if (metadata !== null) {
+            return { symbol: metadata.symbol, name: metadata.name, decimals: metadata.decimals };
+          }
         } catch {
           // The next endpoint may answer; if none does, it reads as "not a token".
         }

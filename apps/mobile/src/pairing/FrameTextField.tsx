@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '../components/Button';
-import { TextField } from '../components/TextField';
+import { FieldButton, TextField } from '../components/TextField';
 import { copy } from '../copy/copy';
 import { theme } from '../theme';
 
@@ -55,11 +55,9 @@ export function FrameTextField({ testID, onParts, readText }: FrameTextFieldProp
         testID={testID}
         {...(error === undefined ? {} : { error })}
         trailing={
-          <Button
+          <FieldButton
             label={copy.pairing.paste}
-            variant="secondary"
-            size="md"
-            width="auto"
+            icon="clipboard"
             onPress={() => {
               void readText().then((pasted) => {
                 setText(pasted.replace(controlCharacters, ''));

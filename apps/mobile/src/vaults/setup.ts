@@ -6,7 +6,7 @@ import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { maxFeePerGas as feeCap } from '../send/fees';
 import type { VaultSigner } from '../signing/native';
-import type { SignerRef } from '../signing/signer';
+import type { WalletId } from '../signing/signer';
 import { lookReceipt, verifyVault, type VaultVerification } from './chainRead';
 import { findCreationBlock } from './creationBlock';
 import type { PlanFailure, VaultCore } from './core';
@@ -23,7 +23,7 @@ export interface SetupDeps {
 export interface SetupInput {
   chain: SupportedChain;
   owner: Address;
-  signer: SignerRef;
+  walletId: WalletId;
   guardian: Address;
   cooldownHours: CooldownHours;
   /** The salt the guardian joined the vault with. A new vault makes its own when this is absent. */
@@ -42,6 +42,7 @@ export type SetupStart =
   | { kind: 'sent'; hash: Hex; config: VaultConfig }
   | { kind: 'refused'; reason: PlanFailure }
   | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
   /** The owner account cannot pay the guardian's gas reserve and the fee; `shortfall` is wei. */
   | { kind: 'short-of-funds'; shortfall: bigint }
   | { kind: 'cancelled' }
@@ -77,7 +78,11 @@ export async function startSetup(
     readFees(pair),
     readBalance(pair, input.owner),
   ]);
-  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return { kind: 'unreachable' };
+  // The creation sheet shows no caution, so fees the sources disagree on are refused too.
+  if (nonce.kind === 'sources-disagree' || fees.kind === 'disagree') {
+    return { kind: 'sources-disagree' };
+  }
+  if (nonce.kind === 'unavailable') return { kind: 'unreachable' };
   if (fees.kind === 'unavailable' || fees.kind === 'single') return { kind: 'unreachable' };
   if (balance.kind === 'unavailable' || balance.kind === 'single') return { kind: 'unreachable' };
 
@@ -87,7 +92,7 @@ export async function startSetup(
   if (balance.value < needed) return { kind: 'short-of-funds', shortfall: needed - balance.value };
 
   const outcome = await deps.signer.createVault({
-    signer: input.signer,
+    walletId: input.walletId,
     chainId: input.chain.id,
     owner: input.owner,
     guardian: input.guardian,

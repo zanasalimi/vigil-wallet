@@ -33,9 +33,9 @@ it, so it is only for a local server and a development build on your own machine
 
 2. In `.env`, set `VIGIL_PUBLIC_ORIGIN=http://localhost:8080` and leave
    `EXPO_PUBLIC_VIGIL_API_URL` empty, so the server and the app agree on the origin requests
-   are signed for. Also set `VIGIL_ALLOW_DEV_KEY=1`: the API refuses to start with the
-   development key without it, and logs a warning when it is allowed. Then start the backend
-   with `just dev`.
+   are signed for. Also set `VIGIL_API_FEATURES=dev-key`: the server image refuses to start
+   with the development key unless it was built with that feature, and logs a warning when it
+   uses the key. Then start the backend with `just dev`, which rebuilds the image.
 
 3. Build and install the app with the development features, and forward the port to the
    emulator or a USB device:
@@ -48,6 +48,9 @@ it, so it is only for a local server and a development build on your own machine
 4. Before `just check`, rebuild the native libraries without the development features
    (`pnpm --filter @vigil/core-ffi bindings:android`). The release gate scans the libraries
    in `apps/mobile/modules/core-ffi/android` and fails while the development key is in them.
+
+The native libraries are debug builds unless asked otherwise. Before building the app for
+release, add `--release` (`pnpm --filter @vigil/core-ffi bindings:android --release`).
 
 ### Windows notes
 
@@ -160,6 +163,13 @@ same file and uses the endpoint only for later changes.
 For a full local demo, set `ALCHEMY_API_KEY` in `.env` and use a supported testnet such as
 Sepolia (chain 11155111). Simulation, approvals and risk verdicts then work against live chain
 state. Set `COINGECKO_API_KEY` as well if you want fiat prices.
+
+Set `ETHERSCAN_API_KEY` (a free key is enough) to make the first approvals scan fast on Ethereum,
+Arbitrum and Polygon networks: a long history then comes from Etherscan's log index and only the
+last few minutes of blocks are read through the RPC. Short ranges are always read through the RPC.
+Without it those chains scan every block through the RPC, which takes hours on a test network with a
+large head. Base and OP chains use Blockscout and need no key, but a keyless Blockscout allows only
+about ten calls per window of many minutes, after which scans use the RPC until it opens again.
 
 ## What CI runs
 

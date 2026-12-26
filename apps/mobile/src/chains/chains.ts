@@ -25,6 +25,8 @@ export interface SupportedChain {
   feeModel: FeeModel;
   /** Blocks produced per day, used to turn "the last 30 days" into a block range. */
   blocksPerDay: number;
+  /** Whole seconds per block, rounded up; used for lag checks, which are integer arithmetic. */
+  blockTimeSecs: number;
   /** Built-in public endpoints from at least two independent operators. */
   rpcUrls: readonly [string, string, ...string[]];
 }
@@ -43,6 +45,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: sepolia,
     feeModel: 'standard',
     blocksPerDay: 7200,
+    blockTimeSecs: 12,
     rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://rpc.sepolia.ethpandaops.io'],
   },
   {
@@ -52,12 +55,11 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: baseSepolia,
     feeModel: 'op-stack',
     blocksPerDay: 43200,
-    // Both serve log ranges of 10,000 blocks, which the vault history reads need; the
-    // network's own endpoint stops at 200.
-    rpcUrls: [
-      'https://base-sepolia-rpc.publicnode.com',
-      'https://base-sepolia.gateway.tenderly.co',
-    ],
+    blockTimeSecs: 2,
+    // The first serves log ranges of 10,000 blocks, which the vault history reads need; the
+    // second stops far lower but holds up under the vault list's burst of reads, which the free
+    // gateways that serve long ranges turn away.
+    rpcUrls: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org'],
   },
   {
     id: 421614,
@@ -66,6 +68,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: arbitrumSepolia,
     feeModel: 'arbitrum',
     blocksPerDay: 345600,
+    blockTimeSecs: 1,
     rpcUrls: [
       'https://sepolia-rollup.arbitrum.io/rpc',
       'https://arbitrum-sepolia-rpc.publicnode.com',
@@ -78,6 +81,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: optimismSepolia,
     feeModel: 'op-stack',
     blocksPerDay: 43200,
+    blockTimeSecs: 2,
     rpcUrls: ['https://sepolia.optimism.io', 'https://optimism-sepolia-rpc.publicnode.com'],
   },
   {
@@ -87,10 +91,10 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: polygonAmoy,
     feeModel: 'standard',
     blocksPerDay: 43200,
-    rpcUrls: [
-      'https://polygon-amoy.gateway.tatum.io',
-      'https://polygon-amoy-bor-rpc.publicnode.com',
-    ],
+    blockTimeSecs: 2,
+    // Only the first serves the 10,000-block log ranges the vault history reads; the second
+    // stops at 100 and covers the other reads.
+    rpcUrls: ['https://polygon-amoy-bor-rpc.publicnode.com', 'https://polygon-amoy.drpc.org'],
   },
   {
     id: 1,
@@ -99,6 +103,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: mainnet,
     feeModel: 'standard',
     blocksPerDay: 7200,
+    blockTimeSecs: 12,
     rpcUrls: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'],
   },
   {
@@ -108,6 +113,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: base,
     feeModel: 'op-stack',
     blocksPerDay: 43200,
+    blockTimeSecs: 2,
     rpcUrls: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'],
   },
   {
@@ -117,6 +123,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: arbitrum,
     feeModel: 'arbitrum',
     blocksPerDay: 345600,
+    blockTimeSecs: 1,
     rpcUrls: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
   },
   {
@@ -126,6 +133,7 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: optimism,
     feeModel: 'op-stack',
     blocksPerDay: 43200,
+    blockTimeSecs: 2,
     rpcUrls: ['https://mainnet.optimism.io', 'https://optimism-rpc.publicnode.com'],
   },
   {
@@ -135,7 +143,8 @@ export const supportedChains: readonly SupportedChain[] = [
     viem: polygon,
     feeModel: 'standard',
     blocksPerDay: 43200,
-    rpcUrls: ['https://polygon-rpc.com', 'https://polygon-bor-rpc.publicnode.com'],
+    blockTimeSecs: 2,
+    rpcUrls: ['https://polygon.drpc.org', 'https://1rpc.io/matic'],
   },
 ];
 

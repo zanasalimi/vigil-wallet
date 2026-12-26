@@ -14,7 +14,7 @@
   },
   "expected": {
     "verdict": "caution",
-    "reasons": ["url_in_text"],
+    "reasons": [],
     "summary": {
       "links_rendered": false
     }

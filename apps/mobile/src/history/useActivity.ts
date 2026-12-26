@@ -3,7 +3,9 @@ import type { Address } from 'viem';
 
 import { sameAddress, type KnownAddress } from '../address/address';
 import { chainById } from '../chains/chains';
+import { activityCopy } from '../copy/activity';
 import { findListedToken } from '../tokens/lists';
+import { setApprovalStatus } from '../store/persona';
 import { useStore } from '../store/store';
 import { useEnabledChains, useWallet } from '../wallet/context';
 import { buildHistory, type HistoryEntry, type LogObservation } from './build';
@@ -45,7 +47,34 @@ export function useActivity(account: Address): Activity {
   const personaRef = useRef(persona);
   personaRef.current = persona;
 
+  // A granted approval stays pending until a receipt says whether the network took it.
+  const settleApprovals = useCallback(async () => {
+    const waiting = personaRef.current.approvalLog.filter(
+      (event) => event.status === 'pending' && event.hash !== null,
+    );
+    for (const event of waiting) {
+      const { hash } = event;
+      if (hash === null) continue;
+      const readers = wallet.access.display(chainById(event.chainId), 2);
+      const answers = await Promise.allSettled(readers.map((reader) => reader.receipt(hash)));
+      const receipt =
+        answers.flatMap((answer) =>
+          answer.status === 'fulfilled' && answer.value !== null ? [answer.value] : [],
+        )[0] ?? null;
+      if (receipt === null) continue;
+      wallet.persona.set((data) =>
+        setApprovalStatus(
+          data,
+          event.id,
+          receipt.status === 'success' ? 'confirmed' : 'failed',
+          receipt.feePaid,
+        ),
+      );
+    }
+  }, [wallet]);
+
   const reconcilePending = useCallback(async () => {
+    await settleApprovals();
     const pending = personaRef.current.sent.filter(
       (record) => record.status === 'pending' || record.status === 'not-sent',
     );
@@ -82,10 +111,11 @@ export function useActivity(account: Address): Activity {
       }
     }
     setLatestNonces((previous) => ({ ...previous, ...nonces }));
-    const result = reconcile(personaRef.current.sent, observations, wallet.nowMs());
+    // Read from the store, not the last render: a send recorded since would be written over.
+    const result = reconcile(wallet.persona.get().sent, observations, wallet.nowMs());
     if (result.originalConfirmedFirst) setOriginalFirst(true);
     wallet.persona.set((data) => ({ ...data, sent: result.records }));
-  }, [account, wallet]);
+  }, [account, settleApprovals, wallet]);
 
   const known = useMemo<KnownAddress[]>(
     () => [
@@ -173,6 +203,7 @@ export function useActivity(account: Address): Activity {
         account,
         chainId: chain.id,
         sent: persona.sent,
+        approvals: persona.approvalLog,
         logs: slices[chain.id]?.observations ?? [],
         known: known.filter((entry) => !sameAddress(entry.address, account)),
         tokenInfo: (_chainId, token) => {
@@ -183,7 +214,7 @@ export function useActivity(account: Address): Activity {
             (entry) => entry.chainId === chain.id && sameAddress(entry.address, token),
           );
           return {
-            symbol: found?.symbol ?? '?',
+            symbol: found?.symbol ?? activityCopy.unknownToken,
             decimals: found?.decimals ?? 18,
             spam: persona.tokenChoices[`${String(chain.id)}:${token.toLowerCase()}`] !== 'shown',
           };
@@ -201,6 +232,7 @@ export function useActivity(account: Address): Activity {
     known,
     persona.discovered,
     persona.sent,
+    persona.approvalLog,
     persona.tokenChoices,
     slices,
     wallet,
@@ -209,7 +241,10 @@ export function useActivity(account: Address): Activity {
   const failedChains = chains
     .filter((chain) => slices[chain.id]?.failed === true)
     .map((chain) => chain.name);
-  const allFailed = chains.length > 0 && failedChains.length === chains.length;
+  // Sends recorded on this phone are still worth showing when no network answers; the list then
+  // says which networks it could not read.
+  const allFailed =
+    chains.length > 0 && failedChains.length === chains.length && built.visible.length === 0;
   const status: ActivityStatus =
     loading && Object.keys(slices).length < chains.length
       ? 'loading'

@@ -1,47 +1,50 @@
-# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup and the second PIN. Pass PIN.
+# Welcome to Home on Sepolia through "Create a new wallet", skipping the backup. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - runFlow: launch.yaml
-- tapOn: Create a new wallet
-# The backup choice comes before the PIN: the new keys are made first and sealed by the PIN.
+- tapOn:
+    id: create
 - extendedWaitUntil:
-    visible: Back up your wallet
-    timeout: 30000
-- tapOn: Do it later
-- extendedWaitUntil:
-    visible: Create a PIN
-    timeout: 20000
+    visible:
+      id: step-password
+    timeout: 60000
 - runFlow:
-    file: enter-pin.yaml
+    file: new-password-pair.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
+      REPEAT: ${PASSWORD}
+- tapOn: Continue
+# Biometrics are offered only when something is enrolled; the backup is offered once.
 - extendedWaitUntil:
-    visible: Enter it again
-- runFlow:
-    file: enter-pin.yaml
-    env:
-      PIN: ${PIN}
-- extendedWaitUntil:
-    visible: Not now|Set a screen lock first|Add a second PIN\?
-    timeout: 30000
+    visible:
+      id: biometrics-skip|backup-later
+    timeout: 60000
 - runFlow:
     when:
-      visible: Not now
+      visible:
+        id: biometrics-skip
     commands:
-      - tapOn: Not now
-# A phone with no screen lock gets a one-time notice and carries on with the PIN alone.
+      - tapOn:
+          id: biometrics-skip
+- tapOn:
+    id: backup-later
+# The Debug build is slow enough that the first tap can land before the button is live.
 - runFlow:
     when:
-      visible: Set a screen lock first
+      notVisible:
+        id: leave-dialog-confirm
     commands:
-      - tapOn: Continue
+      - tapOn:
+          id: backup-later
+- tapOn:
+    id: leave-dialog-confirm
 - extendedWaitUntil:
-    visible: Add a second PIN?
-    timeout: 30000
-- tapOn: Skip
-- extendedWaitUntil:
-    visible: You're protected
-- tapOn: Open wallet
+    visible:
+      id: step-done
+- tapOn:
+    id: open-wallet
+# Home draws its first frame late on a busy runner, after the default wait.
 - extendedWaitUntil:
     visible:
       id: home-balance
+    timeout: 60000

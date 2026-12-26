@@ -7,7 +7,7 @@ appId: app.vigil.wallet
 tags:
   - approvals
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - assertTrue:
     condition: ${PERMIT2_MNEMONIC != undefined && PERMIT2_MNEMONIC != ''}
@@ -17,15 +17,20 @@ env:
     env:
       MNEMONIC: ${PERMIT2_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-approvals
 - extendedWaitUntil:
     visible:
       id: approvals-list
     timeout: 60000
+# The list is read from the indexer, which can take a while on a slow connection.
+- extendedWaitUntil:
+    visible:
+      id: approval-[0-9]+.*
+    timeout: 120000
 - tapOn:
-    id: approval-.*
+    id: approval-[0-9]+.*
 
 # The detail says what the revoke does beyond zeroing the allowance, and what it costs.
 - extendedWaitUntil:
@@ -36,21 +41,58 @@ env:
 - tapOn:
     id: approval-revoke
 
-# The first transaction zeroes the allowance, the second invalidates the permit nonces.
+# The first transaction zeroes the allowance, the second invalidates the permit nonces. Each
+# sheet asks what it is for, and the honest answer names exactly that.
+- extendedWaitUntil:
+    visible:
+      id: sign-sheet
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: intent-chip-derived
+- assertVisible:
+    id: intent-chip-derived
+    text: Remove the Permit2 allowance of .*
+- tapOn:
+    id: intent-chip-derived
+- scrollUntilVisible:
+    element:
+      id: sign-hold
+- extendedWaitUntil:
+    visible:
+      id: sign-hold
+      enabled: true
+    timeout: 10000
+- longPressOn:
+    id: sign-hold
 - runFlow:
-    file: subflows/confirm-tap.yaml
+    file: subflows/presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
+      NEXT_SHEET: 'true'
+# The second sheet replaces the first as soon as the first transaction is sent.
+- scrollUntilVisible:
+    element:
+      text: Cancel the permits you signed for .*
+    timeout: 120000
+- assertVisible:
+    id: intent-chip-derived
+    text: Cancel the permits you signed for .*
+- tapOn:
+    id: intent-chip-derived
 - runFlow:
-    file: subflows/confirm-tap.yaml
+    file: subflows/confirm-hold.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - extendedWaitUntil:
     visible: Revoked\. .*the permits you signed for it earlier were cancelled\..*
     timeout: 120000
 - assertNotVisible: .*were not cancelled and may still work.*
+# Networks the indexer could not reach keep the list from calling itself an all clear, so an
+# empty list either way is the revoke landing.
 - extendedWaitUntil:
     visible:
-      id: approvals-empty
+      id: approvals-(partial-)?empty
     timeout: 60000
-- assertVisible: No approvals
+- assertNotVisible:
+    id: approval-[0-9]+.*

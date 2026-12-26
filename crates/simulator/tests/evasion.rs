@@ -394,3 +394,259 @@ fn a_deadline_check_is_reported_as_a_branch_on_the_timestamp() {
             .any(|read| read.opcode == EnvOpcode::Timestamp && read.value_path)
     );
 }
+
+/// A word that was only ever copied is as clean as the one it was copied from, and one that
+/// was copied from the environment is as tainted. Each program below ends in a branch on a
+/// word that the environment must not have touched.
+#[test]
+fn copying_and_swapping_words_keeps_each_word_with_its_own_taint() {
+    // NUMBER, 0, DUP1, JUMPI(dest 0, cond 0): the copy is of the zero, not of the block number.
+    assert_eq!(read_on_value_path("0x43600080575000"), Some(false));
+    // NUMBER, 0, DUP2, POP, SWAP1, POP, 0, JUMPI: only the zero is left to branch on.
+    assert_eq!(read_on_value_path("0x4360008150905060005700"), Some(false));
+}
+
+/// Words that mix two reads of the same value are still that value.
+#[test]
+fn two_words_with_the_same_taint_are_not_cancelled_by_combining_them() {
+    // NUMBER NUMBER ADD, JUMPI over a STOP.
+    assert_eq!(read_on_value_path("0x434301600757005b00"), Some(true));
+    // BLOCKHASH(BLOCKHASH(0)) & 1, JUMPI over a STOP.
+    let fixture = with_code("0x5f4040600116600a57005b00");
+    let sim =
+        vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+    assert!(
+        sim.env_reads
+            .iter()
+            .any(|read| read.opcode == EnvOpcode::BlockHash && read.value_path),
+        "{:?}",
+        sim.env_reads
+    );
+}
+
+#[test]
+fn a_value_kept_in_storage_or_memory_carries_its_taint_back_out() {
+    // TSTORE(0, NUMBER), TLOAD(0) as the branch condition.
+    assert_eq!(read_on_value_path("0x435f5d5f5c600957005b00"), Some(true));
+    // MSTORE(0, NUMBER), then RETURNDATASIZE as the condition: the size is read from a frame
+    // whose memory holds the block number.
+    assert_eq!(read_on_value_path("0x435f523d600857005b00"), Some(true));
+}
+
+#[test]
+fn a_call_whose_operand_and_memory_share_a_taint_is_still_on_the_value_path() {
+    // MSTORE(0, NUMBER), then CALL(gas, 0xc0ffee, NUMBER & 0, 0, 32, 0, 0).
+    let code = "0x435f525f5f60205f435f1662c0ffee5af15000";
+    assert_eq!(read_on_value_path(code), Some(true));
+}
+
+fn with_callee(caller: &str, callee: &str) -> vigil_simulator::Simulation {
+    let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+    doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] = Value::from(caller);
+    let account = &mut doc["accounts"][CALLEE];
+    account["code"] = Value::from(callee);
+    account["storage"] = serde_json::json!({
+        "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc": "0x0",
+    });
+    let fixture = Fixture::from_json(&doc.to_string()).unwrap();
+    vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap()
+}
+
+/// What a callee copies out of its call data carries the caller's taint, like a load does.
+#[test]
+fn call_data_copied_into_memory_keeps_the_callers_taint() {
+    let sim = with_callee(
+        "0x435f525f5f60205f5f62c0ffee5af15000",
+        // CALLDATACOPY(0, 0, 32), MLOAD(0) & 1, JUMPI.
+        "0x60205f5f375f51600116600e57005b00",
+    );
+    let callee: Address = CALLEE.parse().unwrap();
+    assert!(
+        sim.env_reads
+            .iter()
+            .any(|read| read.opcode == EnvOpcode::Number
+                && read.contract == callee
+                && read.value_path),
+        "{:?}",
+        sim.env_reads
+    );
+}
+
+/// The word a call leaves behind says whether the callee got through, so a caller that
+/// branches on it branches on whatever the callee read.
+#[test]
+fn branching_on_the_result_of_a_call_is_branching_on_what_the_callee_read() {
+    let sim = with_callee(
+        "0x5f5f5f5f5f62c0ffee5af1600f57005b00",
+        // NUMBER, POP.
+        "0x435000",
+    );
+    assert!(
+        sim.env_reads
+            .iter()
+            .any(|read| read.opcode == EnvOpcode::Number
+                && read.contract == CLOCK
+                && read.value_path),
+        "{:?}",
+        sim.env_reads
+    );
+}
+
+/// A contract that gives away its balance as it ends moves value, so a read it made on the
+/// way is on the value path; with nothing to give it is not.
+#[test]
+fn a_self_destruct_moves_value_only_when_there_is_a_balance_to_move() {
+    // NUMBER, POP, SELFDESTRUCT(0xc0ffee).
+    let code = "0x435062c0ffeeff";
+    for (balance, want) in [("0x1", Some(true)), ("0x0", Some(false))] {
+        let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+        let account = &mut doc["accounts"][CLOCK.to_string().to_lowercase()];
+        account["code"] = Value::from(code);
+        account["balance"] = Value::from(balance);
+        doc["transaction"]["gas_limit"] = Value::from("0x30d40");
+        let fixture = Fixture::from_json(&doc.to_string()).unwrap();
+        let sim =
+            vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap();
+        let found = sim
+            .env_reads
+            .iter()
+            .find(|read| read.contract == CLOCK && read.opcode == EnvOpcode::Number)
+            .map(|read| read.value_path);
+        assert_eq!(found, want, "balance {balance}");
+    }
+}
+
+const DEEPER: &str = "0x0000000000000000000000000000000000c0ffe2";
+
+fn with_chain_of_calls(
+    caller: &str,
+    middle: &str,
+    last: &str,
+    clock_balance: &str,
+) -> vigil_simulator::Simulation {
+    let mut doc: Value = serde_json::from_str(READS_TIMESTAMP).unwrap();
+    doc["accounts"][CLOCK.to_string().to_lowercase()]["code"] = Value::from(caller);
+    doc["accounts"][CLOCK.to_string().to_lowercase()]["balance"] = Value::from(clock_balance);
+    doc["transaction"]["gas_limit"] = Value::from("0x30d40");
+    // Where a CREATE from the contract lands: looked up before it exists, so it is recorded
+    // as absent.
+    doc["accounts"][CLOCK.create(1).to_string().to_lowercase()] = Value::Null;
+    for (account, code) in [(CALLEE, middle), (DEEPER, last)] {
+        doc["accounts"][account] = serde_json::json!({
+            "balance": "0x0",
+            "code": code,
+            "nonce": "0x1",
+            "storage": {
+                "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc": "0x0",
+            },
+        });
+    }
+    let fixture = Fixture::from_json(&doc.to_string()).unwrap();
+    vigil_simulator::simulate(&fixture, fixture.transaction(), &Config::default()).unwrap()
+}
+
+fn clock_read(sim: &vigil_simulator::Simulation, opcode: EnvOpcode) -> Option<bool> {
+    sim.env_reads
+        .iter()
+        .find(|read| read.contract == CLOCK && read.opcode == opcode)
+        .map(|read| read.value_path)
+}
+
+/// What a contract two calls down read still decides the branch of the contract at the top,
+/// whether it looks at the word the middle call returned or at memory the call wrote to.
+#[test]
+fn what_a_nested_callee_read_reaches_every_caller_above_it() {
+    let call_middle = "5f5f5f5f5f62c0ffee5af1";
+    let middle = "0x5f5f5f5f5f62c0ffe25af15000";
+    let last = "0x435000";
+    let on_result =
+        with_chain_of_calls(&format!("0x{call_middle}600f57005b00"), middle, last, "0x0");
+    assert_eq!(clock_read(&on_result, EnvOpcode::Number), Some(true));
+    // CALL, POP, then MLOAD(0) as the condition.
+    let on_memory = with_chain_of_calls(
+        &format!("0x{call_middle}505f5160125700 5b00").replace(' ', ""),
+        middle,
+        last,
+        "0x0",
+    );
+    assert_eq!(clock_read(&on_memory, EnvOpcode::Number), Some(true));
+}
+
+/// A read is on the value path when anything the call tree does after it moves value, here a
+/// call that carries wei, and not when the same call carries none.
+#[test]
+fn a_read_in_a_call_that_moves_value_is_on_the_value_path() {
+    // NUMBER, POP, CALL(gas, 0xc0ffee, value, 0, 0, 0, 0), POP.
+    for (value, want) in [("6001", Some(true)), ("5f", Some(false))] {
+        let code = format!("0x43505f5f5f5f{value}62c0ffee5af15000");
+        let sim = with_chain_of_calls(&code, "0x00", "0x00", "0x1");
+        assert_eq!(clock_read(&sim, EnvOpcode::Number), want, "value {value}");
+    }
+}
+
+/// An event that is not a token event is not value moving, whatever it carries.
+#[test]
+fn an_event_that_is_not_a_token_event_does_not_move_value() {
+    // NUMBER, POP, LOG0(0, 0).
+    let sim = with_chain_of_calls(
+        "0x4350 5f5fa05000".replace(' ', "").as_str(),
+        "0x00",
+        "0x00",
+        "0x0",
+    );
+    assert_eq!(clock_read(&sim, EnvOpcode::Number), Some(false));
+}
+
+/// A contract that creates another is its caller for the purpose of what is read, and what
+/// the creating contract reads afterwards is still its own.
+#[test]
+fn a_create_is_a_call_of_its_own() {
+    // PUSH3 initcode (NUMBER POP STOP), MSTORE(0, it), CREATE(value, 29, 3), POP, NUMBER, POP.
+    for (value, want) in [("6001", true), ("5f", false)] {
+        let code = format!("0x624350005f526003601d{value}f050435000");
+        let sim = with_chain_of_calls(&code, "0x00", "0x00", "0x1");
+        assert_eq!(
+            clock_read(&sim, EnvOpcode::Number),
+            Some(want),
+            "after the create"
+        );
+        let created = sim
+            .env_reads
+            .iter()
+            .filter(|read| read.opcode == EnvOpcode::Number && read.contract != CLOCK)
+            .map(|read| read.value_path)
+            .collect::<Vec<_>>();
+        assert_eq!(created, vec![want], "value {value}");
+    }
+}
+
+#[test]
+fn the_step_budget_allows_exactly_that_many_instructions() {
+    // NUMBER, POP, STOP.
+    let fixture = with_code("0x435000");
+    let run = |max_steps| {
+        let config = Config {
+            max_steps,
+            ..Config::default()
+        };
+        vigil_simulator::simulate(&fixture, fixture.transaction(), &config)
+            .unwrap()
+            .status
+    };
+    assert_eq!(run(3), Status::Success);
+    assert_eq!(run(2), Status::Halted(vigil_simulator::Halt::StepBudget));
+}
+
+/// The creating contract's own branch, taken after the create returned, is recorded against it
+/// and not against the contract it created.
+#[test]
+fn a_branch_after_a_create_belongs_to_the_creator() {
+    // CREATE(0, 29, 3) of NUMBER POP STOP, POP, then NUMBER & 1 as a JUMPI condition.
+    let sim = with_chain_of_calls(
+        "0x624350005f526003601d5ff05043600116601557005b00",
+        "0x00",
+        "0x00",
+        "0x0",
+    );
+    assert_eq!(clock_read(&sim, EnvOpcode::Number), Some(true));
+}

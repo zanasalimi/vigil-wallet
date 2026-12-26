@@ -23,8 +23,15 @@ export function maxFeePerGas(baseFee: bigint, priorityFee: bigint): bigint {
   return 2n * baseFee + priorityFee;
 }
 
+/**
+ * A plain value transfer costs exactly what the node estimates for the current state, so it gets
+ * no margin; 21,000 is only the floor, because creating an account costs more where state is
+ * charged for. A call can take another path when the state moves, so it gets 20 percent more.
+ */
 export function gasLimitFor(input: { nativeToPlainAddress: boolean; estimate: bigint }): bigint {
-  return input.nativeToPlainAddress ? nativeTransferGas : ceilDiv(input.estimate * 12n, 10n);
+  return input.nativeToPlainAddress
+    ? larger(input.estimate, nativeTransferGas)
+    : ceilDiv(input.estimate * 12n, 10n);
 }
 
 /** The layer-one data fee is only an estimate at signing time, so it carries a 25 percent margin. */
@@ -48,6 +55,8 @@ export function suggestedFees(quote: FeeQuote): FeePair {
 }
 
 export interface ReplacementOptions {
+  /** The smallest bump nodes accept; it may stay below what the network asks right now. */
+  slow: FeePair;
   fast: FeePair;
   fastest: FeePair;
   /** The fast option already costs more than five times what the network needs. */
@@ -66,7 +75,8 @@ export function replacementOptions(old: FeePair, quote: FeeQuote): ReplacementOp
     );
     return { maxFeePerGas: maxFee, maxPriorityFeePerGas: tip > maxFee ? maxFee : tip };
   };
+  const slow = bump(old, 111n, 100n, { maxFeePerGas: 0n, maxPriorityFeePerGas: 0n });
   const fast = bump(old, 1125n, 1000n, suggested);
   const fastest = bump(old, 3n, 2n, high);
-  return { fast, fastest, blocked: fast.maxFeePerGas > 5n * suggested.maxFeePerGas };
+  return { slow, fast, fastest, blocked: fast.maxFeePerGas > 5n * suggested.maxFeePerGas };
 }

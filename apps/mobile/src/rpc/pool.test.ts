@@ -32,6 +32,15 @@ describe('EndpointPool', () => {
     expect(picked.some((url) => urls.includes(url as (typeof urls)[number]))).toBe(true);
   });
 
+  it('rests a limited endpoint for one pause, however many calls report it', () => {
+    const { pool, advance } = makePool();
+    for (let i = 0; i < 4; i += 1) pool.rest(urls[0]);
+    advance(59_999);
+    expect(pool.isDown(urls[0])).toBe(true);
+    advance(1);
+    expect(pool.isDown(urls[0])).toBe(false);
+  });
+
   it('marks an endpoint down for 60 seconds after three failures in a row', () => {
     const { pool, advance } = makePool();
     for (let i = 0; i < 3; i += 1) pool.recordFailure(urls[0]);

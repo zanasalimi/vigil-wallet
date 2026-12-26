@@ -2,96 +2,190 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { AppText } from '../components/AppText';
-import { Button } from '../components/Button';
-import { Checkbox } from '../components/Checkbox';
+import { Banner } from '../components/Banner';
+import { Dialog } from '../components/Dialog';
+import { Icon } from '../components/Icon';
 import { Row } from '../components/Row';
-import { Sheet } from '../components/Sheet';
+import { SectionHeader } from '../components/SectionHeader';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { SettingsGroup } from '../components/SettingsGroup';
 import { Toast } from '../components/Toast';
-import { chainsForMode } from '../chains/chains';
-import { copy } from '../copy/copy';
+import { TokenAvatar } from '../components/TokenAvatar';
+import { chainsForMode, type NetworkMode, type SupportedChain } from '../chains/chains';
+import { networksCopy } from '../copy/settings';
+import { useServerReading } from '../protection/useServerReading';
+import { hostOf } from '../rpc/userEndpoint';
 import { useStore } from '../store/store';
 import { theme } from '../theme';
+import { networkLogoOf } from '../tokens/logos';
 import { useSettings, useWallet } from '../wallet/context';
-import { setMode, toggleChain } from '../wallet/settings';
+import { setMode } from '../wallet/settings';
 import { Screen } from './Screen';
 
-export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
+const serverWords = {
+  checking: networksCopy.serverChecking,
+  reachable: networksCopy.serverWorking,
+  limited: networksCopy.serverLimited,
+  unreachable: networksCopy.serverDown,
+  offline: networksCopy.serverOffline,
+} as const;
+
+/** The network mode first, then one row per network, each opening its own page. */
+export function NetworkSettingsScreen({
+  onBack,
+  onOpenNetwork,
+  onVerification,
+}: {
+  onBack: () => void;
+  onOpenNetwork: (chainId: number) => void;
+  /** Only passed in development builds, where the signed fixtures exist. */
+  onVerification?: () => void;
+}) {
   const wallet = useWallet();
   const settings = useSettings();
-  const mainnet = settings.mode === 'mainnet';
+  const mode = settings.mode;
   const [confirming, setConfirming] = useState(false);
-  const [understood, setUnderstood] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const server = useServerReading();
+  const ownUrls = useStore(wallet.persona, (data) => data.rpcUrls);
   useStore(wallet.settings, (value) => value);
 
+  function choose(next: 'real' | 'test'): void {
+    if (next === 'real') {
+      if (mode !== 'mainnet') setConfirming(true);
+      return;
+    }
+    if (mode === 'mainnet') {
+      wallet.settings.set((value) => setMode(value, 'testnet'));
+      setToast(networksCopy.backOnTest);
+    }
+  }
+
+  const sub = (chain: SupportedChain): string => {
+    if (!settings.enabledChainIds.includes(chain.id)) return networksCopy.hiddenFromHome;
+    const own = ownUrls[String(chain.id)];
+    return own === undefined ? networksCopy.builtIn : networksCopy.ownRpc(hostOf(own));
+  };
+
   return (
-    <Screen title="Networks" onBack={onBack}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Row
-          variant="setting"
-          title={copy.network.mainnetChip}
-          subtitle={mainnet ? copy.network.mainnetBannerBody : copy.network.stayOnTestnets}
-          control="switch"
-          checked={mainnet}
-          onCheckedChange={(on) => {
-            if (on) {
-              setUnderstood(false);
-              setConfirming(true);
-            } else {
-              wallet.settings.set((value) => setMode(value, 'testnet'));
-              setToast(copy.network.backOnTestnets);
-            }
-          }}
-          testID="settings-mainnet-switch"
+    <Screen title={networksCopy.title} onBack={onBack}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
+        <SegmentedControl
+          label={networksCopy.mode}
+          options={[
+            { key: 'real', label: networksCopy.real, testID: 'networks-real' },
+            { key: 'test', label: networksCopy.test, testID: 'networks-test' },
+          ]}
+          value={mode === 'mainnet' ? 'real' : 'test'}
+          onChange={choose}
         />
-        {chainsForMode(settings.mode).map((chain) => (
-          <Row
-            key={chain.id}
-            variant="setting"
-            title={chain.name}
-            subtitle={copy.network.subtitle.builtIn}
-            control="switch"
-            checked={settings.enabledChainIds.includes(chain.id)}
-            onCheckedChange={(on) => {
-              const result = toggleChain(wallet.settings.get(), chain.id, on);
-              if (result.ok) wallet.settings.set(result.settings);
-              else setToast(copy.network.keepOne);
-            }}
-            testID={`network-toggle-${String(chain.id)}`}
+        <AppText variant="footnote" color="secondary" style={styles.note}>
+          {mode === 'mainnet' ? networksCopy.realNote : networksCopy.testNote}
+        </AppText>
+
+        <SettingsGroup>
+          {chainsForMode(mode).map((chain) => {
+            const logo = networkLogoOf(chain.id);
+            return (
+              <Row
+                key={chain.id}
+                variant="setting"
+                surface="card"
+                control="chevron"
+                leading={
+                  <TokenAvatar
+                    size="sm"
+                    symbol={chain.name}
+                    {...(logo === undefined ? {} : { logo })}
+                  />
+                }
+                title={chain.name}
+                subtitle={sub(chain)}
+                {...(mode === 'testnet'
+                  ? { badge: { label: networksCopy.testBadge, variant: 'neutral' as const } }
+                  : {})}
+                onPress={() => {
+                  onOpenNetwork(chain.id);
+                }}
+                testID={`network-row-${String(chain.id)}`}
+              />
+            );
+          })}
+        </SettingsGroup>
+
+        <SectionHeader title={networksCopy.serverTitle} />
+        {server === 'unreachable' || server === 'limited' ? (
+          <Banner
+            variant="limited-protection"
+            title={networksCopy.limitedTitle}
+            message={
+              server === 'limited' ? networksCopy.limitedChecksBody : networksCopy.limitedBody
+            }
           />
-        ))}
+        ) : null}
+        <SettingsGroup>
+          <Row
+            variant="setting"
+            surface="card"
+            leading={
+              <Icon name="shield" size={theme.size['icon-md']} color={theme.color.text.secondary} />
+            }
+            title={networksCopy.serverRow}
+            subtitle={networksCopy.serverHint}
+            value={serverWords[server]}
+            valueReserve={Object.values(serverWords)}
+            valueTone={
+              server === 'reachable'
+                ? 'positive'
+                : server === 'limited' || server === 'unreachable'
+                  ? 'warning'
+                  : 'default'
+            }
+            testID="networks-server"
+          />
+          {onVerification === undefined ? null : (
+            <Row
+              variant="setting"
+              surface="card"
+              control="chevron"
+              leading={
+                <Icon
+                  name="check"
+                  size={theme.size['icon-md']}
+                  color={theme.color.text.secondary}
+                />
+              }
+              title={networksCopy.signedChecks}
+              onPress={onVerification}
+              testID="networks-verification"
+            />
+          )}
+        </SettingsGroup>
       </ScrollView>
 
-      <Sheet
+      <Dialog
         visible={confirming}
-        title={copy.network.disclaimerTitle}
-        onDismiss={() => {
-          setConfirming(false);
+        title={networksCopy.switchTitle}
+        body={networksCopy.switchBody}
+        confirm={{
+          label: networksCopy.switchConfirm,
+          onPress: () => {
+            wallet.settings.set((value) => setMode(value, 'mainnet' satisfies NetworkMode));
+            setConfirming(false);
+          },
         }}
-        actions={
-          <>
-            <Button
-              label={copy.network.turnOn}
-              testID="network-turn-on"
-              state={understood ? 'default' : 'disabled'}
-              onPress={() => {
-                wallet.settings.set((value) => setMode(value, 'mainnet'));
-                setConfirming(false);
-              }}
-            />
-            <Button
-              variant="ghost"
-              label={copy.network.stayOnTestnets}
-              onPress={() => {
-                setConfirming(false);
-              }}
-            />
-          </>
-        }
-      >
-        <AppText>{copy.network.disclaimerBody}</AppText>
-        <Checkbox label={copy.network.understand} checked={understood} onChange={setUnderstood} />
-      </Sheet>
+        cancel={{
+          label: networksCopy.switchCancel,
+          onPress: () => {
+            setConfirming(false);
+          },
+        }}
+        testID="networks-switch"
+      />
 
       <Toast
         visible={toast !== null}
@@ -107,7 +201,9 @@ export function NetworkSettingsScreen({ onBack }: { onBack: () => void }) {
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: theme.space['screen-gutter'],
+    paddingTop: theme.space['1.5'],
     paddingBottom: theme.size['tab-bar'] + theme.space['6'],
-    gap: theme.space['2'],
+    gap: theme.space['3'],
   },
+  note: { paddingHorizontal: theme.space['1'] },
 });

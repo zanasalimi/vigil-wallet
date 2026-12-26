@@ -2,6 +2,8 @@
 //! simulator fixtures as pinned state.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use alloy_primitives::{Address, B256, Bytes};
 use vigil_simulator::Fixture;
@@ -24,6 +26,8 @@ pub struct FixtureChain {
     down: Vec<u64>,
     /// The first block each chain still keeps, as a pruned node does.
     earliest: HashMap<u64, u64>,
+    /// How many block times were asked for, shared by clones.
+    block_times_read: Arc<AtomicUsize>,
 }
 
 impl FixtureChain {
@@ -91,6 +95,11 @@ impl FixtureChain {
     pub fn pruned_below(mut self, chain_id: u64, block: u64) -> Self {
         self.earliest.insert(chain_id, block);
         self
+    }
+
+    /// How many block times have been asked for so far.
+    pub fn block_times_read(&self) -> usize {
+        self.block_times_read.load(Ordering::Relaxed)
     }
 
     #[must_use]
@@ -198,6 +207,7 @@ impl Chain for FixtureChain {
 
     fn block_time(&self, chain_id: u64, block: u64) -> BoxFuture<'_, Result<u64, ChainError>> {
         Box::pin(async move {
+            self.block_times_read.fetch_add(1, Ordering::Relaxed);
             self.check(chain_id)?;
             let (genesis, step) = self
                 .clocks

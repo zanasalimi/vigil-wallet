@@ -105,6 +105,7 @@ export async function loadActivity(input: LoadInput): Promise<LoadResult> {
     input.discovered.map((token) => `${String(token.chainId)}:${token.address.toLowerCase()}`),
   );
   for (const entry of scan.logs) {
+    if (entry.token === null) continue;
     const key = `${String(input.chain.id)}:${entry.token.toLowerCase()}`;
     if (seen.has(key) || findListedToken(input.chain.id, entry.token) !== undefined) continue;
     seen.add(key);

@@ -3,7 +3,8 @@
 //   node scripts/release-gate.mts [artefact...]
 //
 // Checks the release build configuration and scans each given file or directory (native
-// libraries, generated bindings) for the development key's id and public key bytes.
+// libraries, generated bindings) for the development key's id and public key bytes, and for
+// the marker that development builds compile in.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -16,6 +17,10 @@ export const DEV_PUBLIC_KEY = Buffer.from(
   'hex',
 );
 export const DEV_KID = createHash('sha256').update(DEV_PUBLIC_KEY).digest('hex').slice(0, 16);
+
+// Compiled into the core by the `dev-key` feature. It stays one string however the key bytes
+// are optimised.
+export const DEV_BUILD_MARKER = 'VIGIL-DEVELOPMENT-KEY-BUILD';
 
 const FORBIDDEN_FEATURES = /dev-fixtures|dev-key/;
 
@@ -31,6 +36,9 @@ export function artefactProblems(name: string, bytes: Buffer): string[] {
   }
   if (bytes.includes(Buffer.from(DEV_PUBLIC_KEY.toString('hex'), 'utf8'))) {
     problems.push(`${name} contains the development public key in hex`);
+  }
+  if (bytes.includes(Buffer.from(DEV_BUILD_MARKER, 'utf8'))) {
+    problems.push(`${name} contains the development build marker`);
   }
   return problems;
 }

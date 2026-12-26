@@ -6,10 +6,10 @@ final class SignInputParserTests: XCTestCase {
   private let requestHash = String(repeating: "ab", count: 32)
 
   private func request(
-    kind: String = "transaction", signer: [String: Any] = ["kind": "derived", "index": 0],
+    kind: String = "transaction", walletId: Any = 0,
     chainId: Any = "11155111", payload: Any = "02f0"
   ) -> [String: Any] {
-    ["kind": kind, "signer": signer, "chainId": chainId, "payload": payload]
+    ["kind": kind, "walletId": walletId, "chainId": chainId, "payload": payload]
   }
 
   private func context(
@@ -29,7 +29,7 @@ final class SignInputParserTests: XCTestCase {
   func testAValidTransactionRequestIsParsed() throws {
     let input = try parse(request())
     XCTAssertEqual(input.kind, .transaction)
-    XCTAssertEqual(input.signer, .derived(index: 0))
+    XCTAssertEqual(input.wallet, 0)
     XCTAssertEqual(input.chainId, 11_155_111)
     XCTAssertEqual([UInt8](input.payload), [0x02, 0xf0])
   }
@@ -48,9 +48,9 @@ final class SignInputParserTests: XCTestCase {
 
   func testImportedSignersAndDappRequestersAreParsed() throws {
     let input = try parse(
-      request(signer: ["kind": "imported", "slot": 3]),
+      request(walletId: 3),
       context: context(requester: ["kind": "dapp", "domain": "app.uniswap.org"]))
-    XCTAssertEqual(input.signer, .imported(slot: 3))
+    XCTAssertEqual(input.wallet, 3)
     XCTAssertEqual(input.context.requester, .dapp(domain: "app.uniswap.org"))
   }
 
@@ -70,10 +70,12 @@ final class SignInputParserTests: XCTestCase {
 
   func testUnknownKindsAndSignersAreRefused() {
     XCTAssertThrowsError(try parse(request(kind: "eth_sign")))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "derived", "index": -1])))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "derived", "index": 0x8000_0000])))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "imported", "slot": 8])))
-    XCTAssertThrowsError(try parse(request(signer: ["kind": "other"])))
+    XCTAssertThrowsError(try parse(request(walletId: -1)))
+    XCTAssertThrowsError(try parse(request(walletId: 4_294_967_296)))
+    XCTAssertThrowsError(try parse(request(walletId: 1.5)))
+    XCTAssertThrowsError(try parse(request(walletId: "0")))
+    XCTAssertThrowsError(try parse(request(walletId: ["kind": "derived", "index": 0])))
+    XCTAssertEqual(try parse(request(walletId: 4_294_967_295)).wallet, UInt32.max)
   }
 
   func testVerdictsNeedBase64AndA32ByteRequestHash() throws {
@@ -122,10 +124,6 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertEqual(try parse(request(kind: "typed_data", payload: "7b7d")).kind, .typedData)
   }
 
-  func testARequestWithoutAnIntentCarriesNone() throws {
-    XCTAssertNil(try intent(NSNull()))
-  }
-
   func testPermit2AnswersAreCarriedAsBytesAndBounded() throws {
     let token = "0x" + String(repeating: "11", count: 20)
     let spender = "0x" + String(repeating: "22", count: 20)
@@ -148,40 +146,16 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertThrowsError(try parse(request(), context: notAList))
   }
 
-  func testEveryIntentKindParsesToItsTypedForm() throws {
-    XCTAssertEqual(
-      try intent(["kind": "send", "asset": ["kind": "erc20", "token": token], "recipient": holder, "amount": "500000"]),
-      .send(asset: .erc20(token: token), recipient: holder, amount: "500000"))
-    XCTAssertEqual(
-      try intent([
-        "kind": "swap", "sell": ["kind": "erc20", "token": token], "sellAmount": "100", "buy": ["kind": "native"],
-        "buyMin": "7",
-      ]),
-      .swap(sell: .erc20(token: token), sellAmount: "100", buy: .native, buyMin: "7"))
-    XCTAssertEqual(
-      try intent(["kind": "approve", "asset": ["kind": "erc721", "token": token, "tokenId": "9"], "amount": NSNull()]),
-      .approve(asset: .nft(standard: .erc721, token: token, tokenId: "9"), amount: nil))
-    XCTAssertEqual(try intent(["kind": "sign_in"]), .signIn)
-    XCTAssertEqual(try intent(["kind": "not_sure"]), .notSure)
-  }
-
-  func testAMalformedIntentIsRefusedBeforeTheCoreSeesIt() {
-    let native: [String: Any] = ["kind": "native"]
-    let bad: [Any] = [
-      "text", ["kind": "claim"],
-      ["kind": "send", "asset": native, "recipient": "alice.eth", "amount": "1"],
-      ["kind": "send", "asset": native, "recipient": holder, "amount": "1.5"],
-      ["kind": "send", "asset": native, "recipient": holder, "amount": String(repeating: "9", count: 79)],
-      ["kind": "send", "asset": ["kind": "gold"], "recipient": holder, "amount": "1"],
-      ["kind": "swap", "sell": native, "sellAmount": "1", "buy": native, "buyMin": "-1"],
-    ]
-    for value in bad { XCTAssertThrowsError(try intent(value), "\(value)") }
+  func testAnIntentSentByTheAppIsNeverRead() throws {
+    let sent: [String: Any] = ["kind": "send", "asset": ["kind": "native"], "recipient": holder, "amount": "1"]
+    XCTAssertNil(try intent(sent))
+    XCTAssertNil(try intent("text"))
   }
 
   private let safe = "0x" + String(repeating: "33", count: 20)
 
   private func vaultRequest(_ kind: String, _ key: String, _ body: Any) -> [String: Any] {
-    ["kind": kind, "signer": ["kind": "derived", "index": 0], "chainId": "84532", key: body]
+    ["kind": kind, "walletId": 0, "chainId": "84532", key: body]
   }
 
   private func invalidField(_ request: [String: Any]) -> String? {
@@ -282,6 +256,39 @@ final class SignInputParserTests: XCTestCase {
     XCTAssertEqual(replace.owners, [holder, token])
     XCTAssertEqual(replace.config.expirationSecs, 604_800)
     XCTAssertEqual(replace.safeNonce, "9")
+  }
+
+  private func ownBody(_ overrides: [String: Any] = [:]) -> [String: Any] {
+    var body: [String: Any] = [
+      "safe": safe, "successor": String(repeating: "ab", count: 32), "owners": [holder, token],
+      "modules": [token, holder], "safeNonce": "9",
+    ]
+    for (key, value) in overrides { body[key] = value }
+    return body
+  }
+
+  func testAnOwnerReplacementNamesTheVaultAndThePairingAndBringsNoConfigOrGuardian() throws {
+    let input = try parse(vaultRequest("replace_guardian", "replaceGuardian", ownBody()))
+    XCTAssertEqual(input.kind, .replaceGuardian)
+    guard case let .replaceOwn(own) = input.vault else { return XCTFail("expected an owner replacement") }
+    XCTAssertEqual(own.safe, safe)
+    XCTAssertEqual(own.successor.count, 32)
+    XCTAssertEqual(own.modules, [token, holder])
+    XCTAssertEqual(own.safeNonce, "9")
+  }
+
+  func testAnOwnerReplacementWithABadPairingIdOrListIsRefused() {
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["successor": "abcd"]))),
+      "replaceGuardian.successor")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["safe": "x"]))), "replaceGuardian.safe")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["owners": [String]()]))),
+      "replaceGuardian.owners")
+    XCTAssertEqual(
+      invalidField(vaultRequest("replace_guardian", "replaceGuardian", ownBody(["safeNonce": "1.0"]))),
+      "replaceGuardian.safeNonce")
   }
 
   func testAGuardianReplacementMayCarryTheOwnersTransactionToBeMatched() throws {

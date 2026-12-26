@@ -27,6 +27,10 @@ describe('nativeCallsFrom', () => {
   });
 
   it('keeps the build without a signer as it was', () => {
-    expect(noPendingNative).toEqual({ decoyAddress: null, verifyVault: null });
+    expect(noPendingNative).toEqual({
+      decoyAddress: null,
+      verifyVault: null,
+      guardianWords: null,
+    });
   });
 });

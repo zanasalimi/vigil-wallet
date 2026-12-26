@@ -1,0 +1,12 @@
+# The part both phones share once the codes were traded: the signer's window with the six digits
+# and "They match". Pass nothing; each side then carries on with its own next step.
+appId: app.vigil.wallet
+---
+# The window covers the app, so only what is in it can be waited for.
+- extendedWaitUntil:
+    visible:
+      id: pair-code
+    timeout: 90000
+- assertVisible: Check the code
+- tapOn:
+    id: pair-matches

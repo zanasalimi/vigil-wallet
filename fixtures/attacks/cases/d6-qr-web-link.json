@@ -11,7 +11,7 @@
   },
   "expected": {
     "verdict": "refused",
-    "reasons": ["scheme_not_allowed"],
+    "reasons": [],
     "summary": {}
   }
 }

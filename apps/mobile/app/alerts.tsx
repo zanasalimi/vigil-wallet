@@ -1,20 +1,32 @@
-import { useRouter } from 'expo-router';
-
+import { AccountGate } from '../src/screens/AccountGate';
 import { AlertsScreen } from '../src/screens/AlertsScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function AlertsRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
-    <AlertsScreen
-      onBack={() => {
-        router.back();
-      }}
-      onOpenAlert={(key) => {
-        router.push({ pathname: '/alert', params: { key } });
-      }}
-      onReviewApprovals={() => {
-        router.navigate('/approvals');
-      }}
-    />
+    <AccountGate>
+      {(account) => (
+        <AlertsScreen
+          account={account}
+          onOpenAlert={(key) => {
+            nav.open(withParams('/alert', { key }));
+          }}
+          onReviewApprovals={() => {
+            nav.goTo('/approvals');
+          }}
+          onOpenSettings={() => {
+            nav.goTo(withParams('/settings', { section: 'alerts' }));
+          }}
+          onOpenActivity={() => {
+            nav.goTo('/history');
+          }}
+          onBack={() => {
+            nav.back();
+          }}
+        />
+      )}
+    </AccountGate>
   );
 }

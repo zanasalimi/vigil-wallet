@@ -5,7 +5,7 @@ use vigil_core::decode::Item;
 use vigil_core::policy as core;
 
 use super::ReasonCode;
-use super::request::{Intent, Requester, Signer};
+use super::request::{Intent, Requester};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Severity {
@@ -102,6 +102,8 @@ pub struct TokenTransfer {
 pub struct TransactionSummary {
     /// `None` for contract creation.
     pub to: Option<String>,
+    /// The core's verified registry name for `to`, set only for a call with data.
+    pub to_name: Option<String>,
     pub value: Amount,
     /// Exact ERC-20 `transfer(address,uint256)` calldata.
     pub transfer: Option<TokenTransfer>,
@@ -123,6 +125,7 @@ impl From<core::TransactionSummary> for TransactionSummary {
     fn from(tx: core::TransactionSummary) -> Self {
         Self {
             to: tx.to.map(|to| to.to_string()),
+            to_name: tx.to_name,
             value: tx.value.into(),
             transfer: tx.transfer.map(|transfer| TokenTransfer {
                 recipient: transfer.recipient.to_string(),
@@ -246,15 +249,23 @@ impl From<core::SummaryKind> for SummaryKind {
     }
 }
 
+/// The sheet's "From" row: the wallet's name from the list and the address of the key that
+/// signs. The name is empty where no list was consulted (the advisory preview, guardian keys).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FromRow {
+    pub name: String,
+    /// EIP-55.
+    pub address: String,
+}
+
 /// Extensible. Display-ready description of exactly what is signed, built by the core from
 /// the request bytes, the verdicts that count and the context.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Summary {
     pub kind: SummaryKind,
     pub requester: Requester,
-    pub signer: Signer,
-    /// EIP-55 address of the signer.
-    pub from: String,
+    /// The wallet that signs, by the address of its key.
+    pub from: FromRow,
     pub chain_id: u64,
     pub chain_name: String,
     pub transaction: Option<TransactionSummary>,
@@ -276,11 +287,55 @@ pub struct Summary {
     pub intent_status: Option<IntentResult>,
     /// Set for a vault creation and for a Safe transaction.
     pub vault: Option<crate::vault::VaultSummary>,
+    /// Set for a `setApprovalForAll` that grants.
+    pub operator_grant: Option<OperatorGrant>,
+}
+
+/// An operator's grant over every item the wallet holds in a collection, read from the call.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OperatorGrant {
+    /// EIP-55.
+    pub operator: String,
+    /// The core registry's brand for the operator, otherwise a shortened address.
+    pub operator_label: String,
+    /// The label is a name from the core's verified registry, not a short address.
+    pub operator_verified: bool,
+    /// EIP-55.
+    pub collection: String,
+    /// The core's own name for the collection, otherwise a shortened address.
+    pub collection_label: String,
+    /// Always true: this approval has no per-item form.
+    pub all_items: bool,
+    /// "Until you revoke it".
+    pub lasts: String,
+    /// The transaction carries no value, so nothing leaves the wallet with it.
+    pub leaves_nothing_now: bool,
+}
+
+impl From<core::OperatorGrant> for OperatorGrant {
+    fn from(grant: core::OperatorGrant) -> Self {
+        Self {
+            operator: grant.operator.to_string(),
+            operator_label: grant.operator_label,
+            operator_verified: grant.operator_verified,
+            collection: grant.collection.to_string(),
+            collection_label: grant.collection_label,
+            all_items: grant.all_items,
+            lasts: grant.lasts,
+            leaves_nothing_now: grant.leaves_nothing_now,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum IntentResult {
     Matched,
+    /// The derived option was compared and nothing differed: the request does what it says,
+    /// which is not the same as doing what the user meant.
+    Acknowledged,
+    /// "Something else" was picked: the core named what the request is, but had nothing to compare
+    /// it with. Nothing was checked.
+    Described,
     Mismatch,
     Unsure,
     /// There was no simulation that ran to the end to compare against.
@@ -291,6 +346,8 @@ impl From<core::IntentResult> for IntentResult {
     fn from(result: core::IntentResult) -> Self {
         match result {
             core::IntentResult::Matched => Self::Matched,
+            core::IntentResult::Acknowledged => Self::Acknowledged,
+            core::IntentResult::Described => Self::Described,
             core::IntentResult::Mismatch => Self::Mismatch,
             core::IntentResult::Unsure => Self::Unsure,
             core::IntentResult::NotCompared => Self::NotCompared,
@@ -488,8 +545,10 @@ impl From<core::Summary> for Summary {
         Self {
             kind: summary.kind.into(),
             requester: summary.requester.into(),
-            signer: summary.signer.into(),
-            from: summary.from.to_string(),
+            from: FromRow {
+                name: String::new(),
+                address: summary.from.to_string(),
+            },
             chain_id: summary.chain_id,
             chain_name: summary.chain_name,
             transaction: summary.transaction.map(Into::into),
@@ -502,6 +561,7 @@ impl From<core::Summary> for Summary {
             intent: summary.intent.map(Into::into),
             intent_status: summary.intent_status.map(Into::into),
             vault: summary.vault.map(Into::into),
+            operator_grant: summary.operator_grant.map(Into::into),
         }
     }
 }
@@ -515,7 +575,7 @@ pub enum PolicyOutcome {
     Blocked {
         reasons: Vec<ReasonCode>,
     },
-    /// An admin call the core built itself: signable with the PIN only, never with presence
+    /// An admin call the core built itself: signable with the password only, never with presence
     /// alone. The reasons say what is being changed.
     Guarded {
         reasons: Vec<ReasonCode>,

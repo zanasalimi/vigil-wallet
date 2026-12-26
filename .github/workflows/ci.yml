@@ -27,7 +27,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,13 +79,21 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The native screens read generated token and copy files. Fail by name, before the long
+      # checks, when a token or string changed without running its generator.
+      - name: Check the generated native files
+        run: |
+          pnpm --filter @vigil/mobile run check:theme
+          pnpm --filter @vigil/mobile run check:native-copy
+
       - run: just check
 
-  # The signer module's Kotlin logic has JVM unit tests that nothing else runs. The Android
-  # project does not exist in the repository, so it is generated first, as the iOS jobs do.
+  # The signer module's Kotlin logic has JVM unit tests that nothing else runs, and only this job
+  # builds the Android release. The Android project does not exist in the repository, so it is
+  # generated first, as the iOS jobs do. The branch ruleset requires this job by its name.
   android-signer-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,7 +120,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Rust libraries for the emulator and device ABIs, and the Kotlin bindings the module needs.
-      - run: pnpm --filter @vigil/core-ffi bindings:android
+      - run: pnpm --filter @vigil/core-ffi bindings:android --release
+
+      # The kit scenario is a development aid that stubs signing; none of it may ship.
+      - name: Check the release bundle for development-only code
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo export --platform android --no-bytecode --output-dir "$RUNNER_TEMP/release-bundle"
+          node scripts/check-release-bundle.mjs "$RUNNER_TEMP/release-bundle"
 
       - name: Generate the native project
         working-directory: apps/mobile
@@ -133,3 +148,38 @@ jobs:
       - name: Run the signer unit tests
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon :signer:testDebugUnitTest
+
+      # Signed with no release key; it exists to be checked, never to be shipped. The signer
+      # refuses a release without a certificate pin, so it gets one that matches no certificate.
+      # Only the shipped ABIs are built.
+      - name: Build the Android release
+        working-directory: apps/mobile/android
+        run: >
+          ./gradlew --no-daemon assembleRelease
+          -PreactNativeArchitectures=arm64-v8a,x86_64
+          "-PvigilReleaseCertSha256=$(printf '0%.0s' {1..64})"
+
+      # Gradle runs the same gate before packaging. This reads the APK itself, so the check
+      # still holds if that hook is ever lost from the generated project.
+      - name: Release gate
+        run: |
+          unzip -q apps/mobile/android/app/build/outputs/apk/release/app-release.apk 'lib/*/*.so' -d "$RUNNER_TEMP/apk"
+          test -f "$RUNNER_TEMP/apk/lib/arm64-v8a/libvigil_core_ffi.so"
+          test -f "$RUNNER_TEMP/apk/lib/x86_64/libvigil_core_ffi.so"
+          pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts \
+            src/generated cpp/generated android/src/main "$RUNNER_TEMP/apk/lib"
+
+      # Shows that the gate still recognises an optimised build with the development key. One ABI,
+      # the one phones run; the second would add build time and test the same source.
+      - name: The gate rejects a development build
+        run: |
+          cargo ndk --target arm64-v8a --platform 24 build --locked --release \
+            --package vigil-core-ffi --features dev-fixtures
+          if pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts \
+            "$GITHUB_WORKSPACE/target/aarch64-linux-android/release/libvigil_core_ffi.so" \
+            2> "$RUNNER_TEMP/dev-gate.log"; then
+            echo '::error::The release gate passed a development build.'
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/dev-gate.log"
+          grep -q 'contains the development build marker' "$RUNNER_TEMP/dev-gate.log"

@@ -3,15 +3,15 @@ import type { Address, Hex } from 'viem';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readBalance } from '../rpc/crossCheck';
+import { settled, timerSleep, type Sleep } from '../rpc/settled';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
-import { prepareCall } from '../send/prepare';
+import { prepareCallSettled, readSendBalance } from '../send/prepare';
 import {
   transactionRiskVerdicts,
   type RiskLookup,
   type SubjectLookup,
 } from '../signing/riskVerdicts';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import { recordSend, type PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder, RevokeCallData } from './coreRevoke';
@@ -28,12 +28,14 @@ export interface RevokeDeps {
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
   risk?: RiskLookup;
   riskSubjects?: SubjectLookup;
+  /** Pause before reading again; a real timer unless a test replaces it. */
+  sleep?: Sleep;
 }
 
 export interface RevokeInput {
   chain: SupportedChain;
   from: Address;
-  signer: SignerRef;
+  walletId: WalletId;
   record: ApprovalRecord;
   /** The token's symbol, kept so the history can say what was revoked. */
   symbol: string;
@@ -51,6 +53,7 @@ export type RevokeResult =
   | { kind: 'unavailable' }
   /** The chain could not be read well enough to build the transaction. */
   | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
   /** The native balance cannot pay the fee cap; `shortfall` is the exact missing wei. */
   | { kind: 'short-of-fee'; shortfall: bigint }
   | { kind: 'broadcast-failed'; reason: BroadcastFailure };
@@ -60,30 +63,39 @@ export type RevokeResult =
  * from the core; this function adds the nonce, a high-priority fee and the optional simulation
  * verdict, and broadcasts only what the sheet returns signed.
  */
-async function sendCall(
+export async function sendCall(
   deps: RevokeDeps,
   input: Omit<RevokeInput, 'record'>,
   call: RevokeCallData,
   target: { spender: Address; token: Address },
+  /** Replaces the revoke record, for a call that is not a revoke. It gets the sent hash and fees. */
+  recordSent?: (hash: Hex, fees: { nonce: number }) => void,
 ): Promise<RevokeResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
 
-  const prepared = await prepareCall(deps.access, {
-    chain: input.chain,
-    from: input.from,
-    call: { to: call.to, value: 0n, data: call.data },
-    nativeToPlainAddress: false,
-    assets: [],
-    cautions: [],
-    priority: 'high',
-  });
-  if (!prepared.ok) return { kind: 'unreachable' };
+  const prepared = await prepareCallSettled(
+    deps.access,
+    {
+      chain: input.chain,
+      from: input.from,
+      call: { to: call.to, value: 0n, data: call.data },
+      nativeToPlainAddress: false,
+      assets: [],
+      cautions: [],
+      priority: 'high',
+    },
+    deps.sleep,
+  );
+  if (!prepared.ok) {
+    const disagree = prepared.reason.kind === 'sources-disagree';
+    return { kind: disagree ? 'sources-disagree' : 'unreachable' };
+  }
 
-  const balance = await readBalance(pair, input.from);
-  if (balance.kind === 'unavailable' || balance.kind === 'single') return { kind: 'unreachable' };
-  if (balance.value < prepared.prepared.maxTotalFee) {
-    return { kind: 'short-of-fee', shortfall: prepared.prepared.maxTotalFee - balance.value };
+  const balance = await readSendBalance(pair, input.from, deps.sleep);
+  if (balance === null) return { kind: 'unreachable' };
+  if (balance < prepared.prepared.maxTotalFee) {
+    return { kind: 'short-of-fee', shortfall: prepared.prepared.maxTotalFee - balance };
   }
 
   // A missing verdict is not an error: the core then asks the user for a hold instead.
@@ -99,7 +111,7 @@ async function sendCall(
   ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
-    signer: input.signer,
+    walletId: input.walletId,
     verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
@@ -109,6 +121,10 @@ async function sendCall(
 
   // Kept with its signed bytes so Speed up can replace it in the same nonce slot.
   const fees = prepared.prepared;
+  if (recordSent !== undefined) {
+    recordSent(sent.hash, { nonce: fees.nonce });
+    return { kind: 'sent', hash: sent.hash };
+  }
   deps.persona.set((data) =>
     recordSend(data, {
       hash: sent.hash,
@@ -157,7 +173,9 @@ async function endSignedPermits(
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return 'not-cancelled';
   const { record } = input;
-  const nonce = await readPermit2Nonce(pair, input.from, record.token, record.spender);
+  const nonce = await settled(deps.sleep ?? timerSleep, () =>
+    readPermit2Nonce(pair, input.from, record.token, record.spender),
+  );
   if (nonce === null) return 'not-cancelled';
   const call = deps.builder.invalidatePermits(record, nonce);
   if (call === null) return 'not-cancelled';

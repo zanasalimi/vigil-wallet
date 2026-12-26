@@ -43,9 +43,21 @@ describe('analyzeRecipient', () => {
     expect(
       analyzeRecipient(
         target,
-        context({ own: [{ address: target.toLowerCase(), name: 'Savings' }] }),
+        context({ own: [{ address: target.toLowerCase(), name: 'Savings', role: 'other' }] }),
       ).status,
-    ).toEqual({ kind: 'own', name: 'Savings' });
+    ).toEqual({ kind: 'own', name: 'Savings', role: 'other' });
+  });
+
+  it('names an own vault before calling its Safe a contract, and still passes the caution on', () => {
+    const result = analyzeRecipient(
+      target,
+      context({
+        own: [{ address: target, name: 'Savings', role: 'vault', chainId: 84532 }],
+        code: { kind: 'agree', value: '0x6080' },
+      }),
+    );
+    expect(result.status).toEqual({ kind: 'own', name: 'Savings', role: 'vault' });
+    expect(result.cautions).toContain('recipient_is_contract');
   });
 
   it('blocks the burn address and the token contract with no way through', () => {
@@ -77,7 +89,8 @@ describe('analyzeRecipient', () => {
         .status.kind,
     ).toBe('similar');
     expect(
-      analyzeRecipient(fake, context({ own: [{ address: real, name: 'Savings' }] })).status.kind,
+      analyzeRecipient(fake, context({ own: [{ address: real, name: 'Savings', role: 'other' }] }))
+        .status.kind,
     ).toBe('similar');
   });
 

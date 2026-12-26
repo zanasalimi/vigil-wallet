@@ -1,0 +1,17 @@
+# Types a recovery phrase into the import page's phrase field. Each space turns the word before it
+# into a chip, so the trailing space after the last word commits it too. The field is native and
+# takes the system keyboard like any other field. Pass MNEMONIC and WORD_COUNT (12 or 24).
+appId: app.vigil.wallet
+---
+- tapOn:
+    id: phrase-entry
+- inputText: '${MNEMONIC} '
+# The count sits under the 24 chips, below the visible part of the page while the keyboard is up.
+# The page scrolls only above the pinned Import area, and a scroll swipes the middle of the screen,
+# which lands on that area, so the swipe is made on the chips instead.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 15%
+- extendedWaitUntil:
+    visible: ${WORD_COUNT} / ${WORD_COUNT} words
+    timeout: 10000

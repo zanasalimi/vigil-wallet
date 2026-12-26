@@ -3,11 +3,11 @@ pragma solidity 0.8.26;
 
 import {VaultFork, Call, ISafeView, IDelayView} from "./support/VaultFork.sol";
 
-/// The inert pad vaults the decoy persona shows beside its decoy vault, as the core derives them.
+/// The inert pad vaults that fill every vault slot a persona does not use, as the core derives them.
 /// A throwaway deployer creates each Safe as its only owner, then one Safe transaction enables the
 /// Delay and swaps the deployer for the burn address, after which nobody can sign for the Safe.
 contract PadVaultsTest is VaultFork {
-    uint256 internal constant PADS = 4;
+    uint256 internal constant PADS = 12;
     uint256 internal constant PAD_COOLDOWN = 86_400;
 
     address internal burn;

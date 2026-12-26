@@ -76,7 +76,12 @@ services:
 
   api:
     <<: *api-image
-    build: .
+    build:
+      context: .
+      args:
+        # Only for a local server that uses the public development key; see
+        # docs/development.md.
+        VIGIL_API_FEATURES: ${VIGIL_API_FEATURES:-}
     command: ['serve']
     restart: unless-stopped
     environment:
@@ -86,15 +91,16 @@ services:
       VIGIL_LOG_LEVEL: ${VIGIL_LOG_LEVEL:-info}
       VIGIL_PUBLIC_ORIGIN: ${VIGIL_PUBLIC_ORIGIN:?set VIGIL_PUBLIC_ORIGIN in .env}
       VIGIL_SIGNING_KEY_FILE: /run/secrets/vigil_signing_key
-      # Only for a local server that uses the public development key; see docs/development.md.
-      VIGIL_ALLOW_DEV_KEY: ${VIGIL_ALLOW_DEV_KEY:-}
       VIGIL_POW_DIFFICULTY: ${VIGIL_POW_DIFFICULTY:-20}
       VIGIL_LOG_CHUNK_BLOCKS: ${VIGIL_LOG_CHUNK_BLOCKS:-2000}
       # Optional. Without ALCHEMY_API_KEY simulation, approvals and vault watching answer
       # `unavailable`; without COINGECKO_API_KEY prices do. See docs/development.md.
       ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+      # Optional. Speeds up the first approvals scan on chains Etherscan's free plan serves.
+      ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
       VIGIL_RPC_URLS: ${VIGIL_RPC_URLS:-}
+      VIGIL_SIM_RPC_URLS: ${VIGIL_SIM_RPC_URLS:-}
     secrets:
       - vigil_signing_key
     ports:

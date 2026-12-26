@@ -1,0 +1,15 @@
+# cargo audit reads its settings from the directory it runs in, so the fuzz lockfile needs its
+# own copy of the list in ../../.cargo/audit.toml; `just audit` fails when the lists differ.
+# The fuzz targets run on developer machines and CI only and ship nowhere.
+[advisories]
+ignore = [
+    # The AVX-512 backend of curve25519-dalek only compiles on nightly, which the targets use on
+    # x86_64. They parse input and neither sign nor verify, so the affected code is never run.
+    "RUSTSEC-2026-0620",
+    # crypto-bigint 0.5 is in the lockfile but in no fuzz target's build.
+    "RUSTSEC-2026-0387",
+    # astral-tokio-tar is not in this lockfile; listed so the three lists stay equal.
+    "RUSTSEC-2026-0440",
+    # paste is a proc-macro alloy uses at build time only.
+    "RUSTSEC-2024-0436",
+]

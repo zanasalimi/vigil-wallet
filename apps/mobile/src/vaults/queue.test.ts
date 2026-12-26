@@ -7,7 +7,7 @@ import {
 } from 'viem';
 
 import { decodeDelayCall } from '../../test/fakes/delay';
-import { fakeReader } from '../../test/fakes/reader';
+import { answerBatches, fakeReader } from '../../test/fakes/reader';
 import type { ChainReader, ModuleExecutionLog, QueueLog } from '../rpc/reader';
 import { delayAbi } from './delayAbi';
 import { emptyQueueMemory, keepReadable, loadQueue, type QueueLoad } from './queue';
@@ -43,27 +43,32 @@ const record: VaultRecord = {
 
 /** A chain with items 5 and 6 queued, each one second later than the one before. */
 function chain(overrides: Partial<ChainReader> = {}, head = 1_300_000n): ChainReader {
+  const { call: single, ...rest } = overrides;
   return fakeReader('https://a.example', {
     head: () => Promise.resolve({ number: 500n, timestamp: head, baseFeePerGas: 1n }),
-    call: (_to, data) => {
-      const { functionName, nonce } = decodeDelayCall(data);
-      switch (functionName) {
-        case 'txNonce':
-          return Promise.resolve(word(5n));
-        case 'queueNonce':
-          return Promise.resolve(word(7n));
-        case 'txCooldown':
-          return Promise.resolve(word(172_800n));
-        case 'txExpiration':
-          return Promise.resolve(word(604_800n));
-        case 'txHash':
-          return Promise.resolve(hashOf(nonce));
-        case 'txCreatedAt':
-          return Promise.resolve(word(1_000_000n + nonce * 1000n));
-      }
-    },
+    call: answerBatches(
+      single ??
+        ((_to, data) => {
+          const { functionName, nonce } = decodeDelayCall(data);
+          switch (functionName) {
+            case 'txNonce':
+              return Promise.resolve(word(5n));
+            case 'queueNonce':
+              return Promise.resolve(word(7n));
+            case 'txCooldown':
+              return Promise.resolve(word(172_800n));
+            case 'txExpiration':
+              return Promise.resolve(word(604_800n));
+            case 'txHash':
+              return Promise.resolve(hashOf(nonce));
+            case 'txCreatedAt':
+              return Promise.resolve(word(1_000_000n + nonce * 1000n));
+          }
+        }),
+      () => head,
+    ),
     queueLogs: () => Promise.resolve([]),
-    ...overrides,
+    ...rest,
   });
 }
 
@@ -182,6 +187,18 @@ describe('loadQueue', () => {
     const reader = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
     const result = await loadQueue(
       deps(reader, ok(page([serverItem(5n), serverItem(6n, { data: null })]))),
+      record,
+    );
+    expect(result).toMatchObject({ kind: 'ok', source: 'chain' });
+  });
+
+  it('reads the logs from the second node when the first refuses the range', async () => {
+    const narrow = chain({
+      queueLogs: () => Promise.reject(new Error('eth_getLogs is limited to a 200 range')),
+    });
+    const wide = chain({ queueLogs: () => Promise.resolve([logOf(5n), logOf(6n)]) });
+    const result = await loadQueue(
+      { ...deps(narrow, down), pair: [narrow, wide] as const },
       record,
     );
     expect(result).toMatchObject({ kind: 'ok', source: 'chain' });
@@ -307,6 +324,60 @@ describe('loadQueue history', () => {
     while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     executions.resolve([]);
     expect(await second).toBe(await first);
+  });
+
+  it('hands over an empty list before asking the server when nothing is waiting', async () => {
+    const reader = chain({
+      call: (_to, data) =>
+        Promise.resolve(word(decodeDelayCall(data).functionName.endsWith('Nonce') ? 0n : 100n)),
+    });
+    const answer = Promise.withResolvers<unknown>();
+    const early: QueueLoad[] = [];
+    const reading = loadQueue(
+      deps(reader, () => answer.promise),
+      record,
+      (load) => early.push(load),
+    );
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(early[0]).toMatchObject({ kind: 'ok', items: [], historyComplete: true });
+    answer.resolve({ ok: false, reason: 'unavailable' });
+    await reading;
+  });
+
+  it('hands over an empty list before scanning logs for past items', async () => {
+    let scanned = 0;
+    const reader = chain({
+      call: (_to, data) => {
+        const { functionName } = decodeDelayCall(data);
+        return Promise.resolve(word(functionName.endsWith('Nonce') ? 3n : 100n));
+      },
+      queueLogs: () => {
+        scanned += 1;
+        return new Promise(() => undefined);
+      },
+    });
+    const early: number[] = [];
+    void loadQueue(deps(reader, down), record, () => early.push(scanned));
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(early).toEqual([0]);
+  });
+
+  it('does not pass on an earlier list to a late joiner when the counters cannot be read', async () => {
+    const executions = Promise.withResolvers<ModuleExecutionLog[]>();
+    const reader = chain({ queueLogs: allLogs, moduleExecutions: () => executions.promise });
+    const shared = { ...deps(reader, down), memory: emptyQueueMemory() };
+    const early: QueueLoad[] = [];
+    const first = loadQueue(shared, record, (load) => early.push(load));
+    while (early.length === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const blind = chain({ call: () => Promise.reject(new Error('down')) });
+    const late: QueueLoad[] = [];
+    const second = await loadQueue({ ...shared, pair: [blind, blind] }, record, (load) =>
+      late.push(load),
+    );
+    expect(second).toEqual({ kind: 'unavailable' });
+    expect(late).toEqual([]);
+    executions.resolve([]);
+    await first;
   });
 
   it('shares one read between screens that ask for the same vault at once', async () => {
@@ -468,5 +539,47 @@ describe('keepReadable', () => {
     expect(keepReadable(failed, { kind: 'unavailable' })).toEqual({ kind: 'unavailable' });
     const next: QueueLoad = { ...shown, state: { ...state, txNonce: 2n } };
     expect(keepReadable(shown, next)).toBe(next);
+  });
+});
+
+describe('loadQueue log scan bounds', () => {
+  const logs = (): Promise<QueueLog[]> => Promise.resolve([logOf(5n), logOf(6n)]);
+
+  it('does not scan a range too long to cover, and fails closed', async () => {
+    let asked = 0;
+    const reader = chain(
+      {
+        head: () =>
+          Promise.resolve({ number: 40_000_000n, timestamp: 1_300_000n, baseFeePerGas: 1n }),
+        queueLogs: () => {
+          asked += 1;
+          return logs();
+        },
+      },
+      1_300_000n,
+    );
+    const result = await loadQueue(deps(reader, down), { ...record, createdBlock: 0n });
+    expect(asked).toBe(0);
+    expect(result.kind).toBe('items-failed');
+  });
+
+  it('looks the start up once, only for a scan, and scans from there', async () => {
+    const froms: bigint[] = [];
+    const reader = chain({
+      head: () =>
+        Promise.resolve({ number: 40_000_000n, timestamp: 1_300_000n, baseFeePerGas: 1n }),
+      queueLogs: (_delay, from) => {
+        froms.push(from);
+        return logs();
+      },
+    });
+    const creationBlock = jest.fn(() => Promise.resolve<bigint | null>(39_990_000n));
+    const result = await loadQueue(
+      { ...deps(reader, down), creationBlock },
+      { ...record, createdBlock: 0n },
+    );
+    expect(result.kind).toBe('ok');
+    expect(creationBlock).toHaveBeenCalledTimes(1);
+    expect(froms[0]).toBe(39_990_000n);
   });
 });

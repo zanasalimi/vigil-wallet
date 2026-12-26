@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { testServices } from '../../test/fakes/services';
 import { alertsCopy } from '../copy/alerts';
@@ -43,30 +43,75 @@ async function show(permission: NotificationPermission | null) {
 }
 
 describe('AlertSettingsRows', () => {
-  it('says notifications are on and does nothing when pressed', async () => {
+  it('shows both alert switches on once the system allows notifications', async () => {
     const { calls } = await show('granted');
-    expect(await screen.findByText(alertsCopy.permission.on)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-alert-notifications'));
+    expect(await screen.findByTestId('settings-hack-alerts')).toBeChecked();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
+    expect(screen.getByText(alertsCopy.permission.hackSubtitle)).toBeOnTheScreen();
     expect(calls).toEqual([]);
   });
 
-  it('asks the system while it still will', async () => {
+  it('disables both switches until the system has answered, instead of showing them off', async () => {
+    const services = testServices();
+    let answer: (value: NotificationPermission) => void = () => undefined;
+    services.alerts.notifications = {
+      ...port('granted').value,
+      permission: () =>
+        new Promise<NotificationPermission>((resolve) => {
+          answer = resolve;
+        }),
+    };
+    await render(
+      <WalletProvider services={services}>
+        <AlertSettingsRows />
+      </WalletProvider>,
+    );
+    expect(screen.getByTestId('settings-hack-alerts')).toBeDisabled();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeDisabled();
+    await act(async () => {
+      answer('granted');
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId('settings-hack-alerts')).toBeEnabled();
+    expect(screen.getByTestId('settings-hack-alerts')).toBeChecked();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
+  });
+
+  it('turning a switch on asks the system while it still will', async () => {
     const { calls } = await show('ask');
-    expect(await screen.findByText(alertsCopy.permission.off)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-alert-notifications'));
+    expect(await screen.findByTestId('settings-hack-alerts')).not.toBeChecked();
+    await fireEvent(screen.getByTestId('settings-activity-alerts'), 'checkedChange', true);
     expect(calls).toEqual(['request']);
+  });
+
+  it('turning a switch off is its own choice: nothing is asked and the other stays on', async () => {
+    const { calls, services } = await show('granted');
+    await fireEvent(await screen.findByTestId('settings-hack-alerts'), 'checkedChange', false);
+    expect(calls).toEqual([]);
+    expect(services.alerts.install.get().notify).toEqual({ hack: false, activity: true });
+    expect(screen.getByTestId('settings-hack-alerts')).not.toBeChecked();
+    expect(screen.getByTestId('settings-activity-alerts')).toBeChecked();
+  });
+
+  it('turning one back on needs no second permission prompt', async () => {
+    const { calls, services } = await show('granted');
+    await fireEvent(await screen.findByTestId('settings-hack-alerts'), 'checkedChange', false);
+    await fireEvent(screen.getByTestId('settings-hack-alerts'), 'checkedChange', true);
+    expect(calls).toEqual([]);
+    expect(services.alerts.install.get().notify.hack).toBe(true);
   });
 
   it('sends the user to system settings once the system will not ask again', async () => {
     const { calls } = await show('settings');
     expect(await screen.findByText(alertsCopy.permission.blocked)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-alert-notifications'));
+    await fireEvent(screen.getByTestId('settings-hack-alerts'), 'checkedChange', true);
     expect(calls).toEqual(['settings']);
   });
 
-  it('shows no notification row on a build without notification support', async () => {
+  it('shows no alert switch on a build without notification support', async () => {
     await show(null);
-    expect(screen.queryByTestId('settings-alert-notifications')).toBeNull();
+    expect(screen.queryByTestId('settings-hack-alerts')).toBeNull();
+    expect(screen.queryByTestId('settings-activity-alerts')).toBeNull();
   });
 
   it('reads "Not yet" before the first report from the watcher', async () => {
@@ -90,5 +135,14 @@ describe('AlertSettingsRows', () => {
       watcher: { status: 'late', lagMs: 5 * 60_000 },
     }));
     expect(await screen.findByText(alertsCopy.watcher.behind('5 min'))).toBeOnTheScreen();
+  });
+
+  it('counts a long silence in days, not in minutes', async () => {
+    const { services } = await show('granted');
+    alertsController(services).state.set((value) => ({
+      ...value,
+      watcher: { status: 'late', lagMs: 76_254 * 60_000 },
+    }));
+    expect(await screen.findByText(alertsCopy.watcher.behind('52 days'))).toBeOnTheScreen();
   });
 });

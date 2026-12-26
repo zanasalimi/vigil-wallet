@@ -37,4 +37,47 @@ describe('links other apps open', () => {
       expect(redirectSystemPath({ path, initial: true })).toBe('/');
     }
   });
+
+  describe('the debug scenario link', () => {
+    const globals = globalThis as unknown as { __DEV__: boolean };
+    const original = globals.__DEV__;
+    afterEach(() => {
+      globals.__DEV__ = original;
+    });
+
+    it('opens the scenario switch in a debug build', () => {
+      globals.__DEV__ = true;
+      expect(redirectSystemPath({ path: 'vigil://dev-scenario?on=1', initial: false })).toBe(
+        '/dev-scenario?on=1',
+      );
+      expect(redirectSystemPath({ path: 'vigil://dev-scenario?on=0', initial: true })).toBe(
+        '/dev-scenario?on=0',
+      );
+      expect(
+        redirectSystemPath({ path: 'exp+vigil://expo-development-client/?x=1', initial: true }),
+      ).toBe('/');
+    });
+
+    it('ignores anything but on=0 or on=1', () => {
+      globals.__DEV__ = true;
+      for (const path of [
+        'vigil://dev-scenario',
+        'vigil://dev-scenario?on=2',
+        'vigil://dev-scenario?on=1&x=%2Fsend',
+        'vigil://dev-scenario/extra?on=1',
+        'https://example.com/dev-scenario?on=1',
+      ]) {
+        expect(redirectSystemPath({ path, initial: false })).toBe('/');
+      }
+    });
+
+    it('goes home in a release build, where the link must do nothing', () => {
+      globals.__DEV__ = false;
+      for (const on of ['0', '1']) {
+        expect(redirectSystemPath({ path: `vigil://dev-scenario?on=${on}`, initial: false })).toBe(
+          '/',
+        );
+      }
+    });
+  });
 });

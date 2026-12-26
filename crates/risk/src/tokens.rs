@@ -108,6 +108,7 @@ mod tests {
     #[test]
     fn a_list_with_a_bad_entry_is_refused_whole() {
         assert!(TokenLists::from_json(&one(1, "USDC", 6)).is_ok());
+        assert!(TokenLists::from_json(&one(1, "USDC", 36)).is_ok());
         for bad in [
             one(0, "USDC", 6),
             one(1, "", 6),

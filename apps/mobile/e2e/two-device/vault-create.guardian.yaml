@@ -1,36 +1,29 @@
-# Two phones, this is the guardian. It has no wallet: it pairs with the main phone, joins the
-# vault the main phone describes and shows it as active only once the network shows it.
-# Run it with vault-create.main.yaml at the same time; see "Running two-device flows" in the
-# README.
+# Two phones, this is the guardian. It is an ordinary wallet: it joins the vault the main phone
+# describes through "Join someone's vault" and sees it under Guarding. Run it with vault-create.main.yaml
+# at the same time; see "Running two-device flows" in the README.
 appId: app.vigil.wallet
 tags:
   - vault
   - guardian
   - two-device
 env:
-  PIN: '739154'
+  PASSWORD: 'vigil e2e password 2'
   RELAY_URL: http://127.0.0.1:8787
   RUN: vault-create
 ---
 - runFlow:
-    file: ../subflows/create-guardian.yaml
+    file: ../subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
-- assertVisible: Guardian mode
-- assertVisible: Not paired yet
-- assertVisible: Open Vigil on the other phone, choose Vault, and set up a vault.
+      PASSWORD: ${PASSWORD}
+- runFlow: ../subflows/assert-vault-guarding-empty.yaml
 - runFlow:
     file: ../subflows/pair-guardian.yaml
     env:
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
+      PASSWORD: ${PASSWORD}
 
-# Until the vault exists on the network the guardian does not call it a vault.
-- extendedWaitUntil:
-    visible:
-      id: guardian-waiting
-    timeout: 30000
-- assertVisible: Waiting for the vault
+# The vault shows under Guarding. Until the network shows it as active it reads "Joining".
 - runFlow:
     file: ../subflows/await-signal.yaml
     env:
@@ -42,14 +35,11 @@ env:
       - runFlow:
           file: ../subflows/refresh-app.yaml
           env:
-            PIN: ${PIN}
+            PASSWORD: ${PASSWORD}
+      - tapOn:
+          id: tab-vault
+      - tapOn: Guarding.*
       - extendedWaitUntil:
-          visible:
-            id: guardian-queue
+          visible: .*All quiet.*
           timeout: 60000
-- assertVisible: Nothing waiting
-- assertVisible:
-    id: guardian-vault-code
-- assertVisible: Don't send money to this phone.
-- assertNotVisible:
-    id: tab-home
+- assertNotVisible: You're not guarding anyone yet

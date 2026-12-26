@@ -45,6 +45,8 @@ enum IntentText {
       return text
     case .signIn: return "sign in"
     case .notSure: return "you weren't sure what this does"
+    // Chip answers are labelled by the core; native code never words them.
+    case .derived, .decoy: return ""
     }
   }
 }

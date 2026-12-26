@@ -28,3 +28,16 @@ overrides:
   # Replaces a release that has no provenance attestation; 1.9.7 has one and is semver compatible.
   '@noble/curves@1.8.0': 1.9.7
   '@noble/hashes@1.7.0': 1.8.0
+  # WalletConnect's core pulls es-toolkit; the fixed release is a minor bump of the same line.
+  'es-toolkit@>=1.26.0 <1.53.1': 1.53.1
+
+# Advisories the audit gate skips, each unreachable from the app. The fixed releases are new
+# majors their parents cannot load (domutils 4 is ESM only), so an override would break them.
+auditConfig:
+  ignoreGhsas:
+    # domutils comes through react-native-svg's css-select, which only runs for SVG given as
+    # XML or CSS text. The app draws its SVG as components and never parses such text.
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
+    # parse5 is in jsdom, the test environment; it never ships in the app.
+    - GHSA-wp8c-jm64-5g84

@@ -287,6 +287,17 @@ describe('fixtures', () => {
     });
   }
 
+  test('an attack stopped without a reason code is refused, or a token that is only hidden', () => {
+    for (const { fixture } of fixtures) {
+      const { verdict, reasons } = fixture.expected;
+      if (fixture.role !== 'attack' || reasons.length > 0) continue;
+      const hidesToken =
+        fixture.kind === 'token_metadata' ||
+        fixture.input.params?.request?.method === 'wallet_watchAsset';
+      assert.equal(verdict, hidesToken ? 'caution' : 'refused', fixture.id);
+    }
+  });
+
   test('ids are unique', () => {
     const ids = fixtures.map(({ fixture }) => fixture.id);
     assert.equal(new Set(ids).size, ids.length);

@@ -1,8 +1,9 @@
 import * as signerModule from '../../modules/signer';
+import { mainWallets } from '../../test/fakes/wallets';
 import { createShell } from '../shell/controller';
 import { createApp } from './createApp';
 
-jest.mock('../../modules/signer', () => ({ address: jest.fn() }));
+jest.mock('../../modules/signer', () => ({ wallets: jest.fn() }));
 jest.mock('@vigil/core-ffi', () => ({}));
 jest.mock('../shell/controller', () => ({ createShell: jest.fn() }));
 jest.mock('../walletconnect/gateway', () => ({ createWalletConnectGateway: jest.fn() }));
@@ -16,7 +17,7 @@ jest.mock('../walletconnect/runtime', () => ({
   }),
 }));
 
-const address = jest.mocked(signerModule.address);
+const wallets = jest.mocked(signerModule.wallets);
 const shell = jest.mocked(createShell);
 
 interface WalletConnectHooks {
@@ -36,24 +37,24 @@ describe('the lock notice across personas', () => {
 
   beforeEach(() => {
     shell.mockReset();
-    address.mockReset();
+    wallets.mockReset();
   });
 
   it('is shown only to the persona whose first address it was raised for', async () => {
     const app = createApp();
     const wallet = hooks();
 
-    address.mockResolvedValue(real);
+    wallets.mockResolvedValue(mainWallets(real));
     await wallet.start(undefined as never);
     app.dappPrompts.ui.declinedOnLock(['app.example.org']);
     await wallet.stop();
 
-    address.mockResolvedValue(decoy);
+    wallets.mockResolvedValue(mainWallets(decoy));
     await wallet.start(undefined as never);
     expect(app.dappPrompts.toast()).toBeNull();
     await wallet.stop();
 
-    address.mockResolvedValue(real);
+    wallets.mockResolvedValue(mainWallets(real));
     await wallet.start(undefined as never);
     expect(app.dappPrompts.toast()).toBeNull();
   });
@@ -62,11 +63,11 @@ describe('the lock notice across personas', () => {
     const app = createApp();
     const wallet = hooks();
 
-    address.mockResolvedValue(real);
+    wallets.mockResolvedValue(mainWallets(real));
     await wallet.start(undefined as never);
     app.dappPrompts.ui.declinedOnLock(['app.example.org']);
     await wallet.stop();
-    address.mockResolvedValue(real);
+    wallets.mockResolvedValue(mainWallets(real));
     await wallet.start(undefined as never);
     expect(app.dappPrompts.toast()).toBe(
       'A request from app.example.org was declined because the app locked.',

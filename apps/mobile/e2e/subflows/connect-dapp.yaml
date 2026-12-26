@@ -1,10 +1,10 @@
-# A wallet with the default test dapp connected. Pass PIN.
+# A wallet with the default test dapp connected. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - runFlow:
     file: create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runFlow:
     file: pair-dapp.yaml
     env:
@@ -14,8 +14,8 @@ appId: app.vigil.wallet
       id: wc-connect-sheet
     timeout: 60000
 # WalletConnect's Verify cannot vouch for a dapp outside a browser, so the test dapp is
-# always Caution and connects through "Connect anyway".
-- tapOn:
+# always Caution and connects through a hold on "Hold to connect".
+- longPressOn:
     id: wc-connect-anyway
 # The "Connected" toast lasts only seconds, too short to catch on every run; the requests that
 # follow prove the session, and the test dapp waits for it before sending one.

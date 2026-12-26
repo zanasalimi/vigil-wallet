@@ -1,22 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo } from 'react';
+import { BackHandler, Platform } from 'react-native';
 
-import { Announce } from '../components/Announce';
-import { liveRegion } from '../components/a11y';
-import { AppText } from '../components/AppText';
-import { Button } from '../components/Button';
-import { GuardianMark } from '../components/GuardianMark';
-import { haptic } from '../components/haptics';
-import { Icon } from '../components/Icon';
-import { RadioCard } from '../components/RadioCard';
-import { Sheet } from '../components/Sheet';
-import { copy } from '../copy/copy';
+import { Dialog } from '../components/Dialog';
+import { onboardingCopy } from '../copy/onboarding';
+import { NoScreenLock } from '../shell/DeviceStates';
 import { useStore } from '../store/store';
-import { theme } from '../theme';
 import type { Vault } from '../vault/vault';
-import { createOnboarding, type BackupOutcome, type Onboarding } from './controller';
-import { StepLayout } from './StepLayout';
-import type { StepProgressProps } from './StepProgress';
+import { BackupStep, FileBackupStep, WordsStep } from './BackupSteps';
+import { createOnboarding, type BackupOutcome } from './controller';
+import { BiometricsStep, MakingStep, PasswordStep } from './CreateSteps';
+import { DoneStep, FailedStep } from './EndSteps';
+import { FileStep, PhraseStep, SourceStep } from './ImportSteps';
+import { WelcomeStep } from './WelcomeStep';
 
 export interface OnboardingFlowProps {
   vault: Vault;
@@ -24,6 +19,8 @@ export interface OnboardingFlowProps {
   /** The wallet exists and its session is open; `outcome` is what the persona should record. */
   onFinished: (outcome: BackupOutcome) => void;
   openSettings: () => void;
+  /** The phone has no connection. Creating a wallet works offline, and the welcome screen says so. */
+  offline?: boolean;
   sleep?: (ms: number) => Promise<void>;
   nowMs?: () => number;
 }
@@ -33,11 +30,13 @@ const wait = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
+/** The steps of setup, one screen at a time, driven by the controller's state. */
 export function OnboardingFlow({
   vault,
   entry,
   onFinished,
   openSettings,
+  offline = false,
   sleep = wait,
   nowMs = Date.now,
 }: OnboardingFlowProps) {
@@ -49,473 +48,249 @@ export function OnboardingFlow({
     onboarding.begin(entry);
   }, [onboarding, entry]);
 
-  const { step, failure, duressFailed } = useStore(onboarding.state, (value) => value);
-  const [choice, setChoice] = useState<'phrase' | 'file' | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const state = useStore(onboarding.state, (value) => value);
+  const { step } = state;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (step === 'welcome') return false;
-      if (step === 'backup-choice') {
-        if (!onboarding.provisioned()) setConfirmDiscard(true);
-      } else if (step === 'import-choice') {
-        onboarding.begin('welcome');
+      switch (step) {
+        case 'welcome':
+          // Nothing behind the first screen: Back leaves the app.
+          return false;
+        case 'source':
+        case 'no-lock':
+          onboarding.goTo('welcome');
+          return true;
+        case 'phrase':
+        case 'file':
+          onboarding.goTo('source');
+          return true;
+        case 'making':
+        case 'password':
+        case 'securing':
+        case 'biometrics':
+        case 'backup':
+        case 'words':
+        case 'file-backup':
+          if (state.busy === null) onboarding.requestLeave();
+          return true;
+        case 'done':
+        case 'failed':
+          return true;
       }
-      // Once keys exist, going back could create a second wallet over the first.
-      return true;
     });
     return () => {
       subscription.remove();
     };
-  }, [step, onboarding]);
+  }, [step, state.busy, onboarding]);
+
+  const text = onboardingCopy;
+  const leaving = state.leaving;
+  const outcome = onboarding.outcome();
 
   return (
     <>
-      <Step
-        step={step}
-        failure={failure}
-        duressFailed={duressFailed}
-        onboarding={onboarding}
-        choice={choice}
-        setChoice={setChoice}
-        openSettings={openSettings}
-        onOpen={() => {
-          onFinished(onboarding.outcome());
+      {renderStep()}
+      <Dialog
+        visible={leaving !== null}
+        title={
+          leaving === 'stop'
+            ? text.leave.stopTitle
+            : leaving === 'later'
+              ? text.laterTitle
+              : text.leave.title
+        }
+        body={
+          leaving === 'stop'
+            ? text.leave.stopBody
+            : leaving === 'later'
+              ? text.laterBody
+              : text.leave.body(text.leave.backupLost)
+        }
+        variant="neutral"
+        testID="leave-dialog"
+        confirm={{
+          label:
+            leaving === 'stop'
+              ? text.leave.stop
+              : leaving === 'later'
+                ? text.laterLeave
+                : text.leave.leave,
+          onPress: () => {
+            if (leaving === 'later') onboarding.confirmLater();
+            else void onboarding.confirmLeave();
+          },
+        }}
+        cancel={{
+          label: leaving === 'later' ? text.laterStay : text.leave.stay,
+          onPress: () => {
+            onboarding.cancelLeaving();
+          },
         }}
       />
-      <Sheet
-        visible={confirmDiscard}
-        title={copy.onboarding.discardTitle}
-        onDismiss={() => {
-          setConfirmDiscard(false);
-        }}
-        actions={
-          <>
-            <Button
-              label={copy.onboarding.discard}
-              variant="destructive"
-              testID="discard"
-              onPress={() => {
-                setConfirmDiscard(false);
-                setChoice(null);
-                void onboarding.discard();
-              }}
-            />
-            <Button
-              label={copy.onboarding.keepGoing}
-              variant="ghost"
-              onPress={() => {
-                setConfirmDiscard(false);
-              }}
-            />
-          </>
-        }
-      >
-        <AppText color="secondary">{copy.onboarding.discardBody}</AppText>
-      </Sheet>
     </>
   );
-}
 
-interface StepProps {
-  step: ReturnType<Onboarding['state']['get']>['step'];
-  failure: ReturnType<Onboarding['state']['get']>['failure'];
-  duressFailed: boolean;
-  onboarding: Onboarding;
-  choice: 'phrase' | 'file' | null;
-  setChoice: (value: 'phrase' | 'file' | null) => void;
-  openSettings: () => void;
-  onOpen: () => void;
-}
-
-// How long the welcome guardian smiles after a tap before it goes back to watching.
-const smileMs = 1400;
-
-/** The guardian on the welcome step: tap it and it smiles. */
-function WelcomeMark() {
-  const [smiling, setSmiling] = useState(false);
-  useEffect(() => {
-    if (!smiling) return undefined;
-    const timer = setTimeout(() => {
-      setSmiling(false);
-    }, smileMs);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [smiling]);
-  return (
-    <GuardianMark
-      size="hero"
-      mood={smiling ? 'happy' : 'idle'}
-      testID="welcome-guardian"
-      pressHint={copy.onboarding.guardianTapHint}
-      onPress={() => {
-        haptic('selection');
-        setSmiling(true);
-      }}
-    />
-  );
-}
-
-const setupSteps = 3;
-
-/** How far through setup a step is, so the bar above it fills as the person moves on. */
-function progressOf(step: StepProps['step']): StepProgressProps | undefined {
-  switch (step) {
-    case 'import-choice':
-    case 'making':
-    case 'working':
-      return { step: 1, of: setupSteps };
-    case 'backup-choice':
-    case 'no-lock':
-    case 'biometrics':
-    case 'file-offer':
-      return { step: 2, of: setupSteps };
-    case 'duress':
-    case 'done':
-      return { step: 3, of: setupSteps };
-    case 'welcome':
-    case 'failed':
-      return undefined;
+  function renderStep() {
+    switch (step) {
+      case 'welcome':
+        return (
+          <WelcomeStep
+            offline={offline}
+            onCreate={() => {
+              void onboarding.create();
+            }}
+            onImport={() => {
+              onboarding.goTo('source');
+            }}
+          />
+        );
+      case 'source':
+        return (
+          <SourceStep
+            onChoose={(choice) => {
+              onboarding.chooseSource(choice);
+            }}
+            onBack={() => {
+              onboarding.goTo('welcome');
+            }}
+          />
+        );
+      case 'phrase':
+        return (
+          <PhraseStep
+            busy={state.busy === 'phrase'}
+            onEnter={() => {
+              void onboarding.enterPhrase();
+            }}
+            onBack={() => {
+              onboarding.goTo('source');
+            }}
+          />
+        );
+      case 'file':
+        return (
+          <FileStep
+            busy={state.busy === 'file'}
+            onChoose={() => {
+              if (state.busy === null) void onboarding.restoreFile();
+            }}
+            onBack={() => {
+              onboarding.goTo('source');
+            }}
+          />
+        );
+      case 'no-lock':
+        return (
+          <NoScreenLock
+            openSettings={openSettings}
+            check={() => onboarding.hasScreenLock()}
+            onResolved={() => {
+              void onboarding.continueAfterLock();
+            }}
+          />
+        );
+      case 'making':
+        return (
+          <MakingStep
+            restoring={outcome.restored}
+            done={state.makingDone}
+            onTimeout={() => {
+              onboarding.timeOut();
+            }}
+          />
+        );
+      case 'securing':
+        return (
+          <MakingStep
+            securing
+            restoring={outcome.restored}
+            done={false}
+            onTimeout={() => {
+              onboarding.timeOut();
+            }}
+          />
+        );
+      case 'password':
+        return (
+          <PasswordStep
+            vault={vault}
+            problem={state.passwordProblem}
+            onResult={(result) => {
+              void onboarding.passwordResult(result);
+            }}
+            onClose={() => {
+              onboarding.requestLeave();
+            }}
+          />
+        );
+      case 'biometrics':
+        return (
+          <BiometricsStep
+            kind={Platform.OS === 'ios' ? 'face' : 'fingerprint'}
+            status={state.biometrics}
+            onTurnOn={() => onboarding.turnOnBiometrics()}
+            onSkip={() => {
+              onboarding.skipBiometrics();
+            }}
+          />
+        );
+      case 'backup':
+        return (
+          <BackupStep
+            wordsUnchecked={state.wordsUnchecked}
+            onContinue={(choice) => {
+              void onboarding.chooseBackup(choice);
+            }}
+            onLater={() => {
+              onboarding.askLater();
+            }}
+            onClose={() => {
+              onboarding.requestLeave();
+            }}
+          />
+        );
+      case 'words':
+        return (
+          <WordsStep
+            busy={state.busy === 'words'}
+            onOpen={() => {
+              void onboarding.chooseBackup('phrase');
+            }}
+          />
+        );
+      case 'file-backup':
+        return (
+          <FileBackupStep
+            busy={state.busy === 'file-backup'}
+            result={state.fileResult}
+            onSave={() => {
+              void onboarding.saveBackupFile();
+            }}
+            onClose={() => {
+              onboarding.requestLeave();
+            }}
+          />
+        );
+      case 'done':
+        return (
+          <DoneStep
+            backedUp={outcome.phrase !== 'none' || outcome.fileAtMs !== null}
+            onOpen={() => {
+              onFinished(onboarding.outcome());
+            }}
+          />
+        );
+      case 'failed':
+        return (
+          <FailedStep
+            failure={state.failure ?? 'keys'}
+            offline={offline}
+            onAction={() => {
+              void onboarding.failureAction();
+            }}
+          />
+        );
+    }
   }
 }
-
-function Step({
-  step,
-  failure,
-  duressFailed,
-  onboarding,
-  choice,
-  setChoice,
-  openSettings,
-  onOpen,
-}: StepProps) {
-  const text = copy.onboarding;
-  const progress = progressOf(step);
-  const shared = progress === undefined ? {} : { progress };
-  switch (step) {
-    case 'welcome':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-welcome"
-          headline
-          mark={<WelcomeMark />}
-          title={text.welcomeTitle}
-          body={text.welcomeBody}
-          actions={
-            <>
-              <Button
-                label={text.create}
-                testID="create"
-                onPress={() => {
-                  void onboarding.create();
-                }}
-              />
-              <Button
-                label={text.haveWallet}
-                variant="secondary"
-                testID="have-wallet"
-                onPress={() => {
-                  onboarding.chooseImport();
-                }}
-              />
-              <Button
-                label={copy.guardianMode.welcomeEntry}
-                variant="ghost"
-                hint={copy.guardianMode.welcomeNote}
-                testID="use-as-guardian"
-                onPress={() => {
-                  void onboarding.create('guardian');
-                }}
-              />
-              <Button
-                label={copy.guardianMode.restoreEntry}
-                variant="ghost"
-                hint={copy.guardianMode.restoreEntryNote}
-                testID="restore-as-guardian"
-                onPress={() => {
-                  onboarding.chooseImport('guardian');
-                }}
-              />
-              <View style={styles.footnote}>
-                <Icon name="lock" size={theme.size['icon-sm']} color={theme.color.text.tertiary} />
-                <AppText variant="footnote" color="secondary">
-                  {text.welcomeFootnote}
-                </AppText>
-              </View>
-            </>
-          }
-        />
-      );
-    case 'import-choice':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-import"
-          title={text.importChoiceTitle}
-          actions={
-            <>
-              <Button
-                label={text.importPhrase}
-                testID="import-phrase"
-                onPress={() => {
-                  void onboarding.importPhrase();
-                }}
-              />
-              <Button
-                label={text.importFile}
-                variant="secondary"
-                testID="import-file"
-                onPress={() => {
-                  void onboarding.restoreFile();
-                }}
-              />
-              <Button
-                label={copy.common.close}
-                variant="ghost"
-                onPress={() => {
-                  onboarding.begin('welcome');
-                }}
-              />
-            </>
-          }
-        >
-          <AppText color="secondary">{text.importPhraseBody}</AppText>
-          <AppText color="secondary">{text.importFileBody}</AppText>
-        </StepLayout>
-      );
-    case 'making':
-    case 'working':
-      return (
-        <StepLayout
-          {...shared}
-          align="center"
-          testID={`step-${step}`}
-          mark={<GuardianMark size="lg" mood="scan" label={copy.common.loading} />}
-          title={step === 'making' ? text.makingTitle : text.working}
-          {...(step === 'making' ? { body: text.makingBody } : {})}
-        />
-      );
-    case 'backup-choice':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-backup"
-          title={text.backupTitle}
-          body={text.backupBody}
-          actions={
-            <>
-              <Button
-                label={text.continue}
-                testID="backup-continue"
-                state={choice === null ? 'disabled' : 'default'}
-                onPress={() => {
-                  if (choice !== null) void onboarding.continueWith(choice);
-                }}
-              />
-              <Button
-                label={text.doItLater}
-                variant="ghost"
-                testID="backup-later"
-                onPress={() => {
-                  void onboarding.skipBackup();
-                }}
-              />
-            </>
-          }
-        >
-          <RadioCard
-            icon="file"
-            title={text.backupFileTitle}
-            subtitle={text.backupFileBody}
-            tag={text.recommended}
-            selected={choice === 'file'}
-            onSelect={() => {
-              setChoice('file');
-            }}
-            testID="backup-option-cloud"
-          />
-          <RadioCard
-            icon="key"
-            title={text.backupPhraseTitle}
-            subtitle={text.backupPhraseBody}
-            selected={choice === 'phrase'}
-            onSelect={() => {
-              setChoice('phrase');
-            }}
-            testID="backup-option-manual"
-          />
-        </StepLayout>
-      );
-    case 'no-lock':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-no-lock"
-          title={text.noLockTitle}
-          body={text.noLockBody}
-          actions={
-            <>
-              <Button label={text.openSettings} variant="secondary" onPress={openSettings} />
-              <Button
-                label={text.continue}
-                testID="no-lock-continue"
-                onPress={() => {
-                  onboarding.acknowledgeNoLock();
-                }}
-              />
-            </>
-          }
-        />
-      );
-    case 'biometrics':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-biometrics"
-          title={text.biometricsTitle}
-          body={text.biometricsBody}
-          actions={
-            <>
-              <Button
-                label={text.turnOn}
-                testID="biometrics-on"
-                onPress={() => {
-                  void onboarding.turnOnBiometrics();
-                }}
-              />
-              <Button
-                label={text.notNow}
-                variant="ghost"
-                testID="biometrics-skip"
-                onPress={() => {
-                  void onboarding.skipBiometrics();
-                }}
-              />
-            </>
-          }
-        />
-      );
-    case 'file-offer':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-file-offer"
-          title={text.fileOfferTitle}
-          body={text.fileOfferBody}
-          actions={
-            <>
-              <Button
-                label={text.fileOfferAccept}
-                testID="file-offer-accept"
-                onPress={() => {
-                  void onboarding.acceptFileOffer();
-                }}
-              />
-              <Button
-                label={text.skip}
-                variant="ghost"
-                testID="file-offer-skip"
-                onPress={() => {
-                  onboarding.declineFileOffer();
-                }}
-              />
-            </>
-          }
-        />
-      );
-    case 'duress':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-duress"
-          title={text.secondPinTitle}
-          body={text.secondPinBody}
-          actions={
-            <>
-              <Button
-                label={text.secondPinAction}
-                variant="secondary"
-                testID="duress-set"
-                onPress={() => {
-                  void onboarding.setDuress();
-                }}
-              />
-              <Button
-                label={text.skip}
-                testID="duress-skip"
-                onPress={() => {
-                  onboarding.skipDuress();
-                }}
-              />
-            </>
-          }
-        >
-          {duressFailed ? (
-            <>
-              <Announce message={text.secondPinFailed} />
-              <AppText color="secondary" {...liveRegion('polite')}>
-                {text.secondPinFailed}
-              </AppText>
-            </>
-          ) : null}
-        </StepLayout>
-      );
-    case 'done':
-      return (
-        <StepLayout
-          {...shared}
-          align="center"
-          testID="step-done"
-          mark={<GuardianMark size="xl" mood="ok" />}
-          title={text.doneTitle}
-          body={text.doneBody}
-          actions={<Button label={text.openWallet} testID="open-wallet" onPress={onOpen} />}
-        >
-          <AppText variant="footnote" color="secondary" style={styles.center}>
-            {text.doneNetwork}
-          </AppText>
-        </StepLayout>
-      );
-    case 'failed':
-      return (
-        <StepLayout
-          {...shared}
-          testID="step-failed"
-          title={text.failedTitle}
-          body={failure === null ? '' : text.failed[failure]}
-          actions={
-            <>
-              <Button
-                label={copy.common.retry}
-                testID="failed-retry"
-                onPress={() => {
-                  void onboarding.retry();
-                }}
-              />
-              <Button
-                label={text.notNow}
-                variant="ghost"
-                testID="failed-skip"
-                onPress={() => {
-                  onboarding.skipFailure();
-                }}
-              />
-            </>
-          }
-        />
-      );
-  }
-}
-
-const styles = StyleSheet.create({
-  center: { textAlign: 'center' },
-  footnote: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: theme.space['1.5'],
-    justifyContent: 'center',
-    paddingTop: theme.space['1.5'],
-  },
-});

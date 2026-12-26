@@ -1,5 +1,6 @@
 // Every code in the reason registry needs a plain sentence on both platforms, so a code the
-// core raises is never shown as nothing. The registry in the contract document is the source.
+// core raises is never shown as nothing. The registry in the contract document and the table in
+// the core are the sources; the text is generated from apps/mobile/src/copy/native.json.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,6 +18,18 @@ function registryCodes(): string[] {
   );
   return [...new Set(codes)];
 }
+
+// The core's table names each code and its level, which is what a person sees: refused, blocked
+// (red) or a caution.
+function coreCodes(): Map<string, string> {
+  const source = read('crates/core/src/reason.rs');
+  const codes = [...source.matchAll(/=> "([a-z0-9_]+)", (Refused|Red|Caution), (?:true|false);/g)];
+  return new Map(codes.map((match) => [match[1] ?? '', match[2] ?? '']));
+}
+
+const nativeKeys = Object.keys(
+  JSON.parse(read('apps/mobile/src/copy/native.json')) as Record<string, unknown>,
+);
 
 const kotlin = read('apps/mobile/modules/signer/android/src/main/java/app/vigil/signer/ui/Copy.kt');
 const swift = read('apps/mobile/modules/signer/ios/UI/Copy.swift');
@@ -36,6 +49,25 @@ describe('reason copy', () => {
     for (const code of ['overlay_detected', 'intent_mismatch', 'unsupported_typed_data']) {
       expect(registry).toContain(code);
     }
+  });
+
+  it('has text for every code the core can return', () => {
+    const core = coreCodes();
+    expect(core.size).toBeGreaterThan(70);
+    expect([...core.keys()].filter((code) => !kotlinCodes.has(code))).toEqual([]);
+    expect([...core.keys()].filter((code) => !swiftCodes.has(code))).toEqual([]);
+  });
+
+  it('files each code under the group of its level', () => {
+    const group: Record<string, string | undefined> = {
+      Refused: 'refusal',
+      Red: 'blocked',
+      Caution: 'caution',
+    };
+    const misfiled = [...coreCodes()].filter(
+      ([code, level]) => !nativeKeys.includes(`${group[level] ?? 'unknown'}.${code}`),
+    );
+    expect(misfiled).toEqual([]);
   });
 
   it('has a sentence on Android for every registry code', () => {

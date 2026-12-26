@@ -1,40 +1,39 @@
-# From the filled setup form to the protected dashboard: the one signing sheet, the check of
-# what the network built, and the dashboard that only shows once the check passed.
-# Pass PIN.
+# From the filled-in setup form to the step that names the guardian: choose the waiting time, press
+# Create vault. Pass DELAY_HOURS ('24' or '48'). Nothing is created yet: the vault is made and
+# signed at the end of pairing the guardian, which is next.
 appId: app.vigil.wallet
 ---
-- assertVisible: Keep the guardian apart
-- assertVisible: Keep the guardian phone somewhere else.*
-- assertVisible:
-    id: vault-gas-line
-- assertVisible: Gas for your guardian:.*
-- assertVisible: Sent to the guardian so it can stop withdrawals.
 - tapOn:
-    id: vault-create
-
-# One transaction creates the Safe, the delay and the canceller. It is Caution, so it takes a hold.
+    text: ${DELAY_HOURS} hours
+# A public node that drops one read leaves the fee unchecked and the button off until it is
+# asked again. The check has to finish before either answer shows.
 - extendedWaitUntil:
-    visible:
-      id: sign-sheet
-    timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Check this
-- assertVisible: Create a vault
+    visible: Enough for the fee, (Done|Couldn't check)
+    timeout: 30000
+- repeat:
+    while:
+      visible: Couldn't check your balance for the fee\.
+    times: 5
+    commands:
+      - tapOn: Check again
+      - extendedWaitUntil:
+          notVisible: Couldn't check your balance for the fee\.
+          timeout: 15000
+          optional: true
+# The button's own label reads as enabled even while the button is off, so what is still
+# missing is what proves it can be pressed.
+- assertNotVisible: 'Needs: .*'
+- tapOn: Create vault
+# A phrase that has used more than one address asks which wallet owns the vault; the first
+# wallet from the phrase is the one the rest of the flow funds and signs with.
+- extendedWaitUntil:
+    visible: Which wallet owns this vault\?|Your name for your guardian
+    timeout: 30000
 - runFlow:
-    file: confirm-hold.yaml
-    env:
-      PIN: ${PIN}
-# The progress screens before and after the sheet can pass faster than a step reads the screen,
-# so only the dashboard, which shows once the check of what the network built passed, is awaited.
+    when:
+      visible: Which wallet owns this vault\?
+    commands:
+      - tapOn: Main
 - extendedWaitUntil:
-    visible:
-      id: vault-dashboard
-    timeout: 120000
-- assertVisible: Protected, 48 hour delay
-- assertVisible:
-    id: vault-test-banner
-- assertVisible: Send only on Base Sepolia. This address has no vault on other networks.
-- scrollUntilVisible:
-    element: Nothing waiting
-    direction: DOWN
+    visible: Your name for your guardian
+    timeout: 30000

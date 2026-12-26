@@ -1,11 +1,12 @@
-import { decodeErrorResult, BaseError, type Address, type Hex } from 'viem';
+import type { Address, Hex } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
-import type { ChainAccess } from '../rpc/access';
-import { readFees, readNonce } from '../rpc/crossCheck';
+import type { ChainAccess, ReaderPair } from '../rpc/access';
+import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
+import { refusedByChain, revertReason } from '../rpc/refusal';
+import { settled, timerSleep, type Sleep } from '../rpc/settled';
 import type { ClientCaution, SigningAsset, TransactionRequest } from '../signing/signer';
 import { blockGasLimitFallback } from '../signing/head';
-import { sanitizeLimited } from '../text/sanitize';
 import {
   bufferL1Fee,
   gasLimitFor,
@@ -44,56 +45,16 @@ export interface PreparedSend {
   unsignedTransaction: Hex;
   cautions: readonly ClientCaution[];
   /** What the native sheet needs besides the signer, which the caller adds. */
-  request: Omit<TransactionRequest, 'signer'>;
+  request: Omit<TransactionRequest, 'walletId'>;
 }
 
 export type PrepareFailure =
-  { kind: 'unreachable' } | { kind: 'would-fail'; reason: string | null };
+  | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
+  | { kind: 'would-fail'; reason: string | null };
 
 export type PrepareResult =
   { ok: true; prepared: PreparedSend } | { ok: false; reason: PrepareFailure };
-
-const revertSelector = '0x08c379a0';
-const maxReasonLength = 120;
-
-/** The `Error(string)` text of a failed estimate, sanitised and capped, or null. */
-const refusal = /revert|insufficient funds|gas required exceeds|out of gas|invalid opcode/i;
-
-/** Whether an estimate failed because the chain would refuse the call, rather than the node. */
-function refusedByChain(error: unknown): boolean {
-  const said = (cause: unknown): boolean => {
-    const { code, message, details } = cause as {
-      code?: unknown;
-      message?: unknown;
-      details?: unknown;
-    };
-    if (code === 3) return true;
-    return [message, details].some((text) => typeof text === 'string' && refusal.test(text));
-  };
-  if (revertReason(error) !== null) return true;
-  if (error instanceof BaseError) return error.walk(said) !== null;
-  return typeof error === 'object' && error !== null && said(error);
-}
-
-export function revertReason(error: unknown): string | null {
-  if (!(error instanceof BaseError)) return null;
-  const found = error.walk((cause) => {
-    const data = (cause as { data?: unknown }).data;
-    return typeof data === 'string' && data.startsWith(revertSelector);
-  });
-  const data = (found as { data?: unknown } | null)?.data;
-  if (typeof data !== 'string') return null;
-  try {
-    const decoded = decodeErrorResult({
-      abi: [{ type: 'error', name: 'Error', inputs: [{ type: 'string', name: 'message' }] }],
-      data: data as Hex,
-    });
-    const message = decoded.args[0];
-    return sanitizeLimited(message, maxReasonLength).text;
-  } catch {
-    return null;
-  }
-}
 
 function assetOf(asset: SendAsset): SigningAsset[] {
   return asset.kind === 'token'
@@ -121,8 +82,12 @@ export interface CallDraft {
   priority?: 'high';
 }
 
-export function prepareSend(access: ChainAccess, draft: SendDraft): Promise<PrepareResult> {
-  return prepareCall(access, {
+export function prepareSend(
+  access: ChainAccess,
+  draft: SendDraft,
+  sleep?: Sleep,
+): Promise<PrepareResult> {
+  const call: CallDraft = {
     chain: draft.chain,
     from: draft.from,
     call: transferCall({
@@ -133,6 +98,44 @@ export function prepareSend(access: ChainAccess, draft: SendDraft): Promise<Prep
     nativeToPlainAddress: draft.asset.kind === 'native' && draft.recipientIsPlainAddress,
     assets: assetOf(draft.asset),
     cautions: draft.cautions,
+  };
+  return prepareCallSettled(access, call, sleep);
+}
+
+/** A failure that another look can clear: a node turning reads away, or one lagging the other. */
+export function worthAnotherLook(result: PrepareResult): boolean {
+  return (
+    !result.ok &&
+    (result.reason.kind === 'unreachable' || result.reason.kind === 'sources-disagree')
+  );
+}
+
+/**
+ * `prepareCall`, read again while the chain cannot be read. It only reads, so it is safe to
+ * repeat before anything is signed. A refusal by the chain is an answer and is returned at once.
+ */
+export async function prepareCallSettled(
+  access: ChainAccess,
+  draft: CallDraft,
+  sleep: Sleep = timerSleep,
+): Promise<PrepareResult> {
+  let last: PrepareResult = { ok: false, reason: { kind: 'unreachable' } };
+  const answered = await settled(sleep, async () => {
+    last = await prepareCall(access, draft);
+    return worthAnotherLook(last) ? null : last;
+  });
+  return answered ?? last;
+}
+
+/** The balance a send is checked against, from two sources; null when it stays unreadable. */
+export function readSendBalance(
+  pair: ReaderPair,
+  address: Address,
+  sleep: Sleep = timerSleep,
+): Promise<bigint | null> {
+  return settled(sleep, async () => {
+    const read = await readBalance(pair, address);
+    return read.kind === 'unavailable' || read.kind === 'single' ? null : read.value;
   });
 }
 
@@ -146,11 +149,14 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
   if (pair === null) return unreachable;
 
   const [nonce, fees] = await Promise.all([readNonce(pair, draft.from), readFees(pair)]);
-  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return unreachable;
+  if (nonce.kind === 'sources-disagree') {
+    return { ok: false, reason: { kind: 'sources-disagree' } };
+  }
+  if (nonce.kind === 'unavailable') return unreachable;
   if (fees.kind === 'unavailable' || fees.kind === 'single') return unreachable;
 
   const cautions = new Set<ClientCaution>(draft.cautions);
-  if (nonce.kind === 'disagree' || fees.kind === 'disagree') cautions.add('sources_disagree');
+  if (fees.kind === 'disagree') cautions.add('sources_disagree');
 
   let feePair: FeePair = {
     maxFeePerGas: computeMaxFee(fees.value.baseFee, fees.value.priorityFee),
@@ -163,18 +169,15 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
   }
   const { call } = draft;
 
-  const nativeToPlain = draft.nativeToPlainAddress;
-  let estimate = 0n;
-  if (!nativeToPlain) {
-    try {
-      estimate = await pair[0].estimateGas({ from: draft.from, ...call });
-    } catch (error) {
-      // Only the node's own verdict on the call is a refusal; a timeout or a limit is not.
-      if (!refusedByChain(error)) return unreachable;
-      return { ok: false, reason: { kind: 'would-fail', reason: revertReason(error) } };
-    }
+  let estimate: bigint;
+  try {
+    estimate = await pair[0].estimateGas({ from: draft.from, ...call });
+  } catch (error) {
+    // Only the node's own verdict on the call is a refusal; a timeout or a limit is not.
+    if (!refusedByChain(error)) return unreachable;
+    return { ok: false, reason: { kind: 'would-fail', reason: revertReason(error) } };
   }
-  const gasLimit = gasLimitFor({ nativeToPlainAddress: nativeToPlain, estimate });
+  const gasLimit = gasLimitFor({ nativeToPlainAddress: draft.nativeToPlainAddress, estimate });
 
   const unsigned = buildUnsignedTransaction({
     chainId: draft.chain.id,

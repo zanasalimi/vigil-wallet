@@ -1,0 +1,94 @@
+import { useMemo } from 'react';
+import { Platform } from 'react-native';
+
+import { bannersFor } from '../alerts/banners';
+import { useAlerts } from '../alerts/useAlerts';
+import { useScanSigningWallets } from '../approvals/useApprovals';
+import { protectionBanner } from '../protection/banner';
+import { useProtectionStatus } from '../protection/source';
+import { useNotificationPermission } from '../push/usePermission';
+import { isBackedUp, setRestoreNote } from '../store/persona';
+import { useStore } from '../store/store';
+import { useEnabledChains, useWallet } from '../wallet/context';
+import type { WalletsState } from '../wallet/useWallets';
+import { walletNoticeSpecs } from '../wallet/walletNotices';
+import { composeHomeBanners, type HomeBannerSpec } from './banners';
+
+export interface HomeBanners {
+  banners: readonly HomeBannerSpec[];
+  /** Closes a dismissible banner and remembers it for this persona. */
+  dismiss: (kind: 'delay-note' | 'restore-note') => void;
+  permission: ReturnType<typeof useNotificationPermission>;
+}
+
+/** The one list of notices Home may show, from the protection status and the other sources. */
+export function useHomeBanners(
+  unreachable: readonly string[],
+  offline: boolean,
+  offlineSince: string | null,
+  walletsState: WalletsState,
+  vaultNotices?: readonly HomeBannerSpec[],
+): HomeBanners {
+  const wallet = useWallet();
+  const chains = useEnabledChains();
+  const status = useProtectionStatus();
+  const permission = useNotificationPermission();
+  const { state: alertState } = useAlerts();
+  useScanSigningWallets();
+  const backedUp = useStore(wallet.persona, (data) => isBackedUp(data.backup));
+  const delayDismissed = useStore(wallet.persona, (data) => data.delayNoteDismissed);
+
+  const restoreNote = useStore(wallet.persona, (data) => data.restoreNote);
+  const walletNotices = useMemo(
+    () =>
+      walletsState.status === 'ready'
+        ? walletNoticeSpecs({
+            unlisted: walletsState.unlisted,
+            limit: walletsState.limit,
+            restoreNote,
+          })
+        : [],
+    [walletsState, restoreNote],
+  );
+
+  const banners = useMemo(() => {
+    const network = (chainId: number | null) =>
+      chains.find((chain) => chain.id === chainId)?.name ?? chains[0]?.name ?? '';
+    return composeHomeBanners({
+      alerts: bannersFor({
+        state: alertState,
+        permission: permission.checked ? permission.permission : null,
+      }),
+      protection: protectionBanner(status, { networkName: network }),
+      backedUp,
+      delayNote: Platform.OS === 'ios' && !delayDismissed,
+      unreachable,
+      offline,
+      offlineSince,
+      walletNotices,
+      ...(vaultNotices === undefined ? {} : { vaultNotices }),
+    });
+  }, [
+    alertState,
+    permission.permission,
+    status,
+    backedUp,
+    chains,
+    delayDismissed,
+    unreachable,
+    offline,
+    offlineSince,
+    walletNotices,
+    vaultNotices,
+  ]);
+
+  const dismiss: HomeBanners['dismiss'] = (kind) => {
+    wallet.persona.set((data) =>
+      kind === 'restore-note'
+        ? setRestoreNote(data, 'seen')
+        : { ...data, delayNoteDismissed: true },
+    );
+  };
+
+  return { banners, dismiss, permission };
+}

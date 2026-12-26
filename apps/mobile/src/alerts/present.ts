@@ -1,7 +1,5 @@
-import { isAddressEqual } from 'viem';
-
-import { permit2 } from '../approvals/confirm';
 import { shortAddress } from '../approvals/rows';
+import { spenderName } from '../approvals/spenderName';
 import { alertsCopy } from '../copy/alerts';
 import { findListedToken } from '../tokens/lists';
 import type { Alert } from './types';
@@ -27,8 +25,7 @@ export function nameOf(alert: Pick<Alert, 'address' | 'chainId' | 'role'>): stri
     const listed = findListedToken(alert.chainId, alert.address);
     if (listed !== undefined) return listed.symbol;
   }
-  if (isAddressEqual(alert.address, permit2)) return 'Permit2';
-  return shortAddress(alert.address);
+  return spenderName(alert.address, alert.chainId) ?? shortAddress(alert.address);
 }
 
 /** The victim count from the feed, used only as a count and only when it is a whole number. */
@@ -75,6 +72,15 @@ export function presentAlert(alert: Alert, atRisk: AtRisk | null): AlertPresenta
         body: alertsCopy.vault.queuedBody,
         tone: 'critical',
       };
+    case 'unlimited_approval': {
+      const listed =
+        alert.token === undefined ? undefined : findListedToken(alert.chainId, alert.token);
+      return {
+        title: alertsCopy.unlimited.title,
+        body: alertsCopy.unlimited.body(name, listed?.symbol ?? alertsCopy.unlimited.anyToken),
+        tone: 'warning',
+      };
+    }
     case 'vault_config_changed':
       return alert.nonce.startsWith('delay_nonce_set')
         ? {

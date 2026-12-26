@@ -1,4 +1,6 @@
 import { alertsCopy } from '../copy/alerts';
+import { registrySpenderNames, setSpenderNames } from '../approvals/spenderName';
+import { kitSpenderNames } from '../dev/kitSpenderNames';
 import { nameOf, presentAlert, victimsOf } from './present';
 import type { Alert } from './types';
 
@@ -109,5 +111,46 @@ describe('presentAlert', () => {
         null,
       ).title,
     ).toBe(alertsCopy.vault.cancelledTitle);
+  });
+});
+
+describe('presentAlert, unlimited approval', () => {
+  const unlimited = alert({
+    kind: 'unlimited_approval',
+    level: 'caution',
+    token: usdt,
+    key: `unlimited_approval|1|${spender.toLowerCase()}|${usdt.toLowerCase()}`,
+  });
+
+  it('says who can spend all of which token, from the compiled-in token list only', () => {
+    expect(presentAlert(unlimited, null)).toEqual({
+      title: alertsCopy.unlimited.title,
+      body: alertsCopy.unlimited.body('0x5290…9EE7', 'USDT'),
+      tone: 'warning',
+    });
+  });
+
+  it('says tokens when the token is not on a list, never a name the feed supplied', () => {
+    const unknown = alert({
+      ...unlimited,
+      token: '0x1111111111111111111111111111111111111111',
+      facts: { symbol: 'FREE' },
+    });
+    expect(presentAlert(unknown, null).body).toBe(
+      alertsCopy.unlimited.body('0x5290…9EE7', alertsCopy.unlimited.anyToken),
+    );
+  });
+});
+
+describe('nameOf with a name source installed', () => {
+  afterEach(() => {
+    setSpenderNames(registrySpenderNames);
+  });
+
+  it('uses the source for a spender and the short address when it has no name', () => {
+    setSpenderNames(kitSpenderNames);
+    const named = '0x7a9F5b1C3e8D2a406F7b9C1d3E5f70a802cE02cE' as const;
+    expect(nameOf(alert({ address: named, chainId: 8453 }))).toBe('FastBridge');
+    expect(nameOf(alert())).toBe('0x5290…9EE7');
   });
 });

@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -96,13 +97,13 @@ internal class WordPickerView(
     letters.forEachIndexed { rowIndex, row ->
       val line = LinearLayout(context).apply { gravity = Gravity.CENTER }
       row.forEach { line.addView(letterKey(it.toString()) { picker.type(it); message.text = ""; refresh() }, keyParams()) }
-      if (rowIndex == letters.lastIndex) line.addView(letterKey("⌫", Copy.DELETE) { picker.backspace(); refresh() }, keyParams(wide = true))
+      if (rowIndex == letters.lastIndex) line.addView(deleteKey { picker.backspace(); refresh() }, keyParams(wide = true))
       keyboard.addView(line)
     }
     twelve = segment(Copy.WORDS_12) { switchTo(12) }
     twentyFour = segment(Copy.WORDS_24) { switchTo(24) }
-    importButton = context.primaryButton(Copy.IMPORT) { submit() }
-    val paste = context.primaryButton(Copy.PASTE, Palette.surface2, Palette.textPrimary) { paste() }
+    importButton = context.pillButton(Copy.IMPORT) { submit() }
+    val paste = context.pillButton(Copy.PASTE, ButtonKind.Secondary, ButtonSize.Medium) { paste() }
     val toggle = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       addView(twelve, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -111,7 +112,7 @@ internal class WordPickerView(
     val content = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(context.dp(Space.GUTTER), context.dp(Space.S4), context.dp(Space.GUTTER), context.dp(Space.S4))
-      addView(context.text(Copy.PICKER_TITLE, 24f, bold = true).asHeading())
+      addView(context.title(Copy.PICKER_TITLE).asHeading())
       addView(context.text(Copy.PICKER_BODY, 15f, Palette.textSecondary).spaced(top = Space.S2, bottom = Space.S3))
       addView(toggle)
       addView(grid.spaced(top = Space.S3))
@@ -139,6 +140,18 @@ internal class WordPickerView(
       isFocusable = true
       asButton()
       testId("word-key-$description")
+      setOnClickListener { onTap() }
+    }
+
+  private fun deleteKey(onTap: () -> Unit): View =
+    FrameLayout(context).apply {
+      background = context.roundedBackground(Palette.surface1, Radius.XS)
+      addView(GlyphView(context, Glyph.Backspace, Palette.textPrimary, Sizes.ICON_MD), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+      contentDescription = Copy.DELETE
+      isClickable = true
+      isFocusable = true
+      asButton()
+      testId("word-key-${Copy.DELETE}")
       setOnClickListener { onTap() }
     }
 
@@ -194,7 +207,7 @@ internal class WordPickerView(
       cell.contentDescription = if (word != PhrasePicker.EMPTY) Copy.wordSlot(position + 1) + ", " + lookup.word(word) else Copy.wordSlot(position + 1) + ", " + Copy.EMPTY_SLOT
       cell.background = context.roundedBackground(
         if (selected) Palette.surface3 else Palette.surface1,
-        Radius.SM,
+        Radius.CELL,
         if (selected) Palette.textSecondary else null,
       )
     }
@@ -202,7 +215,7 @@ internal class WordPickerView(
     picker.suggestions.forEach { word ->
       suggestionRow.addView(
         context.text(lookup.word(word), 16f, gravity = Gravity.CENTER).apply {
-          background = context.roundedBackground(Palette.surface2, Radius.SM)
+          background = context.roundedBackground(Palette.surface2, Radius.FULL)
           setPadding(context.dp(Space.S4), 0, context.dp(Space.S4), 0)
           minHeight = context.dp(Sizes.TOUCH_MIN)
           isClickable = true

@@ -7,12 +7,43 @@ final class SheetControllerTests: XCTestCase {
     SheetController(outcome: outcome, reverted: reverted, twoStepInsteadOfHold: twoStep)
   }
 
-  func testSafeIsATapAndThenPresence() {
+  func testSafeIsAHoldTooAndATapNeverSigns() {
     let sheet = controller(.safe)
-    XCTAssertEqual(sheet.step, .control(.tap))
-    XCTAssertFalse(sheet.holdCompleted(), "a hold cannot stand in for a tap")
-    XCTAssertTrue(sheet.tap())
+    XCTAssertEqual(sheet.step, .control(.hold))
+    XCTAssertFalse(sheet.tap(), "a tap is not a hold")
+    XCTAssertEqual(sheet.step, .control(.hold))
+    XCTAssertTrue(sheet.holdCompleted())
     XCTAssertEqual(sheet.step, .presence)
+  }
+
+  func testNoOutcomeOffersASingleTap() {
+    for outcome in [OutcomeKind.safe, .caution, .guarded, .blocked] {
+      for twoStep in [false, true] {
+        let sheet = controller(outcome, twoStep: twoStep)
+        XCTAssertNotEqual(sheet.step, .control(.twoStepConfirm), "\(outcome), two steps \(twoStep)")
+        XCTAssertFalse(sheet.tap(), "\(outcome), two steps \(twoStep)")
+      }
+    }
+  }
+
+  func testTheControlWaitsUntilTheChecksHaveBeenShown() {
+    let sheet = SheetController(outcome: .safe, reverted: false, twoStepInsteadOfHold: false, checksPending: true)
+    XCTAssertTrue(sheet.checksPending)
+    XCTAssertFalse(sheet.holdCompleted())
+    sheet.armFromAction()
+    XCTAssertEqual(sheet.step, .control(.hold))
+    sheet.checksShown()
+    XCTAssertFalse(sheet.checksPending)
+    XCTAssertTrue(sheet.holdCompleted())
+  }
+
+  func testTheRevertGateWaitsForTheChecksAsWell() {
+    let sheet = SheetController(outcome: .caution, reverted: true, twoStepInsteadOfHold: false, checksPending: true)
+    sheet.signAnyway()
+    XCTAssertEqual(sheet.step, .revertGate)
+    sheet.checksShown()
+    sheet.signAnyway()
+    XCTAssertEqual(sheet.step, .acknowledge(ticked: false))
   }
 
   func testCautionIsAHoldAndATapDoesNothing() {
@@ -63,28 +94,31 @@ final class SheetControllerTests: XCTestCase {
     XCTAssertTrue(sheet.tap())
   }
 
-  func testASafeOutcomeStaysASingleTapForScreenReaders() {
-    XCTAssertEqual(controller(.safe, twoStep: true).step, .control(.tap))
+  func testASafeOutcomeGivesAScreenReaderTheSameTwoSteps() {
+    let sheet = controller(.safe, twoStep: true)
+    XCTAssertEqual(sheet.step, .control(.twoStepSign))
+    XCTAssertFalse(sheet.tap())
+    XCTAssertTrue(sheet.tap())
   }
 
   func testACancelledPromptResetsTheControlAndThreeInARowShowTheHelp() {
     let sheet = controller(.safe)
     for _ in 0..<2 {
-      _ = sheet.tap()
+      _ = sheet.holdCompleted()
       sheet.presenceCancelled()
       XCTAssertFalse(sheet.showsPresenceHelp)
     }
-    _ = sheet.tap()
+    _ = sheet.holdCompleted()
     sheet.presenceCancelled()
     XCTAssertTrue(sheet.showsPresenceHelp)
-    XCTAssertEqual(sheet.step, .control(.tap))
+    XCTAssertEqual(sheet.step, .control(.hold))
   }
 
   func testAConfirmedPromptMovesToSigningAndClearsTheCount() {
     let sheet = controller(.safe)
-    _ = sheet.tap()
+    _ = sheet.holdCompleted()
     sheet.presenceCancelled()
-    _ = sheet.tap()
+    _ = sheet.holdCompleted()
     sheet.presenceConfirmed()
     XCTAssertEqual(sheet.step, .signing)
     XCTAssertEqual(sheet.cancelsInARow, 0)
@@ -94,7 +128,7 @@ final class SheetControllerTests: XCTestCase {
     let sheet = controller(.safe)
     sheet.presenceConfirmed()
     sheet.presenceCancelled()
-    XCTAssertEqual(sheet.step, .control(.tap))
+    XCTAssertEqual(sheet.step, .control(.hold))
     XCTAssertEqual(sheet.cancelsInARow, 0)
   }
 
@@ -115,7 +149,7 @@ final class SheetControllerTests: XCTestCase {
     let safe = controller(.safe)
     safe.contentOverflows(true)
     XCTAssertFalse(safe.reviewPending)
-    XCTAssertTrue(safe.tap())
+    XCTAssertTrue(safe.holdCompleted())
   }
 
   func testTheRevertGateWaitsForTheEndToo() {
@@ -161,14 +195,25 @@ final class SheetControllerTests: XCTestCase {
     XCTAssertEqual(sheet.step, .control(.hold))
   }
 
-  func testALiveChangeNeverDisturbsAnOpenPromptOrASafeTap() {
+  func testALiveChangeNeverDisturbsAPromptThatIsAlreadyOpen() {
     let sheet = controller(.caution)
     _ = sheet.holdCompleted()
     sheet.assistiveTechChanged(true)
     XCTAssertEqual(sheet.step, .presence)
+  }
+
+  func testALiveChangeSwapsASafeHoldForTwoStepsLikeAnyOther() {
     let safe = controller(.safe)
     safe.assistiveTechChanged(true)
-    XCTAssertEqual(safe.step, .control(.tap))
+    XCTAssertEqual(safe.step, .control(.twoStepSign))
+  }
+
+  func testALiveChangeLiftsTheScrollRequirementTheSameWayAScreenReaderDoes() {
+    let sheet = controller(.caution)
+    sheet.contentOverflows(true)
+    XCTAssertTrue(sheet.reviewPending)
+    sheet.assistiveTechChanged(true)
+    XCTAssertFalse(sheet.reviewPending)
   }
 
   func testTheSignActionArmsTheHoldAndASecondStepSigns() {
@@ -195,9 +240,10 @@ final class SheetControllerTests: XCTestCase {
     XCTAssertFalse(sheet.tap(), "the first tap after the window only arms again")
   }
 
-  func testDisarmingLeavesASafeTapAlone() {
-    let safe = controller(.safe)
+  func testAnArmedSafeControlLapsesLikeAnyOther() {
+    let safe = controller(.safe, twoStep: true)
+    _ = safe.tap()
     safe.disarm()
-    XCTAssertEqual(safe.step, .control(.tap))
+    XCTAssertEqual(safe.step, .control(.twoStepSign))
   }
 }

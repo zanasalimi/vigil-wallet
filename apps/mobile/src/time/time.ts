@@ -37,6 +37,16 @@ export function formatRelative(ms: number, now: number): string {
   return minutes < 1 ? 'just now' : `${String(minutes)} min ago`;
 }
 
+/** How long a gap is, in whole units: "5 min", "3 hours", "52 days". Never shorter than a minute. */
+export function formatSpan(elapsedMs: number): string {
+  const minutes = Math.max(1, Math.floor(elapsedMs / minuteMs));
+  if (minutes < 60) return `${String(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+  const days = Math.floor(hours / 24);
+  return `${String(days)} ${days === 1 ? 'day' : 'days'}`;
+}
+
 /** "2 min ago" under an hour, "8 Dec, 14:02" after. */
 export function formatUpdated(ms: number, now: number): string {
   return now - ms < hourMs ? formatRelative(ms, now) : formatAbsolute(ms);
@@ -51,8 +61,18 @@ export function dayLabel(ms: number, now: number): string {
   const days = Math.round((startOfDay(now) - startOfDay(ms)) / (24 * hourMs));
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
+  return formatDayDate(ms);
+}
+
+/** "Wed 17 Dec": a date that is always spelled out, for something that has not happened yet. */
+export function formatDayDate(ms: number): string {
   const date = new Date(ms);
   return `${weekdays[date.getDay()] ?? ''} ${String(date.getDate())} ${months[date.getMonth()] ?? ''}`;
+}
+
+/** "Wed 21:04": the weekday and time for a moment a few days away. */
+export function formatWeekdayClock(ms: number): string {
+  return `${weekdays[new Date(ms).getDay()] ?? ''} ${formatClock(ms)}`;
 }
 
 export interface DayGroup<T> {

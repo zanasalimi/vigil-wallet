@@ -7,12 +7,14 @@ use crate::guard::Internal;
 pub enum KeyError {
     #[error("the entropy must be 16 or 32 bytes")]
     InvalidEntropy,
-    #[error("the PIN must be 6 digits or 8 to 64 printable ASCII characters")]
-    InvalidPin,
-    #[error("the PIN is wrong")]
+    #[error("the password must be 1 to 256 bytes of UTF-8 text")]
+    InvalidPassword,
+    #[error("the password must have 10 to 64 characters and not be a common one")]
+    WeakPassword,
+    #[error("the password is wrong")]
     WrongPin,
-    #[error("the new PIN must differ from the other PIN")]
-    PinsEqual,
+    #[error("choose a different password")]
+    PasswordsEqual,
     #[error("the index is out of range")]
     IndexOutOfRange,
     #[error("a recovery phrase has 12 or 24 words")]
@@ -25,6 +27,10 @@ pub enum KeyError {
     DuplicateKey,
     #[error("the wallet holds the most imported keys it can")]
     ImportSlotsFull,
+    #[error("this key is one of the wallet's own accounts or guardian keys")]
+    OwnKey,
+    #[error("guardian words cannot be replaced while this wallet guards a vault")]
+    GuardingActive,
     #[error("the presence keys are invalid")]
     InvalidPresenceKey,
     #[error("the passphrase is too weak")]
@@ -55,15 +61,18 @@ impl From<core::KeyError> for KeyError {
     fn from(error: core::KeyError) -> Self {
         match error {
             core::KeyError::InvalidEntropy => Self::InvalidEntropy,
-            core::KeyError::InvalidPin => Self::InvalidPin,
+            core::KeyError::InvalidPassword => Self::InvalidPassword,
+            core::KeyError::WeakPassword => Self::WeakPassword,
             core::KeyError::WrongPin => Self::WrongPin,
-            core::KeyError::PinsEqual => Self::PinsEqual,
+            core::KeyError::PasswordsEqual => Self::PasswordsEqual,
             core::KeyError::IndexOutOfRange => Self::IndexOutOfRange,
             core::KeyError::InvalidWordCount => Self::InvalidWordCount,
             core::KeyError::InvalidChecksum => Self::InvalidChecksum,
             core::KeyError::InvalidKey => Self::InvalidKey,
             core::KeyError::DuplicateKey => Self::DuplicateKey,
             core::KeyError::ImportSlotsFull => Self::ImportSlotsFull,
+            core::KeyError::OwnKey => Self::OwnKey,
+            core::KeyError::GuardingActive => Self::GuardingActive,
             core::KeyError::InvalidPresenceKey => Self::InvalidPresenceKey,
             core::KeyError::WeakPassphrase => Self::WeakPassphrase,
             core::KeyError::PassphraseInUse => Self::PassphraseInUse,
@@ -82,7 +91,7 @@ impl From<core::KeyError> for KeyError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum UnlockError {
-    #[error("the PIN is wrong")]
+    #[error("the password is wrong")]
     WrongPin,
     #[error("the stored data cannot be read")]
     Corrupted,

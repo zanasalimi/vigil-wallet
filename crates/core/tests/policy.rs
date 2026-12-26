@@ -790,9 +790,9 @@ fn fee_cap_and_l1_estimate_are_summarised() {
 fn client_cautions_can_only_raise_the_outcome() {
     let (request, v) = matching_native(5);
     let mut ctx = context();
-    ctx.client_cautions = vec![R::AddressLookalike, R::AddressLookalike, R::UrlInText];
+    ctx.client_cautions = vec![R::AddressLookalike, R::AddressLookalike, R::IdnDomain];
     let p = run(&request, &[v], &ctx).unwrap();
-    assert_eq!(p.outcome, caution(&[R::AddressLookalike, R::UrlInText]));
+    assert_eq!(p.outcome, caution(&[R::AddressLookalike, R::IdnDomain]));
 }
 
 #[test]

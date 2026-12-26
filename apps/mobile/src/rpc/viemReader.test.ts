@@ -104,6 +104,25 @@ describe('viemReader', () => {
     });
   });
 
+  it('falls back to the symbol when a token has no readable name', async () => {
+    const encodeString = (text: string) => {
+      const bytes = Buffer.from(text);
+      const padded = Buffer.concat([bytes, Buffer.alloc(32 - bytes.length)]);
+      return `0x${'20'.padStart(64, '0')}${bytes.length.toString(16).padStart(64, '0')}${padded.toString('hex')}`;
+    };
+    const { reader } = readerFor((_method, params) => {
+      const data = (params as [{ data: string }])[0].data;
+      if (data.startsWith('0x95d89b41')) return encodeString('MKR');
+      if (data.startsWith('0x06fdde03')) return '0x';
+      return `0x${'12'.padStart(64, '0')}`;
+    });
+    expect(await reader.tokenMetadata(account)).toEqual({
+      symbol: 'MKR',
+      name: 'MKR',
+      decimals: 18,
+    });
+  });
+
   it('runs a read-only call and returns its data', async () => {
     const { reader, calls } = readerFor(() => '0x01');
     expect(await reader.call(account, '0x1234')).toBe('0x01');
@@ -177,6 +196,35 @@ describe('viemReader', () => {
         operation: 0,
         blockNumber: 12n,
       },
+    ]);
+  });
+
+  it('reports the log a node emits for a plain ETH transfer as the native coin', async () => {
+    const hash = `0x${'7'.repeat(64)}`;
+    const usdc = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
+    const emitted = (address: string, logIndex: number) => ({
+      address,
+      topics: [
+        toEventSelector('Transfer(address,address,uint256)'),
+        pad(account),
+        pad('0x0000000000000000000000000000000000000B0b'),
+      ],
+      data: pad(toHex(1_001_000_000_000_000n)),
+      blockNumber: toHex(100),
+      transactionHash: hash,
+      transactionIndex: toHex(0),
+      blockHash: `0x${'1'.repeat(64)}`,
+      logIndex: toHex(logIndex),
+      removed: false,
+    });
+    const { reader } = readerFor(() => [
+      emitted('0xfffffffffffffffffffffffffffffffffffffffe', 0),
+      emitted(usdc.toLowerCase(), 1),
+    ]);
+    const logs = await reader.transferLogs(account, 1n, 100n);
+    expect(logs.map((log) => [log.token, log.value])).toEqual([
+      [null, 1_001_000_000_000_000n],
+      [usdc, 1_001_000_000_000_000n],
     ]);
   });
 

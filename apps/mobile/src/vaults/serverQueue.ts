@@ -143,7 +143,8 @@ export interface VaultQueueQuery {
 }
 
 export type VaultQueueResult =
-  { ok: true; page: ServerQueue } | { ok: false; reason: 'offline' | 'unavailable' };
+  | { ok: true; page: ServerQueue }
+  | { ok: false; reason: 'offline' | 'unavailable' | 'rate-limited' };
 
 /**
  * One page of `POST /v1/vaults/queue`. The vault travels in the body, never in a URL. The
@@ -167,7 +168,10 @@ export async function requestVaultQueue(
     timeoutMs,
   });
   if (!result.ok) {
-    return { ok: false, reason: result.reason === 'offline' ? 'offline' : 'unavailable' };
+    if (result.reason === 'offline' || result.reason === 'rate-limited') {
+      return { ok: false, reason: result.reason };
+    }
+    return { ok: false, reason: 'unavailable' };
   }
   const page = parseServerQueue(result.body);
   return page === null ? { ok: false, reason: 'unavailable' } : { ok: true, page };

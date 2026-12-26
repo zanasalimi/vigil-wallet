@@ -89,6 +89,118 @@ describe('session document', () => {
     expect(read.settings).toEqual(defaultSettings);
   });
 
+  describe('contact notes', () => {
+    const addr = '0x00000000000000000000000000000000000000a1';
+    const docWith = (contacts: unknown) =>
+      base64(JSON.stringify({ v: 1, persona: { contacts }, settings: {} }));
+
+    it('reads a contact saved before notes existed as one with no note', () => {
+      const { persona } = decodeDocument(docWith([{ name: 'Mom', address: addr }]));
+      expect(persona.contacts).toEqual([{ name: 'Mom', address: addr }]);
+      expect(persona.contacts[0]?.note).toBeUndefined();
+    });
+
+    it('keeps a note through a save and a load', () => {
+      const contacts = [{ name: 'Cold storage', address: addr, note: 'Ledger' }] as const;
+      const back = decodeDocument(
+        encodeDocument({ persona: { ...emptyPersona, contacts }, settings: defaultSettings }),
+      );
+      expect(back.persona.contacts).toEqual(contacts);
+    });
+
+    it('refuses a note that is not text', () => {
+      expect(() => decodeDocument(docWith([{ name: 'Mom', address: addr, note: 3 }]))).toThrow(
+        DocumentError,
+      );
+    });
+  });
+
+  describe('wallet fields', () => {
+    const docWith = (persona: unknown) => base64(JSON.stringify({ v: 1, persona, settings: {} }));
+
+    it('starts with no selection, no notices and no restore note', () => {
+      expect(emptyPersona.walletSelection).toBeNull();
+      expect(emptyPersona.guardianNoticeSeen).toEqual([]);
+      expect(emptyPersona.restoreNote).toBeNull();
+      expect(decodeDocument(docWith({})).persona.walletSelection).toBeNull();
+    });
+
+    it('keeps a stored selection, a notice list and a restore note', () => {
+      const persona = {
+        walletSelection: {
+          selection: {
+            kind: 'vault',
+            vault: { chainId: 84532, safe: '0x1111111111111111111111111111111111111111' },
+          },
+          lastWallet: 2,
+          lastSigning: 3,
+        },
+        guardianNoticeSeen: [4, 5],
+        restoreNote: 'pending',
+      };
+      const read = decodeDocument(docWith(persona)).persona;
+      expect(read.walletSelection).toEqual(persona.walletSelection);
+      expect(read.guardianNoticeSeen).toEqual([4, 5]);
+      expect(read.restoreNote).toBe('pending');
+    });
+
+    it('round-trips a wallet selection', () => {
+      const document: SessionDocument = {
+        persona: {
+          ...emptyPersona,
+          walletSelection: {
+            selection: { kind: 'wallet', id: 1 as never },
+            lastWallet: 1 as never,
+            lastSigning: 1 as never,
+          },
+          restoreNote: 'seen',
+        },
+        settings: defaultSettings,
+      };
+      expect(decodeDocument(encodeDocument(document))).toEqual(document);
+    });
+
+    it.each([
+      ['a selection that is a string', { walletSelection: 'x' }],
+      [
+        'a selection with no kind',
+        { walletSelection: { selection: {}, lastWallet: 1, lastSigning: 1 } },
+      ],
+      [
+        'a wallet id that is negative',
+        {
+          walletSelection: { selection: { kind: 'wallet', id: -1 }, lastWallet: 1, lastSigning: 1 },
+        },
+      ],
+      [
+        'a wallet id that is a fraction',
+        {
+          walletSelection: {
+            selection: { kind: 'wallet', id: 1.5 },
+            lastWallet: 1,
+            lastSigning: 1,
+          },
+        },
+      ],
+      [
+        'a vault with a bad address',
+        {
+          walletSelection: {
+            selection: { kind: 'vault', vault: { chainId: 1, safe: 'nope' } },
+            lastWallet: 1,
+            lastSigning: 1,
+          },
+        },
+      ],
+      ['notices that are not ids', { guardianNoticeSeen: ['a'] }],
+      ['a restore note that is unknown', { restoreNote: 'maybe' }],
+      ['a restore note that is a number', { restoreNote: 3 }],
+      ['an explainer flag that is not a boolean', { walletMenuExplained: 'yes' }],
+    ])('refuses %s', (_name, persona) => {
+      expect(() => decodeDocument(docWith(persona))).toThrow(DocumentError);
+    });
+  });
+
   it.each([
     ['not base64', '%%%'],
     ['not JSON', base64('hello')],

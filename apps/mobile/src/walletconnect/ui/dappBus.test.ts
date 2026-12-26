@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../../test/fakes/wallets';
 import type { ProposalAssessment, ProposalInput } from '../proposal';
 import { createDappBus } from './dappBus';
 
@@ -27,6 +28,7 @@ describe('dapp prompt bus', () => {
     const second = bus.ui.confirmWatchAsset({
       kind: 'listed',
       domain: 'app.example.org',
+      chainId: 1,
       symbol: 'USDC',
       address: '0x1',
       decimals: 6,
@@ -35,7 +37,7 @@ describe('dapp prompt bus', () => {
     const shown = bus.current();
     if (shown?.kind !== 'proposal') throw new Error('expected a proposal');
     shown.answer({ decision: 'cancel' });
-    shown.answer({ decision: 'approve', account: assessment.signingAccounts[0] ?? '' });
+    shown.answer({ decision: 'approve', walletId: walletIdOf(1) });
     expect(await first).toEqual({ decision: 'cancel' });
     expect(bus.current()?.kind).toBe('watch');
     const watch = bus.current();
@@ -56,6 +58,28 @@ describe('dapp prompt bus', () => {
     if (card?.kind !== 'refusal') throw new Error('expected a refusal');
     card.answer();
     await expect(done).resolves.toBeUndefined();
+  });
+
+  it('keeps a done island apart from the toast, and a lock withdraws it', () => {
+    const bus = createDappBus();
+    bus.ui.approved?.({ domain: 'app.uniswap.org', amount: 'up to 100 USDC' });
+    expect(bus.island()).toEqual({
+      caption: 'Approved',
+      message: 'app.uniswap.org · up to 100 USDC',
+      trailing: 'Done',
+      domain: 'app.uniswap.org',
+    });
+    expect(bus.toast()).toBeNull();
+    bus.cancelAll();
+    expect(bus.island()).toBeNull();
+    bus.ui.approved?.({ domain: 'app.uniswap.org', amount: null });
+    expect(bus.island()).toBeNull();
+  });
+
+  it('names only the site when the amount is not known', () => {
+    const bus = createDappBus();
+    bus.ui.approved?.({ domain: 'app.uniswap.org', amount: null });
+    expect(bus.island()?.message).toBe('app.uniswap.org');
   });
 
   it('keeps the latest toast until it is cleared', () => {
@@ -81,6 +105,7 @@ describe('dapp prompt bus', () => {
     const watch = bus.ui.confirmWatchAsset({
       kind: 'unlisted',
       domain: 'a.example',
+      chainId: 1,
       symbol: 'X',
       address: '0x1',
       decimals: 1,
@@ -202,5 +227,33 @@ describe('dapp prompt bus', () => {
       bus.cancelAll();
       await expect(review).resolves.toEqual({ decision: 'cancel' });
     });
+  });
+
+  it('shows a card while an app is being checked and takes it away when asked', () => {
+    const bus = createDappBus();
+    const onCancel = jest.fn();
+    const dismiss = bus.ui.checkingApp?.(onCancel);
+    expect(bus.current()?.kind).toBe('checking');
+    dismiss?.();
+    expect(bus.current()).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('passes the user cancelling the check on and closes the card', () => {
+    const bus = createDappBus();
+    const onCancel = jest.fn();
+    bus.ui.checkingApp?.(onCancel);
+    const card = bus.current();
+    if (card?.kind !== 'checking') throw new Error('expected a checking card');
+    card.cancel();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(bus.current()).toBeNull();
+  });
+
+  it('drops a checking card when the wallet locks', () => {
+    const bus = createDappBus();
+    bus.ui.checkingApp?.(jest.fn());
+    bus.cancelAll();
+    expect(bus.current()).toBeNull();
   });
 });

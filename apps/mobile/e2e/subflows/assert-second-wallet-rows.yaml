@@ -1,15 +1,26 @@
-# The two Settings rows that belong to the second PIN read the same in both wallets: constant
-# subtitles, no state, and no word that names the other wallet.
+# Advanced security reads the same in both wallets: one row on Settings with a constant
+# subtitle, two rows inside with no value, badge or count, and no word that names the other wallet.
 appId: app.vigil.wallet
 ---
 - tapOn:
     id: tab-settings
 - scrollUntilVisible:
     element:
-      id: settings-second-pin
-- assertVisible: Duress PIN
-- assertVisible: A second PIN that opens a different wallet
-- assertVisible: Second wallet
-- assertVisible: Fund it and check it looks lived in
+      id: settings-advanced-security
+    # Without centring the row can stop under the tab bar, which then takes the tap.
+    centerElement: true
+- assertVisible: Advanced security
+- assertVisible: More password and wallet options
+- assertNotVisible: Second wallet
 - assertNotVisible: .*[Dd]ecoy.*
-- assertNotVisible: Duress PIN (on|off|set).*
+- assertNotVisible: .*[Dd]uress.*
+- tapOn:
+    id: settings-advanced-security
+- assertVisible: Second password
+- assertVisible: Open a different wallet with another password
+- assertVisible: Second wallet
+- assertVisible: Details for your second wallet
+- assertNotVisible: Second password (on|off|set).*
+- assertNotVisible: .*[Dd]ecoy.*
+- tapOn:
+    id: nav-back

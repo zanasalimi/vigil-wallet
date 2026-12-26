@@ -18,6 +18,8 @@ pub enum SourceError {
     Malformed,
     #[error("chain {0} is not configured")]
     UnknownChain(ChainId),
+    #[error("the HTTP client cannot be built")]
+    ClientUnavailable,
 }
 
 impl SourceError {

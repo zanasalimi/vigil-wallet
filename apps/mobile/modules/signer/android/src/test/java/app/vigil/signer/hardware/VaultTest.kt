@@ -139,8 +139,12 @@ class VaultTest {
     vault.writeProvisioned(provisioned(), ByteArray(BioBlob.SIZE))
     assertEquals(Vault.Flags(), vault.flags())
     vault.writeFlags(Vault.Flags(biometricEnrolled = true))
-    vault.writeFlags(vault.flags().copy(passcode = true))
-    assertEquals(Vault.Flags(biometricEnrolled = true, passcode = true), vault.flags())
+    assertEquals(Vault.Flags(biometricEnrolled = true), vault.flags())
+    val changed = Vault.Flags(biometricEnrolled = false, biometricsChanged = true, biometricsOffByChange = true)
+    vault.writeFlags(changed)
+    assertEquals(changed, vault.flags())
+    vault.writeFlags(Vault.Flags(biometricEnrolled = true, biometricsOffByChange = true))
+    assertEquals(Vault.Flags(biometricEnrolled = true, biometricsOffByChange = true), vault.flags())
     assertTrue(vault.isProvisioned())
   }
 
@@ -247,5 +251,81 @@ class VaultTest {
     vault.writeFilter(ByteArray(128) { 9 })
     assertEquals(setOf(Vault.FILTER), files.writes.last())
     assertArrayEquals(ByteArray(128) { 9 }, vault.filter())
+  }
+}
+
+class VaultEnvelopeTest {
+  private class Counting(private val inner: Wrapper) : Wrapper {
+    var unwraps = 0
+
+    override fun wrap(plain: ByteArray) = inner.wrap(plain)
+
+    override fun unwrap(wrapped: ByteArray): ByteArray {
+      unwraps++
+      return inner.unwrap(wrapped)
+    }
+  }
+
+  private val files = MemoryFiles()
+  private val counting = Counting(MaskWrapper())
+  private val vault = Vault(files, EnvelopeWrapper(counting))
+  private val old = Vault(files, MaskWrapper())
+
+  private fun store(fill: Int) = ByteArray(1024) { fill.toByte() }
+
+  private fun seed(target: Vault) {
+    target.writeProvisioned(
+      Provisioned(ByteArray(582) { 1 }, ByteArray(582) { 2 }, store(3), store(4), ByteArray(32) { 5 }, ByteArray(128) { 6 }),
+      ByteArray(BioBlob.SIZE) { 7 },
+    )
+  }
+
+
+  @Test
+  fun `a store written in the earlier format is read, and the next write moves both members to the new one`() {
+    seed(old)
+    val before = files.files[Vault.storeName(SlotLetter.A)]!!
+    assertArrayEquals(store(3), vault.stores().first)
+    vault.writeStore(SlotLetter.A, store(9))
+    assertArrayEquals(store(9), vault.stores().first)
+    assertArrayEquals(store(4), vault.stores().second)
+    // The one-time change: the new blobs are longer than the old by the same fixed amount.
+    assertTrue(files.files[Vault.storeName(SlotLetter.A)]!!.size > before.size)
+    assertEquals(files.files[Vault.storeName(SlotLetter.A)]!!.size, files.files[Vault.storeName(SlotLetter.B)]!!.size)
+  }
+
+  @Test
+  fun `both members are rewritten with equal sizes whichever one changes`() {
+    seed(vault)
+    for (letter in SlotLetter.entries) {
+      val a = files.files[Vault.storeName(SlotLetter.A)]!!
+      val b = files.files[Vault.storeName(SlotLetter.B)]!!
+      vault.writeStore(letter, store(8))
+      val newA = files.files[Vault.storeName(SlotLetter.A)]!!
+      val newB = files.files[Vault.storeName(SlotLetter.B)]!!
+      assertNotEquals(a.toList(), newA.toList())
+      assertNotEquals(b.toList(), newB.toList())
+      assertEquals(newA.size, newB.size)
+    }
+  }
+
+  @Test
+  fun `a write that is given the pair it just read opens nothing again`() {
+    seed(vault)
+    val current = vault.stores()
+    val opened = counting.unwraps
+    vault.writeStore(SlotLetter.B, store(7), current)
+    assertEquals(opened, counting.unwraps)
+    assertArrayEquals(store(7), vault.stores().second)
+    assertArrayEquals(store(3), vault.stores().first)
+  }
+
+  @Test
+  fun `the install flags keep their fixed size under the new format`() {
+    vault.writeInstallFlags(ByteArray(10))
+    val small = files.files[Vault.FLAGS]!!.size
+    vault.writeInstallFlags(ByteArray(5000))
+    assertEquals(small, files.files[Vault.FLAGS]!!.size)
+    assertEquals(5000, vault.installFlags()!!.size)
   }
 }

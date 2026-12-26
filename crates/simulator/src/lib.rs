@@ -22,7 +22,7 @@ pub use outcome::{
 pub use revm::context::result::{InvalidHeader, InvalidTransaction};
 pub use revm::context_interface::transaction::AccessListItem;
 pub use revm::primitives::hardfork::SpecId;
-pub use simulate::{Config, SimulationError, Transaction, simulate};
+pub use simulate::{Config, EIP1967_IMPLEMENTATION_SLOT, SimulationError, Transaction, simulate};
 pub use source::{
     AccountState, BlockContext, StateError, StateSource, blob_base_fee, next_base_fee,
 };

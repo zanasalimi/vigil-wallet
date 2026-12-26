@@ -4,9 +4,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { theme } from '../../theme';
 import {
+  ActionTile,
   AppText,
   Banner,
+  BannerStack,
   Button,
+  EmptyState,
+  PermissionState,
+  QrCode,
+  RoleChip,
+  WalletChip,
+  walletChipKinds,
+  SegmentedControl,
+  Switch,
+  UnderlineTabs,
+  VaultRowCard,
   GuardianMark,
   HoldButton,
   Row,
@@ -23,11 +35,14 @@ import {
   holdButtonSizes,
   holdButtonStates,
   holdButtonVariants,
+  permissionVariants,
   rowStates,
   rowVariants,
   sheetDetents,
   textFieldStates,
   toastAppearances,
+  vaultRoles,
+  vaultRowStates,
   type SheetDetent,
   type ToastAppearance,
 } from '..';
@@ -186,6 +201,83 @@ function BannerSection() {
   );
 }
 
+function SelectionSection() {
+  const [range, setRange] = useState('1d');
+  const [tab, setTab] = useState('tokens');
+  const [on, setOn] = useState(true);
+  const ranges = ['1h', '1d', '1w', '1m', '1y'].map((key) => ({ key, label: key.toUpperCase() }));
+  return (
+    <Section title="Selection">
+      <SegmentedControl label="Range" options={ranges} value={range} onChange={setRange} />
+      <UnderlineTabs
+        label="View"
+        tabs={[
+          { key: 'tokens', label: 'Tokens' },
+          { key: 'activity', label: 'Activity' },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      <Switch label="Alerts" value={on} onValueChange={setOn} testID="gallery-switch" />
+      <View style={styles.tiles}>
+        <ActionTile label="Send" icon="send" variant="primary" />
+        <ActionTile label="Receive" icon="receive" badge={2} />
+        <ActionTile label="Scan" icon="scan" state="disabled" />
+      </View>
+    </Section>
+  );
+}
+
+function VaultSection() {
+  return (
+    <Section title="Vaults">
+      {vaultRoles.map((role) => (
+        <RoleChip key={role} role={role} testID={`gallery-role-${role}`} />
+      ))}
+      {walletChipKinds.map((kind) => (
+        <WalletChip
+          key={kind}
+          name={kind === 'derived' ? 'Main' : 'Old key'}
+          address="0x71C90e3a8F21bD4c7709Ab1e44e2b9d05c7e8a3F"
+          kind={kind}
+          testID={`gallery-wallet-${kind}`}
+        />
+      ))}
+      {vaultRowStates.map((state) => (
+        <VaultRowCard
+          key={state}
+          name="Ana's vault"
+          role="guardian"
+          status="Guarding since March"
+          statusIcon="shieldCheck"
+          statusWord="Watching"
+          waiting={state === 'default' ? 2 : 0}
+          state={state}
+          testID={`gallery-vault-${state}`}
+        />
+      ))}
+    </Section>
+  );
+}
+
+function StatesSection() {
+  return (
+    <Section title="Empty and permission">
+      <EmptyState title="No approvals yet" body="Approvals you give to apps will appear here." />
+      {permissionVariants.map((variant) => (
+        <PermissionState key={variant} variant={variant} onAction={noop} onAlternative={noop} />
+      ))}
+      <BannerStack
+        banners={[
+          { id: 'info', variant: 'info', title: 'Info', message: 'Lowest priority.' },
+          { id: 'danger', variant: 'danger', title: 'Danger', message: 'Shown first.' },
+        ]}
+      />
+      <QrCode value="0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" label="QR code of your address" />
+    </Section>
+  );
+}
+
 function GuardianSection() {
   return (
     <Section title="Guardian mark">
@@ -286,13 +378,20 @@ function SheetSection() {
 export function ComponentGallery() {
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <AppText variant="title-1">Components</AppText>
         <ButtonSection />
         <HoldSection />
         <RowSection />
         <FieldSection />
         <BannerSection />
+        <SelectionSection />
+        <VaultSection />
+        <StatesSection />
         <GuardianSection />
         <SkeletonSection />
         <ToastSection />
@@ -311,6 +410,7 @@ const styles = StyleSheet.create({
   },
   section: { gap: theme.space['3'] },
   swatch: { gap: theme.space['2'] },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.space['2'] },
   guardians: {
     flexDirection: 'row',
     flexWrap: 'wrap',

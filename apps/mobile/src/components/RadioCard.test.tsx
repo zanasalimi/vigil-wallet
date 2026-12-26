@@ -1,11 +1,26 @@
+import { Text } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { theme } from '../theme';
-import { RadioCard, radioCardStates } from './RadioCard';
+import { RadioCard, radioCardStates, radioCardVariants } from './RadioCard';
 
 jest.mock('./haptics', () => ({ haptic: jest.fn() }));
 
 describe('RadioCard', () => {
+  it('shows a leading picture without changing what is read', async () => {
+    await render(
+      <RadioCard
+        title="Main"
+        subtitle="3 apps"
+        leading={<Text testID="picture">face</Text>}
+        selected={false}
+        onSelect={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('picture', { includeHiddenElements: true })).toBeOnTheScreen();
+    expect(screen.getByRole('radio')).toHaveAccessibleName('Main, 3 apps');
+  });
+
   it('lifts to surface-2 with a white outline when selected', async () => {
     await render(
       <RadioCard
@@ -75,5 +90,56 @@ describe('RadioCard', () => {
     expect(screen.queryByTestId('radio-card-dot')).toBeNull();
     await rerender(<RadioCard title="Fast" selected onSelect={jest.fn()} />);
     expect(screen.getByTestId('radio-card-dot')).toBeOnTheScreen();
+  });
+
+  it('draws no outline on an unselected card, so it is a filled plate', async () => {
+    await render(<RadioCard title="Fast" selected={false} onSelect={jest.fn()} />);
+    expect(screen.getByRole('radio')).toHaveStyle({
+      backgroundColor: theme.color.background['surface-1'],
+      borderColor: 'transparent',
+    });
+  });
+
+  it.each(radioCardVariants)('%s variant renders', async (variant) => {
+    await render(<RadioCard title="Fast" variant={variant} selected onSelect={jest.fn()} />);
+    expect(screen.getByRole('radio')).toBeOnTheScreen();
+  });
+
+  it('compact trims the vertical padding to the kit option row', async () => {
+    await render(
+      <RadioCard title="Fast" variant="compact" selected={false} onSelect={jest.fn()} />,
+    );
+    expect(screen.getByRole('radio')).toHaveStyle({
+      paddingVertical: theme.space['3.5'],
+      paddingHorizontal: theme.space['4.5'],
+    });
+  });
+
+  it('sets the subtitle at 13.5', async () => {
+    await render(
+      <RadioCard
+        title="Fast"
+        subtitle="About a minute"
+        variant="choice"
+        selected
+        onSelect={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('About a minute')).toHaveStyle({
+      fontSize: theme.typography.detail.fontSize,
+    });
+  });
+
+  it('choice puts the radio first and marks the selection by fill alone', async () => {
+    await render(
+      <RadioCard title="Fast" variant="choice" selected onSelect={jest.fn()} testID="rc" />,
+    );
+    const card = screen.getByTestId('rc');
+    expect(card).toHaveStyle({
+      backgroundColor: theme.color.background['surface-2'],
+      borderColor: 'transparent',
+    });
+    const first = card.children[0];
+    expect(typeof first === 'object' && first.props['testID']).toBe('rc-radio');
   });
 });

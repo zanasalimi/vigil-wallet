@@ -21,6 +21,7 @@ jest.mock('@vigil/core-ffi', () => {
       'ContractOwnerChanged',
       'VaultWithdrawalQueued',
       'VaultConfigChanged',
+      'UnlimitedApproval',
     ]),
     AlertRole: kind(['Spender', 'Token', 'Vault']),
     FlagFacts: {
@@ -34,16 +35,18 @@ jest.mock('@vigil/core-ffi', () => {
       VaultNoExpiry: fact('VaultNoExpiry'),
     },
     matchFlags: jest.fn(),
+    newUnlimitedApprovals: jest.fn(),
   };
 });
 
 import * as core from '@vigil/core-ffi';
 
 import type { Flag } from '../api/flags';
-import { coreMatcher } from './coreMatch';
+import { coreMatcher, coreNewUnlimited } from './coreMatch';
 import type { WatchView } from './types';
 
 const mockMatch = jest.mocked(core.matchFlags);
+const mockUnlimited = jest.mocked(core.newUnlimitedApprovals);
 const spender = '0x52908400098527886E0F7030069857D2E4169EE7';
 const safe = '0x8d6F9d2d0d1a5ea6C1E0c1B0a1B2C3D4e5F60718';
 const delay = '0x1111111111111111111111111111111111111111';
@@ -248,5 +251,39 @@ describe('coreMatcher', () => {
   it('refuses a draft it cannot read rather than guessing, which the caller sees as a throw', () => {
     mockMatch.mockReturnValue([draft({ chainId: 'not a number' })]);
     expect(() => coreMatcher()([flag({})], view, [])).toThrow();
+  });
+});
+
+describe('coreNewUnlimited', () => {
+  const token = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+  const scanned = { chainId: 1, token, spender, amount: 2n ** 255n, blockNumber: 21_000_000n };
+
+  it('hands the core both scans as decimal strings and reads its draft', () => {
+    mockUnlimited.mockReturnValue([
+      draft({
+        key: 'unlimited_approval|1|0x52908400098527886e0f7030069857d2e4169ee7|0xdac17f958d2ee523a2206206994597c13d831ec7',
+        kind: core.AlertKind.UnlimitedApproval,
+        level: core.FlagSeverity.Caution,
+        role: core.AlertRole.Spender,
+        token: token.toLowerCase(),
+      }),
+    ]);
+    const drafts = coreNewUnlimited(null, [scanned]);
+    expect(mockUnlimited).toHaveBeenCalledWith(undefined, [
+      {
+        chainId: '1',
+        token,
+        spender,
+        amount: (2n ** 255n).toString(),
+        blockNumber: '21000000',
+      },
+    ]);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ kind: 'unlimited_approval', level: 'caution', token });
+  });
+
+  it('says nothing when the core finds nothing', () => {
+    mockUnlimited.mockReturnValue([]);
+    expect(coreNewUnlimited([scanned], [scanned])).toEqual([]);
   });
 });

@@ -36,6 +36,8 @@ export interface LinkInbox {
   put(uri: string, receivedAtMs?: number): void;
   /** The waiting code, which is then gone. A code past its expiry or its wait limit is dropped. */
   take(): WaitingLink | null;
+  /** Whether a usable link is waiting, without taking it. */
+  pending(): boolean;
   subscribe(listener: () => void): () => void;
 }
 
@@ -49,6 +51,12 @@ function expiryMsOf(uri: string): number | null {
   if (part === undefined) return null;
   const seconds = Number(part.slice('expiryTimestamp='.length));
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
+function usable(link: WaitingLink, current: number): boolean {
+  const expiry = expiryMsOf(link.uri);
+  if (expiry !== null && current >= expiry) return false;
+  return current - link.receivedAtMs <= longestLinkWaitMs;
 }
 
 /**
@@ -68,14 +76,15 @@ export function createLinkInbox(now: () => number = Date.now): LinkInbox {
     },
     take() {
       const link = waiting;
-      waiting = null;
       if (link === null) return null;
-      const expiry = expiryMsOf(link.uri);
-      const current = now();
-      if (expiry !== null && current >= expiry) return null;
-      if (current - link.receivedAtMs > longestLinkWaitMs) return null;
-      return link;
+      waiting = null;
+      // Whoever shows that a link is waiting needs to hear that it is gone.
+      listeners.forEach((listener) => {
+        listener();
+      });
+      return usable(link, now()) ? link : null;
     },
+    pending: () => waiting !== null && usable(waiting, now()),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

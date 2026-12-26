@@ -1,12 +1,13 @@
 import { getAddress, isAddress } from 'viem';
 
-import type { PairedState } from '../../modules/signer';
+import type { PairingBook } from '../../modules/signer';
 import { createStore, type Store } from '../store/store';
 import type { PersonaData } from '../store/persona';
 import type { InstallFlags, InstallStorage } from './cache';
 import { createFeedHealth, type FeedHealth } from './freshness';
 import { emptyInstallFlags } from './cache';
 import type { NotificationsPort, WakeEvents } from '../push/port';
+import { createFeedRecord, type FeedRecord } from '../protection/feedRecord';
 import type { FilterPort } from './installNative';
 import type { PushSchedule } from '../push/schedule';
 import type { FlagMatcher, WatchedVault } from './types';
@@ -20,6 +21,8 @@ export interface AlertServices {
   /** Where the install keeps its cache between launches; null until the native store has it. */
   storage: InstallStorage | null;
   health: FeedHealth;
+  /** Every feed attempt as the protection status needs it; the feed fetch is wrapped by it. */
+  feed: FeedRecord;
   /** Decides which flags concern a persona. The core makes this call, never JavaScript. */
   matcher: FlagMatcher;
   /** Moves a persona's share of the union filter; null in a build without the native signer. */
@@ -29,22 +32,25 @@ export interface AlertServices {
   /** Null when the build has no notification service; then nothing wakes or routes the app. */
   wakes: WakeEvents | null;
   pushSchedule: Store<PushSchedule>;
-  /** The vaults the open persona owns or, on a guardian install, is paired to. */
-  vaultsOf: (persona: PersonaData) => readonly WatchedVault[];
+  /** The vaults the open persona owns or guards, from its own store and the signer's book. */
+  vaultsOf: (persona: PersonaData, book: PairingBook) => readonly WatchedVault[];
 }
 
 /**
- * The vaults this persona's own store lists, plus the ones its native pairing pinned. A
- * guardian install keeps no record until its guardian screen first opens, but a flag for the
- * vault wakes it from the start and has to reach its alerts.
+ * The vaults this persona's own store lists, plus the live ones the signer's book holds. A
+ * guardian install keeps no record until it first reads a vault, but a flag for the vault
+ * wakes it from the start and has to reach its alerts. A vault that was forgotten or handed
+ * to a new guardian is no longer watched.
  */
-function watchedVaults(persona: PersonaData, paired: (() => PairedState) | null): WatchedVault[] {
+function watchedVaults(persona: PersonaData, book: PairingBook): WatchedVault[] {
   const watched: WatchedVault[] = persona.vaults.map((record) => ({
     chainId: record.config.chainId,
     safe: record.config.safe,
     delay: record.config.delay,
   }));
-  for (const pinned of paired?.().vaults ?? []) {
+  for (const entry of book.vaults) {
+    if (entry.state.kind === 'inactive') continue;
+    const pinned = entry.vault;
     const chainId = Number(pinned.chainId);
     if (!Number.isSafeInteger(chainId) || !isAddress(pinned.safe) || !isAddress(pinned.delay)) {
       continue;
@@ -63,8 +69,6 @@ function watchedVaults(persona: PersonaData, paired: (() => PairedState) | null)
 
 export function createAlertServices(options: {
   matcher: FlagMatcher;
-  /** The signer's pairing record for the open persona; null in a build without it. */
-  paired?: (() => PairedState) | null;
   storage?: InstallStorage | null;
   filter?: FilterPort | null;
   notifications?: NotificationsPort | null;
@@ -75,10 +79,11 @@ export function createAlertServices(options: {
     storage: options.storage ?? null,
     filter: options.filter ?? null,
     health: createFeedHealth(),
+    feed: createFeedRecord(() => performance.now()),
     matcher: options.matcher,
     notifications: options.notifications ?? null,
     wakes: options.wakes ?? null,
     pushSchedule: createStore<PushSchedule>({ nextAtMs: null }),
-    vaultsOf: (persona) => watchedVaults(persona, options.paired ?? null),
+    vaultsOf: watchedVaults,
   };
 }

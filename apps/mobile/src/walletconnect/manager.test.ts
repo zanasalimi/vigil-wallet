@@ -1,3 +1,4 @@
+import type { WalletId } from '../../modules/signer';
 import type { SigningService } from '../signing/types';
 import { PersonaStorage, type PersonaSection, type Scheduler } from './personaStorage';
 import { PhishingList } from './phishing';
@@ -5,10 +6,13 @@ import {
   WalletConnectManager,
   type ActiveSession,
   type ManagerDeps,
+  type ReviewResult,
   type WalletKitPort,
 } from './manager';
 import type { ProposalAssessment, ProposalInput } from './proposal';
 import { SessionGoneError } from './errors';
+import { walletIdOf } from '../../test/fakes/wallets';
+
 import type { RpcResponse } from './requests';
 
 const account = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -127,7 +131,7 @@ function setup(overrides: Partial<ManagerDeps> = {}) {
     phishing: () =>
       PhishingList.fromSnapshot({ block: [], allow: [], cursor: '1', sourceUpdatedAt: 999 }),
     knownDomains: ['uniswap.org'],
-    signingAccounts: () => [account],
+    signers: () => Promise.resolve([{ walletId: walletIdOf(1), address: account }]),
     signing: {} as SigningService,
     tokens: {
       onChainInfo: () => Promise.resolve(null),
@@ -143,7 +147,7 @@ function setup(overrides: Partial<ManagerDeps> = {}) {
       },
       reviewProposal: (assessment) => {
         shown.push(assessment);
-        return Promise.resolve({ decision: 'approve', account });
+        return Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) });
       },
     },
     pairingTimeoutMs: 15_000,
@@ -204,7 +208,7 @@ describe('lifecycle', () => {
         showRefusal: () => Promise.resolve(),
         confirmWatchAsset: () => Promise.resolve('cancel'),
         toast: () => undefined,
-        reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+        reviewProposal: () => Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) }),
         declinedOnLock: (domains) => {
           declined.push(domains);
         },
@@ -248,7 +252,7 @@ describe('lifecycle', () => {
         showRefusal: () => Promise.resolve(),
         confirmWatchAsset: () => Promise.resolve('cancel'),
         toast: () => undefined,
-        reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+        reviewProposal: () => Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) }),
         declinedOnLock: (domains) => {
           declined.push(domains);
         },
@@ -328,7 +332,7 @@ describe('lifecycle', () => {
           },
           confirmWatchAsset: () => Promise.resolve('cancel'),
           toast: () => undefined,
-          reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+          reviewProposal: () => Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) }),
           declinedOnLock: (domains, count = 0) => {
             declined.push(domains);
             unnamed.push(count);
@@ -440,7 +444,7 @@ describe('lifecycle', () => {
           showRefusal: () => Promise.resolve(),
           confirmWatchAsset: () => Promise.resolve('cancel'),
           toast: () => undefined,
-          reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+          reviewProposal: () => Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) }),
           declinedOnLock: (domains) => {
             lockNotices.push(domains);
           },
@@ -770,6 +774,80 @@ describe('pairing', () => {
   });
 });
 
+describe('a connection that fails after the user approved', () => {
+  it('rejects the proposal and tells the user nothing was shared', async () => {
+    const { manager, kits, section, toasts } = setup();
+    await manager.start(section);
+    const kit = kits[0];
+    if (kit === undefined) throw new Error('no kit');
+    kit.approveSession = () => Promise.reject(new Error('relay down'));
+    kit.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kit.rejected).toEqual([7]);
+    expect(toasts).toEqual(['connect_failed']);
+  });
+});
+
+describe('checking an app while it connects', () => {
+  function withChecking() {
+    const events: string[] = [];
+    let cancel: () => void = () => undefined;
+    const { manager, kits, section } = setup({
+      ui: {
+        showRefusal: () => Promise.resolve(),
+        confirmWatchAsset: () => Promise.resolve('cancel'),
+        declinedOnLock: () => undefined,
+        toast: () => undefined,
+        reviewProposal: () => {
+          events.push('review');
+          return Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) });
+        },
+        checkingApp: (onCancel) => {
+          events.push('checking');
+          cancel = onCancel;
+          return () => {
+            events.push('done');
+          };
+        },
+      },
+    });
+    return {
+      manager,
+      kits,
+      section,
+      events,
+      cancel: () => {
+        cancel();
+      },
+    };
+  }
+
+  it('tells the screen an app is being checked until its proposal arrives', async () => {
+    const { manager, kits, section, events } = withChecking();
+    await manager.start(section);
+    const waiting = manager.pairAndWait(uri);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(['checking']);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await waiting).toEqual({ ok: true });
+    expect(events).toEqual(['checking', 'review', 'done']);
+  });
+
+  it('rejects the proposal when the user cancels the check, and shows no card for it', async () => {
+    const { manager, kits, section, events, cancel } = withChecking();
+    await manager.start(section);
+    const waiting = manager.pairAndWait(uri);
+    await new Promise((resolve) => setImmediate(resolve));
+    cancel();
+    expect(await waiting).toEqual({ ok: true });
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(kits[0]?.rejected).toEqual([7]);
+    expect(events).not.toContain('review');
+  });
+});
+
 describe('proposals', () => {
   it('shows the assessment and approves with the chosen account', async () => {
     const { manager, kits, section, shown } = setup();
@@ -958,11 +1036,51 @@ describe('sessions', () => {
         topic: 'topic-new',
         domain: 'app.example.org',
         account,
+        walletId: walletIdOf(1),
         chains: [11155111],
+        verified: true,
         connectedAt: 1_000,
         lastUsedAt: 1_000,
       },
     ]);
+  });
+
+  it('carries the name a dapp gives itself, cleaned, apart from the verified domain', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    if (kits[0] !== undefined) {
+      kits[0].sessions = [
+        {
+          topic: 'topic-new',
+          expiry: 9_999_999_999,
+          chains: [11155111],
+          account,
+          peerUrl: 'https://app.example.org',
+          peerName: 'Example\u202E App',
+        },
+      ];
+    }
+    expect(manager.sessions()[0]?.claimedName).toBe('Example App');
+  });
+
+  it('leaves the name out when it is empty or only repeats the domain', async () => {
+    const { manager, kits, section } = setup();
+    await manager.start(section);
+    kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    const base = {
+      topic: 'topic-new',
+      expiry: 9_999_999_999,
+      chains: [11155111],
+      account,
+      peerUrl: 'https://app.example.org',
+    };
+    if (kits[0] !== undefined) kits[0].sessions = [{ ...base, peerName: 'APP.example.org' }];
+    expect(manager.sessions()[0]).not.toHaveProperty('claimedName');
+    if (kits[0] !== undefined) kits[0].sessions = [{ ...base, peerName: '\u200B' }];
+    expect(manager.sessions()[0]).not.toHaveProperty('claimedName');
   });
 
   it('never shows the URL the dapp gave when no record of the session survived', async () => {
@@ -982,7 +1100,7 @@ describe('sessions', () => {
     expect(manager.sessions()[0]).toMatchObject({ topic: 'orphan', domain: 'unknown' });
   });
 
-  it('disconnects one session and all sessions', async () => {
+  it('disconnects a session', async () => {
     const { manager, kits, section } = setup();
     await manager.start(section);
     if (kits[0] !== undefined) {
@@ -992,28 +1110,12 @@ describe('sessions', () => {
       ];
     }
     await manager.disconnect('a');
-    await manager.disconnectAll();
-    expect(kits[0]?.disconnected).toEqual(['a', 'a', 'b']);
-  });
-
-  it('disconnects every other app when one cannot be reached, then reports the failure', async () => {
-    const { manager, kits, section } = setup();
-    await manager.start(section);
-    if (kits[0] !== undefined) {
-      kits[0].sessions = [
-        { topic: 'a', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
-        { topic: 'b', expiry: 9_999_999_999, chains: [1], account, peerUrl: 'https://x.example' },
-      ];
-      kits[0].unreachable.add('a');
-    }
-    await expect(manager.disconnectAll()).rejects.toThrow('relay down');
-    expect(kits[0]?.disconnected).toEqual(['b']);
+    expect(kits[0]?.disconnected).toEqual(['a']);
   });
 
   it('refuses to disconnect before the client is running', async () => {
     const { manager } = setup();
     await expect(manager.disconnect('a')).rejects.toThrow('WalletConnect is not running');
-    await expect(manager.disconnectAll()).rejects.toThrow('WalletConnect is not running');
   });
 
   it('removes a session the dapp ended and says so', async () => {
@@ -1053,5 +1155,142 @@ describe('sessions', () => {
     kits[0]?.fire('ended', { topic: 'topic-new', reason: 'expired' });
     await new Promise((resolve) => setImmediate(resolve));
     expect(toasts.filter((code) => code === 'session_disconnected')).toHaveLength(1);
+  });
+});
+
+describe('sessions bound to a wallet', () => {
+  const other = '0x1111111111111111111111111111111111111111';
+  const approve = (walletId = walletIdOf(1)) =>
+    Promise.resolve<ReviewResult>({ decision: 'approve', walletId });
+  const baseUi = {
+    showRefusal: () => Promise.resolve(),
+    confirmWatchAsset: () => Promise.resolve<'add' | 'cancel'>('cancel'),
+    toast: () => undefined,
+    declinedOnLock: () => undefined,
+  };
+  const listed: { walletId: WalletId; address: string }[] = [
+    { walletId: walletIdOf(1), address: account },
+    { walletId: walletIdOf(2), address: other },
+  ];
+
+  async function connected(
+    signers: () => Promise<readonly { walletId: WalletId; address: string }[]>,
+    walletId = walletIdOf(1),
+  ) {
+    const made = setup({ signers, ui: { ...baseUi, reviewProposal: () => approve(walletId) } });
+    await made.manager.start(made.section);
+    made.kits[0]?.fire('proposal', proposalEvent);
+    await new Promise((resolve) => setImmediate(resolve));
+    const held = (address: string) => {
+      if (made.kits[0] !== undefined) {
+        made.kits[0].sessions = [
+          {
+            topic: 'topic-new',
+            expiry: 9_999_999_999,
+            chains: [11155111],
+            account: address,
+            peerUrl: 'https://app.example.org',
+          },
+        ];
+      }
+    };
+    held(walletId === walletIdOf(1) ? account : other);
+    return { ...made, held };
+  }
+
+  it('approves the address the signer lists for the chosen wallet, and remembers the wallet', async () => {
+    const { manager, kits } = await connected(() => Promise.resolve(listed), walletIdOf(2));
+    expect(JSON.stringify(kits[0]?.approved)).toContain(other);
+    expect(manager.sessions().map((session) => session.walletId)).toEqual([walletIdOf(2)]);
+    expect(manager.sessionsFor(walletIdOf(2))).toHaveLength(1);
+    expect(manager.sessionsFor(walletIdOf(1))).toHaveLength(0);
+  });
+
+  it('refuses a wallet the signer does not list as able to sign, such as a vault or a watched address', async () => {
+    const { kits } = await connected(() => Promise.resolve(listed), walletIdOf(9));
+    expect(kits[0]?.approved).toEqual([]);
+    expect(kits[0]?.rejected).toEqual([7]);
+  });
+
+  it('ends a session when its wallet is no longer listed as able to sign', async () => {
+    let current = listed;
+    const { manager, kits } = await connected(() => Promise.resolve(current));
+    current = [{ walletId: walletIdOf(2), address: other }];
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual(['topic-new']);
+    expect(manager.sessionsFor(walletIdOf(1))).toEqual([]);
+  });
+
+  it('ends a session whose wallet now holds another address', async () => {
+    let current = listed;
+    const { manager, kits } = await connected(() => Promise.resolve(current));
+    current = [{ walletId: walletIdOf(1), address: other }];
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual(['topic-new']);
+  });
+
+  it('reads the list again once when it fails, and keeps the session when the second read works', async () => {
+    let calls = 0;
+    const { manager, kits } = await connected(() => {
+      calls += 1;
+      return calls === 2 ? Promise.reject(new Error('busy')) : Promise.resolve(listed);
+    });
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual([]);
+    expect(manager.sessions()).toHaveLength(1);
+  });
+
+  it('ends nothing when the list cannot be read at all', async () => {
+    let failing = false;
+    const { manager, kits } = await connected(() =>
+      failing ? Promise.reject(new Error('down')) : Promise.resolve(listed),
+    );
+    failing = true;
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual([]);
+    expect(manager.sessions()).toHaveLength(1);
+  });
+
+  it('keeps a session whose wallet is still listed', async () => {
+    const { manager, kits } = await connected(() => Promise.resolve(listed));
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual([]);
+    expect(manager.sessions()).toHaveLength(1);
+  });
+
+  it('ends the sessions of a wallet before it is removed, even if the relay cannot be reached', async () => {
+    const { manager, kits } = await connected(() => Promise.resolve(listed));
+    kits[0]?.unreachable.add('topic-new');
+    await manager.endSessionsFor(walletIdOf(1));
+    expect(manager.sessionsFor(walletIdOf(1))).toEqual([]);
+  });
+
+  it('leaves the sessions of other wallets alone when one wallet is removed', async () => {
+    const { manager, kits } = await connected(() => Promise.resolve(listed), walletIdOf(2));
+    await manager.endSessionsFor(walletIdOf(1));
+    expect(kits[0]?.disconnected).toEqual([]);
+    expect(manager.sessionsFor(walletIdOf(2))).toHaveLength(1);
+  });
+
+  it('binds a session from before wallets were listed to the wallet that holds its address', async () => {
+    const { manager } = await connected(() => Promise.resolve(listed), walletIdOf(2));
+    // An old record has no wallet; the address is what identifies it.
+    const records = Reflect.get(manager, 'records') as Record<string, Record<string, unknown>>;
+    const legacy = { ...records['topic-new'], walletId: undefined };
+    Reflect.set(manager, 'records', { 'topic-new': legacy });
+    expect(manager.sessions()[0]?.walletId).toBeNull();
+    await manager.reconcile();
+    expect(manager.sessionsFor(walletIdOf(2))).toHaveLength(1);
+  });
+
+  it('ends a session from before wallets were listed when no wallet holds its address', async () => {
+    let current = listed;
+    const { manager, kits } = await connected(() => Promise.resolve(current), walletIdOf(2));
+    const records = Reflect.get(manager, 'records') as Record<string, Record<string, unknown>>;
+    const legacy = { ...records['topic-new'], walletId: undefined };
+    Reflect.set(manager, 'records', { 'topic-new': legacy });
+    current = [{ walletId: walletIdOf(1), address: account }];
+    await manager.reconcile();
+    expect(kits[0]?.disconnected).toEqual(['topic-new']);
   });
 });

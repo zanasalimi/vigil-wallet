@@ -40,26 +40,53 @@ describe('requestApprovals', () => {
       from_block: '0',
     });
     expect(request?.binding).toEqual({ kind: 'chain', chainId: 11155111n, minBlock: 936n });
+    // Longer than the server's own page budget plus proof of work on a slow phone.
+    expect(request?.timeoutMs).toBe(20_000);
   });
 
-  it('reports a transport failure as offline and anything else as unavailable', async () => {
+  it('reports a transport failure as offline, a refusal to answer as rate-limited and anything else as unavailable', async () => {
     const query = { chainId: 1, owner, fromBlock: 0n, headBlock: 1000n };
     expect(await requestApprovals(capture({ ok: false, reason: 'offline' }).send, query)).toEqual({
       ok: false,
       reason: 'offline',
     });
-    for (const reason of [
-      'timeout',
-      'unavailable',
-      'unverified',
-      'rejected',
-      'rate-limited',
-    ] as const) {
+    expect(
+      await requestApprovals(capture({ ok: false, reason: 'rate-limited' }).send, query),
+    ).toEqual({
+      ok: false,
+      reason: 'rate-limited',
+    });
+    for (const reason of ['timeout', 'unavailable', 'unverified', 'rejected'] as const) {
       expect(await requestApprovals(capture({ ok: false, reason }).send, query)).toEqual({
         ok: false,
         reason: 'unavailable',
       });
     }
+  });
+
+  it('a cursor past the head is refused', async () => {
+    const ahead = JSON.stringify({
+      approvals: [],
+      risk: [],
+      to_block: '9223372036854775808',
+      head_block: '9223372036854775808',
+      has_more: false,
+    });
+    const query = { chainId: 1, owner, fromBlock: 0n, headBlock: 1000n };
+    expect(await requestApprovals(capture(verifiedBody(ahead)).send, query)).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    const near = JSON.stringify({
+      approvals: [],
+      risk: [],
+      to_block: '1064',
+      head_block: '1064',
+      has_more: false,
+    });
+    expect((await requestApprovals(capture(verifiedBody(near)).send, query)).ok).toBe(true);
+    const over = near.replaceAll('1064', '1065');
+    expect((await requestApprovals(capture(verifiedBody(over)).send, query)).ok).toBe(false);
   });
 
   it('treats a verified body of the wrong shape as unavailable', async () => {

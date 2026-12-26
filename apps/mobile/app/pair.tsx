@@ -1,28 +1,29 @@
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { Linking } from 'react-native';
 
-import { AccountGate } from '../src/screens/AccountGate';
 import { cooldownHandoff } from '../src/pairing/handoff';
-import { PairingScreen } from '../src/pairing/PairingScreen';
-import type { CameraPermission } from '../src/pairing/PairingView';
+import { renderQrCamera, useCameraState } from '../src/pairing/camera';
+import type { WalletId } from '../src/signing/signer';
+import { PairingScreen } from '../src/vaultbook/pair/PairingScreen';
+import { WalletChoiceGate } from '../src/wallet/WalletChoiceGate';
 import { useWallet } from '../src/wallet/context';
+import { useVaultEntries } from '../src/wallet/useHomeSelection';
+import { freeVaultName } from '../src/wallet/vaultEntries';
+import { withParams } from '../src/nav/routes';
+import { useNav } from '../src/nav/useNav';
 
 export default function PairRoute() {
-  const router = useRouter();
+  const nav = useNav();
   const wallet = useWallet();
-  const { role } = useLocalSearchParams<{ role?: string }>();
-  const [permission, request] = useCameraPermissions();
-  const state: CameraPermission =
-    permission === null
-      ? 'undetermined'
-      : permission.granted
-        ? 'granted'
-        : permission.canAskAgain
-          ? 'undetermined'
-          : 'denied';
+  const camera = useCameraState();
+  const { role, entry, name } = useLocalSearchParams<{
+    role?: string;
+    entry?: string;
+    name?: string;
+  }>();
   const owner = role !== 'guardian';
+  const vaults = useVaultEntries();
   // The waiting time comes from the choice made on the vault screen, never from a link or route
   // parameter, so opening this route directly cannot start a pairing for a delay nobody picked.
   const chosen = owner ? cooldownHandoff.peek() : null;
@@ -32,47 +33,51 @@ export default function PairRoute() {
     },
     [],
   );
-  const close = () => {
-    router.back();
-  };
-
   if (owner && chosen === null) return <Redirect href="/vault" />;
 
+  const close = () => {
+    nav.back();
+  };
+  const screen = (walletId: WalletId | null) => (
+    <>
+      {/* Swiping back must not abandon a pairing half way. */}
+      <Stack.Screen options={{ gestureEnabled: false }} />
+      <PairingScreen
+        kind={owner ? 'owner' : 'guardian'}
+        {...(chosen === null ? {} : { hours: chosen })}
+        {...(walletId === null ? {} : { owner: walletId })}
+        {...(entry === 'code' ? { entry: 'code' as const } : {})}
+        defaultVaultName={
+          name === undefined || name === ''
+            ? freeVaultName(vaults.map((entry) => entry.name))
+            : name
+        }
+        permission={camera.permission}
+        onRequestPermission={camera.request}
+        onOpenSettings={() => {
+          void Linking.openSettings();
+        }}
+        renderCamera={renderQrCamera}
+        readText={() => wallet.platform.readText()}
+        shareText={(text) => {
+          void wallet.platform.shareText(text);
+        }}
+        nowMs={wallet.nowMs}
+        onClose={close}
+        onDone={close}
+      />
+    </>
+  );
   return (
-    <AccountGate>
-      {(account) => (
-        <PairingScreen
-          role={owner ? 'main' : 'guardian'}
-          account={owner && account.signer.kind === 'derived' ? account.signer.index : 0}
-          hours={chosen ?? 48}
-          permission={state}
-          onRequestPermission={() => {
-            void request();
-          }}
-          renderCamera={(onCode) => (
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={(event) => {
-                onCode(event.data);
-              }}
-            />
-          )}
-          onFinished={(result) => {
-            if (result.role === 'main') {
-              wallet.pairedGuardian.set({
-                guardian: result.guardian as `0x${string}`,
-                label: result.guardianLabel,
-                salt: result.salt as `0x${string}`,
-                hours: result.cooldownSecs === 86_400 ? 24 : 48,
-              });
-              close();
-            }
-          }}
-          onClose={close}
-        />
-      )}
-    </AccountGate>
+    <WalletChoiceGate
+      variant="owner"
+      needed={owner}
+      onCancel={close}
+      onOpenWallet={(id) => {
+        nav.open(withParams('/wallet', { id: String(id) }));
+      }}
+    >
+      {screen}
+    </WalletChoiceGate>
   );
 }

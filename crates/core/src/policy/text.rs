@@ -27,7 +27,6 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::HashShapedMessage => "The message looks like a hash, which could stand for anything",
         R::EmptyMessage => "The message is empty",
         R::UnsupportedTypedData => "Vigil does not know what this kind of request does",
-        R::TypedDataDisabled => "Signing typed data is not available yet",
         R::DomainChainMismatch => "The request names a different network than the one you are on",
         R::DomainUnexpectedField => {
             "The request signs over network details it does not declare, or declares unusual ones"
@@ -43,14 +42,18 @@ const fn describe(reason: ReasonCode) -> &'static str {
         }
         R::MalformedInput => "The request could not be read",
         R::InputTooLarge => "The request is too large to check",
-        R::InvalidUri => "The link is not a valid connection request",
-        R::SchemeNotAllowed => "The link type is not one Vigil opens",
         R::RequestExpired => "The request has expired",
         R::ReservedName => "The app uses a name reserved for Vigil",
-        R::SafeRefundParams => "This Safe transaction would pay a relayer out of the vault",
         R::VaultRequestExternal => "A site cannot ask to sign for your vault",
         R::SafeNotPaired => "This Safe is not paired with this phone",
         R::ReplacementAttempts => "Too many guardian replacements were signed for this step",
+        R::AccountReserved => "This account is kept for guarding and does not sign anything else",
+        R::NotVaultOwner => "Only the vault's owner account can sign for this vault",
+        R::WalletNotListed => "This wallet is not in your wallet list",
+        R::WatchOnly => "This is a watch-only wallet, so Vigil can't sign for it",
+        R::GuardianTopupOverCap => {
+            "This is more than a guardian account needs. Funds sent there can't be moved back except as fees"
+        }
         R::VaultWrongChain => {
             "The vault does not exist on this network, so funds sent there could be lost"
         }
@@ -91,7 +94,6 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::IntentChanged => "You changed what you meant to do after a mismatch",
         R::RiskIncomplete => "Part of the check on this address could not be completed",
         R::UnverifiedContract => "The contract's source code has not been verified",
-        R::QrFunctionCall => "The code asks for more than a plain payment",
         R::UnknownCalldata => "Vigil does not recognise what this call does",
         R::ContractCreation => "This deploys a new contract",
         R::UnknownVerifyingContract => "The request is addressed to a contract Vigil does not know",
@@ -108,9 +110,7 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::AddressLookalike => "The address looks like one you used before but is different",
         R::ClipboardMismatch => "The address changed after it was copied",
         R::ControlCharacters => "The text contains invisible or text-reordering characters",
-        R::UrlInText => "The text contains a link",
         R::IdnDomain => "The site name uses unusual characters that can imitate another site",
-        R::TokenSymbolMismatch => "The token claims a name that belongs to a different token",
         R::RecipientNameChanged => "The name now points to a different address than before",
         R::RecipientIsContract => "The recipient is a contract, not a regular wallet",
         R::RecipientDelegated => "The recipient account runs delegated code",
@@ -124,6 +124,5 @@ const fn describe(reason: ReasonCode) -> &'static str {
         R::SimulationFailed => "The simulation could not be run",
         R::SimulationReverted => "The simulation says this transaction would fail",
         R::DelayBypass => "This moves vault funds without the waiting period",
-        R::VaultStateUnverified => "The vault could not be checked against the chain",
     }
 }

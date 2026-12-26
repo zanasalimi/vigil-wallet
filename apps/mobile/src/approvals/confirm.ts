@@ -8,11 +8,10 @@ import {
   type Hex,
 } from 'viem';
 
+import { readTogether } from '../rpc/multicall';
 import type { ChainReader } from '../rpc/reader';
 import type { ApprovalRecord } from './types';
 
-/** Multicall3 is deployed at this address on every chain Vigil supports. */
-export const multicall3: Address = '0xcA11bde05977b3631167028862bE2a173976CA11';
 /** The canonical Permit2 deployment, the same address on every supported chain. */
 export const permit2: Address = '0x000000000022D473030F116dDEE9F6B43aC78BA3';
 
@@ -31,7 +30,6 @@ export type Confirmation =
   | { kind: 'unconfirmed' };
 
 const abi = parseAbi([
-  'function aggregate3((address target, bool allowFailure, bytes callData)[] calls) returns ((bool success, bytes returnData)[])',
   'function allowance(address owner, address spender) view returns (uint256)',
   'function isApprovedForAll(address owner, address operator) view returns (bool)',
   'function getApproved(uint256 tokenId) view returns (address)',
@@ -122,11 +120,9 @@ async function readBatch(
 ): Promise<Confirmation[]> {
   const calls = batch.map((record) => {
     const call = callFor(owner, record);
-    return { target: call.target, allowFailure: true, callData: call.data };
+    return { to: call.target, data: call.data };
   });
-  const data = encodeFunctionData({ abi, functionName: 'aggregate3', args: [calls] });
-  const returned = await reader.call(multicall3, data);
-  const results = decodeFunctionResult({ abi, functionName: 'aggregate3', data: returned });
+  const results = await readTogether(reader, calls, { allowFailure: true });
   const confirmations = batch.map((record, at): Confirmation => {
     const result = results[at];
     return result?.success === true
@@ -153,17 +149,14 @@ async function flagCollections(
   );
   if (live.length === 0) return confirmations;
   const calls = live.map(({ token }) => ({
-    target: token,
-    allowFailure: true,
-    callData: encodeFunctionData({
+    to: token,
+    data: encodeFunctionData({
       abi,
       functionName: 'supportsInterface',
       args: [erc721InterfaceId],
     }),
   }));
-  const data = encodeFunctionData({ abi, functionName: 'aggregate3', args: [calls] });
-  const returned = await reader.call(multicall3, data);
-  const results = decodeFunctionResult({ abi, functionName: 'aggregate3', data: returned });
+  const results = await readTogether(reader, calls, { allowFailure: true });
   const out = [...confirmations];
   live.forEach(({ index }, position) => {
     const result = results[position];

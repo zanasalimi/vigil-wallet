@@ -77,7 +77,9 @@ old one; residual exposure is limited by `not_after`.
 `VIGIL_SIGNING_KEY_FILE` (a Compose secret), wraps it in `SigningKey` with `zeroize`, and
 refuses to start without it. The key is never logged, never in an image, never in the
 repository except the development key. `vigil-api key generate` and `vigil-api key show`
-print the public key and fingerprint for operators.
+print the public key and fingerprint for operators. The server accepts the development key only
+when built with its `dev-key` feature, which the container image takes from the
+`VIGIL_API_FEATURES` build argument and leaves off by default.
 
 **Self-hosted backends.** Configured only in a native settings flow behind the native PIN: the
 user enters the URL, the native module fetches the server's public key from a key-discovery

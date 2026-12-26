@@ -16,8 +16,23 @@ use std::path::{Path, PathBuf};
 const INFALLIBLE: &[&str] = &[
     "dev_fixtures",
     "max_risk_subjects",
+    "contract_name",
     "bip39_words",
     "passphrase_strength",
+    "normalise_password",
+    "attempt_state_new",
+    "attempt_begin",
+    "attempt_wait_secs",
+    "attempt_password_unlocked",
+    "attempt_biometric_result",
+    "attempt_failures",
+    "password_required",
+    "max_owned_vaults",
+    "max_guarded_vaults",
+    "vault_slots",
+    "book_empty",
+    "max_wallets",
+    "pad_wallet_address",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeReader } from '../../test/fakes/reader';
 import { fakeSigner } from '../../test/fakes/signer';
 import { accessWith } from '../../test/fakes/services';
@@ -63,6 +64,8 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     execCall: () => built,
     replaceGuardianMatching: () => null,
     guardianGasFloor: () => null,
+    movedVault: () => null,
+    movedConfig: () => null,
     ...overrides,
   };
 }
@@ -77,11 +80,12 @@ function deps(options: {
     access: accessWith(options.readers ?? [reader(), reader()]),
     vaultCore: options.core ?? core(),
     signer,
+    sleep: () => Promise.resolve(),
     requests: signer.requests,
   };
 }
 
-const base = { chain, config, signer: { kind: 'derived', index: 0 } as const };
+const base = { chain, config, walletId: walletIdOf(0) };
 
 describe('sendVaultOperation', () => {
   it('sends the core-built queue call to the delay module and returns the item hash', async () => {
@@ -144,13 +148,42 @@ describe('sendVaultOperation', () => {
   });
 });
 
+describe('reads before the sheet', () => {
+  const refusedOnce = <T>(answer: T) => {
+    let asked = 0;
+    return () => {
+      asked += 1;
+      return asked === 1 ? Promise.reject(new Error('Too Many Requests')) : Promise.resolve(answer);
+    };
+  };
+  const queue = { ...base, operation: { kind: 'queue', item } } as const;
+
+  // A public node can refuse bursts for longer than one request waits for it.
+  it.each([
+    ['nonce', () => reader({ transactionCount: refusedOnce(4) })],
+    ['gas estimate', () => reader({ estimateGas: refusedOnce(100_000n) })],
+    ['balance', () => reader({ balance: refusedOnce(10n ** 17n) })],
+  ])('looks again when the %s is turned away once, and signs once', async (_read, busy) => {
+    const d = deps({ readers: [busy(), reader()] });
+    expect((await sendVaultOperation(d, queue)).kind).toBe('sent');
+    expect(d.requests).toHaveLength(1);
+  });
+
+  it('stays unreachable, with nothing signed, when one source never answers', async () => {
+    const dead = reader({ transactionCount: () => Promise.reject(new Error('down')) });
+    const d = deps({ readers: [dead, reader()] });
+    expect(await sendVaultOperation(d, queue)).toEqual({ kind: 'unreachable' });
+    expect(d.requests).toEqual([]);
+  });
+});
+
 describe('sendTopUp', () => {
   it('sends the amount to the guardian as a plain transfer', async () => {
     const d = deps({});
     const result = await sendTopUp(d, {
       chain,
       from: owner,
-      signer: base.signer,
+      walletId: base.walletId,
       guardian,
       amount: 7n,
     });
@@ -166,7 +199,7 @@ describe('sendGuardianCancel', () => {
     const result = await sendGuardianCancel(d, {
       chain,
       from: guardian,
-      signer: base.signer,
+      walletId: base.walletId,
       call: { to: canceller, data: '0xc0de', value: 0n },
     });
     expect(result.kind).toBe('sent');
@@ -187,7 +220,7 @@ describe('sendGuardianCancel', () => {
     await sendGuardianCancel(d, {
       chain,
       from: guardian,
-      signer: base.signer,
+      walletId: base.walletId,
       call: { to: config.canceller, data: '0xc0de', value: 0n },
     });
     expect(queries).toEqual([guardian]);
@@ -202,7 +235,7 @@ describe('sendGuardianCancel', () => {
     const result = await sendGuardianCancel(d, {
       chain,
       from: guardian,
-      signer: base.signer,
+      walletId: base.walletId,
       call: { to: config.canceller, data: '0xc0de', value: 0n },
     });
     expect(result.kind).toBe('sent');

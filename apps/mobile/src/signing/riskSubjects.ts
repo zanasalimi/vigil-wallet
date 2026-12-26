@@ -81,7 +81,6 @@ export type SubjectRequest =
 /** Summarises the request in the core with no verdicts, to learn whom to ask about. */
 export function coreRiskSubjects(request: SubjectRequest): RiskSubject[] | null {
   try {
-    const signer = core.Signer.Derived.new({ index: 0 });
     const chainId = BigInt(request.chainId);
     const bytes =
       request.kind === 'transaction'
@@ -90,8 +89,8 @@ export function coreRiskSubjects(request: SubjectRequest): RiskSubject[] | null 
     const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const signRequest =
       request.kind === 'transaction'
-        ? core.SignRequest.Transaction.new({ signer, chainId, tx: body })
-        : core.SignRequest.TypedData.new({ signer, chainId, json: body });
+        ? core.SignRequest.Transaction.new({ wallet: 0, chainId, tx: body })
+        : core.SignRequest.TypedData.new({ wallet: 0, chainId, json: body });
     const { summary } = core.summarize(
       signRequest,
       [],

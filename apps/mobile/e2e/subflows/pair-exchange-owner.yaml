@@ -1,25 +1,41 @@
-# The main phone's side of the first three frames and the digit check, from the first frame on
-# screen to the signer's own "codes match" answer. Used by setting up a vault and by replacing
-# its guardian. The other phone runs pair-exchange-guardian.yaml.
-# Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+# The main phone's side of trading codes with the new guardian phone: from the step that names the
+# guardian, through the four codes (invite out, reply in, reveal out), to the six digits both
+# confirm. Used by setting up a vault and by replacing its guardian. The other phone runs
+# pair-exchange-guardian.yaml.
+# Pass RUN (the prefix of the mailbox slots), RELAY_URL and OWNER_NAME.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
-    visible:
-      id: pair-show
+    visible: Your name for your guardian
     timeout: 30000
-- assertVisible: Show this to the guardian phone
+# The name field is the first one on the step; a new vault's own name is the second.
+- tapOn:
+    id: text-field-box
+    index: 0
+- inputText: ${OWNER_NAME}
+- hideKeyboard
+- tapOn: Show my code
+- extendedWaitUntil:
+    visible:
+      id: pair-show-invite
+    timeout: 120000
+- assertVisible: Your code
+- assertVisible:
+    id: pair-expiry
 - runFlow:
     file: frame-out.yaml
     env:
-      SLOT: ${RUN}-commit
+      SLOT: ${RUN}-invite
       RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
 - tapOn:
     id: pair-next
 - extendedWaitUntil:
     visible:
       id: pair-scan
-- assertVisible: Scan the guardian phone's code
 - runFlow:
     file: frame-in.yaml
     env:
@@ -27,21 +43,18 @@ appId: app.vigil.wallet
       RELAY_URL: ${RELAY_URL}
       PASTE_ID: pair-paste
 - extendedWaitUntil:
-    notVisible:
-      id: pair-scan
-- extendedWaitUntil:
     visible:
-      id: pair-show
+      id: pair-show-reveal
+    timeout: 60000
 - runFlow:
     file: frame-out.yaml
     env:
       SLOT: ${RUN}-reveal
       RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
 - tapOn:
     id: pair-next
-
-# The six digits are in the signer's own window, which holds the only answer this phone accepts.
-- extendedWaitUntil:
-    visible: Compare the codes
-- assertVisible: .*Both phones must show the same six digits\.
-- tapOn: The codes match
+- runFlow: pair-confirm.yaml

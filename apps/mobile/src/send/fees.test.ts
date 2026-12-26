@@ -14,8 +14,14 @@ describe('fee rules', () => {
     expect(maxFeePerGas(10n, 3n)).toBe(23n);
   });
 
-  it('uses 21,000 gas for a native send to a plain address', () => {
-    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 99_999n })).toBe(21_000n);
+  it('uses the estimate unchanged for a native send to a plain address', () => {
+    // A transfer that creates a new account costs more than 21,000 on networks that charge for state.
+    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 207_391n })).toBe(207_391n);
+    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 21_000n })).toBe(21_000n);
+  });
+
+  it('never goes below 21,000 for a native send to a plain address', () => {
+    expect(gasLimitFor({ nativeToPlainAddress: true, estimate: 0n })).toBe(21_000n);
   });
 
   it('adds 20 percent to an estimate, rounded up', () => {
@@ -50,6 +56,16 @@ describe('replacementOptions', () => {
   it('raises Fast to at least 12.5 percent over the old fees', () => {
     const { fast } = replacementOptions(old, quote);
     expect(fast).toEqual({ maxFeePerGas: 113n, maxPriorityFeePerGas: 9n });
+  });
+
+  it('raises Slow to the 11 percent over the old fees that nodes accept, even below the network', () => {
+    const { slow } = replacementOptions(old, quote);
+    expect(slow).toEqual({ maxFeePerGas: 111n, maxPriorityFeePerGas: 9n });
+    const cheap: FeePair = { maxFeePerGas: 10n, maxPriorityFeePerGas: 1n };
+    expect(replacementOptions(cheap, quote).slow).toEqual({
+      maxFeePerGas: 12n,
+      maxPriorityFeePerGas: 2n,
+    });
   });
 
   it('raises Fastest to at least 50 percent over the old fees', () => {

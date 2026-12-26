@@ -1,5 +1,8 @@
 import type { Address } from 'viem';
 
+import type { WalletId } from '../../modules/signer';
+import type { ScannedAllowance } from '../alerts/coreMatch';
+
 export const approvalStandards = [
   'erc20',
   'erc721',
@@ -55,6 +58,8 @@ export const maxStoredRecords = 512;
 export interface ApprovalsSnapshot {
   chainId: number;
   account: Address;
+  /** The wallet the scan was for. Absent in snapshots stored before wallets were told apart. */
+  walletId?: WalletId;
   records: ApprovalRecord[];
   risk: SpenderRisk[];
   /** The last block the scan covered; the next request starts after it. */
@@ -62,6 +67,18 @@ export interface ApprovalsSnapshot {
   headBlock: bigint;
   /** When the backend last answered, which is the age of the risk data. */
   atMs: number;
+  /** When the history was last read from the first block. Absent in snapshots stored before that was kept. */
+  sweptAtMs?: number;
+  /**
+   * The last block of the last scan that ran to the end. Allowances granted at or below it were
+   * already compared for alerts; absent in older snapshots, where `toBlock` stands in.
+   */
+  settledThrough?: bigint;
+  /**
+   * The allowances that scan reported. Kept on their own because rows found by a later, unfinished
+   * read from the first block sit at old block numbers and must not count as compared.
+   */
+  baseline?: ScannedAllowance[];
 }
 
 export function recordKey(

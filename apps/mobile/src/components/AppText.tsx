@@ -13,6 +13,23 @@ export interface AppTextProps extends TextProps {
   weight?: FontWeight;
 }
 
+/** The style `AppText` applies, for components that need an animated text of their own. */
+export function useTextStyle(
+  variant: TextVariant,
+  color: TextColor = 'primary',
+  weight?: FontWeight,
+) {
+  const token = theme.typography[variant];
+  const bold = useBoldText();
+  const requested = weight ?? token.fontWeight;
+  return {
+    ...token,
+    color: theme.color.text[color],
+    fontFamily: fontFamilyFor(token.fontFamily, bold ? boldened(requested) : requested),
+    fontWeight: 'normal' as const,
+  };
+}
+
 /** Text in a typography token. Scales with the system font size; nothing here caps it. */
 export function AppText({
   variant = 'body',

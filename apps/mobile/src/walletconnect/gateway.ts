@@ -1,4 +1,6 @@
+import type { WalletId } from '../../modules/signer';
 import type { PairingResult, SessionSummary } from './manager';
+import type { WaitingRead } from './requests';
 
 export type RelayState = 'ready' | 'reconnecting';
 
@@ -6,8 +8,13 @@ export type RelayState = 'ready' | 'reconnecting';
 export interface SessionControl {
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
-  disconnectAll(): Promise<void>;
+  /** Ends every session bound to a wallet, locally first. Used before the wallet is removed. */
+  endSessionsFor?(walletId: WalletId): Promise<void>;
   onSessionsChanged(listener: () => void): () => void;
+  waiting?(): readonly WaitingRead[];
+  handedOver?(): readonly string[];
+  declineRequest?(topic: string, id: number): void;
+  retryRead?(topic: string, id: number): void;
 }
 
 export interface WalletConnectGateway {
@@ -16,7 +23,18 @@ export interface WalletConnectGateway {
   /** Empty while the wallet is locked or WalletConnect is not running. */
   sessions(): SessionSummary[];
   disconnect(topic: string): Promise<void>;
-  disconnectAll(): Promise<void>;
+  /** Ends the sessions of a wallet that is about to be removed; a locked wallet has none. */
+  endSessionsFor(walletId: WalletId): Promise<void>;
+  /** True once the unlocked wallet's manager is running, so an empty list means no apps. */
+  ready(): boolean;
+  /** Requests that are still reading the network, to show as waiting on their app. */
+  waiting(): readonly WaitingRead[];
+  /** Keys (`topic:id`) of the requests whose read finished and whose sheet opened. */
+  handedOver(): readonly string[];
+  /** The user's choice to stop waiting on one request. */
+  declineRequest(topic: string, id: number): void;
+  /** Runs the read a waiting request is stuck on again; nothing is signed or sent by it. */
+  retryRead(topic: string, id: number): void;
   /** Calls the listener when the sessions, or whether they can be read at all, change. */
   subscribe(listener: () => void): () => void;
 }
@@ -68,6 +86,15 @@ export function createWalletConnectGateway(): AttachableGateway {
       });
     },
     sessions: () => manager?.control?.sessions() ?? [],
+    ready: () => manager?.control !== undefined,
+    waiting: () => manager?.control?.waiting?.() ?? [],
+    handedOver: () => manager?.control?.handedOver?.() ?? [],
+    declineRequest: (topic, id) => {
+      manager?.control?.declineRequest?.(topic, id);
+    },
+    retryRead: (topic, id) => {
+      manager?.control?.retryRead?.(topic, id);
+    },
     // A locked wallet has no client, so nothing could be disconnected; saying so beats a
     // silent success that leaves the app connected.
     disconnect: async (topic) => {
@@ -75,10 +102,8 @@ export function createWalletConnectGateway(): AttachableGateway {
       if (control === undefined) throw new Error('WalletConnect is not running');
       await control.disconnect(topic);
     },
-    disconnectAll: async () => {
-      const control = manager?.control;
-      if (control === undefined) throw new Error('WalletConnect is not running');
-      await control.disconnectAll();
+    endSessionsFor: async (walletId) => {
+      await manager?.control?.endSessionsFor?.(walletId);
     },
     subscribe(listener) {
       listeners.add(listener);

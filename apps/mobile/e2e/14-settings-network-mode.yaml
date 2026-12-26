@@ -1,101 +1,113 @@
-# Settings keep everything in one place, and mainnet opens only after a deliberate,
+# Settings keep everything in one place, and real money opens only after a deliberate,
 # explained step.
 appId: app.vigil.wallet
 tags:
   - settings
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow:
     file: subflows/create-wallet.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn:
     id: tab-settings
 - assertVisible: Settings
 - assertVisible: Auto-lock
 
-# The second PIN row is always there with the same words, so it says nothing about whether a
-# second PIN exists.
-- scrollUntilVisible:
-    element: Duress PIN
-- assertVisible: A second PIN that opens a different wallet
+# Auto-lock defaults to one minute and offers four choices.
+- assertVisible:
+    id: settings-auto-lock
+    text: .*1 minute.*
+- tapOn:
+    id: settings-auto-lock
+- assertVisible: Lock Vigil after
+- assertVisible: Immediately
+- assertVisible: 5 minutes
+- assertVisible: 15 minutes
+- tapOn:
+    id: sheet-close
+
+# The second password sits behind one constant row, with no state shown.
+- runFlow: subflows/assert-second-wallet-rows.yaml
 - scrollUntilVisible:
     element:
       id: settings-networks
+    # Advanced security is the last row, so the list is left scrolled past Networks.
+    direction: UP
 
-# Testnet is the default and shows no mainnet warning.
+# Test mode is the default and shows no real-money warning.
 - tapOn:
     id: settings-networks
-- assertVisible: Sepolia
-- assertVisible: Stay on testnets
+- assertVisible: Real money
+- assertVisible: Test mode
+- assertVisible: Test networks use free test money with no real value.*
 - assertNotVisible: Mainnet · not audited
 
-# Turning mainnet on asks first and explains why; "Stay on testnets" changes nothing.
+# Switching to real money asks first and explains why; Cancel changes nothing.
 - tapOn:
-    id: settings-mainnet-switch
-- assertVisible: Use real money?
-- assertVisible: Vigil hasn't been audited. Mainnet means real funds that can be lost for good. Only use amounts you can afford to lose.
-- assertVisible:
-    id: network-turn-on
-    enabled: false
-- tapOn: Stay on testnets
-- assertNotVisible: Use real money?
-- assertVisible: Stay on testnets
+    id: networks-real
+- assertVisible: Switch to real money?
+- assertVisible: Transactions on Ethereum use real funds. Check every amount.
+- tapOn: Cancel
+- assertNotVisible: Switch to real money?
+- assertVisible: Test networks use free test money with no real value.*
 - assertNotVisible: Mainnet · not audited
 
-# Only after ticking "I understand" can the switch go on, and then every screen says so.
+# Once confirmed, the screen and Home both say so.
 - tapOn:
-    id: settings-mainnet-switch
-- tapOn: I understand
-- assertVisible:
-    id: network-turn-on
-    enabled: true
-- tapOn: Turn on mainnet
-# The network list carries only the one-line warning; the full banner is on Home.
-- assertVisible: Only use amounts you can afford to lose.
+    id: networks-real
+- tapOn: Use real money
+- assertVisible: Networks where your tokens have real value.
 - tapOn:
     id: nav-back
 - tapOn:
     id: tab-home
-- assertVisible: Mainnet · not audited
+# Home drops its Test mode chip on real money; it no longer shows a separate mainnet banner.
+- assertNotVisible:
+    id: test-mode-chip
 - assertVisible: Ethereum
 
-# Back to testnets in one step, with no balance of the other mode left on screen.
+# Back to test mode in one step, with no balance of the other mode left on screen.
+- runFlow: subflows/open-networks.yaml
 - tapOn:
-    id: tab-settings
-- scrollUntilVisible:
-    element:
-      id: settings-networks
-- tapOn:
-    id: settings-networks
-- tapOn:
-    id: settings-mainnet-switch
-- assertVisible: Back on testnets
+    id: networks-test
+- assertVisible: Back in test mode
 - assertNotVisible: Mainnet · not audited
 - tapOn:
     id: nav-back
 - tapOn:
     id: tab-home
-- assertVisible: Sepolia
+- assertVisible: Sepolia.*
 
-# At least one network must stay on.
+# Each network's page has its own Show on Home switch, and at least one network must stay on.
+- runFlow: subflows/open-networks.yaml
 - tapOn:
-    id: tab-settings
-- scrollUntilVisible:
-    element:
-      id: settings-networks
+    id: network-row-11155420
 - tapOn:
-    id: settings-networks
-# Every test network starts on; the last one cannot be switched off.
+    id: network-show
 - tapOn:
-    id: network-toggle-11155420
+    id: nav-back
 - tapOn:
-    id: network-toggle-421614
+    id: network-row-421614
 - tapOn:
-    id: network-toggle-84532
+    id: network-show
 - tapOn:
-    id: network-toggle-80002
+    id: nav-back
 - tapOn:
-    id: network-toggle-11155111
+    id: network-row-84532
+- tapOn:
+    id: network-show
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: network-row-80002
+- tapOn:
+    id: network-show
+- tapOn:
+    id: nav-back
+- tapOn:
+    id: network-row-11155111
+- tapOn:
+    id: network-show
 - assertVisible: Keep at least one network on.

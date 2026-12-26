@@ -16,6 +16,8 @@ function accessOf(readers: readonly ChainReader[]): ChainAccess {
     display: (_chain, count) => readers.slice(0, count),
     ensPair: () => null,
     allDown: () => readers.length === 0,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
   };
 }
 

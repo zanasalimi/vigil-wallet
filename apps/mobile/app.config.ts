@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { withAppBuildGradle, withDangerousMod } from 'expo/config-plugins';
 
 /**
  * Expo reads `.env` from the app folder only, but this repo keeps one file at its root. The
@@ -29,6 +30,61 @@ export function presentValues(
   );
 }
 
+const RELEASE_GATE_MARKER = '// vigil-release-gate';
+
+// The committed development server key has a public seed, so a release build that pins it
+// would believe forged answers. The gate reads what is about to be packaged, not the flags
+// the libraries were meant to be built with.
+const RELEASE_GATE = `${RELEASE_GATE_MARKER}
+def vigilGatedVariants = []
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.debuggable) return
+        def name = variant.name.capitalize()
+        def merge = "merge\${name}NativeLibs"
+        def gate = tasks.register("vigilReleaseGate\${name}", Exec) {
+            dependsOn merge
+            def core = "\${rootDir}/../modules/core-ffi"
+            def script = file("\${core}/scripts/release-gate.mts")
+            def sources = ['android/src/main', 'cpp/generated', 'src/generated'].collect { file("\${core}/\${it}") }
+            doFirst {
+                def merged = tasks.named(merge).get().outputs.files.files.findAll { it.exists() }
+                commandLine(['node', script.absolutePath] + (sources + merged)*.absolutePath)
+            }
+        }
+        def packages = ["package\${name}".toString(), "package\${name}Bundle".toString()]
+        tasks.configureEach { if (packages.contains(it.name)) it.dependsOn(gate) }
+        vigilGatedVariants << [name: variant.name, tasks: packages + merge.toString()]
+    }
+}
+// A renamed task would leave the gate hanging on nothing, so that stops the build here.
+afterEvaluate {
+    vigilGatedVariants.each { variant ->
+        def missing = variant.tasks.findAll { !tasks.names.contains(it) }
+        if (missing) {
+            throw new GradleException("No release gate for \${variant.name}: missing \${missing.join(', ')}")
+        }
+    }
+}
+`;
+
+/** Appends the release gate to the generated app/build.gradle. */
+export function addReleaseGate(gradle: string): string {
+  return gradle.includes(RELEASE_GATE_MARKER) ? gradle : `${gradle}\n${RELEASE_GATE}`;
+}
+
+/**
+ * Copies the committed dependency checksums into the generated Android project, where Gradle
+ * refuses any artefact that is not listed or does not match. After a dependency change, run
+ * `./gradlew --write-verification-metadata sha256 assembleDebug assembleRelease
+ * :signer:testDebugUnitTest` in `android/`, then copy the file back.
+ */
+export function installVerificationMetadata(appDir: string, androidDir: string): void {
+  const file = join('gradle', 'verification-metadata.xml');
+  mkdirSync(join(androidDir, 'gradle'), { recursive: true });
+  copyFileSync(join(appDir, file), join(androidDir, file));
+}
+
 loadRootEnv(__dirname);
 
 function fromEnvironment(name: string): string | null {
@@ -44,7 +100,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const projectId = fromEnvironment('EAS_PROJECT_ID');
   // Android push needs the Firebase file. It stays outside the repo and is named by the build.
   const googleServicesFile = fromEnvironment('GOOGLE_SERVICES_JSON');
-  return {
+  const expo: ExpoConfig = {
     name: 'Vigil',
     slug: 'vigil',
     ...config,
@@ -64,4 +120,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(projectId === null ? {} : { eas: { ...eas, projectId } }),
     },
   };
+  const gated = withAppBuildGradle(expo, (gradle) => {
+    gradle.modResults.contents = addReleaseGate(gradle.modResults.contents);
+    return gradle;
+  });
+  return withDangerousMod(gated, [
+    'android',
+    (android) => {
+      const { projectRoot, platformProjectRoot } = android.modRequest;
+      installVerificationMetadata(projectRoot, platformProjectRoot);
+      return android;
+    },
+  ]);
 };

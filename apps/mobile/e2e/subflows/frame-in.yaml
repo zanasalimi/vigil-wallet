@@ -34,6 +34,11 @@ appId: app.vigil.wallet
             RELAY_URL: ${RELAY_URL}
             RELAY_SLOT: clipboard
             RELAY_BODY: ${output.frame}
+      # An earlier paste grows the field and can push its Paste button off the screen.
+      - scrollUntilVisible:
+          element:
+            id: ${PASTE_ID}-clipboard
+          direction: DOWN
       - tapOn:
           id: ${PASTE_ID}-clipboard
 - assertVisible:

@@ -10,7 +10,7 @@ struct SheetSection: Equatable {
   var tone: Tone = .caution
 }
 
-enum IntentStatus { case matches, mismatch, unsure, changed, unavailable }
+enum IntentStatus { case matches, mismatch, unsure, acknowledged, changed, unavailable }
 
 /// How the user's answer compares with the request, as the core decided.
 struct IntentCheck: Equatable {
@@ -19,9 +19,32 @@ struct IntentCheck: Equatable {
   let detail: String?
 }
 
+/// The request card of an operator grant; every word but the fixed labels is the core's.
+struct GrantCard: Equatable {
+  let title: String
+  let collection: String
+  let scope: String
+  let lasts: String
+  let leavesNothing: Bool
+  /// Set only when the core named the operator from its verified registry.
+  let verifiedOperator: String?
+  /// The row names the operator and shows its short address; the whole address sits under it.
+  let operatorShort: String
+  let chainName: String
+}
+
+enum AddressRole { case recipient, spender, operatorGrant }
+
+/// A party that can receive or move the user's assets, drawn in full on the card.
+struct CardAddress: Equatable {
+  let role: AddressRole
+  let address: String
+}
+
 /// What the sheet states, chosen in one place so the confirmation digest and the screen cannot
 /// drift apart: everything the user confirms is drawn, and the party that receives the funds is
-/// never behind a toggle.
+/// never behind a toggle. A short form in a row title is only a label: the whole address is always
+/// drawn beside it, because an address that matches at both ends is how poisoning works.
 enum SheetFacts {
   /// For a token transfer the recipient is inside the calldata; `to` is only the contract.
   static func recipient(_ model: SheetModel) -> String? {
@@ -54,6 +77,53 @@ enum SheetFacts {
     model.lines.filter { $0.severity == .info }
   }
 
+  /// The core's plain-language lines worth drawing under the card. The fee line repeats the fee row
+  /// and the gas and nonce rows of the details, and for a send or transfer the other lines repeat
+  /// the amount and recipient rows. A contract call keeps the lines that say what it does.
+  static func summaryLines(_ model: SheetModel) -> [SheetLine] {
+    guard let transaction = model.transaction else { return infoLines(model) }
+    if transaction.transfer != nil || transaction.dataHex.isEmpty { return [] }
+    return infoLines(model).filter { !$0.text.hasPrefix(feeLinePrefix) }
+  }
+
+  /// The fee for a glance, rounded the kit's way; the exact cap is in the details.
+  static func feeBrief(_ model: SheetModel) -> String? {
+    guard let fee = model.transaction?.feeCap else { return nil }
+    if !fee.readable { return fee.text }
+    let brief = Units.brief(fee.text)
+    return brief.below ? Copy.lessThan(brief.text) : brief.text
+  }
+
+  /// Every address that receives funds or gains the right to move them, for the card to draw in
+  /// full: the recipient, the spender of each granted approval and the operator of a grant.
+  static func cardAddresses(_ model: SheetModel) -> [CardAddress] {
+    var out: [CardAddress] = []
+    if let to = recipient(model) { out.append(CardAddress(role: .recipient, address: to)) }
+    if case let .success(_, approvals) = model.simulation {
+      var seen = Set<String>()
+      for approval in approvals where approval.granted && seen.insert(approval.spender.lowercased()).inserted {
+        out.append(CardAddress(role: .spender, address: approval.spender))
+      }
+    }
+    if let grant = model.operatorGrant { out.append(CardAddress(role: .operatorGrant, address: grant.operatorAddress)) }
+    return out
+  }
+
+  /// The line under "Contract" for a plain call: the core's registry name with "verified", or "Not verified".
+  /// Nil when the request does not call a contract. The name is never worded here.
+  static func contractNote(_ model: SheetModel) -> String? {
+    guard let tx = model.transaction, tx.transfer == nil, tx.to != nil, !tx.dataHex.isEmpty else { return nil }
+    return tx.toName.map(Copy.verifiedName) ?? Copy.notVerified
+  }
+
+  /// The recipient in the short form for a row title; the whole address is drawn beside it.
+  static func recipientShort(_ model: SheetModel) -> String? {
+    recipient(model).map(IntentText.short)
+  }
+
+  // The line the core writes for the fee; the card already shows it, so it is not drawn twice.
+  private static let feeLinePrefix = "Network fee:"
+
   /// The chain's own unit, read from the amount the core formatted, for wording the core leaves in wei.
   static func nativeSymbol(_ model: SheetModel) -> String? {
     guard let value = model.transaction?.value, value.readable else { return nil }
@@ -62,14 +132,22 @@ enum SheetFacts {
 
   /// Every warning for the pinned area, Red before Caution and each reason once. Reasons the core
   /// raised without a sentence of its own are written from the copy table here.
-  static func warnings(_ model: SheetModel) -> [SheetLine] {
+  static func warnings(_ model: SheetModel, deviceWarning: Bool = false) -> [SheetLine] {
     var seen = Set<String>()
     var rows = model.lines.filter { $0.severity != .info }.map { line -> SheetLine in
       let text = line.text.isEmpty ? (Copy.lineFor(code: line.code) ?? Copy.genericCaution) : line.text
       return SheetLine(severity: line.severity, code: line.code, text: text)
     }
+    // One line, and the sign control is left as the core's outcome made it.
+    if deviceWarning { rows.insert(SheetLine(severity: .caution, code: "device_integrity", text: Copy.deviceWarning), at: 0) }
     rows = rows.filter { seen.insert($0.text).inserted }
     return rows.filter { $0.severity == .red } + rows.filter { $0.severity != .red }
+  }
+
+  /// The pinned From row: the wallet's name as a label beside the short address, which is the identity.
+  static func fromRow(_ model: SheetModel) -> String {
+    let address = IntentText.short(model.from)
+    return model.fromName.isEmpty ? address : "\(model.fromName) · \(address)"
   }
 
   /// Name and value of every row in the details list, in display order.
@@ -106,6 +184,22 @@ enum SheetFacts {
       rows.append(SheetField(path: "Contract", value: contract + label))
     }
     return rows + typed.fields
+  }
+
+  /// Nil unless the core says the grant covers every item, so a narrower one is never drawn as this card.
+  static func grantCard(_ model: SheetModel) -> GrantCard? {
+    guard let grant = model.operatorGrant, grant.allItems else { return nil }
+    return GrantCard(
+      title: Copy.operatorCanMove(grant.operatorLabel), collection: grant.collectionLabel, scope: Copy.allItems,
+      lasts: grant.lasts, leavesNothing: grant.leavesNothingNow,
+      verifiedOperator: grant.operatorVerified ? grant.operatorLabel : nil,
+      operatorShort: IntentText.short(grant.operatorAddress), chainName: model.chainName)
+  }
+
+  /// The labels on the card can be shortened or a brand, so the full addresses are one tap away.
+  static func grantDetailRows(_ model: SheetModel) -> [SheetField] {
+    guard let grant = model.operatorGrant else { return [] }
+    return [SheetField(path: Copy.operatorTitle, value: grant.operatorAddress), SheetField(path: Copy.collection, value: grant.collection)]
   }
 
   /// The sections of the scrolling card for typed data, delegations and nested calls.
@@ -145,6 +239,8 @@ enum SheetFacts {
       // Above "changed": the app can raise that caution, so it must not be able to relabel
       // what the core could not decide.
       status = .unsure
+    } else if model.intentResult == .acknowledged || model.intentResult == .described {
+      status = .acknowledged
     } else if model.codes.contains("intent_changed") {
       status = .changed
     } else if model.intentResult == .matched {

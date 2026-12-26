@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import {
   AccessibilityInfo,
   Dimensions,
+  Keyboard,
   Platform,
   StyleSheet,
   Text,
@@ -10,15 +11,11 @@ import {
   View,
 } from 'react-native';
 
-import type { KeyboardAvoidingViewProps } from 'react-native';
+import type { KeyboardAvoidingViewProps, KeyboardEvent } from 'react-native';
 import { theme } from '../theme';
-import {
-  minTouchTarget,
-  sheetDismissFraction,
-  sheetFlingVelocity,
-  sheetMediumFraction,
-} from './metrics';
-import { Sheet, sheetDetents, sheetDismissed } from './Sheet';
+import { minTouchTarget } from './metrics';
+import { Sheet, sheetDetents } from './Sheet';
+import { mockBackButton } from '../../test/backButton';
 import * as reduced from './useReducedMotion';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -30,6 +27,7 @@ const noop = () => undefined;
 
 afterEach(() => {
   jest.restoreAllMocks();
+  Platform.OS = 'ios';
 });
 
 function Basic({ onDismiss = noop }: { onDismiss?: () => void }) {
@@ -77,6 +75,17 @@ describe('Sheet content', () => {
     expect(screen.getByRole('header', { name: 'Speed up' })).toBeOnTheScreen();
   });
 
+  it('draws no header row when the content leads with its own title', async () => {
+    await render(
+      <Sheet visible bare title="Network not supported" onDismiss={noop}>
+        <Text>Its own heading</Text>
+      </Sheet>,
+    );
+    expect(screen.getByText('Its own heading')).toBeOnTheScreen();
+    expect(screen.queryByRole('header')).toBeNull();
+    expect(screen.queryByTestId('sheet-close')).toBeNull();
+  });
+
   it('shows the content of the current step', async () => {
     const { rerender } = await render(
       <Sheet visible title="Send" onDismiss={noop} step={0}>
@@ -94,22 +103,63 @@ describe('Sheet content', () => {
 });
 
 describe('Sheet shape and detents', () => {
-  it('has a 28 radius at the top only', async () => {
+  it('has a 36 radius at the top only on iOS', async () => {
     await render(<Basic />);
     expect(screen.getByTestId('sheet')).toHaveStyle({
-      borderTopLeftRadius: theme.radius.xl,
-      borderTopRightRadius: theme.radius.xl,
+      borderTopLeftRadius: theme.radius.plate,
+      borderTopRightRadius: theme.radius.plate,
       backgroundColor: theme.color.background.sheet,
     });
   });
 
-  it('draws a drag handle from the size tokens', async () => {
+  it('has a 28 radius at the top only on Android', async () => {
+    Platform.OS = 'android';
     await render(<Basic />);
-    expect(screen.getByTestId('sheet-handle-bar')).toHaveStyle({
-      width: theme.size['sheet-handle-width'],
-      height: theme.size['sheet-handle-height'],
+    expect(screen.getByTestId('sheet')).toHaveStyle({
+      borderTopLeftRadius: theme.radius.xl,
+      borderTopRightRadius: theme.radius.xl,
+    });
+  });
+
+  it('draws a 38 by 5 grabber on iOS', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle-bar', { includeHiddenElements: true })).toHaveStyle({
+      width: 38,
+      height: 5,
       backgroundColor: theme.color.background['surface-4'],
     });
+  });
+
+  it('draws a smaller 32 by 4 grabber on Android', async () => {
+    Platform.OS = 'android';
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle-bar', { includeHiddenElements: true })).toHaveStyle({
+      width: 32,
+      height: 4,
+    });
+  });
+
+  it('keeps the grabber out of the screen reader, which has the Close button instead', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle', { includeHiddenElements: true })).toHaveProp(
+      'importantForAccessibility',
+      'no-hide-descendants',
+    );
+  });
+
+  it('centres the title between a spacer and a small close button', async () => {
+    await render(<Basic />);
+    expect(screen.getByText('Speed up')).toHaveStyle({ textAlign: 'center' });
+    expect(screen.getByTestId('sheet-close')).toHaveStyle({ width: 36, height: 36 });
+  });
+
+  it('has no close button while a decision is pending', async () => {
+    await render(
+      <Sheet visible title="Hold to sign" onDismiss={noop} mustDecide>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    expect(screen.queryByTestId('sheet-close')).toBeNull();
   });
 
   it.each(sheetDetents)('%s detent renders', async (detent) => {
@@ -136,7 +186,7 @@ describe('Sheet shape and detents', () => {
       </Sheet>,
     );
     expect(screen.getByTestId('sheet')).toHaveStyle({
-      height: windowHeight * sheetMediumFraction,
+      height: windowHeight * 0.5,
     });
   });
 
@@ -151,11 +201,73 @@ describe('Sheet shape and detents', () => {
     });
   });
 
-  it('pins actions above the bottom safe area', async () => {
+  describe('with the keyboard up', () => {
+    const keyboardHeight = 300;
+    const listeners = new Map<string, (event: KeyboardEvent) => void>();
+    beforeEach(() => {
+      listeners.clear();
+      jest.spyOn(Keyboard, 'addListener').mockImplementation((name, listener) => {
+        listeners.set(name, listener);
+        return { remove: () => listeners.delete(name) };
+      });
+    });
+    const show = () =>
+      act(() => {
+        listeners.get('keyboardWillShow')?.({
+          endCoordinates: { height: keyboardHeight },
+        } as KeyboardEvent);
+      });
+
+    it('keeps a large sheet under the status bar so its title and search stay in view', async () => {
+      await render(
+        <Sheet visible title="T" onDismiss={noop} detent="large">
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      await show();
+      expect(screen.getByTestId('sheet')).toHaveStyle({
+        height: windowHeight - keyboardHeight - 47 - theme.space['2'],
+      });
+    });
+
+    it('caps a sheet that sizes itself the same way', async () => {
+      await render(<Basic />);
+      await show();
+      expect(screen.getByTestId('sheet')).toHaveStyle({
+        maxHeight: windowHeight - keyboardHeight - 47 - theme.space['2'],
+      });
+    });
+
+    it('returns to the full height when the keyboard goes down', async () => {
+      await render(
+        <Sheet visible title="T" onDismiss={noop} detent="large">
+          <Text>Body</Text>
+        </Sheet>,
+      );
+      await show();
+      await act(() => {
+        listeners.get('keyboardWillHide')?.({} as KeyboardEvent);
+      });
+      expect(screen.getByTestId('sheet')).toHaveStyle({
+        height: windowHeight - 47 - theme.space['2'],
+      });
+    });
+  });
+
+  it('pins actions 40 above the screen edge, or 8 above the inset', async () => {
     await render(<Basic />);
     expect(screen.getByTestId('sheet-actions')).toHaveStyle({
-      paddingBottom: 34 + theme.space['4'],
+      paddingBottom: 34 + theme.space['2'],
     });
+  });
+
+  it('keeps a sheet without actions 8 above the bottom inset', async () => {
+    await render(
+      <Sheet visible title="Add a vault" onDismiss={noop}>
+        <Text>Create a vault</Text>
+      </Sheet>,
+    );
+    expect(screen.getByTestId('sheet')).toHaveStyle({ paddingBottom: 34 + theme.space['2'] });
   });
 });
 
@@ -167,7 +279,7 @@ describe('Sheet dismissal', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('dismisses from the handle, which is also the non-gesture way to close', async () => {
+  it('dismisses from the close button, a non-gesture way to close', async () => {
     const onDismiss = jest.fn();
     await render(<Basic onDismiss={onDismiss} />);
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
@@ -175,9 +287,10 @@ describe('Sheet dismissal', () => {
   });
 
   it('dismisses on Android back and the iOS escape gesture', async () => {
+    const pressBack = mockBackButton();
     const onDismiss = jest.fn();
     await render(<Basic onDismiss={onDismiss} />);
-    await fireEvent(screen.getByTestId('sheet-modal'), 'requestClose');
+    pressBack();
     expect(onDismiss).toHaveBeenCalledTimes(1);
     await fireEvent(screen.getByTestId('sheet'), 'accessibilityEscape');
     expect(onDismiss).toHaveBeenCalledTimes(2);
@@ -192,23 +305,6 @@ describe('Sheet dismissal', () => {
     jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
     await render(<Basic />);
     expect(screen.getByText('Gas options')).toBeOnTheScreen();
-  });
-});
-
-describe('sheetDismissed', () => {
-  it('dismisses on a drag past a quarter of the height', () => {
-    expect(sheetDismissFraction).toBe(0.25);
-    expect(sheetDismissed(200, 0, 800)).toBe(true);
-    expect(sheetDismissed(199, 0, 800)).toBe(false);
-  });
-
-  it('dismisses on a fast downward fling of any length', () => {
-    expect(sheetDismissed(30, sheetFlingVelocity, 800)).toBe(true);
-    expect(sheetDismissed(30, sheetFlingVelocity - 0.01, 800)).toBe(false);
-  });
-
-  it('never dismisses on an upward drag', () => {
-    expect(sheetDismissed(-300, -2, 800)).toBe(false);
   });
 });
 
@@ -288,10 +384,76 @@ describe('Sheet accessibility', () => {
     jest.useRealTimers();
   });
 
-  it('gives the handle a full touch target', async () => {
+  it('gives the close button a full touch target', async () => {
     await render(<Basic />);
-    expect(screen.getByTestId('sheet-handle')).toHaveStyle({
-      minHeight: minTouchTarget(),
+    const slop = Math.ceil((minTouchTarget() - 36) / 2);
+    expect(screen.getByTestId('sheet-close')).toHaveProp('hitSlop', {
+      top: slop,
+      bottom: slop,
+      left: slop,
+      right: slop,
     });
+  });
+});
+
+describe('Sheet kit and spec parity', () => {
+  it('has the grabber on both platforms', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet-handle', { includeHiddenElements: true })).toBeOnTheScreen();
+  });
+
+  it('sets its title in title-3, 18 points', async () => {
+    await render(<Basic />);
+    expect(screen.getByText('Speed up')).toHaveStyle({
+      fontSize: theme.typography['title-3'].fontSize,
+    });
+  });
+
+  it('is at most 480 wide and centred', async () => {
+    await render(<Basic />);
+    expect(screen.getByTestId('sheet')).toHaveStyle({ width: 480, alignSelf: 'center' });
+  });
+
+  it('ignores a scrim tap while a decision is pending', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <Sheet visible title="Hold to sign" onDismiss={onDismiss} mustDecide>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    await fireEvent.press(screen.getByTestId('sheet-scrim', { includeHiddenElements: true }));
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('still closes on Android back while a decision is pending', async () => {
+    const pressBack = mockBackButton();
+    const onDismiss = jest.fn();
+    await render(
+      <Sheet visible title="Hold to sign" onDismiss={onDismiss} mustDecide>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    pressBack();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the system Back to onBack when a step has one, and keeps dismissing otherwise', async () => {
+    const pressBack = mockBackButton();
+    const onDismiss = jest.fn();
+    const onBack = jest.fn();
+    await render(
+      <Sheet visible title="Add" onDismiss={onDismiss} onBack={onBack}>
+        <Text>Body</Text>
+      </Sheet>,
+    );
+    pressBack();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('announces itself to screen readers when it opens', async () => {
+    const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+    await render(<Basic />);
+    expect(spy).toHaveBeenCalledWith('Sheet, Speed up');
   });
 });

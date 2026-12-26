@@ -1,42 +1,63 @@
-# The guardian phone's side of the first three frames and the digit check, from the pairing
-# screen to the signer's own "codes match" answer. The other phone runs pair-exchange-owner.yaml.
-# Pass RUN (the prefix of the mailbox slots) and RELAY_URL.
+# The guardian phone's side of trading codes: from the Join screen, through the guardian words the
+# first time, then invite in, reply out, reveal in, to the six digits both confirm. The text path
+# stands in for the camera. The other phone runs pair-exchange-owner.yaml.
+# Pass RUN (the prefix of the mailbox slots), RELAY_URL and PASSWORD.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
     visible:
+      id: join-enter
+- tapOn:
+    id: join-enter
+# Joining asks for the guardian words to be written down and checked once, before anything is
+# scanned. Later joins on the same phone go straight to the invite.
+- extendedWaitUntil:
+    visible:
+      id: gate-back-up|pair-scan
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: gate-back-up
+    commands:
+      - tapOn:
+          id: gate-back-up
+      - runFlow:
+          file: back-up-guardian-words.yaml
+          env:
+            PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
       id: pair-scan
-    timeout: 30000
-- assertVisible: Scan the main phone's code
+    timeout: 60000
+- assertVisible: Enter the invite code
 - runFlow:
     file: frame-in.yaml
     env:
-      SLOT: ${RUN}-commit
+      SLOT: ${RUN}-invite
       RELAY_URL: ${RELAY_URL}
       PASTE_ID: pair-paste
 - extendedWaitUntil:
     visible:
-      id: pair-show
-- assertVisible: Show this to the main phone
+      id: pair-show-reply
+    timeout: 60000
 - runFlow:
     file: frame-out.yaml
     env:
       SLOT: ${RUN}-reply
       RELAY_URL: ${RELAY_URL}
+- scrollUntilVisible:
+    element:
+      id: pair-next
+    direction: DOWN
 - tapOn:
     id: pair-next
 - extendedWaitUntil:
-    visible:
-      id: pair-scan
-- assertVisible: Scan the main phone's second code
+    visible: Enter the owner's next code
 - runFlow:
     file: frame-in.yaml
     env:
       SLOT: ${RUN}-reveal
       RELAY_URL: ${RELAY_URL}
       PASTE_ID: pair-paste
-- extendedWaitUntil:
-    visible: Compare the codes
-    timeout: 30000
-- assertVisible: .*Both phones must show the same six digits\.
-- tapOn: The codes match
+- runFlow: pair-confirm.yaml

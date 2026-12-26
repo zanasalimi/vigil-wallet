@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, Bytes, U64, U256};
-use alloy_rpc_client::{ClientBuilder, RpcClient};
+use alloy_rpc_client::{RpcClient, Waiter};
 use alloy_rpc_types_eth::{BlockNumberOrTag, Filter, Log, TransactionRequest};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -16,13 +16,21 @@ use serde_json::json;
 use tokio::runtime::Handle;
 use url::Url;
 use vigil_simulator::{
-    AccountState, BlockContext, StateError, StateSource, Transaction, blob_base_fee, next_base_fee,
+    AccountState, BlockContext, EIP1967_IMPLEMENTATION_SLOT, StateError, StateSource, Transaction,
+    blob_base_fee, next_base_fee,
 };
 use vigil_watcher::error::SourceError;
-use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, with_retry};
+use vigil_watcher::provider::{RetryPolicy, alchemy_url, classify, rpc_client, with_retry};
 
-use super::{BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState, SUPPORTED_CHAINS};
+use super::{
+    BoxFuture, Chain, ChainError, ChainLog, LogFilter, PinnedState, SUPPORTED_CHAINS,
+    plausible_block,
+};
 use crate::concurrent::join_all;
+
+/// Contract code and one owner's logs are far below this; a longer answer is a broken or
+/// hostile endpoint, and a log read that reaches it is asked for again over fewer blocks.
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RpcSettings {
@@ -54,6 +62,9 @@ impl Default for RpcSettings {
 
 pub struct RpcChain {
     clients: HashMap<u64, RpcClient>,
+    /// Nodes the simulator reads state from, for chains whose main node serves logs but is
+    /// unreliable for state. A chain without one simulates through `clients`.
+    simulation: HashMap<u64, RpcClient>,
     settings: RpcSettings,
 }
 
@@ -81,28 +92,55 @@ impl RpcChain {
                     .ok_or(ChainError::Rejected)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self::with_endpoints(endpoints, settings))
+        Self::with_endpoints(endpoints, settings)
     }
 
+    /// # Errors
+    ///
+    /// `Unavailable` when the HTTP client cannot be built.
     pub fn with_endpoints(
         endpoints: impl IntoIterator<Item = (u64, Url)>,
         settings: RpcSettings,
-    ) -> Self {
-        let clients = endpoints
-            .into_iter()
-            .map(|(chain_id, url)| (chain_id, ClientBuilder::default().http(url)))
-            .collect();
-        Self { clients, settings }
+    ) -> Result<Self, ChainError> {
+        Ok(Self {
+            clients: clients(endpoints)?,
+            simulation: HashMap::new(),
+            settings,
+        })
     }
 
     /// Puts the given endpoints in place of the ones for their chains.
-    #[must_use]
-    pub fn with_overrides(mut self, endpoints: impl IntoIterator<Item = (u64, Url)>) -> Self {
-        for (chain_id, url) in endpoints {
-            self.clients
-                .insert(chain_id, ClientBuilder::default().http(url));
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the HTTP client cannot be built.
+    pub fn with_overrides(
+        mut self,
+        endpoints: impl IntoIterator<Item = (u64, Url)>,
+    ) -> Result<Self, ChainError> {
+        self.clients.extend(clients(endpoints)?);
+        Ok(self)
+    }
+
+    /// Makes the simulator, and its probe, read state from the given endpoints. Logs and every
+    /// other read keep the main endpoint of the chain.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the HTTP client cannot be built.
+    pub fn with_simulation_overrides(
+        mut self,
+        endpoints: impl IntoIterator<Item = (u64, Url)>,
+    ) -> Result<Self, ChainError> {
+        self.simulation.extend(clients(endpoints)?);
+        Ok(self)
+    }
+
+    fn simulation_client(&self, chain_id: u64) -> Result<&RpcClient, ChainError> {
+        match self.simulation.get(&chain_id) {
+            Some(client) => Ok(client),
+            None => self.client(chain_id),
         }
-        self
     }
 
     fn client(&self, chain_id: u64) -> Result<&RpcClient, ChainError> {
@@ -112,9 +150,23 @@ impl RpcChain {
     }
 }
 
+fn clients(
+    endpoints: impl IntoIterator<Item = (u64, Url)>,
+) -> Result<HashMap<u64, RpcClient>, ChainError> {
+    endpoints
+        .into_iter()
+        .map(|(chain_id, url)| {
+            let client = rpc_client(url, MAX_RESPONSE_BYTES).map_err(convert)?;
+            Ok((chain_id, client))
+        })
+        .collect()
+}
+
 fn convert(error: SourceError) -> ChainError {
     match error {
-        SourceError::Timeout | SourceError::Transport => ChainError::Unavailable,
+        SourceError::Timeout | SourceError::Transport | SourceError::ClientUnavailable => {
+            ChainError::Unavailable
+        }
         SourceError::RangeTooLarge => ChainError::RangeTooLarge,
         SourceError::Malformed => ChainError::Malformed,
         SourceError::Rejected => ChainError::Rejected,
@@ -153,7 +205,7 @@ impl Chain for RpcChain {
             })
             .await
             .map_err(convert)?;
-            Ok(head.to())
+            plausible_block(head.to())
         })
     }
 
@@ -328,7 +380,7 @@ impl Chain for RpcChain {
 
 impl RpcChain {
     async fn pin_state(&self, chain_id: u64) -> Result<RpcState, ChainError> {
-        let client = self.client(chain_id)?;
+        let client = self.simulation_client(chain_id)?;
         let header: Option<Header> = with_retry(self.settings.bulk, || async {
             client
                 .request("eth_getBlockByNumber", ("latest", false))
@@ -353,7 +405,7 @@ impl RpcChain {
 
 fn block_context(header: &Header) -> Result<BlockContext, ChainError> {
     Ok(BlockContext {
-        number: header.number.to(),
+        number: plausible_block(header.number.to())?,
         timestamp: header.timestamp.to(),
         // The transaction lands in the next block, whose base fee the head fixes. A chain
         // without a base fee has nothing to charge; the simulator then charges none.
@@ -380,8 +432,58 @@ struct Cache {
 /// The accounts and slots that are fetched before a simulation starts, at most.
 const WARM_ACCOUNTS: usize = 24;
 const WARM_SLOTS: usize = 48;
-/// The access list and the reads it names together; past it the simulation reads on demand.
-const WARM_BUDGET: Duration = Duration::from_millis(2_200);
+/// Two round trips to a slow public node, about 1.2 seconds each; past it the simulation reads
+/// on demand. With the pin before it and the signed answer after, a simulation still answers
+/// inside the six seconds the app waits.
+const WARM_BUDGET: Duration = Duration::from_millis(2_600);
+/// Signature checks call ecrecover, which no access list names because precompiles are always
+/// warm.
+const ECRECOVER: Address = Address::with_last_byte(1);
+
+/// The most calls in one batch; providers refuse batches past a limit of their own.
+const BATCH_CALLS: usize = 50;
+
+enum Wanted {
+    Account(Address),
+    Slot(Address, U256),
+}
+
+/// The calls of one batch, each to be read once the batch is answered.
+enum Pending {
+    Account(Address, Waiter<U256>, Waiter<U64>, Waiter<Bytes>),
+    Slot(Address, U256, Waiter<U256>),
+}
+
+enum Fetched {
+    Account(Address, Option<AccountState>),
+    Slot(Address, U256, U256),
+}
+
+impl Pending {
+    async fn settle(self) -> Option<Fetched> {
+        match self {
+            Self::Account(address, balance, nonce, code) => {
+                let (balance, nonce, code) = tokio::join!(balance, nonce, code);
+                Some(Fetched::Account(
+                    address,
+                    account_state(balance.ok()?, nonce.ok()?, code.ok()?),
+                ))
+            }
+            Self::Slot(address, slot, value) => {
+                Some(Fetched::Slot(address, slot, value.await.ok()?))
+            }
+        }
+    }
+}
+
+/// The node does not say whether an empty account exists; an untouched one reads the same.
+fn account_state(balance: U256, nonce: U64, code: Bytes) -> Option<AccountState> {
+    (!(balance.is_zero() && nonce.is_zero() && code.is_empty())).then(|| AccountState {
+        balance,
+        nonce: nonce.to(),
+        code,
+    })
+}
 
 /// State of one block, read through blocking calls into the async client. It lives on the
 /// blocking thread that runs the simulation.
@@ -449,13 +551,7 @@ impl RpcState {
                 }
             })
             .await?;
-        // The node does not say whether an empty account exists; an untouched one reads the same.
-        let account =
-            (!(balance.is_zero() && nonce.is_zero() && code.is_empty())).then(|| AccountState {
-                balance,
-                nonce: nonce.to(),
-                code,
-            });
+        let account = account_state(balance, nonce, code);
         self.remember(|cache| {
             cache.accounts.insert(address, account.clone());
         });
@@ -490,32 +586,122 @@ impl RpcState {
     /// accounts and slots the transaction touches. It is only a hint: a wrong or missing one
     /// leaves the simulation to read on demand, exactly as before, and nothing is trusted from
     /// it because every value still comes from the pinned block.
+    ///
+    /// Two round trips at most: the accounts known up front are read while the node builds the
+    /// access list, and what the list adds is read right after.
     async fn warm(&self, transaction: &Transaction) {
         let _ = tokio::time::timeout(WARM_BUDGET, async {
-            let mut accounts = BTreeSet::from([transaction.from, self.block.coinbase]);
-            accounts.extend(transaction.to);
-            let mut slots: BTreeSet<(Address, U256)> = BTreeSet::new();
-            for (address, keys) in self.access_list(transaction).await {
-                accounts.insert(address);
+            let mut known = BTreeSet::from([transaction.from, self.block.coinbase, ECRECOVER]);
+            known.extend(transaction.to);
+            let (listed, ()) =
+                tokio::join!(self.access_list(transaction), self.fetch_all(&known, &[]));
+            let mut accounts = BTreeSet::new();
+            let mut slots = Vec::new();
+            for (address, keys) in listed {
+                if !known.contains(&address) {
+                    accounts.insert(address);
+                }
                 slots.extend(
                     keys.into_iter()
                         .map(|key| (address, U256::from_be_bytes(key.0))),
                 );
             }
-            let mut reads: Vec<BoxFuture<'_, ()>> = Vec::new();
-            for address in accounts.into_iter().take(WARM_ACCOUNTS) {
-                reads.push(Box::pin(async move {
-                    let _ = self.fetch_account(address).await;
-                }));
-            }
-            for (address, slot) in slots.into_iter().take(WARM_SLOTS) {
-                reads.push(Box::pin(async move {
-                    let _ = self.fetch_storage(address, slot).await;
-                }));
-            }
-            join_all(reads).await;
+            self.fetch_all(&accounts, &slots).await;
         })
         .await;
+    }
+
+    /// Reads the accounts with their proxy slot, and the given slots, in batched calls. The
+    /// simulator reads the EIP-1967 implementation slot of every contract the transaction
+    /// loads, and no access list names it because the transaction itself never does. One
+    /// batch instead of many requests side by side, because public nodes slow a burst of
+    /// requests down far more than one larger call.
+    async fn fetch_all(&self, accounts: &BTreeSet<Address>, slots: &[(Address, U256)]) {
+        let proxy = U256::from_be_bytes(EIP1967_IMPLEMENTATION_SLOT.0);
+        let wanted: Vec<Wanted> = accounts
+            .iter()
+            .take(WARM_ACCOUNTS)
+            .flat_map(|&address| [Wanted::Account(address), Wanted::Slot(address, proxy)])
+            .chain(
+                slots
+                    .iter()
+                    .take(WARM_SLOTS)
+                    .map(|&(address, slot)| Wanted::Slot(address, slot)),
+            )
+            .filter(|wanted| !self.has(wanted))
+            .collect();
+        let batches: Vec<BoxFuture<'_, ()>> = wanted
+            .chunks(BATCH_CALLS)
+            .map(|chunk| Box::pin(self.fetch_batch(chunk)) as BoxFuture<'_, ()>)
+            .collect();
+        join_all(batches).await;
+    }
+
+    fn has(&self, wanted: &Wanted) -> bool {
+        self.cache.lock().is_ok_and(|cache| match *wanted {
+            Wanted::Account(address) => cache.accounts.contains_key(&address),
+            Wanted::Slot(address, slot) => cache.slots.contains_key(&(address, slot)),
+        })
+    }
+
+    /// A value the node fails to give is left out of the cache, so the simulation asks for it
+    /// again and a second failure makes the simulation unavailable.
+    async fn fetch_batch(&self, wanted: &[Wanted]) {
+        let at = self.at_block();
+        let fetched = self
+            .read(|client| {
+                let at = at.clone();
+                async move {
+                    let mut batch = client.new_batch();
+                    let mut pending = Vec::with_capacity(wanted.len());
+                    let failed = |e| classify(&e);
+                    for item in wanted {
+                        pending.push(match *item {
+                            Wanted::Account(address) => Pending::Account(
+                                address,
+                                batch
+                                    .add_call("eth_getBalance", &(address, &at))
+                                    .map_err(failed)?,
+                                batch
+                                    .add_call("eth_getTransactionCount", &(address, &at))
+                                    .map_err(failed)?,
+                                batch
+                                    .add_call("eth_getCode", &(address, &at))
+                                    .map_err(failed)?,
+                            ),
+                            Wanted::Slot(address, slot) => Pending::Slot(
+                                address,
+                                slot,
+                                batch
+                                    .add_call("eth_getStorageAt", &(address, B256::from(slot), &at))
+                                    .map_err(failed)?,
+                            ),
+                        });
+                    }
+                    batch.send().await.map_err(failed)?;
+                    let mut fetched = Vec::with_capacity(pending.len());
+                    for item in pending {
+                        fetched.push(item.settle().await);
+                    }
+                    Ok(fetched)
+                }
+            })
+            .await;
+        let Ok(fetched) = fetched else {
+            return;
+        };
+        self.remember(|cache| {
+            for value in fetched.into_iter().flatten() {
+                match value {
+                    Fetched::Account(address, account) => {
+                        cache.accounts.insert(address, account);
+                    }
+                    Fetched::Slot(address, slot, value) => {
+                        cache.slots.insert((address, slot), value);
+                    }
+                }
+            }
+        });
     }
 
     async fn access_list(&self, transaction: &Transaction) -> Vec<(Address, Vec<B256>)> {
@@ -613,6 +799,19 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn a_head_no_chain_could_reach_is_an_invalid_answer() {
+        let url = node(Counts::default(), false, Duration::ZERO).await;
+        assert_eq!(chain_on(url).head(1).await, Err(ChainError::Malformed));
+
+        let header = serde_json::from_value(serde_json::json!({
+            "number": "0xffffffffffffffff", "hash": format!("0x{}", "11".repeat(32)),
+            "timestamp": "0x1", "gasLimit": "0x1c9c380", "gasUsed": "0x0",
+        }))
+        .unwrap();
+        assert_eq!(block_context(&header).err(), Some(ChainError::Malformed));
+    }
+
     #[test]
     fn the_simulated_block_is_the_next_one_and_prices_blobs_from_the_header() {
         let header = |used: &str, excess: &str| -> Header {
@@ -703,8 +902,15 @@ mod tests {
     const SENDER: Address = address!("00000000000000000000000000000000000000a1");
     const TARGET: Address = address!("00000000000000000000000000000000000000b1");
 
-    /// A node that answers every read with a fixed value and counts the calls by method.
-    async fn node(counts: Counts, access_list: bool) -> Url {
+    /// The key under which the node counts HTTP requests rather than calls.
+    const REQUESTS: &str = "requests";
+
+    /// Calls the ecrecover precompile, as a Safe checking an owner's signature does.
+    const RECOVERS: &str = "0x602060006080600060015afa00";
+
+    /// A node that answers every read with a fixed value after `delay` and counts the calls by
+    /// method. The sender has no code and the target calls ecrecover.
+    async fn node(counts: Counts, access_list: bool, delay: Duration) -> Url {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
         tokio::spawn(async move {
@@ -738,31 +944,21 @@ mod tests {
                         }
                     };
                     let call: serde_json::Value = serde_json::from_str(&body).unwrap();
-                    let method = call["method"].as_str().unwrap().to_owned();
-                    *counts.lock().unwrap().entry(method.clone()).or_default() += 1;
-                    let result = match method.as_str() {
-                        "eth_getBlockByNumber" => json!({
-                            "number": "0x10", "hash": HASH, "timestamp": "0x64",
-                            "gasLimit": "0x1c9c380", "gasUsed": "0xe4e1c0", "baseFeePerGas": "0x7"
-                        }),
-                        "eth_getBalance" | "eth_getTransactionCount" => json!("0x1"),
-                        "eth_getCode" => json!("0x6000"),
-                        "eth_getStorageAt" => json!("0x2"),
-                        _ if access_list => json!({
-                            "accessList": [{
-                                "address": LISTED,
-                                "storageKeys": [
-                                    "0x0000000000000000000000000000000000000000000000000000000000000001"
-                                ]
-                            }],
-                            "gasUsed": "0x5208"
-                        }),
-                        _ => json!(null),
-                    };
-                    let answer = if method == "eth_createAccessList" && !access_list {
-                        json!({"jsonrpc": "2.0", "id": call["id"], "error": {"code": -32000, "message": "no"}})
-                    } else {
-                        json!({"jsonrpc": "2.0", "id": call["id"], "result": result})
+                    *counts
+                        .lock()
+                        .unwrap()
+                        .entry(REQUESTS.to_owned())
+                        .or_default() += 1;
+                    tokio::time::sleep(delay).await;
+                    // A batch is answered call by call in one reply, as a node does.
+                    let answer = match call {
+                        serde_json::Value::Array(calls) => serde_json::Value::Array(
+                            calls
+                                .iter()
+                                .map(|call| answer(call, &counts, access_list))
+                                .collect(),
+                        ),
+                        call => answer(&call, &counts, access_list),
                     }
                     .to_string();
                     let reply = format!(
@@ -776,8 +972,42 @@ mod tests {
         url
     }
 
+    fn answer(call: &serde_json::Value, counts: &Counts, access_list: bool) -> serde_json::Value {
+        let method = call["method"].as_str().unwrap().to_owned();
+        *counts.lock().unwrap().entry(method.clone()).or_default() += 1;
+        let asked: Option<Address> = serde_json::from_value(call["params"][0].clone()).ok();
+        let result = match method.as_str() {
+            "eth_getBlockByNumber" => json!({
+                "number": "0x10", "hash": HASH, "timestamp": "0x64",
+                "gasLimit": "0x1c9c380", "gasUsed": "0xe4e1c0", "baseFeePerGas": "0x7"
+            }),
+            "eth_blockNumber" => json!("0xffffffffffffffff"),
+            "eth_getBalance" => json!("0xde0b6b3a7640000"),
+            "eth_getTransactionCount" => json!("0x1"),
+            "eth_getCode" if asked == Some(SENDER) => json!("0x"),
+            "eth_getCode" if asked == Some(TARGET) => json!(RECOVERS),
+            "eth_getCode" => json!("0x6000"),
+            "eth_getStorageAt" => json!("0x2"),
+            _ if access_list => json!({
+                "accessList": [{
+                    "address": LISTED,
+                    "storageKeys": [
+                        "0x0000000000000000000000000000000000000000000000000000000000000001"
+                    ]
+                }],
+                "gasUsed": "0x5208"
+            }),
+            _ => json!(null),
+        };
+        if method == "eth_createAccessList" && !access_list {
+            json!({"jsonrpc": "2.0", "id": call["id"], "error": {"code": -32000, "message": "no"}})
+        } else {
+            json!({"jsonrpc": "2.0", "id": call["id"], "result": result})
+        }
+    }
+
     fn chain_on(url: Url) -> RpcChain {
-        RpcChain::with_endpoints([(1, url)], RpcSettings::default())
+        RpcChain::with_endpoints([(1, url)], RpcSettings::default()).unwrap()
     }
 
     fn transaction() -> Transaction {
@@ -799,9 +1029,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn simulation_reads_the_simulation_node_and_logs_stay_on_the_main_one() {
+        let main = Counts::default();
+        let sim = Counts::default();
+        let chain = chain_on(node(Arc::clone(&main), false, Duration::ZERO).await)
+            .with_simulation_overrides([(1, node(Arc::clone(&sim), false, Duration::ZERO).await)])
+            .unwrap();
+        let state = chain.pin_for(1, &transaction()).await.unwrap();
+        drop(state);
+        assert!(total(&sim, "eth_getBlockByNumber") >= 1);
+        assert!(total(&sim, "eth_getCode") >= 1);
+        assert_eq!(total(&main, REQUESTS), 0);
+        chain.block_time(1, 5).await.unwrap();
+        assert_eq!(total(&main, "eth_getBlockByNumber"), 1);
+        assert_eq!(total(&sim, "eth_getBlockByNumber"), 1);
+    }
+
+    #[tokio::test]
+    async fn a_node_that_redirects_is_not_followed() {
+        let elsewhere = Counts::default();
+        let target = node(Arc::clone(&elsewhere), false, Duration::ZERO).await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0_u8; 4096];
+                let _ = socket.read(&mut buffer).await;
+                let reply = format!(
+                    "HTTP/1.1 307 Temporary Redirect\r\nlocation: {target}\r\n\
+                     content-length: 0\r\nconnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        assert_eq!(chain_on(url).head(1).await, Err(ChainError::Unavailable));
+        assert_eq!(total(&elsewhere, REQUESTS), 0);
+    }
+
+    #[tokio::test]
+    async fn without_a_simulation_node_the_main_one_serves_simulation() {
+        let main = Counts::default();
+        let chain = chain_on(node(Arc::clone(&main), false, Duration::ZERO).await);
+        chain.pin(1).await.unwrap();
+        assert_eq!(total(&main, "eth_getBlockByNumber"), 1);
+    }
+
+    #[tokio::test]
     async fn a_value_read_twice_from_one_pinned_block_is_asked_for_once() {
         let counts = Counts::default();
-        let chain = chain_on(node(Arc::clone(&counts), false).await);
+        let chain = chain_on(node(Arc::clone(&counts), false, Duration::ZERO).await);
         let state = chain.pin(1).await.unwrap();
         let twice = tokio::task::spawn_blocking(move || {
             let first = (state.account(TARGET), state.storage(TARGET, U256::ONE));
@@ -818,17 +1094,20 @@ mod tests {
     #[tokio::test]
     async fn the_state_a_transaction_will_read_is_fetched_before_the_simulation_starts() {
         let counts = Counts::default();
-        let chain = chain_on(node(Arc::clone(&counts), true).await);
+        let chain = chain_on(node(Arc::clone(&counts), true, Duration::ZERO).await);
         let state = chain.pin_for(1, &transaction()).await.unwrap();
         let before: Vec<usize> = ["eth_createAccessList", "eth_getCode", "eth_getStorageAt"]
             .iter()
             .map(|method| total(&counts, method))
             .collect();
-        // Sender, target, coinbase and the listed account.
-        assert_eq!(before, vec![1, 4, 1]);
+        // Sender, target, coinbase, ecrecover and the listed account, each with its proxy
+        // slot, and the listed slot.
+        assert_eq!(before, vec![1, 5, 6]);
         tokio::task::spawn_blocking(move || {
-            for address in [SENDER, TARGET, LISTED] {
+            let proxy = U256::from_be_bytes(EIP1967_IMPLEMENTATION_SLOT.0);
+            for address in [SENDER, TARGET, LISTED, ECRECOVER] {
                 assert!(state.account(address).is_ok());
+                assert!(state.storage(address, proxy).is_ok());
             }
             assert!(state.storage(LISTED, U256::ONE).is_ok());
         })
@@ -847,13 +1126,41 @@ mod tests {
     #[tokio::test]
     async fn a_node_that_cannot_list_accesses_still_gives_a_working_state() {
         let counts = Counts::default();
-        let chain = chain_on(node(Arc::clone(&counts), false).await);
+        let chain = chain_on(node(Arc::clone(&counts), false, Duration::ZERO).await);
         let state = chain.pin_for(1, &transaction()).await.unwrap();
         let read = tokio::task::spawn_blocking(move || state.account(LISTED))
             .await
             .unwrap();
         assert!(read.is_ok());
-        // Sender, target and coinbase were still warmed, and the listed one is read on demand.
-        assert_eq!(total(&counts, "eth_getCode"), 4);
+        // Sender, target, coinbase and ecrecover were still warmed, and the listed one is read
+        // on demand.
+        assert_eq!(total(&counts, "eth_getCode"), 5);
+    }
+
+    #[tokio::test]
+    async fn a_queue_shaped_simulation_on_a_slow_node_reads_nothing_after_the_warm_up() {
+        // A slow day on a public node: every call takes a second.
+        let counts = Counts::default();
+        let chain = chain_on(node(Arc::clone(&counts), true, Duration::from_secs(1)).await);
+        let started = Instant::now();
+        let state = chain.pin_for(1, &transaction()).await.unwrap();
+        let warmed: usize = counts.lock().unwrap().values().sum();
+        // The head, the access list and the two batches around it.
+        assert_eq!(total(&counts, REQUESTS), 4);
+        let run = tokio::task::spawn_blocking(move || {
+            vigil_simulator::simulate(&*state, &transaction(), &vigil_simulator::Config::default())
+        })
+        .await
+        .unwrap();
+        assert!(run.is_ok(), "{run:?}");
+        let total: usize = counts.lock().unwrap().values().sum();
+        // The ecrecover account and the proxy slot of every loaded contract were warmed with
+        // the rest; read one at a time they cost a round trip each and blew the deadline.
+        assert_eq!(total, warmed, "the simulation went back to the node");
+        assert!(
+            started.elapsed() < Duration::from_millis(3_500),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 }

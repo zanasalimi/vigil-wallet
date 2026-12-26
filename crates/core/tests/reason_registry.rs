@@ -1,5 +1,12 @@
 //! The registry in `docs/api/contracts.md`, written out independently of the code under test.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "helpers outside #[test] functions should fail the test on any read error"
+)]
+
+use std::path::Path;
+
 use vigil_core::reason::{Level, ReasonCode};
 
 const REFUSED: &[&str] = &[
@@ -19,15 +26,15 @@ const REFUSED: &[&str] = &[
     "safe_delegatecall",
     "malformed_input",
     "input_too_large",
-    "typed_data_disabled",
-    "invalid_uri",
-    "scheme_not_allowed",
     "request_expired",
     "reserved_name",
-    "safe_refund_params",
     "vault_request_external",
     "safe_not_paired",
     "replacement_attempts",
+    "account_reserved",
+    "not_vault_owner",
+    "wallet_not_listed",
+    "watch_only",
 ];
 const RED: &[&str] = &[
     "spender_is_eoa",
@@ -61,7 +68,6 @@ const CAUTION: &[&str] = &[
     "intent_unsure",
     "intent_changed",
     "risk_incomplete",
-    "qr_function_call",
     "unknown_calldata",
     "contract_creation",
     "unknown_verifying_contract",
@@ -77,9 +83,7 @@ const CAUTION: &[&str] = &[
     "address_lookalike",
     "clipboard_mismatch",
     "control_characters",
-    "url_in_text",
     "idn_domain",
-    "token_symbol_mismatch",
     "recipient_name_changed",
     "recipient_is_contract",
     "recipient_delegated",
@@ -93,15 +97,13 @@ const CAUTION: &[&str] = &[
     "simulation_failed",
     "simulation_reverted",
     "delay_bypass",
-    "vault_state_unverified",
+    "guardian_topup_over_cap",
 ];
 const APP: &[&str] = &[
     "address_lookalike",
     "clipboard_mismatch",
     "control_characters",
-    "url_in_text",
     "idn_domain",
-    "token_symbol_mismatch",
     "recipient_name_changed",
     "recipient_is_contract",
     "recipient_delegated",
@@ -116,7 +118,6 @@ const APP: &[&str] = &[
 const POLICY: &[&str] = &[
     "contract_call",
     "personal_message",
-    "typed_data_disabled",
     "verdict_unavailable",
     "simulation_failed",
     "simulation_reverted",
@@ -194,4 +195,112 @@ fn a_code_displays_as_its_wire_name() {
     for code in ReasonCode::ALL {
         assert_eq!(code.to_string(), code.as_str());
     }
+}
+
+/// Names that left the registry. A wire name is never reused, so none of these may return.
+const RETIRED: &[&str] = &[
+    "typed_data_disabled",
+    "invalid_uri",
+    "scheme_not_allowed",
+    "safe_refund_params",
+    "qr_function_call",
+    "url_in_text",
+    "token_symbol_mismatch",
+    "vault_state_unverified",
+];
+
+#[test]
+fn a_retired_name_never_comes_back() {
+    for name in RETIRED {
+        assert_eq!(ReasonCode::from_wire(name), None, "{name} was retired");
+    }
+}
+
+/// Sources that could raise a code, with comments and unit tests removed. The registry, its
+/// sentences, mirrors and lookup tables name every code without raising any, so they are left
+/// out.
+fn raising_sources(dir: &Path, out: &mut String) {
+    const NAMES_ONLY: &[&str] = &[
+        "core/src/reason.rs",
+        "core/src/policy/text.rs",
+        "core-ffi/src/policy/reason.rs",
+        "mobile/src/copy",
+        "mobile/src/signing/reasons.ts",
+        "/ReasonCode.",
+        "/Copy.",
+        "/CoreKeysAdapter.",
+    ];
+    const NOT_PRODUCT: &[&str] = &[
+        "node_modules",
+        "build",
+        "test",
+        "tests",
+        "Tests",
+        "androidTest",
+    ];
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let slashed = path.to_string_lossy().replace('\\', "/");
+        if NAMES_ONLY.iter().any(|skip| slashed.contains(skip)) {
+            continue;
+        }
+        if path.is_dir() {
+            if !NOT_PRODUCT.contains(&name.as_str()) {
+                raising_sources(&path, out);
+            }
+            continue;
+        }
+        let source = [".rs", ".ts", ".tsx", ".kt", ".swift"]
+            .iter()
+            .any(|ext| name.ends_with(ext));
+        if !source || name.contains(".test.") {
+            continue;
+        }
+        for line in std::fs::read_to_string(&path).unwrap().lines() {
+            if line.starts_with("mod tests") {
+                break;
+            }
+            if !line.trim_start().starts_with("//") {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+}
+
+/// Whether `text` holds `path` not followed by more of a longer identifier.
+fn names(text: &str, path: &str) -> bool {
+    text.match_indices(path).any(|(at, _)| {
+        !text[at + path.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+    })
+}
+
+/// A code is raised either by Rust, which names the variant, or by the app, which writes the
+/// wire name. A code with neither is a warning nobody can ever be shown.
+#[test]
+fn every_code_has_something_that_raises_it() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut sources = String::new();
+    for krate in std::fs::read_dir(root.join("crates")).unwrap() {
+        raising_sources(&krate.unwrap().path().join("src"), &mut sources);
+    }
+    for dir in ["apps/mobile/src", "apps/mobile/modules/signer"] {
+        raising_sources(&root.join(dir), &mut sources);
+    }
+    let unraised: Vec<&str> = ReasonCode::ALL
+        .iter()
+        .filter(|code| {
+            let variant = format!("{code:?}");
+            let in_rust = ["R::", "ReasonCode::"]
+                .iter()
+                .any(|prefix| names(&sources, &format!("{prefix}{variant}")));
+            let wire = code.as_str();
+            let in_app =
+                sources.contains(&format!("'{wire}'")) || sources.contains(&format!("\"{wire}\""));
+            !(in_rust || in_app)
+        })
+        .map(|code| code.as_str())
+        .collect();
+    assert_eq!(unraised, Vec::<&str>::new());
 }

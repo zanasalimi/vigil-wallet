@@ -16,7 +16,7 @@ use vigil_core::pairing::{
     Frame, PairError, PairRole, PairSigner, PairedRecord, release_reply, release_request,
     verify_release_reply, verify_release_request,
 };
-use vigil_core::policy::VaultRef;
+use vigil_core::policy::{VaultRef, VaultRole};
 use vigil_core::vault::{Operation, SafeSignature, SafeTx, safe_exec_call, safe_tx_hash};
 
 const SAFE: Address = address!("29fcB43b46531BcA003ddC8FCB67FFE91900C762");
@@ -56,6 +56,7 @@ fn withdrawal() -> SafeTx {
 
 fn vault_of(setup: &Setup, safe: Address) -> VaultRef {
     VaultRef {
+        role: VaultRole::Guardian,
         chain_id: PARAMS.chain_id,
         safe,
         delay: Address::repeat_byte(0xd1),

@@ -1,11 +1,13 @@
 import type { Address, Hex } from 'viem';
 
 import { findLookalike, sameAddress, type KnownAddress } from '../address/address';
+import { chainById, nativeInfo } from '../chains/chains';
 import type { TransferLog } from '../rpc/reader';
-import type { SentRecord, SentStatus } from '../store/persona';
+import type { ApprovalEvent, SentRecord, SentStatus } from '../store/persona';
 
-export type HiddenReason = 'forged-zero' | 'spam-token' | 'lookalike-sender' | 'zero-value';
-export type HistoryFilter = 'all' | 'sent' | 'received';
+export type HiddenReason =
+  'forged-zero' | 'spam-token' | 'lookalike-sender' | 'zero-value' | 'dust';
+export type HistoryFilter = 'all' | 'sent' | 'received' | 'approvals';
 
 export interface LogObservation {
   log: TransferLog;
@@ -37,6 +39,8 @@ export interface HistoryEntry {
   blockNumber: bigint | null;
   feePaid: bigint | null;
   local: SentRecord | null;
+  /** Set for an approval an app asked for, granted or blocked. */
+  event?: ApprovalEvent;
   hidden: HiddenReason | null;
 }
 
@@ -44,6 +48,8 @@ export interface HistoryInput {
   account: Address;
   chainId: number;
   sent: readonly SentRecord[];
+  /** Approvals apps asked for; older callers leave it out. */
+  approvals?: readonly ApprovalEvent[];
   logs: readonly LogObservation[];
   known: readonly KnownAddress[];
   tokenInfo: (chainId: number, token: Address) => TokenFacts;
@@ -76,6 +82,31 @@ function fromRecord(record: SentRecord): HistoryEntry {
   };
 }
 
+function fromApproval(event: ApprovalEvent): HistoryEntry {
+  return {
+    id: `${event.id}:approval`,
+    chainId: event.chainId,
+    hash: event.hash ?? `0x${'0'.repeat(64)}`,
+    direction: 'sent',
+    status: event.status,
+    token: event.token,
+    symbol: event.symbol ?? '',
+    decimals: event.decimals ?? 0,
+    amount: event.amount,
+    counterparty: event.spender,
+    counterpartyName: null,
+    atMs: event.atMs,
+    blockNumber: null,
+    feePaid: event.feePaid,
+    local: null,
+    event,
+    hidden: null,
+  };
+}
+
+/** Below a millionth of a coin of 18 decimals, worth nothing on any supported chain. */
+const nativeDust = 10n ** 12n;
+
 function hiddenReason(
   observation: LogObservation,
   facts: TokenFacts,
@@ -94,11 +125,20 @@ function hiddenReason(
   }
   if (facts.spam) return 'spam-token';
   if (findLookalike(log.from, known, nowMs) !== null) return 'lookalike-sender';
-  return log.value === 0n ? 'zero-value' : null;
+  if (log.value === 0n) return 'zero-value';
+  // A sliver of the native coin from a stranger is how a poisoner gets an address into history.
+  if (
+    log.token === null &&
+    log.value < nativeDust &&
+    !known.some((entry) => sameAddress(entry.address, log.from))
+  ) {
+    return 'dust';
+  }
+  return null;
 }
 
 /**
- * Merges what this install sent with token transfers found in logs, and separates entries
+ * Merges what this install sent with transfers found in logs, and separates entries
  * that look planted: they are kept apart, never offered as Recent or Save.
  */
 export function buildHistory(input: HistoryInput): HistoryResult {
@@ -106,6 +146,11 @@ export function buildHistory(input: HistoryInput): HistoryResult {
   const entries: HistoryEntry[] = input.sent
     .filter((record) => record.chainId === input.chainId && sameAddress(record.from, input.account))
     .map(fromRecord);
+  for (const event of input.approvals ?? []) {
+    if (event.chainId === input.chainId && sameAddress(event.from, input.account)) {
+      entries.push(fromApproval(event));
+    }
+  }
 
   for (const observation of input.logs) {
     const { log } = observation;
@@ -113,7 +158,10 @@ export function buildHistory(input: HistoryInput): HistoryResult {
     const incoming = sameAddress(log.to, input.account);
     if (!outgoing && !incoming) continue;
     if (localHashes.has(log.transactionHash.toLowerCase())) continue;
-    const facts = input.tokenInfo(input.chainId, log.token);
+    const facts =
+      log.token === null
+        ? { ...nativeInfo(chainById(input.chainId)), spam: false }
+        : input.tokenInfo(input.chainId, log.token);
     entries.push({
       id: `${log.transactionHash}:${String(log.logIndex)}`,
       chainId: input.chainId,
@@ -141,9 +189,37 @@ export function buildHistory(input: HistoryInput): HistoryResult {
   };
 }
 
+/** A revoke moves no money, so it lives under Approvals rather than Sent. */
+export function isApproval(entry: HistoryEntry): boolean {
+  return entry.local?.kind === 'revoke' || entry.event !== undefined;
+}
+
+/** Rows whose name, token symbol or address start with what was typed; local history only. */
+export function searchEntries(entries: readonly HistoryEntry[], query: string): HistoryEntry[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return [...entries];
+  const bare = needle.startsWith('0x') ? needle.slice(2) : needle;
+  const startsWith = (address: string) => address.toLowerCase().slice(2).startsWith(bare);
+  return entries.filter(
+    (entry) =>
+      (entry.counterpartyName ?? '').toLowerCase().includes(needle) ||
+      entry.symbol.toLowerCase().includes(needle) ||
+      startsWith(entry.counterparty) ||
+      (entry.token !== null && startsWith(entry.token)),
+  );
+}
+
 export function filterEntries(
   entries: readonly HistoryEntry[],
   filter: HistoryFilter,
 ): HistoryEntry[] {
-  return filter === 'all' ? [...entries] : entries.filter((entry) => entry.direction === filter);
+  switch (filter) {
+    case 'all':
+      return [...entries];
+    case 'approvals':
+      return entries.filter(isApproval);
+    case 'sent':
+    case 'received':
+      return entries.filter((entry) => entry.direction === filter && !isApproval(entry));
+  }
 }

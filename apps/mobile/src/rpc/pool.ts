@@ -21,7 +21,7 @@ export interface PoolOptions {
  */
 export class EndpointPool {
   private readonly builtIn: readonly string[];
-  private readonly user: readonly string[];
+  private user: readonly string[];
   private readonly health = new Map<string, Health>();
   private readonly disabled = new Set<string>();
   private readonly now: () => number;
@@ -31,6 +31,11 @@ export class EndpointPool {
     this.builtIn = builtIn;
     this.user = options.userUrls ?? [];
     this.now = options.now;
+  }
+
+  /** Replaces the person's own endpoints, as when they edit the address in Settings. */
+  setUser(urls: readonly string[]): void {
+    this.user = urls;
   }
 
   private stateOf(url: string): Health {
@@ -65,6 +70,22 @@ export class EndpointPool {
     state.downUntil = this.now() + pause;
     state.strikes += 1;
     state.failures = 0;
+  }
+
+  /**
+   * Rests an endpoint at once, for one that still refuses for its limits after every retry. Calls
+   * that were already out report the same limit, so a resting endpoint is not rested for longer.
+   */
+  rest(url: string): void {
+    const state = this.stateOf(url);
+    if (state.downUntil > this.now()) return;
+    state.failures = failuresBeforeDown - 1;
+    this.recordFailure(url);
+  }
+
+  /** How often the endpoint has been rested since its last success. */
+  restsOf(url: string): number {
+    return this.stateOf(url).strikes;
   }
 
   /** Takes an endpoint out for good, such as a user RPC that reports another chain. */

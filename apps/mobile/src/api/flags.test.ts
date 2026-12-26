@@ -18,6 +18,7 @@ const body = (overrides: Record<string, unknown> = {}) =>
     next: '1042',
     has_more: false,
     watcher_head: [{ chain_id: '11155111', block_number: '7311925' }],
+    simulation: [{ chain_id: '11155111', ok: true }],
     ...overrides,
   });
 
@@ -39,7 +40,31 @@ describe('parseFlags', () => {
       next: '1042',
       hasMore: false,
       watcherHead: [{ chainId: 11155111, blockNumber: 7311925n }],
+      simulation: [{ chainId: 11155111, ok: true }],
     });
+  });
+
+  it('reads the simulation liveness of every chain', () => {
+    const simulation = [
+      { chain_id: '1', ok: true },
+      { chain_id: '8453', ok: false },
+    ];
+    expect(parseFlags(body({ simulation }))?.simulation).toEqual([
+      { chainId: 1, ok: true },
+      { chainId: 8453, ok: false },
+    ]);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not a list', 'yes'],
+    ['an item that is not an object', [1]],
+    ['a bad chain id', [{ chain_id: 'x', ok: true }]],
+    ['a chain id that is a number', [{ chain_id: 1, ok: true }]],
+    ['an ok that is not a boolean', [{ chain_id: '1', ok: 'true' }]],
+    ['a missing ok', [{ chain_id: '1' }]],
+  ])('rejects the page when simulation is %s', (_name, simulation) => {
+    expect(parseFlags(body({ simulation }))).toBeNull();
   });
 
   it('keeps the advisory facts that are plain values and drops everything else', () => {
@@ -150,12 +175,15 @@ describe('fetchFlags', () => {
     expect(requests.map((request) => request.query)).toEqual(['since=1', undefined]);
   });
 
-  it('stops after a bounded number of pages', async () => {
-    const endless = Array.from({ length: 30 }, () => verifiedBody(body({ has_more: true })));
+  it('stops after a bounded number of pages and keeps them, so the next fetch goes on from there', async () => {
+    const endless = Array.from({ length: 30 }, (_, index) =>
+      verifiedBody(body({ has_more: true, next: String(index + 1) })),
+    );
     const { send, requests } = sender(endless);
     const result = await fetchFlags(send, undefined);
-    expect(result).toEqual({ ok: false, reason: 'unavailable' });
-    expect(requests.length).toBeLessThanOrEqual(20);
+    expect(requests).toHaveLength(20);
+    expect(result).toMatchObject({ ok: true, next: '20', restarted: false, complete: false });
+    expect(result.ok && result.pages).toHaveLength(20);
   });
 
   it('fails as a whole when any page fails, so no partial feed is returned', async () => {

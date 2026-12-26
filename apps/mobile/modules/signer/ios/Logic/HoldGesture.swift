@@ -6,7 +6,7 @@ final class HoldGesture {
   static let holdMillis: Int64 = 1_200
   static let guardedHoldMillis: Int64 = 3_000
 
-  private let durationMillis: Int64
+  let durationMillis: Int64
   private var startedAt: Int64?
 
   init(durationMillis: Int64 = HoldGesture.holdMillis) {

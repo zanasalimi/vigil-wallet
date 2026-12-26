@@ -7,83 +7,86 @@ struct ReleasedRequest: Equatable {
   let hash: Data
 }
 
-/// The core's half of handing a Safe transaction to the other phone. Every call takes the stored
-/// pairing, so a frame is checked against the keys and the transcript native code kept, never
-/// against anything the app sent.
-protocol ReleaseCore {
-  /// Main phone: the request frame for `tx`, carrying this phone's own signature.
-  func signRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String]
-  /// Guardian: the request in `parts`, if the main phone made it for one of `vaults` and it is fresh.
-  func readRelease(peer: PairedPeer, _ parts: [String], vaults: [VaultPin]) throws -> ReleasedRequest
-  /// Guardian: the answer frame for the signature this phone made over `tx`.
-  func answerRelease(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String]
-  /// Main phone: the guardian's 65-byte signature over `tx` in `parts`.
-  func readAnswer(peer: PairedPeer, chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data
+/// A release request that passed every check. Only the core makes one; closing it frees it.
+protocol ReleaseTicket: AnyObject {
+  var request: ReleasedRequest { get }
+  var vault: VaultKey { get }
+  /// Unix seconds.
+  var expiresAt: UInt64 { get }
+  func close()
 }
 
-/// Where a two-owner transaction between the paired phones is allowed. The pairing and the vault
-/// pins come from the sealed store, so the app cannot name a peer, a guardian or a vault of its
-/// own, and a vault that has not passed the chain check is not one to release from.
+/// A Safe transaction both owners of a vault sign, handed between the two phones. The pairing and the pin come from
+/// the book, so the app cannot name a peer, a guardian or a vault of its own, and a vault that has not passed the
+/// chain check is not one to release from. On the guardian, the core checks the request against the pairing that
+/// holds its vault and issues the only ticket the answer can be made from.
 final class ReleaseFlow {
-  private let store: PairedStore
-  private let core: ReleaseCore
+  private let core: BookCore
+  private let session: CoreSession
+  private let store: BookStore
 
-  init(store: PairedStore, core: ReleaseCore) {
-    self.store = store
+  init(core: BookCore, session: CoreSession, store: BookStore) {
     self.core = core
+    self.session = session
+    self.store = store
   }
 
+  /// Owner: the frame that asks the guardian to co-sign `tx`, carrying this phone's own signature.
   func request(chainId: UInt64, tx: SafeTxData, ownerSignature: Data) throws -> [String] {
-    let peer = try peerIn(.main)
-    _ = try pinFor(chainId: chainId, tx: tx, peer: peer)
-    return try core.signRelease(peer: peer, chainId: chainId, tx: tx, ownerSignature: ownerSignature)
+    let held = try owned(chainId, tx)
+    return try session.signRelease(
+      account: held.account, record: try record(held.book, held.pairing), chainId: chainId, tx: tx,
+      ownerSignature: ownerSignature)
   }
 
-  func read(_ parts: [String]) throws -> ReleasedRequest {
-    let peer = try peerIn(.guardian)
-    // Only the vaults of the owner this phone is paired with: another pairing must not reach them.
-    let owned = try checkedPins().filter { $0.owner.lowercased() == peer.peer.lowercased() }
-    let request = try core.readRelease(peer: peer, parts, vaults: owned)
-    // The core has already refused a request for another network; this keeps that true of any core.
-    guard request.chainId == peer.chainId else { throw PairFailure(code: .planMismatch) }
-    return request
-  }
-
-  func answer(chainId: UInt64, tx: SafeTxData, signature: Data) throws -> [String] {
-    let peer = try peerIn(.guardian)
-    let pin = try pinFor(chainId: chainId, tx: tx, peer: peer)
-    guard pin.guardian.lowercased() == peer.own.lowercased() else { throw PairFailure(code: .planMismatch) }
-    return try core.answerRelease(peer: peer, chainId: chainId, tx: tx, signature: signature)
-  }
-
+  /// Owner: the guardian's signature over `tx`, if the frame is for exactly that transaction.
   func accept(chainId: UInt64, tx: SafeTxData, _ parts: [String]) throws -> Data {
-    let peer = try peerIn(.main)
-    let pin = try pinFor(chainId: chainId, tx: tx, peer: peer)
-    let signature = try core.readAnswer(peer: peer, chainId: chainId, tx: tx, parts)
-    // The guardian's signature for a vault whose replacement is staged is what lets the chain show it.
-    let record = try store.read()
-    let next = record.withCosigned(pin.key)
-    if next != record { try store.write(next) }
+    let held = try owned(chainId, tx)
+    let signature = try session.readAnswer(
+      record: try record(held.book, held.pairing), chainId: chainId, tx: tx, parts)
+    // The old guardian's signature for a staged replacement is what lets the chain show it. Nothing staged is fine.
+    do {
+      try store.write(try core.cosigned(held.book, vault: VaultKey(chainId: chainId, safe: tx.safe)))
+    } catch let nothingStaged as BookFailure {
+      if nothingStaged.code != .notPaired { throw nothingStaged.asPairFailure() }
+    }
     return signature
   }
 
-  private func peerIn(_ role: PairedRole) throws -> PairedPeer {
-    guard let peer = try store.read().peer, peer.role == role else { throw PairFailure(code: .notAvailable) }
-    return peer
+  /// Guardian: the request in `parts`, if it is fresh and from the owner of the pairing that holds its vault.
+  func read(_ parts: [String]) throws -> ReleaseTicket { try session.readRelease(book: try store.read(), parts) }
+
+  /// Guardian: the frame that carries its signature back, while the ticket's pairing still guards the vault.
+  func answer(_ ticket: ReleaseTicket, signature: Data) throws -> [String] {
+    try session.answerRelease(book: try store.read(), ticket: ticket, signature: signature)
   }
 
-  private func checkedPins() throws -> [VaultPin] {
-    let record = try store.read()
-    return record.vaults.filter { !record.isProvisional($0.key) }
+  private struct Held {
+    let book: Data
+    let pairing: Data
+    let account: UInt32
   }
 
-  private func pinFor(chainId: UInt64, tx: SafeTxData, peer: PairedPeer) throws -> VaultPin {
-    guard chainId == peer.chainId else { throw PairFailure(code: .planMismatch) }
-    guard let pin = try checkedPins().first(where: { $0.chainId == chainId && $0.safe.lowercased() == tx.safe.lowercased() })
+  private func owned(_ chainId: UInt64, _ tx: SafeTxData) throws -> Held {
+    let book = try store.read()
+    let view: BookView
+    do {
+      view = try core.view(book)
+    } catch let failure as BookFailure {
+      throw failure.asPairFailure()
+    }
+    guard let held = view.vault(VaultKey(chainId: chainId, safe: tx.safe)), held.role == .owner, held.state == .checked
     else { throw PairFailure(code: .planMismatch) }
-    // The owner the vault was paired for is the phone this pairing is with; any other pairing is not its owner's.
-    let owner = peer.role == .main ? peer.own : peer.peer
-    guard pin.owner.lowercased() == owner.lowercased() else { throw PairFailure(code: .planMismatch) }
-    return pin
+    guard let pairing = view.pairing(held.pairing) else { throw PairFailure(code: .notPaired) }
+    guard case let .account(account) = pairing.key else { throw PairFailure(code: .notAvailable) }
+    return Held(book: book, pairing: pairing.id, account: account)
+  }
+
+  private func record(_ book: Data, _ pairing: Data) throws -> PairingRecord {
+    do {
+      return try core.record(book, pairing: pairing)
+    } catch let failure as BookFailure {
+      throw failure.asPairFailure()
+    }
   }
 }

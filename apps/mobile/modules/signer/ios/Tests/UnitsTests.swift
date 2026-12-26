@@ -55,4 +55,32 @@ final class UnitsTests: XCTestCase {
     XCTAssertTrue(text.contains(token))
     XCTAssertTrue(text.contains("#4242"))
   }
+
+  func testBriefKeepsUpToFourDecimalsAndDropsTrailingZeros() {
+    XCTAssertEqual(Units.brief("0.00123456 ETH"), Units.Brief(text: "0.0012 ETH", below: false))
+    XCTAssertEqual(Units.brief("0.00125 ETH").text, "0.0013 ETH")
+    XCTAssertEqual(Units.brief("1,234.5 USDC").text, "1,234.5 USDC")
+    XCTAssertEqual(Units.brief("1.99999 ETH").text, "2 ETH")
+    XCTAssertEqual(Units.brief("0.09996 ETH").text, "0.1 ETH")
+    XCTAssertEqual(Units.brief("999.99996 ETH").text, "1,000 ETH")
+  }
+
+  func testBriefNeverLetsASmallAmountReadAsZero() {
+    XCTAssertEqual(Units.brief("0.00000000000084 ETH"), Units.Brief(text: "0.0001 ETH", below: true))
+    XCTAssertEqual(Units.brief("0.00009999 ETH"), Units.Brief(text: "0.0001 ETH", below: true))
+    XCTAssertEqual(Units.brief("0.0001 ETH"), Units.Brief(text: "0.0001 ETH", below: false))
+  }
+
+  func testBriefLeavesATrueZeroAndAnythingItCannotReadAsTheCoreWroteIt() {
+    XCTAssertEqual(Units.brief("0 ETH"), Units.Brief(text: "0 ETH", below: false))
+    XCTAssertEqual(Units.brief("abc").text, "abc")
+    XCTAssertEqual(Units.brief("12 units of 0x1234").text, "12 units of 0x1234")
+    XCTAssertEqual(Units.brief("−0.5 ETH").text, "−0.5 ETH")
+  }
+
+  func testBriefCarriesAValueNoIntegerTypeCouldHold() {
+    XCTAssertEqual(
+      Units.brief("115,792,089,237,316,195,423,570,985,008,687,907,853.26984 ETH").text,
+      "115,792,089,237,316,195,423,570,985,008,687,907,853.2698 ETH")
+  }
 }

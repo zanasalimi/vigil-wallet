@@ -1,76 +1,50 @@
-# A guardian phone lost and restored from its recovery words finds its vault again from the
-# vault's address, after the user vouches for the main phone, and can stop withdrawals again.
-# Needs GUARDIAN_MNEMONIC (the phrase of the vault's guardian key, passed with -e, never
-# committed) and VAULT_ADDRESS (a vault on Base Sepolia that names it), plus the network.
+# A guardian who lost their phone comes back on a new one: the wallet exists, "New phone? Guard
+# again" asks for the guardian words first (a different set from the wallet's), and only then
+# asks for the vault code. The code is read by the camera, which an emulator cannot drive, so
+# this flow stops at that screen and checks that leaving it saves nothing.
+# Needs GUARDIAN_MNEMONIC, the guardian words of an existing vault's guardian, passed with -e and
+# never committed.
 appId: app.vigil.wallet
 tags:
   - vault
   - guardian
 env:
-  PIN: '739154'
+  PASSWORD: 'vigil e2e password 2'
 ---
 - assertTrue:
-    condition: ${GUARDIAN_MNEMONIC != undefined && GUARDIAN_MNEMONIC != '' && VAULT_ADDRESS != undefined && VAULT_ADDRESS != ''}
-    label: Pass -e GUARDIAN_MNEMONIC=... and -e VAULT_ADDRESS=0x...
+    condition: ${GUARDIAN_MNEMONIC != undefined && GUARDIAN_MNEMONIC != ''}
+    label: Pass -e GUARDIAN_MNEMONIC=...
+- runFlow:
+    file: subflows/create-wallet.yaml
+    env:
+      PASSWORD: ${PASSWORD}
+
+# The Vault tab is there on every install; a new wallet guards nothing yet.
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- assertVisible: You're not guarding anyone yet
+- assertVisible: Join someone's vault
+- assertVisible: New phone\? Guard again
+
+# Guarding again asks for the words before anything else, and says which words they are.
+- tapOn: New phone\? Guard again
+- extendedWaitUntil:
+    visible: Enter your guardian words first
+- assertVisible: Your guardian words bring back the key that guards vaults. Your wallet words are a different set.
+
+# The guardian words go through the native picker, which accepts only a valid phrase.
 - runFlow:
     file: subflows/restore-guardian.yaml
     env:
       MNEMONIC: ${GUARDIAN_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+- assertVisible: Scan the vault code.*|Allow the camera to scan|Camera access is off|.*turn the camera on for Vigil.*
 
-# A restored guardian has no wallet to open: one screen, no tab bar, nothing to send.
-- assertVisible: Guardian mode
-- assertVisible: Not paired yet
-- assertNotVisible:
-    id: tab-home
-- assertNotVisible:
-    id: tab-settings
-- assertNotVisible: Send
-- assertNotVisible: Receive
+# Leaving before the vault code is read saves nothing: the Guarding list is still empty.
 - tapOn:
-    id: guardian-restore
-- extendedWaitUntil:
-    visible: Find your vault
-- assertVisible: On the main phone open Vault and show its vault code.*
-
-# Not vouching for the main phone saves nothing, and the way back is one tap.
-- runFlow:
-    file: subflows/find-vault-by-address.yaml
-    env:
-      VAULT_ADDRESS: ${VAULT_ADDRESS}
-- extendedWaitUntil:
-    visible: Is this your main phone\?
-    timeout: 60000
-- assertVisible: Your vault names this address as its other key.*
-- tapOn: I don't know this address
-- extendedWaitUntil:
-    visible:
-      id: guardian-restore-declined
-- assertVisible: Nothing was saved
-- tapOn: Try again
-- extendedWaitUntil:
-    visible: Find your vault
-
-# Vouching pins the vault. The guardian then holds the queue and can stop withdrawals.
-- runFlow:
-    file: subflows/find-vault-by-address.yaml
-    env:
-      VAULT_ADDRESS: ${VAULT_ADDRESS}
-- extendedWaitUntil:
-    visible: Is this your main phone\?
-    timeout: 60000
-- tapOn: It's my main phone
-- extendedWaitUntil:
-    visible:
-      id: guardian-restore-done
-    timeout: 60000
-- assertVisible: This phone guards the vault again
-- tapOn: Done
-- extendedWaitUntil:
-    visible:
-      id: guardian-queue
-    timeout: 60000
-- assertVisible:
-    id: guardian-vault-code
-- assertVisible: Don't send money to this phone.
+    id: nav-back
+- tapOn:
+    id: tab-vault
+- tapOn: Guarding.*
+- assertVisible: You're not guarding anyone yet

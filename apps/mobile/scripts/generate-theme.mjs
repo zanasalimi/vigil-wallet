@@ -1,4 +1,5 @@
-// Turns design-system/tokens.json (W3C DTCG) into a typed module the app can import.
+// Turns design-system/tokens.json (W3C DTCG) into a typed module the app can import, and into the
+// Kotlin and Swift sources the signer module's native screens use.
 // Usage: node apps/mobile/scripts/generate-theme.mjs [--check]
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -6,9 +7,19 @@ import { dirname } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
+import { kotlinSource, swiftSource } from './native-tokens.mjs';
+
+const SIGNER_MODULE = '../modules/signer';
 const DEFAULT_PATHS = {
   tokensPath: fileURLToPath(new URL('../../../design-system/tokens.json', import.meta.url)),
   outPath: fileURLToPath(new URL('../src/theme/tokens.generated.ts', import.meta.url)),
+  kotlinPath: fileURLToPath(
+    new URL(
+      `${SIGNER_MODULE}/android/src/main/java/app/vigil/signer/ui/Tokens.kt`,
+      import.meta.url,
+    ),
+  ),
+  swiftPath: fileURLToPath(new URL(`${SIGNER_MODULE}/ios/UI/Tokens.swift`, import.meta.url)),
 };
 
 const HEADER =
@@ -233,16 +244,27 @@ function emit(value, indent) {
   return `{\n${lines.join('\n')}\n${indent}}`;
 }
 
-export function generate(tree) {
-  const index = indexTokens(tree);
-  const resolve = createResolver(index);
+function buildTheme(tree) {
+  const resolve = createResolver(indexTokens(tree));
   const build = (node, path) => {
     if (isToken(node)) return convert(path.join('.'), resolve(path.join('.')));
     return Object.fromEntries(
       childKeys(node).map((key) => [key, build(node[key], [...path, key])]),
     );
   };
-  return `${HEADER}export const tokens = ${emit(build(tree, []), '')} as const;\n`;
+  return build(tree, []);
+}
+
+export function generate(tree) {
+  return `${HEADER}export const tokens = ${emit(buildTheme(tree), '')} as const;\n`;
+}
+
+export function generateKotlin(tree) {
+  return kotlinSource(buildTheme(tree));
+}
+
+export function generateSwift(tree) {
+  return swiftSource(buildTheme(tree));
 }
 
 function readIfExists(path) {
@@ -261,25 +283,34 @@ export function main(args, paths = DEFAULT_PATHS, stderr = process.stderr) {
     return 1;
   }
 
-  let output;
+  let outputs;
   try {
-    output = generate(JSON.parse(readFileSync(paths.tokensPath, 'utf8')));
+    const tree = JSON.parse(readFileSync(paths.tokensPath, 'utf8'));
+    outputs = [
+      [paths.outPath, generate(tree)],
+      [paths.kotlinPath, generateKotlin(tree)],
+      [paths.swiftPath, generateSwift(tree)],
+    ];
   } catch (error) {
     stderr.write(`Could not generate the theme from ${paths.tokensPath}: ${error.message}\n`);
     return 1;
   }
 
   if (check) {
-    if (readIfExists(paths.outPath) === output) return 0;
-    stderr.write(
-      `${paths.outPath} is out of date with ${paths.tokensPath}. ` +
-        'Run node apps/mobile/scripts/generate-theme.mjs and commit the result.\n',
-    );
-    return 1;
+    const stale = outputs.filter(([path, output]) => readIfExists(path) !== output);
+    for (const [path] of stale) {
+      stderr.write(
+        `${path} is out of date with ${paths.tokensPath}. ` +
+          'Run node apps/mobile/scripts/generate-theme.mjs and commit the result.\n',
+      );
+    }
+    return stale.length === 0 ? 0 : 1;
   }
 
-  mkdirSync(dirname(paths.outPath), { recursive: true });
-  writeFileSync(paths.outPath, output);
+  for (const [path, output] of outputs) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, output);
+  }
   return 0;
 }
 

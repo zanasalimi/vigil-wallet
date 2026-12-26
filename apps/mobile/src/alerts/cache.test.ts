@@ -8,6 +8,7 @@ import {
   maxCachedFlags,
   maxCachedVaultFlags,
   mergeFlags,
+  notifyClassOf,
   syncFlags,
   type InstallFlags,
   type InstallStorage,
@@ -93,6 +94,23 @@ describe('storage form', () => {
     expect(decodeInstallFlags(encodeInstallFlags(withHeads))).toEqual(withHeads);
   });
 
+  it('round trips the notification choices and defaults a file that has none to on', () => {
+    const off: InstallFlags = { ...emptyInstallFlags, notify: { hack: false, activity: true } };
+    expect(decodeInstallFlags(encodeInstallFlags(off)).notify).toEqual({
+      hack: false,
+      activity: true,
+    });
+    const old = '{"v":1,"cursor":null,"dropped":"0","heads":[],"flags":[]}';
+    expect(decodeInstallFlags(old).notify).toEqual({ hack: true, activity: true });
+  });
+
+  it('sorts a kind into hack or activity, and keeps the choices through a merge', () => {
+    expect(notifyClassOf('proxy_upgrade')).toBe('hack');
+    expect(notifyClassOf('vault_tx_queued')).toBe('activity');
+    const off: InstallFlags = { ...emptyInstallFlags, notify: { hack: false, activity: false } };
+    expect(mergeFlags(off, [flag(1)], '1').notify).toEqual({ hack: false, activity: false });
+  });
+
   it.each([['not json'], ['{"v":2}'], ['{"v":1,"flags":"x"}'], ['']])(
     'reads %p as an empty cache, since the feed can be fetched again',
     (text) => {
@@ -123,19 +141,54 @@ function setup(results: unknown[]) {
 describe('syncFlags', () => {
   it('fetches from the install cursor, caches the flags and saves', async () => {
     const parts = setup([
-      { ok: true, flags: [flag(1)], next: '1', watcherHead: [], restarted: false },
-      { ok: true, flags: [flag(2)], next: '2', watcherHead: [], restarted: false },
+      { ok: true, flags: [flag(1)], next: '1', watcherHead: [], restarted: false, complete: true },
+      { ok: true, flags: [flag(2)], next: '2', watcherHead: [], restarted: false, complete: true },
     ]);
     const deps = { fetch: parts.fetch, state: parts.state, storage: parts.storage };
-    expect(await syncFlags(deps)).toEqual({ kind: 'ok', added: 1, restarted: false });
-    expect(await syncFlags(deps)).toEqual({ kind: 'ok', added: 1, restarted: false });
+    expect(await syncFlags(deps)).toEqual({
+      kind: 'ok',
+      added: 1,
+      restarted: false,
+    });
+    expect(await syncFlags(deps)).toEqual({
+      kind: 'ok',
+      added: 1,
+      restarted: false,
+    });
     expect(parts.sinces).toEqual([undefined, '1']);
     expect(parts.state.get().flags.map((item) => item.id)).toEqual(['1', '2']);
     expect(parts.saved).toHaveLength(2);
   });
 
+  it('goes on fetching a feed longer than one fetch before it answers, saving each part', async () => {
+    const parts = setup([
+      { ok: true, flags: [flag(1)], next: '1', watcherHead: [], restarted: false, complete: false },
+      { ok: true, flags: [flag(2)], next: '2', watcherHead: [], restarted: false, complete: true },
+    ]);
+    const deps = { fetch: parts.fetch, state: parts.state, storage: parts.storage };
+    expect(await syncFlags(deps)).toEqual({
+      kind: 'ok',
+      added: 2,
+      restarted: false,
+    });
+    expect(parts.sinces).toEqual([undefined, '1']);
+    expect(parts.saved).toHaveLength(2);
+  });
+
+  it('keeps the parts it has when a later part fails, so the next sync goes on from there', async () => {
+    const parts = setup([
+      { ok: true, flags: [flag(1)], next: '1', watcherHead: [], restarted: false, complete: false },
+      { ok: false, reason: 'unavailable' },
+    ]);
+    const deps = { fetch: parts.fetch, state: parts.state, storage: parts.storage };
+    expect(await syncFlags(deps)).toEqual({ kind: 'failed', reason: 'unavailable' });
+    expect(parts.state.get().cursor).toBe('1');
+  });
+
   it('shares one request between callers that arrive together', async () => {
-    const parts = setup([{ ok: true, flags: [], next: '0', watcherHead: [], restarted: false }]);
+    const parts = setup([
+      { ok: true, flags: [], next: '0', watcherHead: [], restarted: false, complete: true },
+    ]);
     const deps = { fetch: parts.fetch, state: parts.state, storage: parts.storage };
     const [a, b] = await Promise.all([syncFlags(deps), syncFlags(deps)]);
     expect(a).toEqual(b);
@@ -157,8 +210,15 @@ describe('syncFlags', () => {
 
   it('notes that older flags were lost when the feed starts over', async () => {
     const parts = setup([
-      { ok: true, flags: [flag(40)], next: '40', watcherHead: [], restarted: false },
-      { ok: true, flags: [flag(90)], next: '90', watcherHead: [], restarted: true },
+      {
+        ok: true,
+        flags: [flag(40)],
+        next: '40',
+        watcherHead: [],
+        restarted: false,
+        complete: true,
+      },
+      { ok: true, flags: [flag(90)], next: '90', watcherHead: [], restarted: true, complete: true },
     ]);
     const deps = { fetch: parts.fetch, state: parts.state, storage: parts.storage };
     await syncFlags(deps);
@@ -169,7 +229,7 @@ describe('syncFlags', () => {
 
   it('works without any storage', async () => {
     const parts = setup([
-      { ok: true, flags: [flag(1)], next: '1', watcherHead: [], restarted: false },
+      { ok: true, flags: [flag(1)], next: '1', watcherHead: [], restarted: false, complete: true },
     ]);
     const result = await syncFlags({ fetch: parts.fetch, state: parts.state, storage: null });
     expect(result.kind).toBe('ok');

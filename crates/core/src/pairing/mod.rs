@@ -20,6 +20,8 @@
 //! The state machine here does no I/O and keeps no clock: every call that depends on time
 //! takes `now`. Any error, wrong order or timeout discards the session for good.
 
+#[cfg(feature = "signer")]
+mod book;
 mod exchange;
 mod frame;
 
@@ -27,6 +29,14 @@ use alloy_primitives::{Address, keccak256};
 use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "signer")]
+pub use book::{
+    BOOK_VERSION, BookError, BookPairing, BookView, DelayReads, GUARDIAN_KEYS, GuardianKey,
+    MAX_ATTEMPTS, MAX_GUARDED_VAULTS, MAX_INACTIVE_PINS, MAX_OWNED_VAULTS, OWNER_ACCOUNTS, PairKey,
+    PairingBook, PairingId, PinState, Recovered, RecoveredVault, ReleaseTicket, SlotPlan,
+    SuccessorView, VAULT_SLOTS, VaultKey, VaultPin, VaultRole, VaultSlot, VaultView,
+    check_not_self, holds_own_key,
+};
 pub use exchange::{
     ReleaseRequest, release_reply, release_request, verify_release_reply, verify_release_request,
 };
@@ -41,12 +51,17 @@ use crate::vault::{COOLDOWNS_SECS, DELAY_EXPIRATION_SECS, VaultParams, chain_pin
 pub const PAIRING_TIMEOUT_SECS: u64 = 300;
 /// Longest label, in UTF-8 bytes.
 pub const MAX_LABEL_BYTES: usize = 24;
+/// Longest name an owner gives itself for its guardian, in characters as a person counts them.
+pub const MAX_OWNER_NAME_CHARS: usize = 32;
+/// The same limit in UTF-8 bytes, so a name cannot make a frame too large for one QR code.
+pub const MAX_OWNER_NAME_BYTES: usize = 128;
 
 const COMMIT_DOMAIN: &[u8] = b"VIGIL-PAIR-COMMIT-V1";
 const CODE_DOMAIN: &[u8] = b"VIGIL-PAIR-SAS-V1";
 const STATEMENT_DOMAIN: &[u8] = b"VIGIL-PAIR-STATEMENT-V1";
 const PLAN_DOMAIN: &[u8] = b"VIGIL-PAIR-PLAN-V1";
 const MOVE_DOMAIN: &[u8] = b"VIGIL-PAIR-MOVE-V1";
+const VAULT_CODE_DOMAIN: &[u8] = b"VIGIL-PAIR-VAULT-CODE-V1";
 const SALT_LEN: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +141,8 @@ pub enum PairError {
     Failed,
     #[error("the label must be 1 to 24 bytes of plain text")]
     BadLabel,
+    #[error("the name must be plain text of at most 32 characters")]
+    BadName,
     #[error("the vault settings are not allowed")]
     BadParams,
     #[error("the other phone shows the same account as this one")]
@@ -148,6 +165,9 @@ pub struct PairedRecord {
     pub peer: Address,
     pub peer_pubkey: [u8; 33],
     pub peer_label: String,
+    /// What the owner asked its guardian to call it. Untrusted text, checked like a label and
+    /// bound into the transcript; empty when the owner gave none.
+    pub owner_name: String,
     pub params: PairParams,
     pub created_at: u64,
     /// A hash of everything both phones contributed. Both ends hold the same value, and a vault
@@ -165,12 +185,10 @@ pub trait PairSigner {
     fn sign(&self, digest: &[u8; 32]) -> Result<[u8; 65], PairError>;
 }
 
-/// Plain text a person can read and that cannot hide anything: 1 to 24 bytes, no control or
-/// invisible formatting characters, no leading or trailing space.
-pub(crate) fn label_is_plain(label: &str) -> bool {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c,
+/// A character that does not show, or changes how the text around it shows.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
                 '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
                 | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
                 | '\u{fff9}'..='\u{fffb}'
@@ -181,11 +199,32 @@ pub(crate) fn label_is_plain(label: &str) -> bool {
                 | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}'
                 | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{1bca0}'..='\u{1bca3}'
                 | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
-    };
+}
+
+/// Plain text a person can read and that cannot hide anything: 1 to 24 bytes, no control or
+/// invisible formatting characters, no leading or trailing space.
+pub(crate) fn label_is_plain(label: &str) -> bool {
     !label.is_empty()
         && label.len() <= MAX_LABEL_BYTES
         && label.trim() == label
         && !label.chars().any(hidden)
+}
+
+/// An owner name: empty, or plain text as a label is, already in composed form so two
+/// spellings of one name cannot look alike and differ, and at most 32 characters as a person
+/// counts them. A combining mark counts with the letter it sits on.
+pub(crate) fn owner_name_is_plain(name: &str) -> bool {
+    use unicode_normalization::char::is_combining_mark;
+    if name.is_empty() {
+        return true;
+    }
+    let shown = name.chars().filter(|c| !is_combining_mark(*c)).count();
+    name.len() <= MAX_OWNER_NAME_BYTES
+        && shown <= MAX_OWNER_NAME_CHARS
+        && name.trim() == name
+        && !name.chars().any(hidden)
+        && !name.starts_with(is_combining_mark)
+        && unicode_normalization::is_nfc(name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,11 +245,21 @@ struct Peer {
     label: String,
 }
 
+/// What the main phone's reveal says besides its key.
+struct Revealed {
+    nonce: [u8; 16],
+    label: String,
+    owner_name: String,
+    params: PairParams,
+}
+
 pub struct Pairing {
     role: PairRole,
     own_pubkey: [u8; 33],
     own_nonce: [u8; 16],
     own_label: String,
+    /// Chosen by the main phone, learnt by the guardian from the reveal.
+    owner_name: String,
     started_at: u64,
     step: Step,
     /// Chosen by the main phone, learnt by the guardian from the reveal.
@@ -231,12 +280,19 @@ fn address_of(pubkey: &[u8; 33]) -> Option<Address> {
     Some(Address::from_word(keccak256(point.as_bytes().get(1..)?)))
 }
 
-fn commitment(pubkey: &[u8; 33], nonce: &[u8; 16], label: &str, params: PairParams) -> [u8; 32] {
+fn commitment(
+    pubkey: &[u8; 33],
+    nonce: &[u8; 16],
+    label: &str,
+    owner_name: &str,
+    params: PairParams,
+) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(COMMIT_DOMAIN);
     hash.update(pubkey);
     hash.update(nonce);
     hash.update(length_prefixed(label));
+    hash.update(length_prefixed(owner_name));
     hash.update(params.to_bytes());
     hash.finalize().into()
 }
@@ -260,13 +316,20 @@ fn guardian_statement(commit: &[u8; 32], peer: &Peer) -> [u8; 32] {
 }
 
 /// What the main phone signs: everything both phones have contributed and the parameters.
-fn main_statement(commit: &[u8; 32], main: &Peer, params: PairParams, guardian: &Peer) -> [u8; 32] {
+fn main_statement(
+    commit: &[u8; 32],
+    main: &Peer,
+    owner_name: &str,
+    params: PairParams,
+    guardian: &Peer,
+) -> [u8; 32] {
     let mut data = STATEMENT_DOMAIN.to_vec();
     data.push(PairRole::Main.code());
     data.extend_from_slice(commit);
     data.extend_from_slice(&main.pubkey);
     data.extend_from_slice(&main.nonce);
     data.extend_from_slice(&length_prefixed(&main.label));
+    data.extend_from_slice(&length_prefixed(owner_name));
     data.extend_from_slice(&params.to_bytes());
     data.extend_from_slice(&guardian_statement(commit, guardian));
     keccak256(data).0
@@ -355,7 +418,11 @@ pub fn verify_plan(record: &PairedRecord, frame: &Frame) -> Result<VaultParams, 
 /// What the main phone signs for a vault it hands to a new guardian: the pairing it belongs to and
 /// every address the guardian will pin.
 fn move_statement(transcript: &[u8; 32], moved: &VaultMove) -> [u8; 32] {
-    let mut data = MOVE_DOMAIN.to_vec();
+    vault_statement(MOVE_DOMAIN, transcript, moved)
+}
+
+fn vault_statement(domain: &[u8], transcript: &[u8; 32], moved: &VaultMove) -> [u8; 32] {
+    let mut data = domain.to_vec();
     data.extend_from_slice(transcript);
     data.extend_from_slice(&moved.chain_id.to_be_bytes());
     for address in [
@@ -435,8 +502,46 @@ pub fn verify_move(record: &PairedRecord, frame: &Frame) -> Result<VaultMove, Pa
     Ok(*moved)
 }
 
+/// The vault code a guardian shows for a vault it guards, so it can find the vault again after
+/// a restore. It has the shape of a move frame but a statement of its own, so
+/// [`verify_move`] never accepts it: on restore only the vault it names is read, and the chain
+/// and the guardian words decide whether this phone guards it.
+///
+/// # Errors
+///
+/// `NotAvailable` on the main phone's record or for a key that is not this guardian's,
+/// `BadParams` for a vault that is not between the two ends of the pairing on its network.
+pub fn vault_code_frame(
+    signer: &dyn PairSigner,
+    record: &PairedRecord,
+    vault: VaultMove,
+) -> Result<Frame, PairError> {
+    if record.role != PairRole::Guardian {
+        return Err(PairError::NotAvailable);
+    }
+    let own = address_of(&signer.public_key()?).ok_or(PairError::BadFrame)?;
+    if own != record.own {
+        return Err(PairError::NotAvailable);
+    }
+    if vault.guardian != record.own
+        || vault.owner != record.peer
+        || vault.chain_id != record.params.chain_id
+    {
+        return Err(PairError::BadParams);
+    }
+    let signature = signer.sign(&vault_statement(
+        VAULT_CODE_DOMAIN,
+        &record.transcript,
+        &vault,
+    ))?;
+    Ok(Frame::VaultMove {
+        moved: vault,
+        signature,
+    })
+}
+
 /// The six digits both users compare, from the whole transcript.
-fn code_of(main: &Peer, guardian: &Peer, params: PairParams) -> String {
+fn code_of(main: &Peer, guardian: &Peer, owner_name: &str, params: PairParams) -> String {
     let mut hash = Sha256::new();
     hash.update(CODE_DOMAIN);
     hash.update(main.pubkey);
@@ -445,6 +550,7 @@ fn code_of(main: &Peer, guardian: &Peer, params: PairParams) -> String {
     hash.update(guardian.nonce);
     hash.update(length_prefixed(&main.label));
     hash.update(length_prefixed(&guardian.label));
+    hash.update(length_prefixed(owner_name));
     hash.update(params.to_bytes());
     let digest = hash.finalize();
     let head: [u8; 8] = digest
@@ -490,20 +596,34 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 impl Pairing {
-    /// The main phone's side. `params` are what the vault will be built with.
+    /// The main phone's side. `owner_name` is what the guardian will call this owner, and
+    /// `params` are what the vault will be built with.
     ///
     /// # Errors
     ///
-    /// `BadLabel` or `BadParams` for input the other phone would refuse, `Randomness` if the
-    /// system cannot supply a nonce.
+    /// `BadLabel`, `BadName` or `BadParams` for input the other phone would refuse,
+    /// `Randomness` if the system cannot supply a nonce.
     pub fn begin_main(
         signer: &dyn PairSigner,
         label: &str,
+        owner_name: &str,
         params: PairParams,
         now: u64,
     ) -> Result<Self, PairError> {
         params.check()?;
-        Self::begin(PairRole::Main, signer, label, Some(params), now)
+        if !owner_name_is_plain(owner_name) {
+            return Err(PairError::BadName);
+        }
+        let mut pairing = Self::begin(PairRole::Main, signer, label, Some(params), now)?;
+        pairing.owner_name = owner_name.to_owned();
+        pairing.commit = Some(commitment(
+            &pairing.own_pubkey,
+            &pairing.own_nonce,
+            label,
+            owner_name,
+            params,
+        ));
+        Ok(pairing)
     }
 
     /// The guardian phone's side. The parameters come from the main phone.
@@ -533,16 +653,16 @@ impl Pairing {
         let own_pubkey = signer.public_key()?;
         address_of(&own_pubkey).ok_or(PairError::BadFrame)?;
         let own_nonce = random_nonce()?;
-        let commit = params.map(|params| commitment(&own_pubkey, &own_nonce, label, params));
         Ok(Self {
             role,
             own_pubkey,
             own_nonce,
             own_label: label.to_owned(),
+            owner_name: String::new(),
             started_at: now,
             step: Step::Start,
             params,
-            commit,
+            commit: None,
             peer: None,
         })
     }
@@ -601,11 +721,13 @@ impl Pairing {
                     self.params.ok_or(PairError::Failed)?,
                     self.peer.as_ref().ok_or(PairError::Failed)?,
                 );
-                let digest = main_statement(&commit, &self.own(), params, guardian);
+                let digest =
+                    main_statement(&commit, &self.own(), &self.owner_name, params, guardian);
                 Ok(Frame::PairReveal {
                     pubkey: self.own_pubkey,
                     nonce: self.own_nonce,
                     label: self.own_label.clone(),
+                    owner_name: self.owner_name.clone(),
                     params,
                     signature: signer.sign(&digest)?,
                 })
@@ -654,10 +776,20 @@ impl Pairing {
                     pubkey,
                     nonce,
                     label,
+                    owner_name,
                     params,
                     signature,
                 },
-            ) => self.take_reveal(pubkey, nonce, label, params, &signature),
+            ) => self.take_reveal(
+                pubkey,
+                Revealed {
+                    nonce,
+                    label,
+                    owner_name,
+                    params,
+                },
+                &signature,
+            ),
             _ => Err(PairError::WrongOrder),
         };
         match outcome {
@@ -702,15 +834,23 @@ impl Pairing {
     fn take_reveal(
         &mut self,
         pubkey: [u8; 33],
-        nonce: [u8; 16],
-        label: String,
-        params: PairParams,
+        revealed: Revealed,
         signature: &[u8; 65],
     ) -> Result<(), PairError> {
+        let Revealed {
+            nonce,
+            label,
+            owner_name,
+            params,
+        } = revealed;
         self.check_peer(&pubkey, &label)?;
+        if !owner_name_is_plain(&owner_name) {
+            return Err(PairError::BadName);
+        }
         params.check()?;
         let held = self.commit.ok_or(PairError::Failed)?;
-        if !same_bytes(&held, &commitment(&pubkey, &nonce, &label, params)) {
+        let expected = commitment(&pubkey, &nonce, &label, &owner_name, params);
+        if !same_bytes(&held, &expected) {
             return Err(PairError::CommitMismatch);
         }
         let main = Peer {
@@ -718,11 +858,12 @@ impl Pairing {
             nonce,
             label,
         };
-        let digest = main_statement(&held, &main, params, &self.own());
+        let digest = main_statement(&held, &main, &owner_name, params, &self.own());
         if !signed_by(&pubkey, &digest, signature) {
             return Err(PairError::BadSignature);
         }
         self.params = Some(params);
+        self.owner_name = owner_name;
         self.peer = Some(main);
         self.step = Step::Matched;
         Ok(())
@@ -743,8 +884,8 @@ impl Pairing {
             self.params.ok_or(PairError::Failed)?,
         );
         Ok(match self.role {
-            PairRole::Main => code_of(&self.own(), peer, params),
-            PairRole::Guardian => code_of(peer, &self.own(), params),
+            PairRole::Main => code_of(&self.own(), peer, &self.owner_name, params),
+            PairRole::Guardian => code_of(peer, &self.own(), &self.owner_name, params),
         })
     }
 
@@ -771,8 +912,10 @@ impl Pairing {
         let peer_address = address_of(&peer.pubkey).ok_or(PairError::Failed)?;
         let commit = self.commit.ok_or(PairError::Failed)?;
         let transcript = match self.role {
-            PairRole::Main => main_statement(&commit, &self.own(), params, &peer),
-            PairRole::Guardian => main_statement(&commit, &peer, params, &self.own()),
+            PairRole::Main => main_statement(&commit, &self.own(), &self.owner_name, params, &peer),
+            PairRole::Guardian => {
+                main_statement(&commit, &peer, &self.owner_name, params, &self.own())
+            }
         };
         self.step = Step::Done;
         Ok(Some(PairedRecord {
@@ -781,6 +924,7 @@ impl Pairing {
             peer: peer_address,
             peer_pubkey: peer.pubkey,
             peer_label: peer.label,
+            owner_name: std::mem::take(&mut self.owner_name),
             params,
             created_at: now,
             transcript,

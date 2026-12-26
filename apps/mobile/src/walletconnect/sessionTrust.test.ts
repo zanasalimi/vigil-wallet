@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../test/fakes/wallets';
 import type { SigningService } from '../signing/types';
 import {
   WalletConnectManager,
@@ -136,7 +137,7 @@ function setup(blocked: { domains: string[] }) {
         sourceUpdatedAt: 999,
       }),
     knownDomains: ['uniswap.org'],
-    signingAccounts: () => [account],
+    signers: () => Promise.resolve([{ walletId: walletIdOf(1), address: account }]),
     signing,
     tokens: {
       onChainInfo: () => Promise.resolve(null),
@@ -148,7 +149,7 @@ function setup(blocked: { domains: string[] }) {
       confirmWatchAsset: () => Promise.resolve('cancel'),
       declinedOnLock: () => undefined,
       toast: () => undefined,
-      reviewProposal: () => Promise.resolve({ decision: 'approve', account }),
+      reviewProposal: () => Promise.resolve({ decision: 'approve', walletId: walletIdOf(1) }),
     },
     pairingTimeoutMs: 15_000,
   };

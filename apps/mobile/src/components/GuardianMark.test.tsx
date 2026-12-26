@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { copy } from '../copy/copy';
 import { GuardianMark } from './GuardianMark';
-import { blinkEveryMs, guardianMoods } from './guardian';
+import { blinkEveryMs, closedMs, guardianMoods } from './guardian';
 import * as reduced from './useReducedMotion';
 
 afterEach(() => {
@@ -44,6 +44,27 @@ describe('GuardianMark', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  const closeTimers = (spy: jest.SpyInstance): number =>
+    spy.mock.calls.filter((call: unknown[]) => Number(call[1]) === closedMs).length;
+
+  it('shuts the eyes when the scripted blink is signalled', async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(globalThis, 'setTimeout');
+    await render(<GuardianMark blinkSignal={1} />);
+    expect(closeTimers(spy)).toBe(1);
+  });
+
+  it('keeps the eyes open without a signal, and under reduced motion', async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(globalThis, 'setTimeout');
+    const view = await render(<GuardianMark blinkSignal={0} />);
+    expect(closeTimers(spy)).toBe(0);
+    await view.unmount();
+    jest.spyOn(reduced, 'useReducedMotion').mockReturnValue(true);
+    await render(<GuardianMark blinkSignal={3} />);
+    expect(closeTimers(spy)).toBe(0);
+  });
+
   // Blinks are the only timers this long, so counting them tells loops from other work.
   const blinkTimers = (spy: jest.SpyInstance): number =>
     spy.mock.calls.filter((call: unknown[]) => Number(call[1]) >= blinkEveryMs.min).length;
@@ -57,6 +78,16 @@ describe('GuardianMark', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(20_000);
     });
+    expect(blinkTimers(spy)).toBe(1);
+  });
+
+  it('keeps one blink loop across mood changes, so a shut lid is never left shut', async () => {
+    jest.useFakeTimers();
+    const spy = jest.spyOn(globalThis, 'setTimeout');
+    const view = await render(<GuardianMark mood="idle" />);
+    expect(blinkTimers(spy)).toBe(1);
+    await view.rerender(<GuardianMark mood="warn" />);
+    await view.rerender(<GuardianMark mood="idle" />);
     expect(blinkTimers(spy)).toBe(1);
   });
 

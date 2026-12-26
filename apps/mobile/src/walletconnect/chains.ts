@@ -47,8 +47,15 @@ const chainNames: Readonly<Record<number, string>> = {
   421614: 'Arbitrum Sepolia',
   11155420: 'OP Sepolia',
   80002: 'Polygon Amoy',
+  // Named only so a refusal can say what was asked for; Vigil does not support it.
+  324: 'zkSync Era',
 };
 
+/** The plain name of a network Vigil knows, or null. Words for people never carry a raw chain id. */
+export function knownChainName(chainId: number): string | null {
+  return chainNames[chainId] ?? null;
+}
+
 export function chainName(chainId: number): string {
-  return chainNames[chainId] ?? `Chain ${String(chainId)}`;
+  return knownChainName(chainId) ?? 'Unknown network';
 }

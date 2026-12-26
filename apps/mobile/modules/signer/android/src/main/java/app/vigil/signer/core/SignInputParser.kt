@@ -17,7 +17,7 @@ object SignInputParser {
   private const val MAX_DOMAIN = 253
   private const val DOMAIN_UNCONFIRMED = "dapp_domain_unconfirmed"
   private const val MAX_DERIVED_INDEX = 0x7fff_ffff
-  private const val MAX_IMPORTED_SLOT = 7
+  private const val MAX_WALLET_ID = 0xffff_ffffL
   private const val MAX_DECIMALS = 36
   private const val REQUEST_HASH_BYTES = 32
   private const val ADDRESS_LENGTH = 42
@@ -25,6 +25,7 @@ object SignInputParser {
   private const val MAX_SAFE_DATA = 8_192
   private const val MAX_ADDRESS_LIST = 16
   private const val SALT_BYTES = 32
+  private const val PAIRING_ID_BYTES = 32
 
   fun parse(request: Map<String, Any?>, verdicts: List<Map<String, Any?>>, context: Map<String, Any?>): SignInput {
     val kind = when (request["kind"]) {
@@ -40,7 +41,7 @@ object SignInputParser {
     val vault = vaultRequest(kind, request)
     return SignInput(
       kind = kind,
-      signer = signer(request["signer"]),
+      wallet = walletId(request["walletId"]),
       chainId = u64(request["chainId"], "chainId"),
       payload = if (vault == null) hex(request["payload"], "payload") else ByteArray(0),
       verdicts = verdicts.map(::verdict),
@@ -66,19 +67,58 @@ object SignInputParser {
           maxPriorityFeePerGas = amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas"),
         )
       }
-      RequestKind.ReplaceGuardian -> {
-        val map = request["replaceGuardian"].asMap() ?: throw InvalidSignInput("replaceGuardian")
-        VaultRequest.ReplaceGuardian(
-          config = vaultConfig(map["config"]),
-          owners = addresses(map["owners"], "replaceGuardian.owners"),
-          modules = addresses(map["modules"], "replaceGuardian.modules"),
-          newGuardian = address(map["newGuardian"], "replaceGuardian.newGuardian"),
-          safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
-          proposed = map["proposed"]?.let(::parseSafe),
-        )
-      }
+      RequestKind.ReplaceGuardian -> parseReplace(request["replaceGuardian"])
       else -> null
     }
+
+  fun parseReplace(value: Any?): VaultRequest {
+    val map = value.asMap() ?: throw InvalidSignInput("replaceGuardian")
+    if (map.containsKey("successor")) {
+      val id = hex(map["successor"], "replaceGuardian.successor")
+      if (id.size != PAIRING_ID_BYTES) throw InvalidSignInput("replaceGuardian.successor")
+      return VaultRequest.ReplaceOwn(
+        safe = address(map["safe"], "replaceGuardian.safe"),
+        successor = id,
+        owners = addresses(map["owners"], "replaceGuardian.owners"),
+        modules = addresses(map["modules"], "replaceGuardian.modules"),
+        safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+      )
+    }
+    return VaultRequest.ReplaceGuardian(
+      config = vaultConfig(map["config"]),
+      owners = addresses(map["owners"], "replaceGuardian.owners"),
+      modules = addresses(map["modules"], "replaceGuardian.modules"),
+      newGuardian = address(map["newGuardian"], "replaceGuardian.newGuardian"),
+      safeNonce = amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+      proposed = map["proposed"]?.let(::parseSafe),
+    )
+  }
+
+  /** The fee fields of a guardian transaction. Nonce and gas limit are decimal strings, fees decimal wei. */
+  fun parseFee(value: Any?): FeeFields {
+    val map = value.asMap() ?: throw InvalidSignInput("fee")
+    return FeeFields(
+      nonce = u64(map["nonce"], "fee.nonce"),
+      maxFeePerGas = amount(map["maxFeePerGas"], "fee.maxFeePerGas"),
+      maxPriorityFeePerGas = amount(map["maxPriorityFeePerGas"], "fee.maxPriorityFeePerGas"),
+      gasLimit = u64(map["gasLimit"], "fee.gasLimit"),
+    )
+  }
+
+  /** A vault the app found again from the seed. The core checks every field against the reads before it pins one. */
+  fun parseRecovered(value: Any?): RecoveredVaultData {
+    val map = value.asMap() ?: throw InvalidSignInput("recovered")
+    val role = VaultRole.entries.firstOrNull { it.wire == map["role"] } ?: throw InvalidSignInput("recovered.role")
+    return RecoveredVaultData(
+      role = role,
+      account = integer(map["account"], "recovered.account", MAX_DERIVED_INDEX).toUInt(),
+      config = vaultConfig(map["config"]),
+      chainId = u64(map["chainId"], "recovered.chainId"),
+      foundAt = u64(map["foundAt"], "recovered.foundAt"),
+    )
+  }
+
+  fun amountOf(value: Any?, field: String): String = amount(value, field)
 
   /** A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from. */
   fun parseSafe(value: Any?): VaultRequest.Safe {
@@ -136,14 +176,15 @@ object SignInputParser {
     return number
   }
 
-  private fun signer(value: Any?): SignerRef {
-    val map = value.asMap() ?: throw InvalidSignInput("signer")
-    return when (map["kind"]) {
-      // Derivation indices stay below 2^31 so none of them is hardened.
-      "derived" -> SignerRef.Derived(integer(map["index"], "signer.index", MAX_DERIVED_INDEX).toUInt())
-      "imported" -> SignerRef.Imported(integer(map["slot"], "signer.slot", MAX_IMPORTED_SLOT).toUByte())
-      else -> throw InvalidSignInput("signer")
+  /** A wallet id is a never-reused serial of the stored list; the core decides whether it is listed and signs. */
+  fun walletId(value: Any?, field: String = "walletId"): UInt {
+    val number = when (value) {
+      is Int -> value.toLong()
+      is Double -> if (value == Math.rint(value)) value.toLong() else null
+      else -> null
     }
+    if (number == null || number < 0 || number > MAX_WALLET_ID) throw InvalidSignInput(field)
+    return number.toUInt()
   }
 
   private fun verdict(map: Map<String, Any?>): VerdictData {
@@ -189,8 +230,8 @@ object SignInputParser {
       )
     }
     return ContextData(
-      requester, cautions, assets, head, map["l1FeeEstimate"] as? String, intent(map["intent"]),
-      permit2Reads(map["permit2Reads"]),
+      requester, cautions, assets, head, map["l1FeeEstimate"] as? String,
+      permit2Reads = permit2Reads(map["permit2Reads"]),
     )
   }
 
@@ -204,39 +245,6 @@ object SignInputParser {
       val result = hex(read["result"], "permit2Reads.result")
       if (result.size > MAX_PERMIT2_RESULT_BYTES) throw InvalidSignInput("permit2Reads.result")
       Permit2ReadData(address(read["token"], "permit2Reads.token"), address(read["spender"], "permit2Reads.spender"), result)
-    }
-  }
-
-  private fun intent(value: Any?): IntentData? {
-    if (value == null) return null
-    val map = value.asMap() ?: throw InvalidSignInput("intent")
-    return when (map["kind"]) {
-      "send" -> IntentData.Send(
-        asset(map["asset"], "intent.asset"),
-        address(map["recipient"], "intent.recipient"),
-        amount(map["amount"], "intent.amount"),
-      )
-      "swap" -> IntentData.Swap(
-        asset(map["sell"], "intent.sell"),
-        amount(map["sellAmount"], "intent.sellAmount"),
-        asset(map["buy"], "intent.buy"),
-        map["buyMin"]?.let { amount(it, "intent.buyMin") },
-      )
-      "approve" -> IntentData.Approve(asset(map["asset"], "intent.asset"), map["amount"]?.let { amount(it, "intent.amount") })
-      "sign_in" -> IntentData.SignIn
-      "not_sure" -> IntentData.NotSure
-      else -> throw InvalidSignInput("intent")
-    }
-  }
-
-  private fun asset(value: Any?, field: String): IntentAsset {
-    val map = value.asMap() ?: throw InvalidSignInput(field)
-    return when (map["kind"]) {
-      "native" -> IntentAsset.Native
-      "erc20" -> IntentAsset.Erc20(address(map["token"], field))
-      "erc721" -> IntentAsset.Nft(NftStandard.Erc721, address(map["token"], field), amount(map["tokenId"], field))
-      "erc1155" -> IntentAsset.Nft(NftStandard.Erc1155, address(map["token"], field), amount(map["tokenId"], field))
-      else -> throw InvalidSignInput(field)
     }
   }
 

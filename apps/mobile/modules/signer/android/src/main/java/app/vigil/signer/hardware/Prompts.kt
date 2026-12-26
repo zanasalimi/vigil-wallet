@@ -6,6 +6,9 @@ import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import java.security.Signature
 import javax.crypto.Cipher
 import kotlin.coroutines.resume
@@ -27,8 +30,16 @@ sealed interface PromptResult<out T> {
   data object Unavailable : PromptResult<Nothing>
 }
 
-/** The system prompts the signer uses. All run on the main thread and resume exactly once. */
-class Prompts(private val activity: FragmentActivity) {
+/**
+ * The system prompts the signer uses. All run on the main thread and resume exactly once. Each
+ * one calls [onOpen] first, which marks it as the app's own so the trip to the background it may
+ * cause does not start auto-lock, and [onFailedScan] for every biometric scan that did not match.
+ */
+class Prompts(
+  private val activity: FragmentActivity,
+  private val onOpen: () -> Unit = { },
+  private val onFailedScan: () -> Unit = { },
+) {
   /** Whether a signature can be released by a prompt, rather than only by the PIN pad. */
   val presenceAvailable: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ||
@@ -135,8 +146,24 @@ class Prompts(private val activity: FragmentActivity) {
     crypto: BiometricPrompt.CryptoObject?,
   ): PromptResult<BiometricPrompt.CryptoObject?> =
     suspendCancellableCoroutine { continuation ->
+      onOpen()
+      // A prompt belongs to the activity that showed it. If that activity is destroyed, for example
+      // by a font size change, the prompt never calls back, and the flow that waits on it would hold
+      // the signer's one-flow lock for good. Treat the loss of the activity as a cancel.
+      val lifecycle = activity.lifecycle
+      val watcher = object : LifecycleEventObserver {
+        override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+          if (event != Lifecycle.Event.ON_DESTROY) return
+          lifecycle.removeObserver(this)
+          if (continuation.isActive) continuation.resume(PromptResult.Cancelled)
+        }
+      }
+      lifecycle.addObserver(watcher)
       val callback = object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationFailed() = onFailedScan()
+
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          lifecycle.removeObserver(watcher)
           if (continuation.isActive) continuation.resume(PromptResult.Success(result.cryptoObject))
         }
 
@@ -147,11 +174,20 @@ class Prompts(private val activity: FragmentActivity) {
             BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_CANCELED -> PromptResult.Cancelled
             else -> PromptResult.Unavailable
           }
+          lifecycle.removeObserver(watcher)
           if (continuation.isActive) continuation.resume(outcome)
         }
       }
-      val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
-      continuation.invokeOnCancellation { prompt.cancelAuthentication() }
+      val main = ContextCompat.getMainExecutor(activity)
+      val prompt = BiometricPrompt(activity, main, callback)
+      // Cancellation can arrive on any thread, for example when the app's JavaScript is torn down,
+      // and the lifecycle and the prompt only accept calls on the main thread.
+      continuation.invokeOnCancellation {
+        main.execute {
+          lifecycle.removeObserver(watcher)
+          prompt.cancelAuthentication()
+        }
+      }
       if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
     }
 }

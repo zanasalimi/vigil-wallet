@@ -1,9 +1,8 @@
 import { chainById, type SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readDelayState } from '../vaults/chainRead';
-import { shuffled, vaultSlots } from '../vaults/padding';
-import { vaultChainId } from '../vaults/useVault';
-import type { AlertDraft, WatchedVault } from './types';
+import { shuffled, type VaultSlot } from '../vaults/padding';
+import type { AlertDraft } from './types';
 
 /** The most waiting items one vault turns into alerts; the newest are the ones kept. */
 export const maxRescanItems = 20;
@@ -12,6 +11,8 @@ export interface Rescan {
   drafts: AlertDraft[];
   /** Every vault was read from two agreeing sources, so nothing is left to look at later. */
   complete: boolean;
+  /** Each real vault's `txNonce`, read from two agreeing sources: what a stop really took out. */
+  counters: { chainId: number; address: string; txNonce: bigint }[];
 }
 
 /**
@@ -26,7 +27,7 @@ export interface Rescan {
  * dropped. The number and shape of the reads do not tell a persona with vaults from one without.
  */
 export async function rescanVaults(input: {
-  vaults: readonly WatchedVault[];
+  slots: readonly VaultSlot[];
   chains: readonly SupportedChain[];
   access: ChainAccess;
   random?: () => number;
@@ -34,20 +35,22 @@ export async function rescanVaults(input: {
   sleep?: (ms: number) => Promise<void>;
 }): Promise<Rescan> {
   const drafts: AlertDraft[] = [];
+  const counters: Rescan['counters'] = [];
   let complete = true;
-  for (const slot of shuffled(vaultSlots(input.vaults, vaultChainId), input.random)) {
+  for (const slot of shuffled(input.slots, input.random)) {
     const { vault } = slot;
     // A pad vault is read wherever vaults run, even in a mode that does not list that network.
     const chain =
       input.chains.find((item) => item.id === vault.chainId) ??
       (slot.real ? undefined : chainById(vault.chainId));
-    const pair = chain === undefined ? null : input.access.signingPair(chain);
+    const pair = chain === undefined ? null : input.access.signingPair(chain, 'background');
     const state = pair === null ? null : await readDelayState(pair, vault.delay, input.sleep);
     if (!slot.real) continue;
     if (state === null) {
       complete = false;
       continue;
     }
+    counters.push({ chainId: vault.chainId, address: vault.safe, txNonce: state.txNonce });
     const lowest =
       state.queueNonce - state.txNonce > BigInt(maxRescanItems)
         ? state.queueNonce - BigInt(maxRescanItems)
@@ -69,5 +72,5 @@ export async function rescanVaults(input: {
       });
     }
   }
-  return { drafts, complete };
+  return { drafts, complete, counters };
 }

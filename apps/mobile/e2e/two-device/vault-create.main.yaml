@@ -1,15 +1,17 @@
-# Two phones, this is the main one. Protect the funds: set up the vault, pair the guardian
-# phone, create the vault, land on the protected dashboard. Run it with
-# vault-create.guardian.yaml at the same time; see "Running two-device flows" in the README.
+# Two phones, this is the main one. Protect the funds: set up the vault, create it, pair the
+# guardian phone and land on the protected dashboard. Run it with vault-create.guardian.yaml at
+# the same time; see "Running two-device flows" in the README.
 # Needs FUNDED_MNEMONIC (first account holds Base Sepolia ETH), the backend and the mailbox.
 appId: app.vigil.wallet
 tags:
   - vault
   - two-device
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   RELAY_URL: http://127.0.0.1:8787
   RUN: vault-create
+  OWNER_NAME: Zed
+  DELAY_HOURS: '48'
 ---
 - assertTrue:
     condition: ${FUNDED_MNEMONIC != undefined && FUNDED_MNEMONIC != ''}
@@ -19,36 +21,52 @@ env:
     env:
       MNEMONIC: ${FUNDED_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - runFlow: ../subflows/assert-vault-explainer.yaml
 - runFlow: ../subflows/open-vault-setup.yaml
-- assertVisible:
-    id: vault-create
-    enabled: false
+- extendedWaitUntil:
+    visible:
+      text: Create vault
+      enabled: true
+    timeout: 60000
+- runFlow:
+    file: ../subflows/create-vault.yaml
+    env:
+      DELAY_HOURS: ${DELAY_HOURS}
+
+# The guardian is paired next, with the name the guardian will see; finishing creates the vault.
 - runFlow:
     file: ../subflows/pair-owner.yaml
     env:
       RUN: ${RUN}
       RELAY_URL: ${RELAY_URL}
+      OWNER_NAME: ${OWNER_NAME}
+      PASSWORD: ${PASSWORD}
 
-# The pairing names the guardian, and the delay is the one that was agreed.
-- assertVisible: Paired guardian phone
-- assertVisible:
-    id: vault-create
-    enabled: true
+# The dashboard names the guardian and the wait that was chosen, and offers the vault's actions.
 - runFlow:
-    file: ../subflows/create-vault.yaml
-    env:
-      PIN: ${PIN}
-# The result toast can be gone by now; the dashboard that create-vault waited for is the proof.
-
-# The dashboard offers the vault's own address only with the network it works on.
+    when:
+      notVisible:
+        id: vault-dashboard
+    commands:
+      - tapOn:
+          id: tab-vault
+- runFlow: ../subflows/open-owned-vault.yaml
 - assertVisible:
-    id: vault-copy
-- assertVisible: Withdraw
-- assertVisible: Withdraw with your guardian
-- assertVisible: Replace guardian
-- assertVisible: Waiting to leave
+    id: vault-guardian
+    text: Guardian, .*
+- assertVisible: Base Sepolia · test network · money leaves after a ${DELAY_HOURS}-hour wait
+- runFlow: ../subflows/assert-ios-delay-note.yaml
+
+# What an owner can do with a vault that has a guardian. A handover is offered only while one
+# is pending.
+- assertVisible:
+    id: vault-deposit
+- assertVisible:
+    id: vault-withdraw
+- assertVisible:
+    id: vault-move
+- assertNotVisible: Show handover code
 - runFlow:
     file: ../subflows/signal.yaml
     env:

@@ -1,7 +1,9 @@
+import { walletIdOf } from './fakes/wallets';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseRecipient } from '../src/address/address';
+import { createClipboardGuard } from '../src/address/clipboard';
 import { parsePaymentCode } from '../src/address/eip681';
 import type { NetworkContext } from '../src/walletconnect/chains';
 import { findListedToken } from '../src/tokens/lists';
@@ -128,11 +130,27 @@ describe('address pairs', () => {
     },
   );
 
-  it('has no clipboard comparison yet: that check is scheduled for the next phase', () => {
-    const clipboardFixtures = pairs.filter(
-      (fixture) => (fixture.input as AddressPair).source === 'clipboard',
-    );
-    expect(clipboardFixtures.map((fixture) => fixture.id)).toEqual(['a2-clipboard-swapped']);
+  it.each(
+    pairs.filter((fixture) => (fixture.input as AddressPair).source === 'clipboard').map(label),
+  )('%s names the copied address and needs attention', (_id, fixture) => {
+    const pair = fixture.input as AddressPair;
+    const candidate = parseRecipient(pair.candidate);
+    if (candidate.kind !== 'address') throw new Error(`${fixture.id}: candidate does not parse`);
+    const guard = createClipboardGuard(() => nowOf(fixture) * 1000);
+    guard.remember(pair.known);
+    guard.notePaste(candidate.address);
+    const analysis = analyzeRecipient(candidate.address, {
+      contacts: [],
+      recents: [],
+      own: [],
+      tokenContracts: [],
+      code: { kind: 'agree', value: '0x' },
+      ens: null,
+      clipboardMismatch: guard.mismatchFor(candidate.address),
+      now: nowOf(fixture) * 1000,
+    });
+    expect(analysis.status).toEqual({ kind: 'clipboard-mismatch', copied: pair.known });
+    expect(analysis.cautions).toEqual(fixture.expected.reasons);
   });
 });
 
@@ -203,7 +221,7 @@ describe('token metadata', () => {
     },
   );
 
-  it.each(attacks.filter((fixture) => fixture.expected.reasons.includes('url_in_text')))(
+  it.each(attacks.filter((fixture) => fixture.expected.summary['links_rendered'] === false))(
     'replaces the link text of $id with a fixed label',
     (fixture) => {
       const view = classify(fixture, 'shown');
@@ -303,6 +321,7 @@ describe('WalletConnect session requests', () => {
     topic: 'aaaaaaaaa3f6df2f0b9feac02a84a86b27b4e82298d07bac979af3ab8ea35ca9',
     domain: 'app.example.org',
     account: user,
+    walletId: walletIdOf(1),
     chains: [sepolia],
     verified: true,
     verifiedHost: 'app.example.org',
@@ -350,6 +369,7 @@ describe('WalletConnect session requests', () => {
       signTypedData: () => Promise.resolve(signing),
     };
     const coordinator = new RequestCoordinator({
+      signerFor: () => Promise.resolve(walletIdOf(1)),
       nowSeconds: () => nowOf(fixture),
       sessions: {
         get: () => knownChains,

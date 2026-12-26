@@ -3,6 +3,11 @@
 # Android only. Pass SLOT and RELAY_URL.
 appId: app.vigil.wallet
 ---
+# A code of several parts carries its controls above the share button, which can push it off screen.
+- scrollUntilVisible:
+    element:
+      id: frame-qr-share
+    direction: DOWN
 - tapOn:
     id: frame-qr-share
 - extendedWaitUntil:

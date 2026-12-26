@@ -61,6 +61,40 @@ function shapeOf(value: unknown): Shape | 'other' {
   return 'other';
 }
 
+const isSerial = (value: unknown): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+
+function isVaultRef(value: unknown): boolean {
+  if (shapeOf(value) !== 'object') return false;
+  const { chainId, safe } = value as Record<string, unknown>;
+  return Number.isInteger(chainId) && typeof safe === 'string' && /^0x[0-9a-fA-F]{40}$/.test(safe);
+}
+
+function isSelectionData(value: unknown): boolean {
+  if (shapeOf(value) !== 'object') return false;
+  const { selection, lastWallet, lastSigning } = value as Record<string, unknown>;
+  if (!isSerial(lastWallet) || !isSerial(lastSigning) || shapeOf(selection) !== 'object')
+    return false;
+  const { kind, id, vault } = selection as Record<string, unknown>;
+  if (kind === 'wallet') return isSerial(id);
+  return kind === 'vault' && isVaultRef(vault);
+}
+
+/** The wallet fields have no default of their own shape, so what a stored document holds is checked here. */
+function checkWalletFields(persona: PersonaData): void {
+  const { walletSelection, guardianNoticeSeen, restoreNote } = persona;
+  if (walletSelection !== null && !isSelectionData(walletSelection)) throw new DocumentError();
+  if (!guardianNoticeSeen.every(isSerial)) throw new DocumentError();
+  const notes: readonly (string | null)[] = [null, 'pending', 'seen'];
+  if (!notes.includes(restoreNote)) throw new DocumentError();
+  // A contact saved before notes existed has none, which is fine; a note that is not text is not.
+  for (const contact of persona.contacts) {
+    if (shapeOf(contact) !== 'object') throw new DocumentError();
+    const { note } = contact as { note?: unknown };
+    if (note !== undefined && typeof note !== 'string') throw new DocumentError();
+  }
+}
+
 /** Overlays the stored keys on the defaults, refusing a key whose kind differs from the default. */
 function overlay<T extends object>(defaults: T, stored: unknown): T {
   const known = new Map(Object.entries(defaults));
@@ -69,7 +103,8 @@ function overlay<T extends object>(defaults: T, stored: unknown): T {
   const result: Record<string, unknown> = Object.fromEntries(known);
   for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
     if (!known.has(key)) continue;
-    if (shapeOf(value) !== shapeOf(known.get(key))) {
+    // A default of null stands for a field that is absent until it is set; its own reader checks what is there.
+    if (known.get(key) !== null && shapeOf(value) !== shapeOf(known.get(key))) {
       throw new DocumentError();
     }
     result[key] = value;
@@ -101,5 +136,7 @@ export function decodeDocument(encoded: string): SessionDocument {
   if (!modes.includes(readSettings.mode)) {
     throw new DocumentError();
   }
-  return { persona: overlay(emptyPersona, persona), settings: readSettings };
+  const readPersona = overlay(emptyPersona, persona);
+  checkWalletFields(readPersona);
+  return { persona: readPersona, settings: readSettings };
 }

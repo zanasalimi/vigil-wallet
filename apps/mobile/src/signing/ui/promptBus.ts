@@ -1,16 +1,7 @@
-import type { IntentInput } from '../../../modules/signer';
-import type { IntentQuestion, LimitChoice, LimitQuestion, SigningPrompts } from '../prompts';
-import type { DappRequester } from '../types';
+import type { LimitChoice, LimitQuestion, SigningPrompts } from '../prompts';
 
 export type PendingPrompt =
-  | { kind: 'intent'; question: IntentQuestion; answer: (intent: IntentInput | null) => void }
   | { kind: 'limit'; question: LimitQuestion; answer: (choice: LimitChoice | null) => void }
-  | {
-      kind: 'mismatch';
-      requester: DappRequester;
-      intent: IntentInput;
-      answer: (choice: 'change' | 'close') => void;
-    }
   | { kind: 'changed'; answer: () => void };
 
 export interface PromptBus {
@@ -52,9 +43,7 @@ export function createPromptBus(): PromptBus {
 
   return {
     prompts: {
-      askIntent: (question) => ask((answer) => ({ kind: 'intent', question, answer })),
       limitApproval: (question) => ask((answer) => ({ kind: 'limit', question, answer })),
-      mismatch: (request) => ask((answer) => ({ kind: 'mismatch', ...request, answer })),
       implementationChanged: () =>
         ask<undefined>((answer) => ({
           kind: 'changed',
@@ -67,12 +56,8 @@ export function createPromptBus(): PromptBus {
     cancelAll() {
       [...queue].forEach((prompt) => {
         switch (prompt.kind) {
-          case 'intent':
           case 'limit':
             prompt.answer(null);
-            break;
-          case 'mismatch':
-            prompt.answer('close');
             break;
           case 'changed':
             prompt.answer();

@@ -2,6 +2,7 @@
 export const minus = '−';
 
 const listDecimalPlaces = 4;
+const feeDecimalPlaces = 7;
 const maxDecimals = 36;
 const e18 = 10n ** 18n;
 const centUnit = e18 / 100n;
@@ -58,6 +59,32 @@ export function formatTokenDetail(value: bigint, decimals: number): string {
   return withSign(negative, tail === '' ? head : `${head}.${tail}`);
 }
 
+/**
+ * A fee at the precision the design shows (seven places), rounded up: a ceiling that reads lower
+ * than what it can cost would understate what the person agrees to pay.
+ */
+export function formatFeeCeiling(value: bigint, decimals: number): string {
+  const { negative, magnitude } = magnitudeOf(value);
+  const kept = Math.min(decimals, feeDecimalPlaces);
+  const step = 10n ** BigInt(decimals - kept);
+  const shown = (magnitude + step - 1n) / step;
+  const scale = 10n ** BigInt(kept);
+  const tail = (shown % scale).toString().padStart(kept, '0').replace(/0+$/, '');
+  const head = groupDigits((shown / scale).toString());
+  return withSign(negative, tail === '' ? head : `${head}.${tail}`);
+}
+
+/** Always four decimal places, rounded down, for a balance shown beside an amount pad. */
+export function formatTokenFixed(value: bigint, decimals: number): string {
+  const { negative, magnitude } = magnitudeOf(value);
+  const kept = Math.min(decimals, listDecimalPlaces);
+  const shown = magnitude / 10n ** BigInt(decimals - kept);
+  const scale = 10n ** BigInt(kept);
+  const head = groupDigits((shown / scale).toString());
+  const tail = (shown % scale).toString().padStart(kept, '0').padEnd(listDecimalPlaces, '0');
+  return withSign(negative, `${head}.${tail}`);
+}
+
 /** Lists: four decimal places rounded down, so a balance is never shown above what is owned. */
 export function formatTokenList(value: bigint, decimals: number): string {
   const { negative, magnitude } = magnitudeOf(value);
@@ -71,6 +98,44 @@ export function formatTokenList(value: bigint, decimals: number): string {
   const tail = (shown % scale).toString().padStart(kept, '0').replace(/0+$/, '');
   const head = groupDigits((shown / scale).toString());
   return withSign(negative, tail === '' ? head : `${head}.${tail}`);
+}
+
+const stablecoins = new Set([
+  'USDC',
+  'USDT',
+  'DAI',
+  'USDS',
+  'PYUSD',
+  'FDUSD',
+  'USDE',
+  'USD1',
+  'GUSD',
+  'TUSD',
+  'LUSD',
+  'USDBC',
+]);
+
+/** A coin shows four places and a stablecoin two, the same wherever its balance appears. */
+export function balancePlaces(symbol: string): number {
+  return stablecoins.has(symbol.toUpperCase()) ? 2 : listDecimalPlaces;
+}
+
+/**
+ * The one way a balance is written: fixed places per asset, rounded down so it never reads above what
+ * is owned, commas between thousands. Callers add the unit.
+ */
+export function formatBalance(value: bigint, decimals: number, symbol: string): string {
+  const { negative, magnitude } = magnitudeOf(value);
+  const places = balancePlaces(symbol);
+  const kept = Math.min(decimals, places);
+  const shown = magnitude / 10n ** BigInt(decimals - kept);
+  if (shown === 0n && magnitude !== 0n) {
+    return withSign(negative, `< 0.${'0'.repeat(places - 1)}1`);
+  }
+  const scale = 10n ** BigInt(kept);
+  const head = groupDigits((shown / scale).toString());
+  const tail = (shown % scale).toString().padStart(kept, '0').padEnd(places, '0');
+  return withSign(negative, `${head}.${tail}`);
 }
 
 /** USD value (scaled by 1e18) of a token balance at a price scaled by 1e18, rounded down. */
@@ -92,6 +157,19 @@ export function formatFiat(usdE18: bigint): string {
   const cents = roundHalfUp(magnitude, centUnit);
   if (cents === 0n && magnitude !== 0n) return withSign(negative, '< $0.01');
   return withSign(negative, dollarsAndCents(cents));
+}
+
+/**
+ * A fee in dollars. Fees run well under a cent, so from there down it shows thousandths
+ * ("$0.003") instead of the "< $0.01" that would hide the difference between fees.
+ */
+export function formatFeeFiat(usdE18: bigint): string {
+  const { negative, magnitude } = magnitudeOf(usdE18);
+  if (magnitude >= centUnit) return formatFiat(usdE18);
+  const thousandths = roundHalfUp(magnitude, e18 / 1000n);
+  if (thousandths >= 10n) return withSign(negative, '$0.01');
+  if (thousandths === 0n) return magnitude === 0n ? '$0.00' : '< $0.001';
+  return withSign(negative, `$0.${thousandths.toString().padStart(3, '0')}`);
 }
 
 /** A unit price: two decimals from one dollar up, four significant digits below. */

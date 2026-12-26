@@ -84,6 +84,58 @@ export function applyDrafts(
   return { data: { ...data, items: trim(items) }, notify };
 }
 
+const stopPrefix = 'delay_nonce_set:';
+
+const isStop = (alert: Alert): boolean =>
+  alert.kind === 'vault_config_changed' && alert.nonce.startsWith(stopPrefix);
+
+/**
+ * Whether a vault has open queued-withdrawal alerts and a stop alert, so its Delay counters are
+ * worth reading from the chain: only that read may close the queued ones.
+ */
+export function vaultsToSettle(
+  data: AlertsData,
+  stoppedHere: ReadonlySet<string> = new Set(),
+): ReadonlySet<string> {
+  const stopped = new Set([
+    ...stoppedHere,
+    ...data.items.filter(isStop).map((alert) => vaultAlertKey(alert.chainId, alert.address)),
+  ]);
+  return new Set(
+    data.items
+      .filter((alert) => alert.kind === 'vault_withdrawal_queued' && alert.state === 'open')
+      .map((alert) => vaultAlertKey(alert.chainId, alert.address))
+      .filter((key) => stopped.has(key)),
+  );
+}
+
+/**
+ * Closes the open queued-withdrawal alerts of a vault that a stop took out of the queue. The
+ * stop alert only says a stop happened, and a server could forge its number; the counter that
+ * decides is `txNonce`, read from the chain and agreed by two sources. Without a stop alert
+ * nothing closes: an item that left the queue on its own may have been paid out, and that must
+ * stay in front of the owner. `stoppedHere` holds the vaults this phone stopped itself: a
+ * guardian's own stop brings it no stop alert.
+ */
+export function closeStopped(
+  data: AlertsData,
+  vault: { chainId: number; address: string; txNonce: bigint },
+  nowMs: number,
+  stoppedHere: ReadonlySet<string> = new Set(),
+): AlertsData {
+  const key = vaultAlertKey(vault.chainId, vault.address);
+  if (!vaultsToSettle(data, stoppedHere).has(key)) return data;
+  const items = data.items.map((alert) => {
+    if (alert.kind !== 'vault_withdrawal_queued' || alert.state !== 'open') return alert;
+    if (vaultAlertKey(alert.chainId, alert.address) !== key || !/^\d+$/.test(alert.nonce)) {
+      return alert;
+    }
+    if (BigInt(alert.nonce) >= vault.txNonce) return alert;
+    return { ...alert, state: 'resolved' as const, handledAtMs: nowMs };
+  });
+  return items.some((alert, at) => alert !== data.items[at]) ? { ...data, items } : data;
+}
+
 function update(data: AlertsData, key: string, change: (alert: Alert) => Alert | null): AlertsData {
   const at = data.items.findIndex((alert) => alert.key === key);
   const found = data.items[at];
@@ -95,8 +147,87 @@ function update(data: AlertsData, key: string, change: (alert: Alert) => Alert |
   return { ...data, items };
 }
 
+const sameVaultChange = (a: Alert, b: Alert) =>
+  a.kind === 'vault_config_changed' &&
+  b.kind === 'vault_config_changed' &&
+  a.chainId === b.chainId &&
+  a.address.toLowerCase() === b.address.toLowerCase();
+
+/**
+ * Handles one alert. Changes to one vault's settings are shown as a single card, so handling the
+ * card handles every open change of that vault, or the others would come straight back.
+ */
 export function acknowledge(data: AlertsData, key: string, nowMs: number): AlertsData {
-  return update(data, key, (alert) => ({ ...alert, state: 'acknowledged', handledAtMs: nowMs }));
+  const target = data.items.find((alert) => alert.key === key);
+  if (target === undefined) return data;
+  return {
+    ...data,
+    items: data.items.map((alert) =>
+      alert.key === key || (alert.state === 'open' && sameVaultChange(alert, target))
+        ? { ...alert, state: 'acknowledged', handledAtMs: nowMs }
+        : alert,
+    ),
+  };
+}
+
+/**
+ * One card per vault for its setting changes: the newest change leads, and the others count as
+ * repeats. Four identical cards that differ only by a nonce tell the reader nothing more than one.
+ */
+export function groupVaultChanges(alerts: readonly Alert[]): Alert[] {
+  const out: Alert[] = [];
+  for (const alert of alerts) {
+    const at = out.findIndex((kept) => sameVaultChange(kept, alert));
+    const kept = out[at];
+    if (kept === undefined) {
+      out.push(alert);
+      continue;
+    }
+    const lead = alert.lastSeenMs > kept.lastSeenMs ? alert : kept;
+    out[at] = {
+      ...lead,
+      count: kept.count + alert.count,
+      firstSeenMs: Math.min(kept.firstSeenMs, alert.firstSeenMs),
+    };
+  }
+  return out;
+}
+
+/** One vault, the same way for an alert's address and a vault's safe: network and lower-case address. */
+export const vaultAlertKey = (chainId: number | bigint, address: string): string =>
+  `${String(chainId)}:${address.toLowerCase()}`;
+
+/** The newest open alert about one vault, which the vault's own screen points to. */
+export function openVaultAlert(
+  data: AlertsData,
+  chainId: number | bigint,
+  address: string,
+): Alert | undefined {
+  const wanted = vaultAlertKey(chainId, address);
+  return data.items
+    .filter(
+      (alert) =>
+        alert.state === 'open' &&
+        alert.role === 'vault' &&
+        vaultAlertKey(alert.chainId, alert.address) === wanted,
+    )
+    .sort((a, b) => b.lastSeenMs - a.lastSeenMs)[0];
+}
+
+/** The vaults with an open alert about them, so a list never calls one of them quiet. */
+export function vaultsWithOpenAlerts(data: AlertsData): ReadonlySet<string> {
+  return new Set(
+    data.items
+      // A queued withdrawal is already on the card as the queue read from the chain; calling
+      // it a settings change would name the wrong thing.
+      .filter(
+        (alert) =>
+          alert.state === 'open' &&
+          alert.role === 'vault' &&
+          alert.kind !== 'vault_withdrawal_queued',
+      )
+      .map((alert) => vaultAlertKey(alert.chainId, alert.address)),
+  );
 }
 
 export function resolveAlert(data: AlertsData, key: string, nowMs: number): AlertsData {

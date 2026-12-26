@@ -2,7 +2,7 @@ import { parseTransaction, type Address, type Hex } from 'viem';
 
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readFees } from '../rpc/crossCheck';
+import { readBalance, readFees } from '../rpc/crossCheck';
 import type { SentRecord } from '../store/persona';
 import { bufferL1Fee, maxTotalFee, replacementOptions, type FeePair } from './fees';
 import type { PreparedSend } from './prepare';
@@ -10,8 +10,20 @@ import { buildUnsignedTransaction, transferCall } from './transaction';
 
 export type ReplaceKind = 'speed-up' | 'cancel';
 
+/**
+ * `slow`, `fast` and `fastest` are the three fee levels, shown to the user as Slow, Normal and
+ * Fast. `balance` is what the account holds now, or null when it could not be read.
+ */
 export type ReplacementPlan =
-  { ok: true; fast: PreparedSend; fastest: PreparedSend; blocked: boolean } | { ok: false };
+  | {
+      ok: true;
+      slow: PreparedSend;
+      fast: PreparedSend;
+      fastest: PreparedSend;
+      blocked: boolean;
+      balance: bigint | null;
+    }
+  | { ok: false };
 
 const cancelGas = 21_000n;
 
@@ -84,12 +96,15 @@ export async function planReplacement(
   };
 
   // Cancel always uses the Fast fees (spec); the second option repeats it.
-  const [fast, fastest] = await Promise.all([
+  const [slow, fast, fastest, held] = await Promise.all([
+    build(kind === 'cancel' ? options.fast : options.slow),
     build(options.fast),
     build(kind === 'cancel' ? options.fast : options.fastest),
+    readBalance(pair, original.from),
   ]);
-  if (fast === null || fastest === null) return { ok: false };
-  return { ok: true, fast, fastest, blocked: options.blocked };
+  if (slow === null || fast === null || fastest === null) return { ok: false };
+  const balance = held.kind === 'unavailable' ? null : held.value;
+  return { ok: true, slow, fast, fastest, blocked: options.blocked, balance };
 }
 
 /** A revoke is replaced by the exact call the core built, read back from what was signed. */

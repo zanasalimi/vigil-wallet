@@ -2,6 +2,8 @@ package app.vigil.signer.core
 
 import app.vigil.signer.logic.OutcomeKind
 import app.vigil.signer.ui.Copy
+import app.vigil.signer.ui.guardedReason
+import app.vigil.signer.ui.reason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,6 +23,21 @@ class SheetFactsTest {
     l1FeeEstimate = SheetAmount("0.00001 ETH", readable = true),
     dataHex = "a9059cbb",
   )
+
+  @Test
+  fun `a plain contract call shows the core's registry name as verified, or not verified`() {
+    val named = model(transaction(recipient, null).copy(toName = "Uniswap"))
+    assertEquals("Uniswap · verified", SheetFacts.contractNote(named))
+    assertEquals("Not verified", SheetFacts.contractNote(model(transaction(recipient, null))))
+  }
+
+  @Test
+  fun `a transfer, a plain send and a creation have no contract note`() {
+    val transfer = SheetTransfer(recipient, SheetAmount("1 USDC", readable = true))
+    assertNull(SheetFacts.contractNote(model(transaction(token, transfer).copy(toName = "Uniswap"))))
+    assertNull(SheetFacts.contractNote(model(transaction(recipient, null).copy(dataHex = ""))))
+    assertNull(SheetFacts.contractNote(model(transaction(null, null))))
+  }
 
   private fun model(
     transaction: TransactionView?,
@@ -114,6 +131,14 @@ class SheetFactsTest {
     assertEquals("Let 0x4444…4444 use Unlimited USDC through Permit2", section.title)
     assertEquals("Access lasts until No expiry.", section.body)
     assertTrue(section.rows.any { it.value == "Unlimited USDC" })
+  }
+
+  @Test
+  fun `the from row names the wallet beside a short address and never drops the address`() {
+    val base = model(null)
+    val from = base.from
+    assertEquals(IntentText.short(from), SheetFacts.fromRow(base))
+    assertEquals("Savings · ${IntentText.short(from)}", SheetFacts.fromRow(base.copy(fromName = "Savings")))
   }
 
   @Test
@@ -255,6 +280,16 @@ class SheetFactsTest {
   }
 
   @Test
+  fun `a modified phone adds one caution line after the red ones and does not touch the others`() {
+    val red = SheetLine(LineSeverity.Red, "spender_is_eoa", "Spender is a person")
+    val sheet = model(null, listOf(SheetLine(LineSeverity.Caution, "far_expiry", "Lasts a year"), red))
+    val rows = SheetFacts.warnings(sheet, blocked = false, overlay = false, deviceWarning = true)
+    assertEquals(listOf("Spender is a person", Copy.DEVICE_WARNING, "Lasts a year"), rows.map { it.text })
+    assertEquals(LineSeverity.Caution, rows[1].severity)
+    assertEquals(SheetFacts.warnings(sheet, blocked = false, overlay = false).size + 1, rows.size)
+  }
+
+  @Test
   fun `the intent result is the one the core decided`() {
     fun status(result: IntentComparison?, vararg codes: String) =
       SheetFacts.intentCheck(model(null).copy(intent = "send 1 ETH", intentResult = result, codes = codes.toList()))?.status
@@ -340,5 +375,136 @@ class SheetFactsTest {
     assertEquals(false, Copy.guardedReason("safe_admin_call").contains("blocks"))
     assertEquals(false, Copy.guardedReason("delay_config_change").contains("blocks"))
     assertEquals(Copy.reason("delay_bypass"), Copy.guardedReason("delay_bypass"))
+  }
+
+  private val operator = "0x1E0049783F008A0085193E00003D00cd54003c71"
+  private val collection = "0xBd3531dA5CF5857e7CfAA92426877b022e612cf8"
+
+  private fun operatorGrant(allItems: Boolean = true, leavesNothingNow: Boolean = true) = OperatorGrantView(
+    operator = operator,
+    operatorLabel = "OpenSea",
+    operatorVerified = true,
+    collection = collection,
+    collectionLabel = "Pudgy Penguins",
+    allItems = allItems,
+    lasts = "Until you revoke it",
+    leavesNothingNow = leavesNothingNow,
+  )
+
+  @Test
+  fun `an operator grant is drawn from the core's own labels and the fixed copy`() {
+    val card = SheetFacts.grantCard(model(tokenTransfer).copy(operatorGrant = operatorGrant()))
+    assertEquals(Copy.operatorCanMove("OpenSea"), card?.title)
+    assertEquals("Pudgy Penguins", card?.collection)
+    assertEquals(Copy.ALL_ITEMS, card?.scope)
+    assertEquals("OpenSea", card?.verifiedOperator)
+    assertEquals(IntentText.short(operator), card?.operatorShort)
+    assertEquals("Ethereum", card?.chainName)
+    assertEquals("Until you revoke it", card?.lasts)
+    assertEquals(true, card?.leavesNothing)
+  }
+
+  @Test
+  fun `a request without a grant has no grant card`() {
+    assertNull(SheetFacts.grantCard(model(tokenTransfer)))
+  }
+
+  @Test
+  fun `a grant that is not for every item is not drawn as one, so the plain card stays`() {
+    assertNull(SheetFacts.grantCard(model(tokenTransfer).copy(operatorGrant = operatorGrant(allItems = false))))
+  }
+
+  @Test
+  fun `nothing is claimed about what leaves when the core did not say so`() {
+    val card = SheetFacts.grantCard(model(tokenTransfer).copy(operatorGrant = operatorGrant(leavesNothingNow = false)))
+    assertEquals(false, card?.leavesNothing)
+  }
+
+  @Test
+  fun `the details give the full operator and collection addresses`() {
+    val rows = SheetFacts.grantDetailRows(model(tokenTransfer).copy(operatorGrant = operatorGrant()))
+    assertEquals(listOf(SheetField(Copy.OPERATOR, operator), SheetField(Copy.COLLECTION, collection)), rows)
+    assertTrue(SheetFacts.grantDetailRows(model(tokenTransfer)).isEmpty())
+  }
+
+  private val feeLine = SheetLine(LineSeverity.Info, null, "Network fee: at most 0.00000000000084 ETH (gas limit 21000 at up to 0.00000004 gwei per gas); transaction number 3")
+  private val sendLine = SheetLine(LineSeverity.Info, null, "Sends 0.001 ETH to $recipient")
+  private val callLine = SheetLine(LineSeverity.Info, null, "Calls swap on the router")
+
+  @Test
+  fun `a fee too small for four decimals reads as less than, never as zero`() {
+    val tiny = model(transaction(recipient, null).copy(feeCap = SheetAmount("0.00000000000084 ETH", readable = true)))
+    assertEquals("Less than 0.0001 ETH", SheetFacts.feeBrief(tiny))
+    assertEquals("0.0002 ETH", SheetFacts.feeBrief(model(tokenTransfer)))
+  }
+
+  @Test
+  fun `an unreadable fee is left as the core wrote it`() {
+    val odd = model(transaction(recipient, null).copy(feeCap = SheetAmount("84 base units", readable = false)))
+    assertEquals("84 base units", SheetFacts.feeBrief(odd))
+  }
+
+  @Test
+  fun `the fee line that repeats the rows is left out, the exact numbers stay in the details`() {
+    val sheet = model(transaction(recipient, null).copy(dataHex = ""), lines = listOf(feeLine, sendLine))
+    assertTrue(SheetFacts.summaryLines(sheet).isEmpty())
+    assertTrue(SheetFacts.detailRows(sheet).any { it.first == DetailField.NetworkFee })
+  }
+
+  @Test
+  fun `a contract call keeps the lines that say what it does and drops only the fee line`() {
+    val sheet = model(transaction(token, null), lines = listOf(callLine, feeLine))
+    assertEquals(listOf(callLine), SheetFacts.summaryLines(sheet))
+  }
+
+  @Test
+  fun `a message with no transaction keeps all its info lines`() {
+    val sheet = model(null, lines = listOf(callLine))
+    assertEquals(listOf(callLine), SheetFacts.summaryLines(sheet))
+  }
+
+  @Test
+  fun `the recipient is shown short with the full address in the details`() {
+    val sheet = model(transaction(recipient, null))
+    assertEquals(IntentText.short(recipient), SheetFacts.recipientShort(sheet))
+    assertTrue(SheetFacts.detailRows(sheet).any { it.second == recipient })
+  }
+
+  private fun grantedApproval(spender: String, granted: Boolean = true) =
+    SheetApproval(spender = spender, token = token, amount = null, unlimited = true, granted = granted)
+
+  private fun rendered(address: String) = AddressGroups.rows(address).flatten().joinToString("") { it.text }
+
+  @Test
+  fun `the whole recipient address is always drawn, for a send and for a token transfer`() {
+    val send = model(transaction(recipient, null).copy(dataHex = ""))
+    val transfer = model(tokenTransfer)
+    listOf(send, transfer).forEach { sheet ->
+      val drawn = SheetFacts.cardAddresses(sheet).single { it.role == AddressRole.Recipient }
+      assertEquals(recipient, drawn.address)
+      assertEquals(recipient, rendered(drawn.address))
+    }
+  }
+
+  @Test
+  fun `the whole spender address of every granted approval is drawn`() {
+    val other = "0x5555555555555555555555555555555555555555"
+    val sheet = model(
+      transaction(token, null),
+      simulation = SimulationView.Success(emptyList(), listOf(grantedApproval(recipient), grantedApproval(other, granted = false), grantedApproval(other))),
+    )
+    assertEquals(listOf(recipient, other), SheetFacts.cardAddresses(sheet).filter { it.role == AddressRole.Spender }.map { it.address })
+  }
+
+  @Test
+  fun `the whole operator address of a grant is drawn`() {
+    val sheet = model(null).copy(operatorGrant = operatorGrant())
+    assertEquals(listOf(operator), SheetFacts.cardAddresses(sheet).filter { it.role == AddressRole.Operator }.map { it.address })
+    assertEquals(operator, rendered(operator))
+  }
+
+  @Test
+  fun `a request with no address to show draws none`() {
+    assertTrue(SheetFacts.cardAddresses(model(null)).isEmpty())
   }
 }

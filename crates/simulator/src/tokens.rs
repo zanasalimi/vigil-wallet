@@ -32,6 +32,16 @@ mod erc1155 {
     }
 }
 
+// Permit2 keeps its own allowances per token and spender, and only the canonical deployment's
+// events say anything about them: the same event from any other contract is ignored.
+mod permit2 {
+    alloy_sol_types::sol! {
+        event Approval(address indexed owner, address indexed token, address indexed spender, uint160 amount, uint48 expiration);
+    }
+}
+
+const PERMIT2: Address = alloy_primitives::address!("000000000022D473030F116dDEE9F6B43aC78BA3");
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct TokenEffects {
     pub(crate) flows: Vec<TokenFlow>,
@@ -143,6 +153,16 @@ pub(crate) fn token_effects(logs: &[Log]) -> Result<TokenEffects, SimulationErro
                         owner: event.owner,
                         approved: event.approved,
                         token_id: event.token_id,
+                    });
+                }
+            }
+            (sig, 4) if sig == permit2::Approval::SIGNATURE_HASH && token == PERMIT2 => {
+                if let Ok(event) = permit2::Approval::decode_raw_log(words(), data) {
+                    approvals.push(Approval::Permit2 {
+                        token: event.token,
+                        owner: event.owner,
+                        spender: event.spender,
+                        amount: U256::from(event.amount),
                     });
                 }
             }
@@ -389,6 +409,33 @@ mod tests {
                     approved: true
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn permit2_approvals_are_reported_only_from_permit2() {
+        let event = permit2::Approval {
+            owner: ALICE,
+            token: TOKEN,
+            spender: BOB,
+            amount: Default::default(),
+            expiration: Default::default(),
+        }
+        .encode_log_data();
+        let from_permit2 = Log {
+            address: PERMIT2,
+            data: event.clone(),
+        };
+        assert_eq!(
+            token_effects(&[from_permit2, log(event)])
+                .unwrap()
+                .approvals,
+            vec![Approval::Permit2 {
+                token: TOKEN,
+                owner: ALICE,
+                spender: BOB,
+                amount: U256::ZERO
+            }]
         );
     }
 

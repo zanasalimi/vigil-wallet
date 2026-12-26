@@ -23,15 +23,28 @@ describe('findCreationBlock', () => {
     await expect(findCreationBlock(pair, safe)).resolves.toBe(created);
   });
 
-  it('needs a bounded number of reads even for a very long chain', async () => {
+  it('needs few round trips even for a very long chain', async () => {
+    let rounds = 0;
     let reads = 0;
-    const count = (): void => {
-      reads += 1;
-    };
+    let pending = 0;
     const head = 40_000_000n;
-    const pair = [chain(31_000_000n, head, count), chain(31_000_000n, head)] as const;
+    const slow = fakeReader('https://a.example', {
+      head: () => Promise.resolve({ number: head, timestamp: 0n, baseFeePerGas: null }),
+      codeAt: (_address, block) => {
+        if (pending === 0) rounds += 1;
+        pending += 1;
+        reads += 1;
+        return Promise.resolve().then(() => {
+          pending -= 1;
+          return block >= 31_000_000n ? '0x6001' : '0x';
+        });
+      },
+    });
+    const pair = [slow, chain(31_000_000n, head)] as const;
     await expect(findCreationBlock(pair, safe)).resolves.toBe(31_000_000n);
-    expect(reads).toBeLessThanOrEqual(30);
+    // The head, one round of probes per fifth of the range, and the block before the answer.
+    expect(rounds).toBeLessThanOrEqual(14);
+    expect(reads).toBeLessThanOrEqual(60);
   });
 
   it('is null when the contract has no code at the head', async () => {
@@ -83,5 +96,50 @@ describe('findCreationBlock', () => {
   it('is null when the head cannot be read', async () => {
     const down = fakeReader('https://c.example');
     await expect(findCreationBlock([down, down], safe)).resolves.toBeNull();
+  });
+
+  describe('requests', () => {
+    const head = 40_000_000n;
+    const created = 31_000_000n;
+    function counted(at: bigint) {
+      const meter = { reads: 0, rounds: 0, pending: 0 };
+      const reader = fakeReader('https://m.example', {
+        head: () => Promise.resolve({ number: head, timestamp: 0n, baseFeePerGas: null }),
+        codeAt: (_address, block) => {
+          if (meter.pending === 0) meter.rounds += 1;
+          meter.pending += 1;
+          meter.reads += 1;
+          return Promise.resolve().then(() => {
+            meter.pending -= 1;
+            return block >= at ? '0x6001' : '0x';
+          });
+        },
+      });
+      return { meter, reader };
+    }
+
+    // Bisecting both sources took about 90 reads for this chain.
+    it('searches one source and only confirms the answer on the other', async () => {
+      const first = counted(created);
+      const second = counted(created);
+      await expect(findCreationBlock([first.reader, second.reader], safe)).resolves.toBe(created);
+      expect(second.meter.reads).toBe(1);
+      expect(first.meter.reads + second.meter.reads).toBeLessThanOrEqual(50);
+    });
+
+    it('searches the second source in full when it has code before the answer', async () => {
+      const first = counted(created);
+      const second = counted(created - 5_000n);
+      await expect(findCreationBlock([first.reader, second.reader], safe)).resolves.toBe(
+        created - 5_000n,
+      );
+    });
+
+    it('keeps the first answer when the second source sees the code later', async () => {
+      const first = counted(created);
+      const second = counted(created + 7n);
+      await expect(findCreationBlock([first.reader, second.reader], safe)).resolves.toBe(created);
+      expect(second.meter.reads).toBe(1);
+    });
   });
 });

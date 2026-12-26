@@ -19,6 +19,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+// The gallery draws every variant in every state, so one render is heavy and several workers
+// rendering it at once go well past the default 5 seconds.
+jest.setTimeout(60_000);
+
 const sections = [
   'Button',
   'Hold to confirm',
@@ -32,9 +36,11 @@ const sections = [
 ];
 
 describe('ComponentGallery', () => {
-  it.each(sections)('has a %s section', async (name) => {
+  it('has every section', async () => {
     await render(<ComponentGallery />);
-    expect(screen.getByRole('header', { name })).toBeOnTheScreen();
+    for (const name of sections) {
+      expect(screen.getByRole('header', { name })).toBeOnTheScreen();
+    }
   });
 
   it('shows every button variant in every size and state', async () => {
@@ -82,5 +88,16 @@ describe('ComponentGallery', () => {
     expect(screen.getByTestId('toast')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Open sheet' }));
     expect(screen.getByTestId('sheet')).toBeOnTheScreen();
+  });
+});
+
+describe('ComponentGallery newer components', () => {
+  it('shows selection, vault and permission components', async () => {
+    await render(<ComponentGallery />);
+    expect(screen.getByText('Selection')).toBeOnTheScreen();
+    expect(screen.getByText('Vaults')).toBeOnTheScreen();
+    expect(screen.getByTestId('gallery-switch')).toBeOnTheScreen();
+    expect(screen.getByTestId('gallery-vault-loading')).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: 'Open settings' })).toHaveLength(2);
   });
 });

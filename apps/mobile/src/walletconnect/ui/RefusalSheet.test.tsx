@@ -15,7 +15,7 @@ const cases: [RefusalCode, string, string][] = [
   [
     'eth_sign_refused',
     'Vigil never signs eth_sign',
-    'Ask the app for a normal transaction or message.',
+    'This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.',
   ],
   [
     'old_typed_data_refused',
@@ -35,7 +35,12 @@ const cases: [RefusalCode, string, string][] = [
   [
     'method_unsupported',
     'Request not supported',
-    "app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.",
+    "app.example.org asked for something Vigil doesn't support. Nothing was signed.",
+  ],
+  [
+    'chain_unsupported',
+    'Network not supported',
+    "Vigil doesn't know this network, so it can't check the request.",
   ],
   [
     'chain_not_in_session',
@@ -82,6 +87,73 @@ const cases: [RefusalCode, string, string][] = [
 ];
 
 describe('RefusalSheet', () => {
+  it('names a network it knows and never prints a chain id', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{
+          code: 'chain_unsupported',
+          method: 'wallet_switchEthereumChain',
+          domain: 'a.example',
+          chainId: 56,
+        }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/56/)).toBeNull();
+    expect(screen.getByText('Network not supported')).toBeOnTheScreen();
+  });
+
+  it.each([
+    [56, 'Not one Vigil supports'],
+    [137, 'Polygon'],
+  ])('says for chain %d that the network is %s', async (chainId, shown) => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code: 'chain_unsupported', method: 'm', domain: 'a.example', chainId }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.getByText(shown)).toBeOnTheScreen();
+  });
+
+  it('draws the kit blocked sheet: eyes, facts card, red banner and Close', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{
+          code: 'eth_sign_refused',
+          method: 'eth_sign',
+          domain: 'app.uniswap.org',
+          account: '0x8F3a91C2d1000000000000000000000000004e2B',
+          signed: '0x8a3f00000000000000000000000000000000be21',
+        }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.getByText('App')).toBeOnTheScreen();
+    expect(screen.getByText('app.uniswap.org')).toBeOnTheScreen();
+    expect(screen.getByText('From')).toBeOnTheScreen();
+    expect(screen.getByText('0x8F3a…4e2B')).toBeOnTheScreen();
+    expect(screen.getByText('Asked to sign')).toBeOnTheScreen();
+    expect(screen.getByText('0x8a3f…be21')).toBeOnTheScreen();
+    expect(screen.getByText('Signing is blocked')).toBeOnTheScreen();
+    expect(screen.getByText("Vigil won't sign this. Nothing was signed.")).toBeOnTheScreen();
+    expect(screen.getByText('Close')).toBeOnTheScreen();
+  });
+
+  it('does not claim nothing was signed when a signed transaction failed to send', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code: 'send_failed', method: 'eth_sendTransaction', domain: 'a.example' }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.queryByText('Signing is blocked')).toBeNull();
+  });
+
   it.each(cases)('%s explains what happened', async (code, title, message) => {
     await render(
       <RefusalSheet
@@ -129,7 +201,7 @@ describe('RefusalSheet', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('labels the requesting domain as untrusted text', async () => {
+  it('shows which app asked, as plain text', async () => {
     await render(
       <RefusalSheet
         visible
@@ -137,6 +209,18 @@ describe('RefusalSheet', () => {
         onDismiss={() => undefined}
       />,
     );
-    expect(screen.getByText('From a.example · not written by Vigil')).toBeOnTheScreen();
+    expect(screen.getByText('a.example')).toBeOnTheScreen();
+    expect(screen.getByText('Close')).toBeOnTheScreen();
+  });
+
+  it('never shows the raw method name', async () => {
+    await render(
+      <RefusalSheet
+        visible
+        info={{ code: 'method_unsupported', method: 'wallet_sendCalls', domain: 'a.example' }}
+        onDismiss={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/wallet_sendCalls/)).toBeNull();
   });
 });

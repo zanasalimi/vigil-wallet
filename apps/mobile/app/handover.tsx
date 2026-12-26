@@ -1,20 +1,22 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
-import { AccountGate } from '../src/screens/AccountGate';
-import { HandoverScreen } from '../src/vaults/HandoverScreen';
+import { HandoverScreen } from '../src/vaultbook/handover/HandoverScreen';
+import { useNav } from '../src/nav/useNav';
+import { useWallet } from '../src/wallet/context';
 
 export default function HandoverRoute() {
-  const router = useRouter();
+  const nav = useNav();
+  const wallet = useWallet();
+  const { vault } = useLocalSearchParams<{ vault?: string }>();
   return (
-    <AccountGate>
-      {(account) => (
-        <HandoverScreen
-          account={account}
-          onClose={() => {
-            router.back();
-          }}
-        />
-      )}
-    </AccountGate>
+    <HandoverScreen
+      vaultId={vault ?? ''}
+      onShare={(text) => {
+        void wallet.platform.shareText(text);
+      }}
+      onClose={() => {
+        nav.back();
+      }}
+    />
   );
 }

@@ -1,7 +1,7 @@
 import { chainById } from '../chains/chains';
 import type { PriceSnapshot } from '../prices/prices';
 import type { BalanceSnapshot } from '../balances/types';
-import { buildHome, type HomeInput } from './model';
+import { buildHome, heldRows, type HomeInput } from './model';
 
 const me = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const e18 = 10n ** 18n;
@@ -51,16 +51,23 @@ describe('buildHome on testnets', () => {
         },
       }),
     );
-    expect(home.hero).toEqual({ kind: 'native', text: '2.5 ETH', chainName: 'Sepolia' });
+    expect(home.hero).toEqual({ kind: 'native', text: '2.5000 ETH', chainName: 'Sepolia' });
     expect(home.rows.every((row) => row.fiat === null)).toBe(true);
   });
 
   it('always lists every enabled network native token, even at zero, in network order', () => {
     const home = buildHome(input({ snapshots: { '11155111': snapshot(11155111, 0n) } }));
     expect(home.rows.map((row) => [row.chainName, row.symbol, row.amount])).toEqual([
-      ['Sepolia', 'ETH', '0'],
-      ['Base Sepolia', 'ETH', '0'],
+      ['Sepolia', 'ETH', '0.0000'],
+      ['Base Sepolia', 'ETH', '0.0000'],
     ]);
+  });
+
+  it('names each native coin after its network', () => {
+    const home = buildHome(input({ snapshots: { '11155111': snapshot(11155111, 0n) } }));
+    expect(home.rows.map((row) => row.displayName)).toEqual(['Sepolia ETH', 'Base Sepolia ETH']);
+    const main = buildHome(input({ mode: 'mainnet', chains: [chainById(1), chainById(8453)] }));
+    expect(main.rows.map((row) => row.displayName)).toEqual(['Ethereum', 'Base ETH']);
   });
 
   it('shows a listed token with a balance and hides unlisted ones', () => {
@@ -79,7 +86,7 @@ describe('buildHome on testnets', () => {
       }),
     );
     expect(home.rows.map((row) => row.symbol)).toEqual(['ETH', 'USDC', 'ETH']);
-    expect(home.rows[1]).toMatchObject({ amount: '2.5', listed: true });
+    expect(home.rows[1]).toMatchObject({ amount: '2.50', listed: true });
     expect(home.hidden.map((row) => row.symbol)).toEqual(['FOO']);
   });
 
@@ -107,6 +114,26 @@ describe('buildHome on testnets', () => {
     expect(home.rows.map((row) => row.symbol)).toContain('FOO');
     expect(home.rows.map((row) => row.symbol)).not.toContain('USDC');
     expect(home.hidden.map((row) => row.symbol)).toEqual(['USDC']);
+  });
+
+  it('lists a token the user added at zero balance, and ignores a discovered one with no choice', () => {
+    const other = '0x2222222222222222222222222222222222222222' as const;
+    const snapshots = { '11155111': snapshot(11155111, 0n, []) };
+    const discovered = [
+      { chainId: 11155111, address: stranger, symbol: 'FOO', name: 'Foo', decimals: 18 },
+      { chainId: 11155111, address: other, symbol: 'BAR', name: 'Bar', decimals: 18 },
+    ];
+    const hiddenOnly = buildHome(
+      input({ snapshots, discovered, choices: { [`11155111:${stranger}`]: 'hidden' } }),
+    );
+    expect(hiddenOnly.hidden.map((row) => row.symbol)).toEqual(['FOO']);
+    expect(hiddenOnly.hidden[0]?.balance).toBe(0n);
+    const shown = buildHome(
+      input({ snapshots, discovered, choices: { [`11155111:${stranger}`]: 'shown' } }),
+    );
+    expect(shown.rows.map((row) => row.symbol)).toContain('FOO');
+    expect(shown.rows.map((row) => row.symbol)).not.toContain('BAR');
+    expect(shown.hidden).toEqual([]);
   });
 
   it('marks the freshest and oldest times and reports unreachable networks', () => {
@@ -151,6 +178,29 @@ describe('buildHome on mainnet', () => {
     });
   });
 
+  it('gives each priced row its 24 hour price change and none to a row without yesterday', () => {
+    const rows = buildHome(base).rows;
+    expect(rows.find((row) => row.symbol === 'ETH')?.change).toEqual({
+      text: '+3.45%',
+      direction: 'up',
+    });
+    expect(rows.find((row) => row.symbol === 'USDC')?.change).toBeNull();
+  });
+
+  it('marks a falling price as down and an unchanged one as flat, with no sign on zero', () => {
+    const entry = (usd: bigint, before: bigint) => ({
+      chainId: 1,
+      token: null,
+      usdE18: usd,
+      usd24hAgoE18: before,
+    });
+    const change = (usd: bigint, before: bigint) =>
+      buildHome({ ...base, prices: { asOfMs: now, entries: [entry(usd, before)] } }).rows[0]
+        ?.change;
+    expect(change(2900n * e18, 3000n * e18)).toEqual({ text: '\u22123.33%', direction: 'down' });
+    expect(change(3000n * e18, 3000n * e18)).toEqual({ text: '0.00%', direction: 'flat' });
+  });
+
   it('sorts by dollar value, highest first', () => {
     expect(buildHome(base).rows.map((row) => row.symbol)).toEqual(['ETH', 'USDC']);
   });
@@ -178,5 +228,29 @@ describe('buildHome on mainnet', () => {
   it('shows no dollars when prices never loaded', () => {
     const home = buildHome({ ...base, prices: null });
     expect(home.hero).toMatchObject({ kind: 'usd', priceState: 'unavailable', total: null });
+  });
+});
+
+describe('heldRows', () => {
+  it('drops a network coin at zero unless it is the active network, and keeps the rest', () => {
+    const home = buildHome(
+      input({
+        snapshots: {
+          '11155111': snapshot(11155111, 0n),
+          '84532': snapshot(84532, e18),
+        },
+      }),
+    );
+    expect(heldRows(home.rows, 11155111).map((row) => row.chainName)).toEqual([
+      'Sepolia',
+      'Base Sepolia',
+    ]);
+    const other = buildHome(
+      input({
+        activeChainId: 84532,
+        snapshots: { '11155111': snapshot(11155111, 0n), '84532': snapshot(84532, e18) },
+      }),
+    );
+    expect(heldRows(other.rows, 84532).map((row) => row.chainName)).toEqual(['Base Sepolia']);
   });
 });

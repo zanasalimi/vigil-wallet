@@ -1,0 +1,9 @@
+# Closes the keyboard over an onboarding page. The driver cannot find a dismiss key on the
+# password fields, so the page's own drag-to-dismiss is used. The drag stays in the left margin
+# above the keyboard, which is where the page scrolls without touching a field or a key.
+appId: app.vigil.wallet
+---
+- swipe:
+    start: 3%, 28%
+    end: 3%, 55%
+    duration: 300

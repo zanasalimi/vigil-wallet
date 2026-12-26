@@ -1,9 +1,11 @@
-//! A cap on how many simulations run at once.
+//! Caps on how much work runs at once.
 //!
-//! Each one holds a blocking thread and a copy of forked state for up to the response budget,
-//! so the rate limits alone do not bound the server's work: many senders under their own limits
-//! still add up. At the cap a request is answered "unavailable" at once, which the app shows as
-//! "couldn't check", instead of queueing behind work that may never finish.
+//! The rate limits alone do not bound the server's work: many senders under their own limits
+//! still add up. There is one cap on protected requests, whose bodies and handlers hold memory,
+//! and a smaller one on simulations, each of which holds a blocking thread and a copy of forked
+//! state for up to the response budget. At a cap a request is answered "unavailable" at once,
+//! which the app shows as "couldn't check", instead of queueing behind work that may never
+//! finish.
 
 use std::sync::Arc;
 
@@ -16,6 +18,10 @@ use crate::error::ApiError;
 
 /// Simulations in flight across the whole server.
 pub(crate) const MAX_SIMULATIONS: usize = 16;
+
+/// Protected requests in flight across the whole server, from before the body is read until
+/// the answer is built. It bounds what bodies and handlers hold in memory together.
+pub(crate) const MAX_REQUESTS: usize = 256;
 
 pub(crate) async fn limit(
     State(slots): State<Arc<Semaphore>>,

@@ -1,3 +1,5 @@
+import type { WalletId } from '../../modules/signer';
+import { walletIdOf } from '../../test/fakes/wallets';
 import type {
   SendTransactionInput,
   SignPersonalMessageInput,
@@ -23,6 +25,7 @@ const session: SessionView = {
   topic,
   domain: 'app.example.org',
   account,
+  walletId: walletIdOf(1),
   chains: [11155111, 84532],
   verified: true,
   verifiedHost: 'app.example.org',
@@ -42,7 +45,10 @@ class Harness {
   added: { chainId: number; address: string; hidden: boolean }[] = [];
   signingOutcome: Promise<SigningOutcome> = Promise.resolve({ status: 'signed', result: '0xhash' });
   watchDecision: Promise<'add' | 'cancel'> = Promise.resolve('add');
-  onChain: { symbol: string; decimals: number } | null = { symbol: 'USDC', decimals: 6 };
+  onChain: { symbol: string; decimals: number; name?: string } | null = {
+    symbol: 'USDC',
+    decimals: 6,
+  };
   listed: { symbol: string } | null = { symbol: 'USDC' };
   sessions = new Map<string, SessionView>([[topic, session]]);
   mode: 'testnet' | 'mainnet' = 'testnet';
@@ -89,7 +95,10 @@ class Harness {
     },
   };
 
+  /** The wallet the signer says the session may sign with now; null means it is gone from the list. */
+  signer: WalletId | null | 'unavailable' = walletIdOf(1);
   coordinator = new RequestCoordinator({
+    signerFor: () => Promise.resolve(this.signer),
     nowSeconds: () => this.now,
     sessions: {
       get: (t) => this.sessions.get(t),
@@ -151,6 +160,48 @@ async function settle(): Promise<void> {
 }
 
 const tx = { from: account, to: '0x000000000000000000000000000000000000dEaD', value: '0x0' };
+
+describe('session bound to a wallet', () => {
+  it('ends the session and answers "not found" without a sheet when the wallet is gone', async () => {
+    const h = new Harness();
+    h.signer = null;
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.txCalls).toEqual([]);
+    expect(h.refusals).toEqual([]);
+    expect(h.last()).toEqual({ error: { code: 4100, message: 'Session not found' } });
+    expect(h.ended).toEqual([topic]);
+  });
+
+  it('refuses only this request, and keeps the session, when the signer could not be read', async () => {
+    const h = new Harness();
+    h.signer = 'unavailable';
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(h.txCalls).toEqual([]);
+    expect(h.ended).toEqual([]);
+    expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
+    h.signer = walletIdOf(1);
+    await h.send({ method: 'personal_sign', params: ['0x48', account] });
+    expect(h.messageCalls).toHaveLength(1);
+  });
+
+  it('signs with the bound wallet for every signing method', async () => {
+    const h = new Harness();
+    await h.send({ method: 'personal_sign', params: ['0x48', account] });
+    await h.send({ method: 'eth_signTypedData_v4', params: [account, '{}'] });
+    expect([...h.messageCalls, ...h.typedCalls].map((call) => call.walletId)).toEqual([
+      walletIdOf(1),
+      walletIdOf(1),
+    ]);
+  });
+
+  it('refuses a request that names a vault address instead of the connected account', async () => {
+    const h = new Harness();
+    const safe = '0x00000000000000000000000000000000000000aa';
+    await h.send({ method: 'eth_sendTransaction', params: [{ ...tx, from: safe }] });
+    expect(h.txCalls).toEqual([]);
+    expect(h.refusals.map((refusal) => refusal.code)).toEqual(['account_not_connected']);
+  });
+});
 
 describe('verification status', () => {
   it('passes the session verification to the signing service with every request', async () => {
@@ -239,7 +290,7 @@ describe('refused methods', () => {
     const h = new Harness();
     await h.send({ method, params: [account, '{}'] });
     expect(h.last()).toEqual({ error: { code: 4200, message: 'Method not supported' } });
-    expect(h.refusals).toEqual([{ code, method, domain: 'app.example.org' }]);
+    expect(h.refusals).toEqual([{ code, method, domain: 'app.example.org', account }]);
     expect(h.txCalls).toHaveLength(0);
     expect(h.messageCalls).toHaveLength(0);
   });
@@ -253,12 +304,97 @@ describe('eth_sendTransaction', () => {
       {
         requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
+        walletId: walletIdOf(1),
         chainId: 11155111,
         transaction: tx,
         signal: expect.any(AbortSignal) as AbortSignal,
+        onSheet: expect.any(Function) as () => void,
+        onApproval: expect.any(Function) as () => void,
+        retry: expect.any(Object) as object,
+        answerByMs: expect.any(Number) as number,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
+  });
+
+  it('closes a granted approval with the done island, and says nothing for a block', async () => {
+    const h = new Harness();
+    const shown: { domain: string; amount: string | null }[] = [];
+    h.presenter.approved = (info) => {
+      shown.push(info);
+    };
+    const note = {
+      chainId: 11155111,
+      token: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+      spender: '0x0000000000000000000000000000000000000001',
+      symbol: 'USDC',
+      decimals: 6,
+      hash: '0xhash',
+    } as const;
+    h.signing.sendTransaction = (input) => {
+      input.onApproval?.({ ...note, outcome: 'granted', amount: 100_000_000n, limited: true });
+      input.onApproval?.({ ...note, outcome: 'granted', amount: 2n ** 256n - 1n, limited: false });
+      input.onApproval?.({ ...note, outcome: 'blocked', amount: 1n, limited: true, hash: null });
+      return h.signingOutcome;
+    };
+    await h.send({ method: 'eth_sendTransaction', params: [tx] });
+    expect(shown).toEqual([
+      { domain: 'app.example.org', amount: 'up to 100 USDC' },
+      { domain: 'app.example.org', amount: 'no limit on USDC' },
+    ]);
+  });
+
+  it('hands the signing service a way to run the read again, and only while it is reading', async () => {
+    const h = new Harness();
+    let release: (value: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise((resolve) => {
+      release = resolve;
+    });
+    const pending = h.send({ method: 'eth_sendTransaction', params: [tx] });
+    while (h.txCalls.length === 0) await Promise.resolve();
+    const asked = jest.fn();
+    h.txCalls[0]?.retry?.subscribe(asked);
+    const [waiting] = h.coordinator.waiting();
+    expect(waiting).toBeDefined();
+    h.coordinator.retry(waiting?.topic ?? '', waiting?.id ?? 0);
+    expect(asked).toHaveBeenCalledTimes(1);
+    h.coordinator.retry('nobody', 1);
+    expect(asked).toHaveBeenCalledTimes(1);
+    release({ status: 'signed', result: '0xhash' });
+    await pending;
+  });
+
+  it('records a hand-over only when the read finished and the sheet opened', async () => {
+    const h = new Harness();
+    let release: (value: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise((resolve) => {
+      release = resolve;
+    });
+    const pending = h.send({ method: 'eth_sendTransaction', params: [tx] });
+    while (h.txCalls.length === 0) await Promise.resolve();
+    expect(h.coordinator.handedOver()).toEqual([]);
+    const [waiting] = h.coordinator.waiting();
+    h.txCalls[0]?.onSheet?.();
+    expect(h.coordinator.handedOver()).toEqual([
+      `${waiting?.topic ?? ''}:${String(waiting?.id ?? 0)}`,
+    ]);
+    release({ status: 'signed', result: '0xhash' });
+    await pending;
+  });
+
+  it('does not record a hand-over for a read the user declined', async () => {
+    const h = new Harness();
+    let release: (value: SigningOutcome) => void = () => undefined;
+    h.signingOutcome = new Promise((resolve) => {
+      release = resolve;
+    });
+    const pending = h.send({ method: 'eth_sendTransaction', params: [tx] });
+    while (h.txCalls.length === 0) await Promise.resolve();
+    const [waiting] = h.coordinator.waiting();
+    h.coordinator.decline(waiting?.topic ?? '', waiting?.id ?? 0);
+    expect(h.coordinator.handedOver()).toEqual([]);
+    release({ status: 'rejected' });
+    await pending;
   });
 
   it('answers 4001 when the user rejects', async () => {
@@ -281,7 +417,7 @@ describe('eth_sendTransaction', () => {
     await h.send({ method: 'eth_sendTransaction', params: [tx] });
     expect(h.last()).toEqual({ error: { code: 4001, message: 'User rejected the request' } });
     expect(h.refusals).toEqual([
-      { code: reason, method: 'eth_sendTransaction', domain: 'app.example.org' },
+      { code: reason, method: 'eth_sendTransaction', domain: 'app.example.org', account },
     ]);
   });
 
@@ -359,6 +495,7 @@ describe('eth_sendTransaction', () => {
           code: 'chain_mismatch',
           method: 'eth_sendTransaction',
           domain: 'app.example.org',
+          account,
           chainId: 11155111,
         },
       ]);
@@ -401,9 +538,11 @@ describe('personal_sign', () => {
       {
         requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
+        walletId: walletIdOf(1),
         chainId: 11155111,
         messageHex: '48656c6c6f',
         signal: expect.any(AbortSignal) as AbortSignal,
+        onSheet: expect.any(Function) as () => void,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });
@@ -445,7 +584,7 @@ describe('chain switching', () => {
       expect(h.switched).toEqual([]);
       expect(h.last()).toEqual({ error: { code: 5100, message: 'Chain not approved' } });
       expect(h.refusals).toEqual([
-        { code: 'chain_not_in_session', method, domain: 'app.example.org', chainId: 1 },
+        { code: 'chain_not_in_session', method, domain: 'app.example.org', account, chainId: 1 },
       ]);
     },
   );
@@ -484,6 +623,7 @@ describe('chain switching', () => {
       code: 'chain_unsupported',
       method: 'wallet_switchEthereumChain',
       domain: 'app.example.org',
+      account,
       chainId: 56,
     });
     expect(h.switched).toHaveLength(0);
@@ -514,10 +654,34 @@ describe('wallet_watchAsset', () => {
     const h = new Harness();
     await h.send({ method: 'wallet_watchAsset', params: params() });
     expect(h.watchPrompts).toEqual([
-      { kind: 'listed', domain: 'app.example.org', symbol: 'USDC', address: token, decimals: 6 },
+      {
+        kind: 'listed',
+        domain: 'app.example.org',
+        chainId: 11155111,
+        symbol: 'USDC',
+        address: token,
+        decimals: 6,
+      },
     ]);
     expect(h.added).toEqual([{ chainId: 11155111, address: token, hidden: false }]);
     expect(h.last()).toEqual({ result: true });
+  });
+
+  it('carries the contract name, cleaned and bounded, when it differs from the symbol', async () => {
+    const h = new Harness();
+    h.onChain = { symbol: 'PEPE', name: 'Pe\u202Epe\n'.padEnd(80, 'e'), decimals: 18 };
+    await h.send({ method: 'wallet_watchAsset', params: params('PEPE') });
+    const [prompt] = h.watchPrompts;
+    expect(prompt?.name).toBeDefined();
+    expect(prompt?.name).not.toMatch(/[\u202E\n]/u);
+    expect(Array.from(prompt?.name ?? '')).toHaveLength(40);
+  });
+
+  it('leaves the name out when it is the symbol or the contract has none', async () => {
+    const h = new Harness();
+    h.onChain = { symbol: 'USDC', name: 'USDC', decimals: 6 };
+    await h.send({ method: 'wallet_watchAsset', params: params() });
+    expect(h.watchPrompts[0]).not.toHaveProperty('name');
   });
 
   it('flags a listed token whose symbol differs from the dapp and uses the list name', async () => {
@@ -526,6 +690,7 @@ describe('wallet_watchAsset', () => {
     expect(h.watchPrompts[0]).toEqual({
       kind: 'symbol_mismatch',
       domain: 'app.example.org',
+      chainId: 11155111,
       symbol: 'USDC',
       claimedSymbol: 'USDT',
       address: token,
@@ -601,6 +766,21 @@ describe('request hygiene', () => {
     expect(h.txCalls).toHaveLength(0);
     expect(h.toasts.filter((toast) => toast.code === 'request_expired')).toHaveLength(1);
   });
+
+  // A deadline that cannot be read must not become no deadline at all.
+  it.each([[Number.NaN], [Number.POSITIVE_INFINITY], ['4000000000'], [null]])(
+    'rejects a request whose expiry is %p as already expired',
+    async (expiry) => {
+      const h = new Harness();
+      await h.send({
+        method: 'eth_sendTransaction',
+        params: [tx],
+        expiryTimestamp: expiry as number,
+      });
+      expect(h.last()).toEqual({ error: { code: 5000, message: 'Request expired' } });
+      expect(h.txCalls).toHaveLength(0);
+    },
+  );
 
   it('rejects a queued request whose expiry passes while it waits', async () => {
     const h = new Harness();
@@ -805,6 +985,7 @@ describe('input validation boundaries', () => {
       code: 'account_not_connected',
       method: 'eth_sendTransaction',
       domain: 'app.example.org',
+      account,
     });
   });
 
@@ -1136,9 +1317,11 @@ describe('eth_signTypedData_v4', () => {
       {
         requester: { kind: 'dapp', domain: 'app.example.org', verified: true },
         account,
+        walletId: walletIdOf(1),
         chainId: 11155111,
         json,
         signal: expect.any(AbortSignal) as AbortSignal,
+        onSheet: expect.any(Function) as () => void,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });

@@ -6,6 +6,7 @@ import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { maxPushHistory, type PersonaData } from '../store/persona';
 import { createStore, type Store } from '../store/store';
+import type { VaultSlot } from '../vaults/padding';
 import { hydrateInstallFlags, syncFlags, type InstallFlags, type InstallStorage } from './cache';
 import { chainExposureDeps, readExposure, type ExposureDeps } from './exposure';
 import { watcherLag, watcherStatus, type FeedHealth, type WatcherStatus } from './freshness';
@@ -14,12 +15,16 @@ import { rescanVaults } from './vaultRescan';
 import {
   acknowledge as acknowledgeAlert,
   applyDrafts,
+  closeStopped,
   markExpected as markAlertExpected,
+  groupVaultChanges,
   openAlerts,
   resolveAlert,
   undoExpected as undoAlertExpected,
+  vaultAlertKey,
+  vaultsToSettle,
 } from './state';
-import type { Alert, FlagMatcher, WatchedVault } from './types';
+import type { Alert, AlertDraft, FlagMatcher, WatchedVault } from './types';
 
 export type RefreshReason = 'start' | 'poll' | 'pull' | 'wake';
 
@@ -53,6 +58,8 @@ export interface AlertsControllerDeps {
   chains: () => readonly SupportedChain[];
   /** The vaults this persona owns, from its own store. */
   vaults: () => readonly WatchedVault[];
+  /** The slots a read cycle covers, from the book's plan. */
+  slots: () => Promise<readonly VaultSlot[]>;
   /** Which flags concern this persona; the core in the app. */
   match: FlagMatcher;
   nowMs: () => number;
@@ -66,8 +73,12 @@ export interface AlertsController {
   refresh(reason: RefreshReason): Promise<void>;
   /** Reads the vaults' queues from the chain now, whatever the cache says. Part of the first-launch plan. */
   rescanNow(): Promise<void>;
+  /** After this phone's own stop went through: reads the vault's counter and closes what it took out. */
+  stoppedHere(chainId: number | bigint, address: string): Promise<void>;
   /** Matches the cache this install already holds against the open persona, without a request. */
   match(): void;
+  /** Adds alerts the phone worked out itself, such as a new unlimited approval. True if any was new. */
+  addDrafts(drafts: readonly AlertDraft[]): boolean;
   acknowledge(key: string, force: boolean): Promise<AcknowledgeResult>;
   markExpected(key: string): void;
   undoExpected(key: string): void;
@@ -93,9 +104,15 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   let inflight: Promise<void> | null = null;
   // Set when the cache could not cover what this persona missed; cleared once the chain has.
   let rescanPending = false;
+  // The cache gap a finished rescan already covered. The same gap stays true until a newer flag
+  // arrives, and reading every vault's queue again for it on each poll would only repeat itself.
+  let coveredThrough = 0n;
+  // Vaults this phone stopped itself since launch. Kept in memory only, so it leaves no trace.
+  const stoppedHere = new Set<string>();
 
   function counts(): Pick<AlertsState, 'openCount' | 'redOpen'> {
-    const open = openAlerts(deps.persona.get().alerts);
+    // Counted as the list shows them, or Home would say 7 where Alerts lists one card.
+    const open = groupVaultChanges(openAlerts(deps.persona.get().alerts));
     return {
       openCount: open.length,
       redOpen: open.filter((alert) => alert.level === 'red').length,
@@ -132,8 +149,9 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
    * read from the chain instead.
    */
   async function rescan(): Promise<boolean> {
+    const gap = deps.install.get().droppedThrough;
     const found = await rescanVaults({
-      vaults: deps.vaults(),
+      slots: await deps.slots(),
       chains: deps.chains(),
       access: deps.access,
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
@@ -141,13 +159,17 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     const now = deps.nowMs();
     const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));
     const drafts = found.drafts.filter((draft) => !known.has(draft.key));
-    if (drafts.length > 0) {
-      deps.persona.set((data) => ({
-        ...data,
-        alerts: applyDrafts(data.alerts, drafts, now).data,
-      }));
+    const before = deps.persona.get().alerts;
+    const after = found.counters.reduce(
+      (alerts, counter) => closeStopped(alerts, counter, now, stoppedHere),
+      drafts.length > 0 ? applyDrafts(before, drafts, now).data : before,
+    );
+    // Every persona write is seen by every screen, so an unchanged read writes nothing.
+    if (after !== before) deps.persona.set((data) => ({ ...data, alerts: after }));
+    if (found.complete) {
+      rescanPending = false;
+      coveredThrough = gap;
     }
-    if (found.complete) rescanPending = false;
     return drafts.length > 0;
   }
 
@@ -171,7 +193,10 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       chainHeads,
       chains: chains.map((chain) => ({ id: chain.id, blocksPerDay: chain.blocksPerDay })),
     });
-    return { status: watcherStatus(lagMs), lagMs };
+    const before = state.get().watcher;
+    // Not being able to read a head is no news about the watcher, so the last reading stands.
+    if (lagMs === null) return before;
+    return { status: watcherStatus(lagMs, before.status), lagMs };
   }
 
   function remember(matched: boolean): void {
@@ -202,13 +227,16 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     }
     deps.health.succeeded(now);
     const alerts = deps.persona.get().alerts;
-    if (alerts.watermark > 0n && alerts.watermark < deps.install.get().droppedThrough) {
+    const dropped = deps.install.get().droppedThrough;
+    if (alerts.watermark > 0n && alerts.watermark < dropped && dropped > coveredThrough) {
       rescanPending = true;
     }
     const result = runMatch();
     const { ok } = result;
     let { matched } = result;
-    if (ok && rescanPending && (await rescan())) matched = true;
+    // A stop alert is a reason to read the queues, never a reason by itself to close anything.
+    const settle = vaultsToSettle(deps.persona.get().alerts, stoppedHere).size > 0;
+    if (ok && (rescanPending || settle) && (await rescan())) matched = true;
     if (reason === 'wake') remember(matched);
     if (!ok) {
       publish({ checking: false, feed: 'cant-check' });
@@ -245,6 +273,20 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
     async rescanNow() {
       await rescan();
     },
+    async stoppedHere(chainId, address) {
+      stoppedHere.add(vaultAlertKey(chainId, address));
+      await rescan();
+      publish({});
+    },
+    addDrafts(drafts) {
+      const known = new Set(deps.persona.get().alerts.items.map((alert) => alert.key));
+      const fresh = drafts.filter((draft) => !known.has(draft.key));
+      if (fresh.length === 0) return false;
+      const now = deps.nowMs();
+      deps.persona.set((data) => ({ ...data, alerts: applyDrafts(data.alerts, fresh, now).data }));
+      publish({});
+      return true;
+    },
     match() {
       runMatch();
       publish({ gap: deps.persona.get().alerts.missed });
@@ -255,7 +297,7 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
       const now = deps.nowMs();
       if (alert.level === 'red' && alert.role === 'spender') {
         const chain = deps.chains().find((item) => item.id === alert.chainId);
-        const account = firstAccount(deps.persona.get(), alert.chainId);
+        const account = accountOf(deps.persona.get(), alert);
         if (chain !== undefined && account !== null) {
           const factory =
             deps.exposure ??
@@ -308,9 +350,13 @@ export function createAlertsController(deps: AlertsControllerDeps): AlertsContro
   };
 }
 
-function firstAccount(persona: PersonaData, chainId: number): Address | null {
+/** The account of the wallet an alert is about, read from that wallet's own approvals; null when it is not known. */
+function accountOf(persona: PersonaData, alert: Alert): Address | null {
+  if (alert.walletId === undefined) return null;
   for (const snapshot of Object.values(persona.approvals)) {
-    if (snapshot.chainId === chainId) return snapshot.account;
+    if (snapshot.chainId === alert.chainId && snapshot.walletId === alert.walletId) {
+      return snapshot.account;
+    }
   }
   return null;
 }

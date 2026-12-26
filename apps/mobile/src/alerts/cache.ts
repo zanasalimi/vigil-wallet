@@ -24,6 +24,24 @@ export interface InstallFlags {
   /** The highest flag id the cache has had to let go of or never saw. */
   droppedThrough: bigint;
   watcherHead: readonly WatcherHead[];
+  /** Which kinds of alert may raise an operating-system notification. The flags are kept either way. */
+  notify: NotifyPreferences;
+}
+
+export interface NotifyPreferences {
+  /** Contract hacks, upgrades and ownership changes: an approval is at risk. */
+  hack: boolean;
+  /** Everything about the person's own vaults. */
+  activity: boolean;
+}
+
+export type NotifyClass = keyof NotifyPreferences;
+
+/** On by default: a lost or unreadable setting must never mean silence. */
+export const defaultNotify: NotifyPreferences = { hack: true, activity: true };
+
+export function notifyClassOf(kind: FlagKind): NotifyClass {
+  return vaultKinds.has(kind) ? 'activity' : 'hack';
 }
 
 export const emptyInstallFlags: InstallFlags = {
@@ -31,6 +49,7 @@ export const emptyInstallFlags: InstallFlags = {
   flags: [],
   droppedThrough: 0n,
   watcherHead: [],
+  notify: defaultNotify,
 };
 
 /** Where the install keeps its cache between launches. Public data, readable after first unlock. */
@@ -113,7 +132,7 @@ export function mergeFlags(
   );
   const droppedThrough = highest > state.droppedThrough ? highest : state.droppedThrough;
   const flags = [...others.slice(cut), ...vault.kept].sort(byId);
-  return { cursor, flags, droppedThrough, watcherHead };
+  return { cursor, flags, droppedThrough, watcherHead, notify: state.notify };
 }
 
 interface StoredFlag {
@@ -133,6 +152,7 @@ interface StoredCache {
   dropped: string;
   heads: { chain: number; block: string }[];
   flags: StoredFlag[];
+  notify?: { hack?: unknown; activity?: unknown };
 }
 
 export function encodeInstallFlags(state: InstallFlags): string {
@@ -144,6 +164,7 @@ export function encodeInstallFlags(state: InstallFlags): string {
       chain: head.chainId,
       block: head.blockNumber.toString(),
     })),
+    notify: state.notify,
     flags: state.flags.map((item) => ({
       id: item.id,
       chain: item.chainId,
@@ -206,6 +227,10 @@ export function decodeInstallFlags(text: string): InstallFlags {
       flags,
       droppedThrough: BigInt(parsed.dropped),
       watcherHead: heads,
+      notify: {
+        hack: parsed.notify?.hack !== false,
+        activity: parsed.notify?.activity !== false,
+      },
     };
   } catch {
     return emptyInstallFlags;
@@ -247,21 +272,35 @@ export interface SyncDeps {
 
 const running = new WeakMap<Store<InstallFlags>, Promise<SyncOutcome>>();
 
+// Enough rounds for the whole retention of a busy feed; past it the next sync goes on.
+const maxRounds = 30;
+
+/**
+ * Fetches until the feed is complete, so matching runs once over a finished catch-up and a new
+ * install does not read the flags that one fetch left out as missed. Each part is saved, so a
+ * failure part way keeps what was read and the next sync goes on from it.
+ */
 async function run(deps: SyncDeps): Promise<SyncOutcome> {
-  const before = deps.state.get();
-  const result = await deps.fetch(before.cursor ?? undefined);
-  if (!result.ok) return { kind: 'failed', reason: result.reason };
-  const known = new Set(before.flags.map((item) => item.id));
-  const added = result.flags.filter((item) => !known.has(item.id)).length;
-  let next = mergeFlags(before, result.flags, result.next, result.watcherHead);
-  if (result.restarted && before.cursor !== null) {
-    // Whatever came between the old cursor and the restart is gone for good.
-    const lost = isDigits(before.cursor) ? BigInt(before.cursor) : 0n;
-    if (lost > next.droppedThrough) next = { ...next, droppedThrough: lost };
+  let added = 0;
+  let restarted = false;
+  for (let round = 0; round < maxRounds; round += 1) {
+    const before = deps.state.get();
+    const result = await deps.fetch(before.cursor ?? undefined);
+    if (!result.ok) return { kind: 'failed', reason: result.reason };
+    const known = new Set(before.flags.map((item) => item.id));
+    added += result.flags.filter((item) => !known.has(item.id)).length;
+    let next = mergeFlags(before, result.flags, result.next, result.watcherHead);
+    if (result.restarted && before.cursor !== null) {
+      // Whatever came between the old cursor and the restart is gone for good.
+      const lost = isDigits(before.cursor) ? BigInt(before.cursor) : 0n;
+      if (lost > next.droppedThrough) next = { ...next, droppedThrough: lost };
+    }
+    restarted ||= result.restarted;
+    deps.state.set(next);
+    await deps.storage?.save(encodeInstallFlags(next)).catch(() => undefined);
+    if (result.complete) break;
   }
-  deps.state.set(next);
-  await deps.storage?.save(encodeInstallFlags(next)).catch(() => undefined);
-  return { kind: 'ok', added, restarted: result.restarted };
+  return { kind: 'ok', added, restarted };
 }
 
 /**

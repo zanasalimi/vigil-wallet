@@ -62,9 +62,12 @@ const HISTORY_LIMIT: Limit = Limit {
     global: 600,
     window: WINDOW,
 };
+/// One launch scans every signer position, padding included, on each enabled network, so one
+/// install asks for about eighty pages at once, older history included; a lower limit fails
+/// that scan on every launch.
 const APPROVALS_LIMIT: Limit = Limit {
-    per_ip: 20,
-    global: 300,
+    per_ip: 120,
+    global: 1200,
     window: WINDOW,
 };
 const RISK_LIMIT: Limit = Limit {
@@ -88,10 +91,12 @@ const PUSH_LIMIT: Limit = Limit {
 /// Registering costs the server a chain read and a table row, so it asks for four times the
 /// work of a lookup: 22 bits at the default of 20.
 const VAULT_WATCH_EXTRA_DIFFICULTY: u8 = 2;
-/// The queue read costs a few chain reads and a log scan.
+/// The queue read costs a few chain reads and a log scan. An open app reads every vault slot,
+/// decoys included, twice a minute: 24 reads from one phone, more from phones sharing an address.
+/// The log scans behind it have their own, tighter budget.
 const QUEUE_LIMIT: Limit = Limit {
-    per_ip: 20,
-    global: 300,
+    per_ip: 120,
+    global: 6_000,
     window: WINDOW,
 };
 const QUEUE_BODY_BYTES: usize = 1024;
@@ -112,7 +117,7 @@ pub fn router(state: AppState) -> Router {
                             body_limit: usize,
                             extra_difficulty: u8,
                             method: MethodRouter<AppState>| {
-        method.route_layer(middleware::from_fn_with_state(
+        let protection = middleware::from_fn_with_state(
             RouteGuard {
                 limiter: limiter(&state, route, limit, false),
                 body_limit,
@@ -125,7 +130,15 @@ pub fn router(state: AppState) -> Router {
                 clock: Arc::clone(&state.services.clock),
             },
             protect::protect,
-        ))
+        );
+        // Added last, so it runs first: a request at the cap is turned away before it costs
+        // anything. The open routes stay outside it, so a full server still says it is alive.
+        method
+            .route_layer(protection)
+            .route_layer(middleware::from_fn_with_state(
+                Arc::clone(&state.requests),
+                busy::limit,
+            ))
     };
     let protected =
         |route: &'static str, limit: Limit, body_limit: usize, method: MethodRouter<AppState>| {

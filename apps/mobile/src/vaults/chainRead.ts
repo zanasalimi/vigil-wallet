@@ -1,7 +1,15 @@
-import { decodeFunctionResult, encodeFunctionData, hexToBytes, type Address, type Hex } from 'viem';
+import {
+  decodeAbiParameters,
+  decodeFunctionResult,
+  encodeFunctionData,
+  hexToBytes,
+  type Address,
+  type Hex,
+} from 'viem';
 
 import type { ReaderPair } from '../rpc/access';
-import type { VaultCore, VaultCheck } from './core';
+import { blockTimestampCall, readTogether } from '../rpc/multicall';
+import type { ReadCall, VaultCore, VaultCheck } from './core';
 import { delayAbi } from './delayAbi';
 import { safeAbi } from './safeAbi';
 import type { DelayState, VaultConfig } from './types';
@@ -57,19 +65,26 @@ export async function readDelayState(
   delay: Address,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<DelayState | null> {
+  const names = ['txNonce', 'queueNonce', 'txCooldown', 'txExpiration'] as const;
+  // One request per node: the counters and the chain clock come from the same block, which also
+  // means a node cannot answer them from two different heads.
   const read = async (reader: ReaderPair[number]): Promise<{ state: string; clock: bigint }> => {
-    const call = async (functionName: 'txNonce' | 'queueNonce' | 'txCooldown' | 'txExpiration') => {
-      const data = await reader.call(delay, encodeFunctionData({ abi: delayAbi, functionName }));
-      return decodeFunctionResult({ abi: delayAbi, functionName, data }).toString();
-    };
-    const [head, txNonce, queueNonce, cooldown, expiration] = await Promise.all([
-      reader.head(),
-      call('txNonce'),
-      call('queueNonce'),
-      call('txCooldown'),
-      call('txExpiration'),
+    const answers = await readTogether(reader, [
+      ...names.map((functionName) => ({
+        to: delay,
+        data: encodeFunctionData({ abi: delayAbi, functionName }),
+      })),
+      blockTimestampCall,
     ]);
-    return { state: [txNonce, queueNonce, cooldown, expiration].join(','), clock: head.timestamp };
+    const values = names.map((functionName, at) =>
+      decodeFunctionResult({
+        abi: delayAbi,
+        functionName,
+        data: answers[at] ?? '0x',
+      }).toString(),
+    );
+    const [clock] = decodeAbiParameters([{ type: 'uint256' }], answers[names.length] ?? '0x');
+    return { state: values.join(','), clock };
   };
   // Two nodes are rarely at the same block, so only the Delay's values must match. The earlier
   // clock is kept: an item then looks ready no sooner than the slower node says.
@@ -130,27 +145,37 @@ export async function readItemMeta(
   pair: ReaderPair,
   delay: Address,
   nonce: bigint,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<ItemMeta | null> {
   const read = async (reader: ReaderPair[number]): Promise<string> => {
-    const [hashData, createdData] = await Promise.all([
-      reader.call(
-        delay,
-        encodeFunctionData({ abi: delayAbi, functionName: 'txHash', args: [nonce] }),
-      ),
-      reader.call(
-        delay,
-        encodeFunctionData({ abi: delayAbi, functionName: 'txCreatedAt', args: [nonce] }),
-      ),
+    const [hashData, createdData] = await readTogether(reader, [
+      {
+        to: delay,
+        data: encodeFunctionData({ abi: delayAbi, functionName: 'txHash', args: [nonce] }),
+      },
+      {
+        to: delay,
+        data: encodeFunctionData({ abi: delayAbi, functionName: 'txCreatedAt', args: [nonce] }),
+      },
     ]);
-    const txHash = decodeFunctionResult({ abi: delayAbi, functionName: 'txHash', data: hashData });
+    const txHash = decodeFunctionResult({
+      abi: delayAbi,
+      functionName: 'txHash',
+      data: hashData ?? '0x',
+    });
     const queuedAt = decodeFunctionResult({
       abi: delayAbi,
       functionName: 'txCreatedAt',
-      data: createdData,
+      data: createdData ?? '0x',
     });
     return `${txHash},${queuedAt.toString()}`;
   };
-  const answer = await agreed(pair, read, sameText);
+  // As with the counters, a public node that turns a burst away answers again within seconds.
+  let answer = await agreed(pair, read, sameText);
+  for (let retry = 0; retry < stateRetries && answer === null; retry += 1) {
+    await wait(receiptPollMs);
+    answer = await agreed(pair, read, sameText);
+  }
   if (answer === null) return null;
   const [txHash, queuedAt] = answer.split(',');
   return txHash === undefined || queuedAt === undefined
@@ -176,6 +201,7 @@ export async function verifyVault(
   pair: ReaderPair,
   vault: Pick<VaultCore, 'readCalls' | 'verify'>,
   config: VaultConfig,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<VaultVerification> {
   const calls = vault.readCalls(config);
   const read = async (reader: ReaderPair[number]): Promise<Hex[]> =>
@@ -184,11 +210,14 @@ export async function verifyVault(
         call.data === null ? reader.code(call.to) : reader.call(call.to, call.data),
       ),
     );
-  const results = await agreed(
-    pair,
-    read,
-    (a, b) => a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? '')),
-  );
+  const same = (a: Hex[], b: Hex[]): boolean =>
+    a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? ''));
+  // The reads go out together, and a public node turns such a burst away for a few seconds.
+  let results = await agreed(pair, read, same);
+  for (let retry = 0; retry < stateRetries && results === null; retry += 1) {
+    await wait(receiptPollMs);
+    results = await agreed(pair, read, same);
+  }
   if (results === null) return { kind: 'unavailable' };
   const check = vault.verify(
     config,
@@ -206,15 +235,17 @@ export type ReceiptLook =
 
 /**
  * One look at a transaction's receipt. Both sources must have it: a single lying or lagging node
- * can neither confirm nor fail a transaction. If either says reverted, it is treated as reverted.
+ * can neither confirm nor fail a transaction. Sources that disagree on the outcome leave it pending.
  */
 export async function lookReceipt(pair: ReaderPair, hash: Hex): Promise<ReceiptLook> {
   const [first, second] = await Promise.allSettled(pair.map((reader) => reader.receipt(hash)));
   if (first?.status !== 'fulfilled' || second?.status !== 'fulfilled') return { kind: 'pending' };
   if (first.value === null || second.value === null) return { kind: 'pending' };
-  if (first.value.status === 'reverted' || second.value.status === 'reverted') {
+  if (first.value.status === 'reverted' && second.value.status === 'reverted') {
     return { kind: 'reverted' };
   }
+  // A node that says reverted while the other says success is lying or on a fork: wait for them to agree.
+  if (first.value.status !== second.value.status) return { kind: 'pending' };
   return {
     kind: 'success',
     blockNumber:
@@ -259,4 +290,25 @@ export async function readVaultNonce(
     if (nonce !== null) return nonce;
   }
   return null;
+}
+
+/**
+ * The answers to `calls` as two sources give them, or null unless both answered every call the same way. An empty
+ * `data` is a code read of `to`.
+ */
+export async function readCallsAgreed(
+  pair: ReaderPair,
+  calls: readonly ReadCall[],
+): Promise<Hex[] | null> {
+  const read = async (reader: ReaderPair[number]): Promise<Hex[]> =>
+    Promise.all(
+      calls.map((call) =>
+        call.data === null ? reader.code(call.to) : reader.call(call.to, call.data),
+      ),
+    );
+  return agreed(
+    pair,
+    read,
+    (a, b) => a.length === b.length && a.every((value, index) => sameText(value, b[index] ?? '')),
+  );
 }

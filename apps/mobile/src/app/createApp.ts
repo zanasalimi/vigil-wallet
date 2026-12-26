@@ -2,16 +2,15 @@ import Constants from 'expo-constants';
 
 import * as signerModule from '../../modules/signer';
 import { readBackendConfig } from '../api/config';
+import { createStackTracker, type StackTracker } from '../nav/stackTracker';
 import { createShell, type Shell } from '../shell/controller';
 import { listedTokensFor } from '../tokens/lists';
-import { chainById, nativeInfo } from '../chains/chains';
 import { coreIsBroadGrant, coreLimitApproval } from '../signing/coreLimit';
 import { createNativeSigning } from '../signing/native';
 import { createPromptBus, type PromptBus } from '../signing/ui/promptBus';
 import { corePermit2Reads } from '../signing/corePermit2';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { createSigningService } from '../signing/service';
-import type { IntentAsset } from '../signing/intent';
 import type { SigningAsset } from '../signing/signer';
 import type { SigningService } from '../signing/types';
 import type { Vault } from '../vault/vault';
@@ -23,6 +22,7 @@ import { readProjectId } from '../walletconnect/projectId';
 import { createWalletConnectRuntime } from '../walletconnect/runtime';
 import { createTokenGateway } from '../walletconnect/tokenGateway';
 import { createDappBus, type DappBus } from '../walletconnect/ui/dappBus';
+import { createHolder } from './appHolder';
 import { createBaseServices, type BaseServices } from './createServices';
 
 export interface App {
@@ -35,6 +35,8 @@ export interface App {
   prompts: PromptBus;
   /** What WalletConnect asks the user: connect sheets, refusals and toasts. */
   dappPrompts: DappBus;
+  /** The open screens, read when the app locks so they can be put back after the next unlock. */
+  stack: StackTracker;
 }
 
 const monotonicMs = (): number => performance.now();
@@ -46,20 +48,6 @@ function knownAssets(chainId: number): readonly SigningAsset[] {
     decimals: token.decimals,
     listed: true,
   }));
-}
-
-/** The native coin first, then the listed tokens, so the card offers only what the app can name. */
-function intentAssets(chainId: number): readonly IntentAsset[] {
-  const native = nativeInfo(chainById(chainId));
-  return [
-    { key: 'native', symbol: native.symbol, decimals: native.decimals, ref: { kind: 'native' } },
-    ...listedTokensFor(chainId).map((token): IntentAsset => ({
-      key: token.address,
-      symbol: token.symbol,
-      decimals: token.decimals,
-      ref: { kind: 'erc20', token: token.address },
-    })),
-  ];
 }
 
 /** Wires the native signer into the shell and the production signing service. */
@@ -75,7 +63,6 @@ export function createApp(): App {
     access: base.access,
     prompts: prompts.prompts,
     knownAssets,
-    intentAssets,
     limitApproval: coreLimitApproval,
     isBroadGrant: coreIsBroadGrant,
     verdict: base.backend.verdict,
@@ -112,15 +99,21 @@ export function createApp(): App {
     },
     phishing: () => base.backend.phishing.store.get(),
     knownDomains: knownDappDomains,
-    accounts: async () => (await nativeSigning.accounts()).map((account) => account.address),
+    accounts: async () =>
+      (await nativeSigning.signers()).map((account) => ({
+        walletId: account.walletId,
+        address: account.address,
+      })),
     signing,
     tokens: (session) => createTokenGateway({ access: base.access, persona: session.persona }),
     ui: dappPrompts.ui,
     pairingTimeoutMs: 15_000,
   });
 
+  const stack = createStackTracker();
   const shell = createShell({
     vault,
+    stack: () => stack.get(),
     clock: () => ({ wallMs: Date.now(), monotonicMs: monotonicMs() }),
     sleep: (ms) =>
       new Promise<void>((resolve) => {
@@ -147,5 +140,8 @@ export function createApp(): App {
     // A failed write stays pending and is retried by the next write and by the flush on lock.
     onSaveError: () => undefined,
   });
-  return { shell, vault, base, prompts, dappPrompts, signing };
+  return { shell, vault, base, prompts, dappPrompts, signing, stack };
 }
+
+/** The one app for this JavaScript runtime, however many times the root layout mounts. */
+export const sharedApp = createHolder(createApp);

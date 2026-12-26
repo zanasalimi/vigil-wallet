@@ -1,12 +1,12 @@
 # Send on Sepolia. Every recipient check, the amount rules, the native
 # signing sheet and the result.
 # Needs FUNDED_MNEMONIC (a phrase whose first account holds Sepolia ETH, passed with -e, never
-# committed) and the local backend from `just dev` so the check can come back "Looks safe".
+# committed) and the local backend from `just dev` so the checks can come back clean.
 appId: app.vigil.wallet
 tags:
   - send
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
   FRIEND: '0x0000000000000000000000000000000000000B0b'
   # Mixed case with a wrong checksum; an all-upper-case address would count as unchecked.
   FRIEND_TYPO: '0x0000000000000000000000000000000000000b0B'
@@ -21,9 +21,10 @@ env:
     env:
       MNEMONIC: ${FUNDED_MNEMONIC}
       WORD_COUNT: '12'
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 - tapOn: Send
-- assertVisible: Address or ENS name
+- assertVisible: Name, ENS or 0x address
+- assertVisible: People you send to will appear here.
 # A new wallet has no contacts, so the address book section is not shown.
 - assertNotVisible: Address book
 
@@ -32,7 +33,7 @@ env:
     id: send-recipient-input
 - inputText: hello world
 - hideKeyboard
-- assertVisible: That's not an address or a name.
+- assertVisible: That's not an address or a name
 - tapOn:
     id: send-recipient-input
     # The cursor must sit at the end for the erase to take everything.
@@ -40,15 +41,16 @@ env:
 - eraseText: 100
 - inputText: ${FRIEND_TYPO}
 - assertVisible: This address has a typo. Check it and try again.
-- assertVisible:
+# An address that cannot be read offers no Continue at all.
+- assertNotVisible:
     id: send-continue
-    enabled: false
 - tapOn:
     id: send-recipient-input
     point: 99%,50%
 - eraseText: 100
 - inputText: ${BURN}
-- assertVisible: Nobody controls this address. Anything sent here is gone for good.
+- assertVisible: .*This address can't receive funds you can get back.*
+# A refused address keeps Continue, switched off.
 - assertVisible:
     id: send-continue
     enabled: false
@@ -57,52 +59,58 @@ env:
     point: 99%,50%
 - eraseText: 100
 - inputText: ${FRIEND}
-- assertVisible: You haven't sent to this address before. Check it with the person you're paying.
+- assertVisible: .*First time sending here.*
+# The keyboard hides the button on a short screen.
+- hideKeyboard
 - assertVisible:
     id: send-continue
     enabled: true
 
-# Amount rules.
+# Amount rules, typed on the pad.
 - tapOn:
     id: send-continue
+- assertVisible: Enter an amount to continue.
 - tapOn:
-    id: send-amount-input
-- inputText: '0.1234567890123456789'
-- assertVisible: ETH allows up to 18 decimal places.
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- inputText: '0'
+    text: '0'
+    below: Max
 - assertVisible:
     id: send-review
     enabled: false
+- tapOn: Decimal point
 - tapOn:
-    id: send-amount-input
-- eraseText: 100
-- inputText: '99999999'
-- assertVisible: That's more than your balance of .*
+    text: '1'
+    below: Max
+- tapOn: Max
+- assertVisible: Network fee
+- tapOn: Delete
 - tapOn:
-    id: send-amount-input
-- eraseText: 100
+    text: '0'
+    below: Max
 - tapOn:
-    id: send-max
+    text: '0'
+    below: Max
+- tapOn:
+    text: '1'
+    below: Max
 - assertVisible:
-    id: send-fee-row
-# The full balance is wider than half the field, so the first tap lands inside it and leaves
-# the digits right of the cursor. The second tap lands past what is left.
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- tapOn:
-    id: send-amount-input
-- eraseText: 100
-- inputText: '0.0001'
-- assertVisible: Network fee · up to .*
+    id: send-review
+    enabled: true
 - tapOn:
     id: send-review
 
+# The checks stage: the guardian scans, then lists what it found and offers the hold.
+- extendedWaitUntil:
+    visible: Only this ETH leaves
+    timeout: 20000
+- assertVisible: Plain transfer
+- assertVisible: .*0x0000.*0B0b
+- assertNotVisible: gwei
+- longPressOn:
+    id: checks-hold
+
 # The native sheet: what leaves, to whom, and one clear way forward. It is the only place that
-# can sign, so everything is read from it and nothing from the JavaScript screen.
+# can sign, so everything is read from it and nothing from the JavaScript screen. Its checks land
+# one by one, and the hold works only once the status line says how they came out.
 - extendedWaitUntil:
     visible:
       id: sign-sheet
@@ -110,20 +118,43 @@ env:
 - assertVisible:
     id: sign-requester
     text: You
+# The sheet asks what this is for, and the honest answer names this send exactly.
+- scrollUntilVisible:
+    element:
+      id: intent-chip-derived
 - assertVisible:
-    id: sign-badge
-    text: Looks safe
-- assertVisible: 0x0000.*0B0b
-- assertVisible:
-    id: sign-confirm
-    text: Sign
+    id: intent-chip-derived
+    text: Send .* ETH to 0x0000…0B0b
 - tapOn:
+    id: intent-chip-derived
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Checked. Hold to sign.
+    timeout: 10000
+- assertVisible: 0x0000.*0B0b
+- assertNotVisible:
     id: sign-confirm
+- scrollUntilVisible:
+    element:
+      id: sign-hold
+    direction: DOWN
+- longPressOn:
+    id: sign-hold
 
 - runFlow:
     file: subflows/presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
+# The result screen names the amount and the recipient and says it is waiting to confirm.
+- extendedWaitUntil:
+    visible:
+      id: sent-done
+    timeout: 120000
+# A fast block can land before this screen is read, so either state is the right one.
+- assertVisible: (On its way|Confirmed)
+- tapOn:
+    id: sent-done
 - extendedWaitUntil:
     visible:
       id: home-tab-activity
@@ -131,7 +162,7 @@ env:
 - tapOn:
     id: home-tab-activity
 # A public node shows the send pending for a while; a local fork mines it at once.
-- assertVisible: (Pending · .*|Confirmed)
+- assertVisible: .*(Pending|Confirmed).*
 
 # The first send makes the friend a recent address. A lookalike of it now needs a deliberate tick.
 - tapOn:
@@ -140,8 +171,8 @@ env:
 - tapOn:
     id: send-recipient-input
 - inputText: ${FRIEND_LOOKALIKE}
-- assertVisible: This looks like .*, but it isn't
-- assertVisible: The start and end match an address you've used, the middle doesn't.*
+- assertVisible: Looks like .*, but isn't.
+- assertVisible: This looks like .*, an address you've used. Check every character.
 - assertVisible:
     id: send-continue
     enabled: false

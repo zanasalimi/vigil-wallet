@@ -1,19 +1,20 @@
 import type { ClipboardGuard } from '../address/clipboard';
 import type { Address } from 'viem';
 
-import type { ChainAccess } from '../rpc/access';
+import type { ChainAccess, ConnectivitySource } from '../rpc/access';
 import type { HistoryRange, HistoryResult, PriceResult, PriceSnapshot } from '../prices/prices';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import type { PersonaData } from '../store/persona';
 import type { Store } from '../store/store';
 import type { RevokeBuilder } from '../approvals/coreRevoke';
+import type { LimitBuilder } from '../approvals/limit';
 import type { BackendServices } from '../api/backend';
 import type { AlertServices } from '../alerts/services';
 import type { WalletConnectGateway } from '../walletconnect/gateway';
 import type { Vault } from '../vault/vault';
 import type { VaultSigner } from '../signing/native';
 import type { VaultCore } from '../vaults/core';
-import type { PairedGuardian } from '../vaults/types';
+import type { BookHandle } from '../vaultbook/bookStore';
 import type { PendingNativeCalls } from './native';
 import type { WalletSettings } from './settings';
 
@@ -35,9 +36,11 @@ export interface PlatformServices {
 }
 
 export interface WalletAccount {
-  signer: SignerRef;
+  walletId: WalletId;
   address: Address;
   name: string;
+  /** False for a wallet that is only watched; left out where every account signs. */
+  canSign?: boolean;
 }
 
 export interface ConnectivityState {
@@ -59,6 +62,8 @@ export interface WalletServices {
   signer: TransactionSigner;
   /** Builds revoke calls in the core; JavaScript never assembles them. */
   revokeBuilder: RevokeBuilder;
+  /** Builds approve(spender, amount) in the core. Unset until the core offers it; Limit then says it cannot. */
+  limitBuilder?: LimitBuilder;
   /** Vault planning, calldata and checks, all computed in the core. */
   vaultCore: VaultCore;
   /** The vault requests the native sheet signs; keys never reach JavaScript. */
@@ -66,10 +71,10 @@ export interface WalletServices {
   /** 32 random bytes, 0x-prefixed, for a new vault's salt. */
   randomSalt: () => `0x${string}`;
   /**
-   * The guardian a pairing just agreed on, until the vault is created or the phone locks. In
-   * memory and per unlock, so it never reaches the other persona and no link can set it.
+   * The signer's pairing book as this unlocked session last read it. Per unlock and in memory,
+   * so it never reaches the other persona; the vault screens refresh it after every change.
    */
-  pairedGuardian: Store<PairedGuardian | null>;
+  book: BookHandle;
   persona: Store<PersonaData>;
   settings: Store<WalletSettings>;
   /** Last verified prices, in memory only: they are public, display-only data. */
@@ -80,6 +85,8 @@ export interface WalletServices {
   alerts: AlertServices;
   native: PendingNativeCalls;
   connectivity: Store<ConnectivityState>;
+  /** The phone's own connection, as the system reports it. */
+  device: ConnectivitySource;
   platform: PlatformServices;
   /** Addresses Vigil copied and pasted, in memory for this unlocked session only. */
   clipboard: ClipboardGuard;

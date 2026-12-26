@@ -1,7 +1,14 @@
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Sheet, UntrustedText } from '../../components';
+import { Button, Sheet, UntrustedText } from '../../components';
+import { TokenAvatar } from '../../components/TokenAvatar';
+import { ButtonRow } from '../../components/Button';
+import { FactCard } from '../../components/FactCard';
+import { SheetHero } from '../../components/SheetHero';
 import { theme } from '../../theme';
+import { avatarLogos } from '../../tokens/logos';
+import { chainName } from '../chains';
+import { watchAssetCopy } from '../copy';
 import { shortAddress } from '../format';
 import type { WatchAssetPrompt } from '../requests';
 import { sanitizeDappText } from '../sanitize';
@@ -15,40 +22,75 @@ export interface WatchAssetSheetProps {
 
 export function WatchAssetSheet({ visible, prompt, onAdd, onCancel }: WatchAssetSheetProps) {
   const symbol = sanitizeDappText(prompt.symbol, 12);
+  const name = prompt.name === undefined ? symbol : sanitizeDappText(prompt.name, 40);
   const domain = prompt.domain;
-  const message =
-    prompt.kind === 'symbol_mismatch'
-      ? `${domain} calls this token “${sanitizeDappText(prompt.claimedSymbol, 12)}”, but the token list calls it “${symbol}”. It will be listed as ${symbol}.`
-      : prompt.kind === 'unlisted'
-        ? "This token isn't on a known list. Vigil will keep it in Hidden."
-        : null;
+  const hidden = prompt.kind === 'unlisted';
+  const logos = avatarLogos(prompt.chainId, hidden ? null : prompt.address, symbol);
+  const title = hidden ? watchAssetCopy.titleHidden(symbol) : watchAssetCopy.title(symbol);
   return (
     <Sheet
       visible={visible}
-      title={`Add ${symbol} to your list?`}
+      bare
+      title={title}
       onDismiss={onCancel}
       testID="watch-asset-sheet"
       actions={
-        <View style={{ gap: theme.space['2'] }}>
+        <ButtonRow>
           <Button
-            label={prompt.kind === 'unlisted' ? 'Add to Hidden' : 'Add'}
+            label={watchAssetCopy.notNow}
+            variant="secondary"
+            size="lg"
+            onPress={onCancel}
+            testID="watch-asset-cancel"
+          />
+          <Button
+            label={hidden ? watchAssetCopy.addHidden : watchAssetCopy.add}
             variant="primary"
             size="lg"
             onPress={onAdd}
+            testID="watch-asset-add"
           />
-          <Button label="Cancel" variant="ghost" size="md" onPress={onCancel} />
-        </View>
+        </ButtonRow>
       }
     >
-      <View style={{ gap: theme.space['4'] }}>
-        <AppText variant="body" color="secondary">
-          {`Contract ${shortAddress(prompt.address)}`}
-        </AppText>
-        {message === null ? null : <AppText variant="body">{message}</AppText>}
-        <UntrustedText origin={domain} maxLength={80}>
-          {`Asked by ${domain}`}
-        </UntrustedText>
+      <View style={styles.content}>
+        <SheetHero
+          lead={
+            <TokenAvatar
+              symbol={symbol}
+              size="hero"
+              {...(logos.logo === undefined ? {} : { logo: logos.logo })}
+            />
+          }
+          title={title}
+          {...(prompt.kind === 'symbol_mismatch'
+            ? {}
+            : {
+                body: hidden
+                  ? watchAssetCopy.bodyHidden(domain, name)
+                  : watchAssetCopy.body(domain, name),
+              })}
+        />
+        {prompt.kind === 'symbol_mismatch' ? (
+          <UntrustedText origin={domain} maxLength={120}>
+            {watchAssetCopy.mismatch(domain, sanitizeDappText(prompt.claimedSymbol, 12), symbol)}
+          </UntrustedText>
+        ) : null}
+        <FactCard
+          facts={[
+            {
+              label: watchAssetCopy.token,
+              value: name === symbol ? symbol : watchAssetCopy.tokenName(name, symbol),
+            },
+            { label: watchAssetCopy.network, value: chainName(prompt.chainId) },
+            { label: watchAssetCopy.contract, value: shortAddress(prompt.address), mono: true },
+          ]}
+        />
       </View>
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { gap: theme.space['3'] },
+});

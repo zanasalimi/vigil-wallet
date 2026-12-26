@@ -28,7 +28,7 @@ runs:
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/CocoaPods
-        key: pods-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        key: pods-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/Podfile.lock') }}
         restore-keys: pods-${{ runner.os }}-
 
     - run: pnpm install --frozen-lockfile
@@ -36,5 +36,5 @@ runs:
 
     # Rust static libraries for device and simulator, the xcframework, and the bindings.
     # The release configuration is the default, so no development key is pinned.
-    - run: pnpm --filter @vigil/core-ffi bindings:ios
+    - run: pnpm --filter @vigil/core-ffi bindings:ios --release
       shell: bash

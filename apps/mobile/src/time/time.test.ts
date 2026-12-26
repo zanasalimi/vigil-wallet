@@ -2,13 +2,29 @@ import {
   dayLabel,
   formatAbsolute,
   formatClock,
+  formatDayDate,
+  formatWeekdayClock,
   formatRelative,
+  formatSpan,
   formatUpdated,
   groupByDay,
 } from './time';
 
 const local = (year: number, month: number, day: number, hour = 12, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).getTime();
+
+describe('formatDayDate', () => {
+  it('names the weekday, day and month, and never says today', () => {
+    expect(formatDayDate(local(2026, 12, 17, 21, 4))).toBe('Thu 17 Dec');
+    expect(formatDayDate(local(2026, 12, 8, 1))).toBe('Tue 8 Dec');
+  });
+});
+
+describe('formatWeekdayClock', () => {
+  it('gives the weekday and the clock for a moment within a week', () => {
+    expect(formatWeekdayClock(local(2026, 12, 17, 21, 4))).toBe('Thu 21:04');
+  });
+});
 
 describe('time formatting', () => {
   const now = local(2026, 12, 8, 14, 30);
@@ -50,5 +66,20 @@ describe('time formatting', () => {
       ['Today', ['a', 'b']],
       ['Yesterday', ['c']],
     ]);
+  });
+});
+
+describe('formatSpan', () => {
+  it.each([
+    [0, '1 min'],
+    [59_000, '1 min'],
+    [5 * 60_000, '5 min'],
+    [59 * 60_000 + 59_000, '59 min'],
+    [60 * 60_000, '1 hour'],
+    [3 * 3_600_000 + 59 * 60_000, '3 hours'],
+    [24 * 3_600_000, '1 day'],
+    [76_254 * 60_000, '52 days'],
+  ])('writes %i ms as %s', (elapsed, text) => {
+    expect(formatSpan(elapsed)).toBe(text);
   });
 });

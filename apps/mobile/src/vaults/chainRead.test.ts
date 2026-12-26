@@ -1,6 +1,6 @@
 import { encodeAbiParameters, encodeFunctionData, toHex, type Hex } from 'viem';
 
-import { fakeReader } from '../../test/fakes/reader';
+import { answerBatches, fakeReader } from '../../test/fakes/reader';
 import type { ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 import type { ReadCall, VaultCore } from './core';
@@ -35,22 +35,45 @@ const word = (value: bigint): Hex => encodeAbiParameters([{ type: 'uint256' }], 
 
 function delayReader(values: Record<string, bigint>, head = 1_200_000n): ChainReader {
   return fakeReader('https://a.example', {
-    head: () => Promise.resolve({ number: 10n, timestamp: head, baseFeePerGas: 1n }),
-    call: (to, data) => {
-      expect(to).toBe(delay);
-      for (const name of ['txNonce', 'queueNonce', 'txCooldown', 'txExpiration'] as const) {
-        if (data === encodeFunctionData({ abi: delayAbi, functionName: name })) {
-          return Promise.resolve(word(values[name] ?? 0n));
+    call: answerBatches(
+      (to, data) => {
+        expect(to).toBe(delay);
+        for (const name of ['txNonce', 'queueNonce', 'txCooldown', 'txExpiration'] as const) {
+          if (data === encodeFunctionData({ abi: delayAbi, functionName: name })) {
+            return Promise.resolve(word(values[name] ?? 0n));
+          }
         }
-      }
-      return Promise.reject(new Error(`unexpected call ${data}`));
-    },
+        return Promise.reject(new Error(`unexpected call ${data}`));
+      },
+      () => head,
+    ),
   });
 }
 const values = { txNonce: 5n, queueNonce: 8n, txCooldown: 172_800n, txExpiration: 604_800n };
 const pairOf = (a: ChainReader, b: ChainReader = a): ReaderPair => [a, b];
 
 describe('readDelayState', () => {
+  it('asks each source once, for the counters and the clock together', async () => {
+    const requests: string[] = [];
+    const counted = (url: string): ChainReader => {
+      const inner = delayReader(values);
+      return {
+        ...inner,
+        url,
+        call: (to, data) => {
+          requests.push(`${url} call`);
+          return inner.call(to, data);
+        },
+        head: () => {
+          requests.push(`${url} head`);
+          return inner.head();
+        },
+      };
+    };
+    await readDelayState(pairOf(counted('a'), counted('b')), delay);
+    expect(requests.sort()).toEqual(['a call', 'b call']);
+  });
+
   it('reads both nonces, the cooldown, the expiry and the chain clock', async () => {
     expect(await readDelayState(pairOf(delayReader(values)), delay)).toEqual({
       txNonce: 5n,
@@ -89,7 +112,7 @@ describe('readDelayState', () => {
     const catchingUp: ChainReader = {
       ...behind,
       call: (to, data) => {
-        if (data === encodeFunctionData({ abi: delayAbi, functionName: 'txNonce' })) reads += 1;
+        reads += 1;
         return reads === 1
           ? delayReader({ ...values, txNonce: 4n }).call(to, data)
           : behind.call(to, data);
@@ -129,14 +152,30 @@ describe('readDelayState', () => {
 });
 
 describe('readItemMeta', () => {
+  const noWait = (): Promise<void> => Promise.resolve();
   const hash: Hex = `0x${'ab'.repeat(32)}`;
+  let requests = 0;
   const reader = fakeReader('https://a.example', {
-    call: (_to, data) =>
+    call: answerBatches((_to, data) =>
       Promise.resolve(
         data === encodeFunctionData({ abi: delayAbi, functionName: 'txHash', args: [6n] })
           ? hash
           : word(1_000_000n),
       ),
+    ),
+  });
+  const counting: ChainReader = {
+    ...reader,
+    call: (to, data) => {
+      requests += 1;
+      return reader.call(to, data);
+    },
+  };
+
+  it('asks each source once for the hash and the time together', async () => {
+    requests = 0;
+    await readItemMeta(pairOf(counting), delay, 6n);
+    expect(requests).toBe(2);
   });
 
   it('reads the stored hash and the time an item was queued', async () => {
@@ -146,9 +185,29 @@ describe('readItemMeta', () => {
     });
   });
 
-  it('is null when a source disagrees', async () => {
-    const other = fakeReader('https://b.example', { call: () => Promise.resolve(word(1n)) });
-    expect(await readItemMeta(pairOf(reader, other), delay, 6n)).toBeNull();
+  it('is null when a source keeps disagreeing', async () => {
+    const other = fakeReader('https://b.example', {
+      call: answerBatches(() => Promise.resolve(word(1n))),
+    });
+    expect(await readItemMeta(pairOf(reader, other), delay, 6n, noWait)).toBeNull();
+  });
+
+  it('asks again when a source turns a read away once', async () => {
+    let refused = false;
+    const flaky: ChainReader = {
+      ...reader,
+      call: (to, data) => {
+        if (!refused) {
+          refused = true;
+          return Promise.reject(new Error('429'));
+        }
+        return reader.call(to, data);
+      },
+    };
+    expect(await readItemMeta(pairOf(flaky, reader), delay, 6n, noWait)).toEqual({
+      txHash: hash,
+      queuedAt: 1_000_000n,
+    });
   });
 });
 
@@ -175,6 +234,8 @@ describe('verifyVault', () => {
       },
     });
 
+  const noWait = () => Promise.resolve();
+
   it('hands the core what both sources returned, in order, and says protected only on a pass', async () => {
     const pass = core({ kind: 'protected' });
     const result = await verifyVault(pairOf(reads('0x6080', '0x01')), pass, config);
@@ -200,6 +261,7 @@ describe('verifyVault', () => {
       pairOf(reads('0x6080', '0x01'), reads('0x6080', '0x02')),
       pass,
       config,
+      noWait,
     );
     expect(result).toEqual({ kind: 'unavailable' });
     expect(pass.verify).not.toHaveBeenCalled();
@@ -207,12 +269,36 @@ describe('verifyVault', () => {
 
   it('is unavailable when a read fails, and when the core itself errors', async () => {
     const failing = fakeReader('https://b.example');
-    expect(await verifyVault(pairOf(failing), core({ kind: 'protected' }), config)).toEqual({
-      kind: 'unavailable',
-    });
+    expect(await verifyVault(pairOf(failing), core({ kind: 'protected' }), config, noWait)).toEqual(
+      { kind: 'unavailable' },
+    );
     expect(
-      await verifyVault(pairOf(reads('0x6080', '0x01')), core({ kind: 'error' }), config),
+      await verifyVault(pairOf(reads('0x6080', '0x01')), core({ kind: 'error' }), config, noWait),
     ).toEqual({ kind: 'unavailable' });
+  });
+
+  it('reads again when a public node turns a burst away, and still passes only on agreement', async () => {
+    let refused = 0;
+    const good = reads('0x6080', '0x01');
+    const flaky: ChainReader = {
+      ...good,
+      call: (to, data) => {
+        if (refused < 1) {
+          refused += 1;
+          return Promise.reject(new Error('429'));
+        }
+        return good.call(to, data);
+      },
+    };
+    const waits: number[] = [];
+    const wait = (ms: number) => {
+      waits.push(ms);
+      return Promise.resolve();
+    };
+    const pass = core({ kind: 'protected' });
+    const result = await verifyVault(pairOf(flaky, good), pass, config, wait);
+    expect(result).toEqual({ kind: 'protected', evidence: ['0x6080', '0x01'] });
+    expect(waits).toHaveLength(1);
   });
 
   it('treats an account with no code as a vault that is not deployed yet', async () => {
@@ -284,10 +370,19 @@ describe('receipts', () => {
       ).toEqual({ kind: 'success', blockNumber: 9n });
     });
 
-    it('fails closed when either source says reverted', async () => {
+    it('is reverted only when both sources say reverted', async () => {
+      expect(
+        await lookReceipt(pairOf(receiptReader('reverted'), receiptReader('reverted')), hash),
+      ).toEqual({ kind: 'reverted' });
+    });
+
+    it('stays pending while the sources disagree, so one node cannot fail a transaction', async () => {
       expect(
         await lookReceipt(pairOf(receiptReader('success'), receiptReader('reverted')), hash),
-      ).toEqual({ kind: 'reverted' });
+      ).toEqual({ kind: 'pending' });
+      expect(
+        await lookReceipt(pairOf(receiptReader('reverted'), receiptReader('success')), hash),
+      ).toEqual({ kind: 'pending' });
     });
   });
 

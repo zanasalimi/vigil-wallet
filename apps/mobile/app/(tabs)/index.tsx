@@ -1,85 +1,107 @@
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { getAddress } from 'viem';
 
-import { GuardianScreen } from '../../src/guardian/GuardianScreen';
 import { AccountGate } from '../../src/screens/AccountGate';
 import { HomeScreen } from '../../src/screens/HomeScreen';
+import { withParams } from '../../src/nav/routes';
+import { useNav } from '../../src/nav/useNav';
 import { useStore } from '../../src/store/store';
 import { useWallet } from '../../src/wallet/context';
+import { useHomeWallets } from '../../src/wallet/useHomeWallets';
 
-function WalletHomeRoute() {
-  const router = useRouter();
+export default function HomeRoute() {
+  const nav = useNav();
+  const [sent, setSent] = useState(false);
   const wallet = useWallet();
+  const wallets = useHomeWallets();
   const reviewPending = useStore(wallet.persona, (data) => data.recoveryPending);
   // The review is offered once after a restore and never gates the wallet.
   useEffect(() => {
-    if (reviewPending) router.push('/recovery');
-  }, [reviewPending, router]);
+    if (reviewPending) nav.open('/recovery');
+  }, [reviewPending, nav]);
+  // A finished send lands here with its pending row at the top of Activity.
+  useFocusEffect(
+    useCallback(() => {
+      if (nav.takeResult('send') === 'sent') setSent(true);
+      return () => {
+        setSent(false);
+      };
+    }, [nav]),
+  );
   return (
     <AccountGate>
-      {(account) => (
+      {(signing) => (
         <HomeScreen
-          account={account}
+          // Home shows the wallet that was picked, which can be a watch wallet; the gate's account is the fallback.
+          account={
+            wallets.selection === null
+              ? signing
+              : {
+                  walletId: wallets.selection.lastWallet.id,
+                  address: getAddress(wallets.selection.lastWallet.address),
+                  name: wallets.selection.lastWallet.name,
+                }
+          }
+          wallets={wallets}
+          onOpenVaultEntry={() => {
+            nav.goTo('/vault');
+          }}
+          vaultNav={{
+            withdraw: (id) => {
+              nav.open(withParams('/withdraw', { vault: id }));
+            },
+            receive: (safe) => {
+              nav.open(withParams('/receive', { vault: safe }));
+            },
+            details: (id) => {
+              nav.open(`/vault/${encodeURIComponent(id)}`);
+            },
+            openToken: (row, safe) => {
+              nav.open(
+                withParams('/token', {
+                  chainId: String(row.chainId),
+                  token: row.token ?? 'native',
+                  vault: safe,
+                }),
+              );
+            },
+          }}
+          onOpenWallet={(id) => {
+            nav.open(withParams('/wallet', { id: String(id) }));
+          }}
+          showActivity={sent}
           onSend={() => {
-            router.push('/send');
+            nav.openFlow('send', '/send');
           }}
           onReceive={() => {
-            router.push('/receive');
+            nav.open('/receive');
           }}
           onApprovals={() => {
-            router.navigate('/approvals');
+            nav.goTo('/approvals');
           }}
           onVault={() => {
-            router.navigate('/vault');
+            nav.goTo('/vault');
           }}
           onAlerts={() => {
-            router.push('/alerts');
+            nav.open('/alerts');
           }}
           onScan={() => {
-            router.push('/scan');
+            nav.open('/scan');
           }}
           onOpenToken={(row) => {
-            router.push({
-              pathname: '/token',
-              params: { chainId: String(row.chainId), token: row.token ?? 'native' },
-            });
+            nav.open(
+              withParams('/token', { chainId: String(row.chainId), token: row.token ?? 'native' }),
+            );
           }}
           onBackUp={() => {
-            router.push('/backup');
+            nav.open('/backup');
           }}
-          onOpenActivity={() => {
-            router.push('/history');
-          }}
-        />
-      )}
-    </AccountGate>
-  );
-}
-
-function GuardianHomeRoute() {
-  const router = useRouter();
-  return (
-    <AccountGate>
-      {(account) => (
-        <GuardianScreen
-          account={account}
-          onPair={() => {
-            router.push({ pathname: '/pair', params: { role: 'guardian' } });
-          }}
-          onRelease={() => {
-            router.push('/release');
-          }}
-          onRestore={() => {
-            router.push('/guardian-restore');
+          onProtection={() => {
+            nav.open('/protection');
           }}
         />
       )}
     </AccountGate>
   );
-}
-
-/** A guardian phone has no wallet to show, so its home is the one vault it watches. */
-export default function HomeRoute() {
-  const wallet = useWallet();
-  return wallet.vault.installMode() === 'guardian' ? <GuardianHomeRoute /> : <WalletHomeRoute />;
 }

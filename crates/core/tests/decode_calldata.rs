@@ -638,6 +638,27 @@ fn permit2_invalidate_nonces_names_the_token_and_spender_it_cancels() {
 }
 
 #[test]
+fn a_permit2_revoke_says_it_removes_the_allowance() {
+    let data = call(
+        s::PERMIT2_APPROVE,
+        &[
+            word_addr(USDC),
+            word_addr(ROUTER),
+            word_u(0u64),
+            word_u(0u64),
+        ],
+    );
+    let text = format!("{:?}", describe(&data, Some(PERMIT2)));
+    assert!(
+        text.contains("Removes the Permit2 allowance of") && !text.contains("base units"),
+        "{text}"
+    );
+    // Sent anywhere else, the same bytes are not called a removal.
+    let elsewhere = format!("{:?}", describe(&data, Some(ROUTER)));
+    assert!(!elsewhere.contains("Removes"), "{elsewhere}");
+}
+
+#[test]
 fn permit2_invalidate_nonces_wider_than_48_bits_is_non_canonical() {
     let data = call(
         s::PERMIT2_INVALIDATE_NONCES,

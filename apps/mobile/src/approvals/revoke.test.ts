@@ -54,17 +54,59 @@ function build(
     },
     persona,
     nowMs: () => 7000,
+    sleep: () => Promise.resolve(),
   };
   return { deps, signer, persona };
 }
 
+/** Turns one read away, as a public node does with a burst, and answers the next. */
+function refusedOnce<T>(answer: T) {
+  let asked = 0;
+  return () => {
+    asked += 1;
+    return asked === 1 ? Promise.reject(new Error('Too Many Requests')) : Promise.resolve(answer);
+  };
+}
+
+const request = {
+  chain,
+  from: testAccount.address,
+  walletId: testAccount.walletId,
+  record,
+  symbol: 'TKN',
+};
+
+describe('a read turned away before the sheet', () => {
+  it.each([
+    ['nonce', () => node('a', { transactionCount: refusedOnce(8) })],
+    ['gas estimate', () => node('a', { estimateGas: refusedOnce(40_000n) })],
+    ['balance', () => node('a', { balance: refusedOnce(10n ** 18n) })],
+  ])('reads the %s again and opens the sheet once', async (_read, busy) => {
+    const { deps, signer } = build(
+      { kind: 'signed', rawTransaction: '0x02' },
+      { readers: [busy(), node('b')] },
+    );
+    expect((await executeRevoke(deps, request)).kind).toBe('sent');
+    expect(signer.requests).toHaveLength(1);
+  });
+});
+
 describe('executeRevoke', () => {
+  it('says the sources disagree rather than that the network is unreachable', async () => {
+    const { deps, signer } = build(
+      { kind: 'signed', rawTransaction: '0x02' },
+      { readers: [node('a', { transactionCount: () => Promise.resolve(9) }), node('b')] },
+    );
+    expect(await executeRevoke(deps, request)).toEqual({ kind: 'sources-disagree' });
+    expect(signer.requests).toHaveLength(0);
+  });
+
   it('records a sent revoke so it shows in history and can be sped up', async () => {
     const { deps, persona } = build({ kind: 'signed', rawTransaction: '0x02' });
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -89,7 +131,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -113,7 +155,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -130,7 +172,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -149,7 +191,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -172,7 +214,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -188,7 +230,7 @@ describe('executeRevoke', () => {
     await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -201,7 +243,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -219,7 +261,7 @@ describe('executeRevoke', () => {
       await executeRevoke(deps, {
         chain,
         from: testAccount.address,
-        signer: testAccount.signer,
+        walletId: testAccount.walletId,
         record,
         symbol: 'TKN',
       }),
@@ -235,7 +277,7 @@ describe('executeRevoke', () => {
       await executeRevoke(deps, {
         chain,
         from: testAccount.address,
-        signer: testAccount.signer,
+        walletId: testAccount.walletId,
         record,
         symbol: 'TKN',
       }),
@@ -253,7 +295,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -270,7 +312,7 @@ describe('executeRevoke', () => {
     const result = await executeRevoke(deps, {
       chain,
       from: testAccount.address,
-      signer: testAccount.signer,
+      walletId: testAccount.walletId,
       record,
       symbol: 'TKN',
     });
@@ -289,7 +331,7 @@ describe('revoking a Permit2 grant', () => {
   const input = {
     chain,
     from: testAccount.address,
-    signer: testAccount.signer,
+    walletId: testAccount.walletId,
     record: permitRecord,
     symbol: 'TKN',
   };
@@ -361,6 +403,16 @@ describe('revoking a Permit2 grant', () => {
     const result = await executeRevoke(deps, input);
     expect(result).toMatchObject({ kind: 'sent', permits: 'not-cancelled' });
     expect(requests).toHaveLength(1);
+  });
+
+  it('reads the permit nonce again when it is turned away once', async () => {
+    const world = permitWorld();
+    const pair = world.deps.access.signingPair(chain);
+    if (pair === null) throw new Error('no pair');
+    jest.spyOn(pair[0], 'call').mockRejectedValueOnce(new Error('Too Many Requests'));
+    const result = await executeRevoke(world.deps, input);
+    expect(result).toMatchObject({ kind: 'sent', permits: 'cancelled' });
+    expect(world.requests).toHaveLength(2);
   });
 
   it('never goes on to the second call when the revoke itself was not sent', async () => {

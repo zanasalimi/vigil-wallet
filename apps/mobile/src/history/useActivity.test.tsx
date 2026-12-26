@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith, testAccount, testServices } from '../../test/fakes/services';
 import type { TransferLog } from '../rpc/reader';
+import { activityCopy } from '../copy/activity';
 import { recordSend, type SentRecord } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -100,6 +101,40 @@ describe('useActivity', () => {
     expect(result.current.failedChains).toContain('Sepolia');
   });
 
+  it('still lists what was sent from this install when no network answers', async () => {
+    const services = testServices({ access: accessWith([fakeReader('a')]) });
+    services.persona.set((data) => recordSend(data, pending));
+    const { result } = await renderHook(() => useActivity(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.status).toBe('ready');
+    expect(result.current.failedChains).toContain('Sepolia');
+    expect(result.current.entries.map((entry) => entry.hash)).toEqual([pending.hash]);
+  });
+
+  it('words a token it cannot name instead of showing a question mark', async () => {
+    const unknown = '0x3333333333333333333333333333333333333333';
+    const services = testServices({
+      access: accessWith([node([{ ...incoming, token: unknown }])]),
+    });
+    services.persona.set((data) => ({
+      ...data,
+      tokenChoices: { [`11155111:${unknown.toLowerCase()}`]: 'shown' },
+    }));
+    const { result } = await renderHook(() => useActivity(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const symbols = [...result.current.entries, ...result.current.hidden].map((e) => e.symbol);
+    expect(symbols).toContain(activityCopy.unknownToken);
+    expect(symbols).not.toContain('?');
+  });
+
   it('confirms a pending send when its receipt shows up', async () => {
     const services = testServices({
       access: accessWith([
@@ -115,6 +150,38 @@ describe('useActivity', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(services.persona.get().sent[0]).toMatchObject({ status: 'confirmed', feePaid: 21n });
+  });
+
+  it('keeps a send recorded while the pending ones were being checked', async () => {
+    const later: SentRecord = { ...pending, hash: `0x${'c'.repeat(64)}`, nonce: 4 };
+    let recorded = false;
+    const services = testServices({
+      access: accessWith([
+        node([], {
+          transaction: () => {
+            if (!recorded) {
+              recorded = true;
+              services.persona.set((data) => recordSend(data, later));
+            }
+            return Promise.resolve(null);
+          },
+        }),
+      ]),
+    });
+    services.persona.set((data) => recordSend(data, pending));
+    // A screen that has not re-rendered yet, as when it is covered by the send flow.
+    const unrendered = { ...services.persona, subscribe: () => () => undefined };
+    await renderHook(() => useActivity(testAccount.address), {
+      wrapper: wrapper({ ...services, persona: unrendered }),
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(recorded).toBe(true);
+    expect(services.persona.get().sent.map((entry) => entry.hash)).toEqual([
+      later.hash,
+      pending.hash,
+    ]);
   });
 
   it('remembers tokens it discovered for the balance list', async () => {

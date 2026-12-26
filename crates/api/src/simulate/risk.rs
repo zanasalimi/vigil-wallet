@@ -3,7 +3,8 @@
 //!
 //! The facts about each party come from the address lookup: age, source verification, proxy
 //! slot, shared lists. A party the lookup could not read is judged on what the simulated state
-//! says, which is whether it holds code, so it is "unknown" and "incomplete", never "trusted".
+//! says, which is whether it holds code, and the check is reported incomplete, so it is never
+//! "trusted".
 //! The findings only ever add caution.
 
 use std::cmp::Reverse;
@@ -248,6 +249,21 @@ pub(super) fn reasons(
             ReasonCode::EnvOpcodeOnValuePath,
         ));
     }
+    // The rules call only an unread contract incomplete. The shared lists are read by the same
+    // lookup, so a wallet address it did not answer for may be on one.
+    if candidates
+        .entries
+        .keys()
+        .any(|address| !reads.contains_key(address))
+        && !found
+            .iter()
+            .any(|(_, code)| *code == ReasonCode::RiskIncomplete)
+    {
+        found.push((
+            ReasonCode::RiskIncomplete.level(),
+            ReasonCode::RiskIncomplete,
+        ));
+    }
     found.sort_by_key(|(level, code)| (Reverse(*level), *code));
     let mut names: Vec<&'static str> = found.into_iter().map(|(_, code)| code.as_str()).collect();
     if let Some(stated) = call.intent
@@ -313,7 +329,7 @@ fn grant(json: &ApprovalJson) -> Option<Grant> {
         return None;
     }
     let (amount, kind) = match json.standard {
-        "erc20" => (json.amount.as_deref()?.parse().ok()?, GrantKind::Allowance),
+        "erc20" | "permit2" => (json.amount.as_deref()?.parse().ok()?, GrantKind::Allowance),
         "erc721_all" | "erc1155_all" => (U256::MAX, GrantKind::OperatorForAll),
         // One token of an NFT collection.
         _ => (U256::ONE, GrantKind::Allowance),
@@ -418,7 +434,23 @@ mod tests {
 
     fn found(state: &Accounts, call: &Call<'_>, body: &Body) -> Vec<&'static str> {
         let candidates = candidates(state, call.to, body, &[]);
-        reasons(call, body, &candidates, &BTreeMap::new(), false)
+        let reads = read_every(state, &candidates);
+        reasons(call, body, &candidates, &reads, false)
+    }
+
+    /// A lookup that answered for every candidate and learned only whether it holds code.
+    fn read_every(state: &Accounts, candidates: &Candidates) -> BTreeMap<Address, Read> {
+        candidates
+            .addresses()
+            .into_iter()
+            .map(|address| {
+                let observed = Observed {
+                    kind: kind_in(state, address),
+                    ..Observed::nothing()
+                };
+                (address, read(observed))
+            })
+            .collect()
     }
 
     fn body(deltas: Vec<DeltaJson>, approvals: Vec<ApprovalJson>) -> Body {
@@ -495,10 +527,45 @@ mod tests {
         assert_eq!(found, ["spender_unknown"]);
     }
 
+    // The shared scam lists reach the verdict only through the lookup, so a wallet address
+    // nobody looked up may be on one.
+    #[test]
+    fn an_account_the_lookup_did_not_answer_for_leaves_the_check_incomplete() {
+        let sent = body(vec![native_out("5")], vec![]);
+        let approved = body(vec![], vec![allowance(WALLET, U256::from(5), true)]);
+        let cases = [
+            (
+                call(Some(WALLET), &[], None),
+                &sent,
+                vec!["risk_incomplete"],
+            ),
+            (call(Some(BOB), &[], None), &sent, vec!["risk_incomplete"]),
+            (
+                call(None, &[], None),
+                &approved,
+                vec!["spender_is_eoa", "risk_incomplete"],
+            ),
+        ];
+        for (call, body, expected) in cases {
+            let candidates = candidates(&state(), call.to, body, &[]);
+            let found = reasons(&call, body, &candidates, &BTreeMap::new(), false);
+            assert_eq!(found, expected);
+        }
+    }
+
     #[test]
     fn a_revoke_is_not_a_grant() {
         let body = body(vec![], vec![allowance(WALLET, U256::ZERO, false)]);
         assert!(found(&state(), &call(Some(TOKEN), &[], None), &body).is_empty());
+    }
+
+    #[test]
+    fn a_permit2_grant_keeps_its_amount() {
+        let json = ApprovalJson {
+            standard: "permit2",
+            ..allowance(BOB, U256::from(u128::MAX), true)
+        };
+        assert_eq!(grant(&json).map(|g| g.amount), Some(U256::from(u128::MAX)));
     }
 
     #[test]
@@ -626,12 +693,14 @@ mod tests {
         call: &Call<'_>,
         differs: bool,
     ) -> Vec<&'static str> {
-        let reads: BTreeMap<Address, Read> = reads
-            .iter()
-            .map(|(address, observed)| (*address, read(observed.clone())))
-            .collect();
         let candidates = candidates(&state(), call.to, body, &[]);
-        reasons(call, body, &candidates, &reads, differs)
+        let mut answered = read_every(&state(), &candidates);
+        answered.extend(
+            reads
+                .iter()
+                .map(|(address, observed)| (*address, read(observed.clone()))),
+        );
+        reasons(call, body, &candidates, &answered, differs)
     }
 
     #[test]
@@ -662,8 +731,10 @@ mod tests {
         let reads = BTreeMap::from([(DAPP, delegated(established()))]);
         let spender = call(Some(TOKEN), &[], None);
         let found = candidates(&state(), spender.to, &approval, &[]);
+        let mut answered = read_every(&state(), &found);
+        answered.extend(reads.clone());
         assert_eq!(
-            reasons(&spender, &approval, &found, &reads, false),
+            reasons(&spender, &approval, &found, &answered, false),
             ["spender_is_eoa"]
         );
 

@@ -1,17 +1,17 @@
-import { useRouter } from 'expo-router';
-
 import { AccountGate } from '../src/screens/AccountGate';
 import { HistoryScreen } from '../src/screens/HistoryScreen';
+import { useNav } from '../src/nav/useNav';
 
 export default function HistoryRoute() {
-  const router = useRouter();
+  const nav = useNav();
   return (
     <AccountGate>
-      {(account) => (
+      {(account, wallet) => (
         <HistoryScreen
           account={account}
+          walletShown={wallet}
           onBack={() => {
-            router.back();
+            nav.back();
           }}
         />
       )}

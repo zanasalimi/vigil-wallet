@@ -1,10 +1,11 @@
 import { fakeReader } from '../../test/fakes/reader';
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeSigner } from '../../test/fakes/signer';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { createStore } from '../store/store';
 import { emptyPersona } from '../store/persona';
-import { executeSend } from './execute';
+import { broadcastSend, checksReuseMs, executeSend, signSend } from './execute';
 import type { PreparedSend, SendDraft } from './prepare';
 
 const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
@@ -47,11 +48,13 @@ function setup(broadcast: () => Promise<`0x${string}`>) {
     display: () => [reader],
     ensPair: () => null,
     allDown: () => false,
+    setUserUrls: () => undefined,
+    probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
   };
   return { access, persona: createStore(emptyPersona) };
 }
 
-const signer = { kind: 'derived', index: 0 } as const;
+const signer = walletIdOf(0);
 
 describe('executeSend', () => {
   it('signs, broadcasts and records the send with its raw transaction', async () => {
@@ -59,11 +62,11 @@ describe('executeSend', () => {
     const fake = fakeSigner({ kind: 'signed', rawTransaction: raw });
     const result = await executeSend(
       { access, signer: fake, persona, nowMs: () => 5000 },
-      { draft, prepared, signer, recipientName: 'ali.eth', symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: 'ali.eth', symbol: 'ETH', decimals: 18 },
     );
     expect(result.kind).toBe('sent');
     expect(fake.requests[0]).toMatchObject({
-      signer,
+      walletId: signer,
       chainId: 11155111,
       cautions: ['address_lookalike'],
     });
@@ -100,7 +103,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared: { ...prepared, headBlock: 164n },
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -123,7 +126,7 @@ describe('executeSend', () => {
           nowMs: () => 0,
           verdict: () => Promise.resolve({ ok: false, reason: 'timeout' }),
         },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(result.kind).toBe('cancelled');
       expect(fake.requests[0]?.verdicts).toEqual([]);
@@ -140,7 +143,7 @@ describe('executeSend', () => {
           nowMs: () => 0,
           verdict: () => Promise.reject(new Error('boom')),
         },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(fake.requests[0]?.verdicts).toEqual([]);
     });
@@ -150,9 +153,80 @@ describe('executeSend', () => {
       const fake = fakeSigner({ kind: 'cancelled' });
       await executeSend(
         { access, signer: fake, persona, nowMs: () => 0 },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(fake.requests[0]?.verdicts).toEqual([]);
+    });
+  });
+
+  describe('answers from the checks stage', () => {
+    it('uses them as they are and does not ask the backend a second time', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const asked: unknown[] = [];
+      const answer = { envelope: 'e30=', requestHash: 'abcd', minBlock: '100' };
+      await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => 0,
+          verdict: (query) => {
+            asked.push(query);
+            return Promise.resolve({ ok: false, reason: 'timeout' });
+          },
+        },
+        {
+          draft,
+          prepared,
+          walletId: signer,
+          recipientName: null,
+          symbol: 'ETH',
+          decimals: 18,
+          checks: {
+            verdict: { ok: true, verdict: answer, implementations: [] },
+            riskVerdicts: [],
+            checkedAtMs: 0,
+          },
+        },
+      );
+      expect(asked).toEqual([]);
+      expect(fake.requests[0]?.verdicts).toEqual([answer]);
+    });
+
+    it('asks again when they are older than the server lets an answer live', async () => {
+      const { access, persona } = setup(() => Promise.resolve('0x1'));
+      const fake = fakeSigner({ kind: 'cancelled' });
+      const asked: unknown[] = [];
+      const old = { envelope: 'b2xk', requestHash: 'abcd', minBlock: '100' };
+      const fresh = { envelope: 'bmV3', requestHash: 'abcd', minBlock: '100' };
+      await executeSend(
+        {
+          access,
+          signer: fake,
+          persona,
+          nowMs: () => checksReuseMs,
+          verdict: (query) => {
+            asked.push(query);
+            return Promise.resolve({ ok: true, verdict: fresh, implementations: [] });
+          },
+        },
+        {
+          draft,
+          prepared,
+          walletId: signer,
+          recipientName: null,
+          symbol: 'ETH',
+          decimals: 18,
+          checks: {
+            verdict: { ok: true, verdict: old, implementations: [] },
+            riskVerdicts: [],
+            checkedAtMs: 0,
+          },
+        },
+      );
+      expect(asked).toHaveLength(1);
+      expect(fake.requests[0]?.verdicts).toEqual([fresh]);
     });
   });
 
@@ -171,7 +245,7 @@ describe('executeSend', () => {
           },
           risk: () => Promise.reject(new Error('not asked')),
         },
-        { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+        { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
       );
       expect(result.kind).toBe('cancelled');
       expect(fake.requests[0]?.verdicts).toEqual([]);
@@ -204,7 +278,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared: { ...prepared, headBlock: 164n },
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -240,7 +314,7 @@ describe('executeSend', () => {
         {
           draft,
           prepared: { ...prepared, headBlock: 164n },
-          signer,
+          walletId: signer,
           recipientName: null,
           symbol: 'ETH',
           decimals: 18,
@@ -260,7 +334,7 @@ describe('executeSend', () => {
     const { access, persona } = setup(broadcast);
     const result = await executeSend(
       { access, signer: fakeSigner(outcome), persona, nowMs: () => 0 },
-      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
     );
     expect(result.kind).toBe(kind);
     expect(broadcast).not.toHaveBeenCalled();
@@ -276,7 +350,7 @@ describe('executeSend', () => {
         persona,
         nowMs: () => 0,
       },
-      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
     );
     expect(result).toEqual({ kind: 'broadcast-failed', reason: 'slot-used' });
     expect(persona.get().sent).toHaveLength(0);
@@ -305,6 +379,8 @@ describe('executeSend before broadcast', () => {
       display: () => [reader, reader],
       ensPair: () => null,
       allDown: () => false,
+      setUserUrls: () => undefined,
+      probeChainId: () => Promise.resolve({ chainId: 0, block: 0n }),
     };
     const result = await executeSend(
       {
@@ -319,9 +395,55 @@ describe('executeSend before broadcast', () => {
             implementations: [{ proxy, implementation: before }],
           }),
       },
-      { draft, prepared, signer, recipientName: null, symbol: 'ETH', decimals: 18 },
+      { draft, prepared, walletId: signer, recipientName: null, symbol: 'ETH', decimals: 18 },
     );
     expect(broadcasts).toEqual([]);
     expect(result.kind).not.toBe('sent');
+  });
+});
+
+describe('signSend and broadcastSend', () => {
+  const input = {
+    draft,
+    prepared,
+    walletId: signer,
+    recipientName: null,
+    symbol: 'ETH',
+    decimals: 18,
+  };
+
+  it('signs without broadcasting or recording anything', async () => {
+    const { access, persona } = setup(() => Promise.reject(new Error('must not broadcast')));
+    const result = await signSend(
+      {
+        access,
+        signer: fakeSigner({ kind: 'signed', rawTransaction: raw }),
+        persona,
+        nowMs: () => 0,
+      },
+      input,
+    );
+    expect(result).toMatchObject({ kind: 'signed', signed: { rawTransaction: raw } });
+    expect(persona.get().sent).toEqual([]);
+  });
+
+  it('passes a cancelled sheet through with nothing to broadcast', async () => {
+    const { access, persona } = setup(() => Promise.resolve('0x1'));
+    const result = await signSend(
+      { access, signer: fakeSigner({ kind: 'cancelled' }), persona, nowMs: () => 0 },
+      input,
+    );
+    expect(result).toEqual({ kind: 'cancelled' });
+  });
+
+  it('broadcasts what was signed and records the send', async () => {
+    const { access, persona } = setup(() => Promise.resolve('0x1'));
+    const result = await broadcastSend(
+      { access, signer: fakeSigner({ kind: 'cancelled' }), persona, nowMs: () => 9 },
+      input,
+      { rawTransaction: raw, checks: { verdict: null, riskVerdicts: [] } },
+    );
+    expect(result.kind).toBe('sent');
+    expect(persona.get().sent[0]).toMatchObject({ rawTransaction: raw, sentAtMs: 9 });
   });
 });

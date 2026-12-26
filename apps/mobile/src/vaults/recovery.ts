@@ -11,6 +11,7 @@ import {
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess, ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
+import { refusedByChain } from '../rpc/refusal';
 import type { PersonaData } from '../store/persona';
 import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import { verifyVault } from './chainRead';
@@ -18,13 +19,7 @@ import type { VaultCore } from './core';
 import { delayAbi } from './delayAbi';
 import { padVaults } from './padding';
 import { safeAbi, safeSentinel } from './safeAbi';
-import {
-  cooldownChoices,
-  secondsPerHour,
-  vaultReadSlots,
-  type PairedGuardian,
-  type VaultConfig,
-} from './types';
+import { cooldownChoices, secondsPerHour, vaultReadSlots, type VaultConfig } from './types';
 
 export interface RecoveryDeps {
   access: Pick<ChainAccess, 'signingPair'>;
@@ -41,16 +36,17 @@ const modulePage = 10n;
 type Answer = Hex | 'reverted';
 
 /**
- * A revert is an answer, a dead endpoint is not. The head is read after every call, answered or
- * not, so a source that cannot report it makes the whole read fail instead of counting as "no",
- * and so a revert (which a real Safe's other module gives) costs the same requests as an
- * address with nothing behind it.
+ * A revert is an answer; a call a node turned away or never finished is not, and fails the whole
+ * read. The head is read after every call, answered or reverted, so a source that cannot report it
+ * also fails the read, and so a revert (which a real Safe's other module gives) costs the same
+ * requests as an address with nothing behind it.
  */
 async function ask(reader: ChainReader, to: Address, data: Hex): Promise<Answer> {
   let answer: Answer;
   try {
     answer = (await reader.call(to, data)).toLowerCase() as Hex;
-  } catch {
+  } catch (error) {
+    if (!refusedByChain(error)) throw error;
     answer = 'reverted';
   }
   await reader.head();
@@ -316,24 +312,4 @@ export function withDecoyCandidates(
     .slice(0, vaultReadSlots - real.length)
     .map((pad) => ({ chainId, safe: pad.safe }));
   return { checked: [...real, ...decoys], real: real.length };
-}
-
-export type GuardianStanding = 'paired' | 'confirmed' | 'unconfirmed';
-
-/**
- * Whether the guardian a recovered Safe names is one the owner has vouched for. Owning a Safe
- * proves nothing about who else controls it: anyone can deploy one that lists the restored
- * account as an owner next to their own key, with every pinned code hash and a long cooldown
- * in place. Such a vault passes the chain check and protects nothing, so it counts as
- * protected only once the guardian was paired again on this phone or the owner confirmed the
- * address against the guardian phone.
- */
-export function guardianStanding(
-  guardian: Address,
-  vouched: { paired: PairedGuardian | null; confirmed: readonly Address[] },
-): GuardianStanding {
-  if (vouched.paired !== null && isAddressEqual(vouched.paired.guardian, guardian)) return 'paired';
-  return vouched.confirmed.some((entry) => isAddressEqual(entry, guardian))
-    ? 'confirmed'
-    : 'unconfirmed';
 }

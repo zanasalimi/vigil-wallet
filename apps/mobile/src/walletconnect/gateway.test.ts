@@ -1,3 +1,4 @@
+import { walletIdOf } from '../../test/fakes/wallets';
 import { createWalletConnectGateway, type SessionControl } from './gateway';
 import type { SessionSummary } from './manager';
 
@@ -5,6 +6,8 @@ const session: SessionSummary = {
   topic: 'a',
   domain: 'app.example.org',
   account: '0x0000000000000000000000000000000000000001',
+  walletId: null,
+  verified: false,
   chains: [11155111],
   connectedAt: 1,
   lastUsedAt: 2,
@@ -12,12 +15,10 @@ const session: SessionSummary = {
 
 function fakeControl() {
   const disconnect = jest.fn<Promise<void>, [string]>(() => Promise.resolve());
-  const disconnectAll = jest.fn(() => Promise.resolve());
   const listeners = new Set<() => void>();
   const control: SessionControl = {
     sessions: () => [session],
     disconnect,
-    disconnectAll,
     onSessionsChanged: (listener) => {
       listeners.add(listener);
       return () => {
@@ -30,7 +31,7 @@ function fakeControl() {
       listener();
     });
   };
-  return { control, disconnect, disconnectAll, change };
+  return { control, disconnect, change };
 }
 const pairAndWait = () => Promise.resolve({ ok: true } as const);
 
@@ -102,18 +103,15 @@ describe('WalletConnect gateway', () => {
       const gateway = createWalletConnectGateway();
       expect(gateway.sessions()).toEqual([]);
       await expect(gateway.disconnect('a')).rejects.toThrow('WalletConnect is not running');
-      await expect(gateway.disconnectAll()).rejects.toThrow('WalletConnect is not running');
     });
 
     it('reads and changes sessions through the attached manager', async () => {
       const gateway = createWalletConnectGateway();
-      const { control, disconnect, disconnectAll } = fakeControl();
+      const { control, disconnect } = fakeControl();
       gateway.attach({ pairAndWait, control });
       expect(gateway.sessions()).toEqual([session]);
       await gateway.disconnect('a');
-      await gateway.disconnectAll();
       expect(disconnect).toHaveBeenCalledWith('a');
-      expect(disconnectAll).toHaveBeenCalledTimes(1);
     });
 
     it('forgets the sessions on detach', () => {
@@ -140,5 +138,47 @@ describe('WalletConnect gateway', () => {
       gateway.attach({ pairAndWait, control });
       expect(listener).toHaveBeenCalledTimes(3);
     });
+  });
+});
+
+describe('WalletConnect gateway request waiting', () => {
+  it('is not ready and has nothing waiting until a manager is attached', () => {
+    const gateway = createWalletConnectGateway();
+    expect(gateway.ready()).toBe(false);
+    expect(gateway.waiting()).toEqual([]);
+    gateway.declineRequest('a', 1);
+  });
+
+  it('reads the waiting requests from the attached manager and passes a decline to it', () => {
+    const gateway = createWalletConnectGateway();
+    const waiting = [{ topic: 'a', id: 3, domain: 'app.example.org', startedAtMs: 5 }];
+    const declineRequest = jest.fn();
+    gateway.attach({
+      pairAndWait,
+      control: { ...fakeControl().control, waiting: () => waiting, declineRequest },
+    });
+    expect(gateway.ready()).toBe(true);
+    expect(gateway.waiting()).toEqual(waiting);
+    gateway.declineRequest('a', 3);
+    expect(declineRequest).toHaveBeenCalledWith('a', 3);
+  });
+
+  it('passes a retry of the pending read to the attached manager, and ignores it when none is attached', () => {
+    const gateway = createWalletConnectGateway();
+    gateway.retryRead('a', 3);
+    const retryRead = jest.fn();
+    gateway.attach({ pairAndWait, control: { ...fakeControl().control, retryRead } });
+    gateway.retryRead('a', 3);
+    expect(retryRead).toHaveBeenCalledWith('a', 3);
+  });
+
+  it('ends the sessions of a wallet through the manager, and does nothing while locked', async () => {
+    const gateway = createWalletConnectGateway();
+    await expect(gateway.endSessionsFor(walletIdOf(1))).resolves.toBeUndefined();
+    const { control } = fakeControl();
+    const endSessionsFor = jest.fn(() => Promise.resolve());
+    gateway.attach({ pairAndWait, control: { ...control, endSessionsFor } });
+    await gateway.endSessionsFor(walletIdOf(1));
+    expect(endSessionsFor).toHaveBeenCalledWith(walletIdOf(1));
   });
 });

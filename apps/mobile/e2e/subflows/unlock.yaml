@@ -1,12 +1,22 @@
-# From the lock screen to Home. Pass PIN.
+# From the lock screen to Home with the password. Pass PASSWORD. Biometrics are not set up in the runners, so the field is always there.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
     visible: Welcome back
 - runFlow:
-    file: enter-pin.yaml
+    file: enter-password.yaml
     env:
-      PIN: ${PIN}
+      LABEL: Password
+      PASSWORD: ${PASSWORD}
+      SUBMIT: Unlock
+# A vault check that was left for later on import picks up again after the next unlock.
+- runFlow: skip-recovery-review.yaml
+# The app opens on the tab it was left on, so Home is chosen before it is checked.
+- extendedWaitUntil:
+    visible:
+      id: tab-home
+- tapOn:
+    id: tab-home
 - extendedWaitUntil:
     visible:
       id: home-balance

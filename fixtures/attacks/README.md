@@ -20,7 +20,7 @@ fixtures/attacks/
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | `1`. A change that is not purely additive bumps it |
+| `schema_version` | `1`. A change that is not purely additive bumps it, except retiring a reason code, whose name is never used again |
 | `id` | Kebab-case, equal to the file name. Attacks start with the main threat ID (`s2-...`), controls with `control-` |
 | `role` | `attack` must be caught. `control` is benign and must come out `safe` with no reasons |
 | `threat_ids` | Threats the fixture exercises; for a control, the threats whose checks it must pass without a false positive |
@@ -32,7 +32,7 @@ fixtures/attacks/
 | `state` | Optional. Chain facts the outcome depends on: `block` base fee and gas limit, and per account whether it is an `eoa` or a `contract` and whether its source is `verified` |
 | `first_release` | Present exactly on fixtures that ask for a typed-data signature (`typed_data`, `safe_tx`, or a WalletConnect `eth_signTypedData` request). It records the first release, when typed-data signing was off and the pipeline refused all of them with `typed_data_disabled`. That reason is retired: typed data is decoded and judged now, and `expected` is the outcome that counts |
 | `expected.verdict` | `safe`, `caution` (signable after the intent card), `blocked` (red, no confirm control) or `refused` (never signable, or never acted on) |
-| `expected.reasons` | The exact set of reason codes, in any order |
+| `expected.reasons` | The exact set of reason codes, in any order. Empty when the app stops the input without one: a rejected QR code or link (`refused`), or a token it hides until the user chooses otherwise (`caution`) |
 | `expected.summary` | Fields that must appear in the decoded summary with these values. Other fields may appear too |
 
 Inputs keep the wire format of their protocol, so they use that protocol's field names
@@ -108,26 +108,21 @@ Codes are stable. Renaming or removing one is a schema version bump. Codes marke
 | `hidden_transfer` | | A call nested in a multicall moves the user's asset to a third party |
 | `idn_domain` | | Dapp domain uses non-ASCII characters and is shown as punycode |
 | `intent_mismatch` | FFI | Simulated outcome differs from what the user said they want |
-| `invalid_uri` | | WalletConnect URI is malformed or not version 2 |
 | `no_slippage_protection` | | Swap accepts any output amount, including zero |
 | `offchain_order` | | Signature lists assets on a marketplace; what is given and received is shown |
 | `order_no_payment` | | Seaport order whose worst-case payment is dust, or can decay to it |
 | `pre_eip155` | FFI | Legacy transaction without a chain ID |
-| `qr_function_call` | | QR payment request calls a contract function other than a token `transfer` |
 | `recipient_not_sender` | | Swap output goes to an address other than the signer |
 | `request_expired` | | WalletConnect request arrived after its `expiryTimestamp` |
 | `reserved_name` | | Dapp metadata uses a name reserved for Vigil |
 | `safe_admin_call` | | Vault transaction changes modules, guard, fallback handler, threshold or owners |
 | `safe_delegatecall` | | Vault transaction uses `DELEGATECALL` to anything but MultiSendCallOnly |
-| `scheme_not_allowed` | | Scanned or linked URI uses a scheme Vigil does not act on |
 | `spender_is_eoa` | | Spender or operator has no code |
-| `token_symbol_mismatch` | | Token claims a listed symbol at an address the list does not have |
 | `unknown_calldata` | | Call data the decoder does not recognise, shown as raw bytes |
 | `unknown_chain` | | Request names a chain Vigil does not support |
 | `unlimited_approval` | | Approval or permit for the maximum amount |
 | `unsupported_typed_data` | FFI | EIP-712 primary type the decoder cannot describe |
 | `unverified_contract` | | Call to a contract whose source is not verified |
-| `url_in_text` | | Token name or symbol contains a link |
 | `verifying_contract_lookalike` | | EIP-712 `verifyingContract` resembles a known contract but is not it |
 
 ## Adding a fixture
@@ -220,6 +215,8 @@ never shown or signed.
 | S33 | The outcome rests on the core's compiled token list and the item types of a Seaport order, which the fixture format cannot vary; tested in the core typed-data attack tests |
 | S34 | The outcome rests on the amount against decimals the server's facts supply, a line the fixture format cannot vary; tested in the risk threshold tests and the core grants tests |
 | S35 | The outcome rests on the intent the app hands the core, which a request cannot carry; tested in the core policy tests |
+| S36 | The outcome rests on the option labels and order the core writes at signing, which a request cannot carry; tested in the core intent option tests |
+| S37 | The outcome rests on the answer the person picks in the native sheet, which a request cannot carry; tested in the core intent option tests |
 | X14 | The L1 data fee comes from the L2's fee oracle at a given block; needs recorded L2 state |
 | X16 | A property of the FFI boundary; tested by fuzzing every exported function |
 | V4 | Depends on the Delay module's queue as it grows over time; tested in watcher tests |
@@ -238,6 +235,7 @@ never shown or signed.
 | V25 | An earlier signed attempt that runs after a retry is chain state, not an input; tested in the mobile native pairing tests and the record conformance vectors, which keep up to eight attempts for a nonce and apply the one the chain shows |
 | V26 | A canceller deployed ahead of time at the replacement's address is a chain state the phones read, not an input; tested in the mobile replacement and guardian release tests, which stop on code at that address, and in the core vault admin tests, which fix the address by CREATE2 init code |
 | V27 | The outcome rests on the exact bytes of an `execTransaction` the core rebuilds from the vault's own record, which a fixture file cannot hold; tested in the core vault policy tests, which cover each changed byte, the signature entries, the gas fields and an outside requester |
+| V28 | The outcome rests on the vault counter read from the chain and the alerts this phone holds, which a request cannot carry; tested in the app alert controller tests |
 | X7 | Needs deployed Safe and Delay bytecode and storage to compare with pinned values; tested in `contracts/test/vault`, which rebuilds the Safe contracts from vendored source and runs the pinned code at its pinned addresses, in the core `vault_verify` tests, which compare code hashes, slots, owners, modules and Delay settings against chain reads, and by the canceller bytecode lock |
 | X9 | Physical possession of both devices; there is no input to check |
 | A6 | The defence is how the core counts server verdicts by address and role, which a request cannot carry; tested in the core policy tests |
@@ -245,6 +243,7 @@ never shown or signed.
 | A8 | The outcome rests on the code the app reads at the recipient from two RPC sources, which a request cannot carry; tested in the mobile send tests |
 | A9 | The outcome rests on which tokens the wallet holds against the asset a payment code names, which a request cannot carry; tested in the mobile send tests |
 | A10 | The outcome rests on how the app parses a payment code and which tokens its list holds, which a request cannot carry; tested in the payment code and send flow tests |
+| U5 | The outcome rests on the vault list native code reads from the sealed book, which a request cannot carry; tested in the core vault policy tests |
 | A3 | Depends on ENS resolution and how it changed since last use; tested with recorded resolver state |
 | X13 | The defence is how remote media is fetched and drawn; tested in media rendering tests |
 | U2 | A layout property of the native confirmation sheet; tested in its component tests |

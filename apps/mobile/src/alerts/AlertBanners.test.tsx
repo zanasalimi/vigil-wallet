@@ -6,9 +6,6 @@ import type { NotificationsPort } from '../push/port';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
 import { AlertBanners } from './AlertBanners';
-import { alertsController } from './useAlerts';
-import { applyDrafts } from './state';
-import { emptyAlerts } from './types';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual<typeof import('react-native')>('react-native').View,
@@ -38,38 +35,11 @@ function port(
   };
 }
 
-function withRed(services: WalletServices) {
-  services.persona.set((data) => ({
-    ...data,
-    alerts: applyDrafts(
-      emptyAlerts,
-      [
-        {
-          key: 'contract_hacked|1|0x1|',
-          kind: 'contract_hacked',
-          level: 'red',
-          chainId: 1,
-          address: '0x52908400098527886E0F7030069857D2E4169EE7',
-          role: 'spender',
-          nonce: '',
-          flagId: '1',
-          blockNumber: 1n,
-          facts: {},
-          count: 1,
-        },
-      ],
-      1,
-    ).data,
-  }));
-  // The controller derives its counts from the persona it is bound to.
-  alertsController(services).match();
-}
-
-async function show(services: WalletServices, surface: 'home' | 'alerts' = 'home') {
-  const handlers = { onOpenAlerts: jest.fn(), onReviewApprovals: jest.fn() };
+async function show(services: WalletServices) {
+  const handlers = { onReviewApprovals: jest.fn() };
   await render(
     <WalletProvider services={services}>
-      <AlertBanners surface={surface} {...handlers} />
+      <AlertBanners {...handlers} />
     </WalletProvider>,
   );
   return handlers;
@@ -80,18 +50,15 @@ describe('AlertBanners', () => {
     const services = testServices();
     services.alerts.notifications = port('granted');
     await show(services);
-    expect(screen.queryByTestId('alert-banner-danger')).toBeNull();
-    expect(screen.queryByTestId('alert-banner-permission')).toBeNull();
+    expect(screen.queryByTestId('banner-permission')).toBeNull();
   });
 
-  it('puts a danger banner on Home while a red alert is open and opens the alerts', async () => {
+  it('lays its banners out in the shared stack, 14 apart, without buzzing again', async () => {
     const services = testServices();
-    services.alerts.notifications = port('granted');
-    withRed(services);
-    const handlers = await show(services);
-    expect(screen.getByText(alertsCopy.banner.title(1))).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('alert-banner-danger'));
-    expect(handlers.onOpenAlerts).toHaveBeenCalledTimes(1);
+    services.alerts.notifications = port('ask');
+    await show(services);
+    expect(await screen.findByTestId('banner-permission')).toBeOnTheScreen();
+    expect(screen.getByTestId('banner-stack')).toHaveStyle({ gap: 14 });
   });
 
   it('asks for permission through the rationale sheet, then re-checks', async () => {

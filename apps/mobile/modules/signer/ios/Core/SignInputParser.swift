@@ -31,7 +31,7 @@ enum SignInputParser {
     let vault = try vaultRequest(kind, request)
     return SignInput(
       kind: kind,
-      signer: try signer(request["signer"]),
+      wallet: try walletId(request["walletId"]),
       chainId: try decimal(request["chainId"], "chainId"),
       payload: try vault == nil ? hex(request["payload"], "payload") : Data(),
       verdicts: try verdicts.map(verdict),
@@ -42,6 +42,7 @@ enum SignInputParser {
   static let maxSafeData = 8_192
   static let maxAddressList = 16
   static let saltBytes = 32
+  static let pairingIdBytes = 32
 
   /// A Safe transaction's fields as JavaScript names them; also the shape the frames between the phones are built from.
   static func parseSafe(_ value: Any?) throws -> SafeTxData {
@@ -77,18 +78,56 @@ enum SignInputParser {
           maxFeePerGas: try amount(map["maxFeePerGas"], "vaultCreate.maxFeePerGas"),
           maxPriorityFeePerGas: try amount(map["maxPriorityFeePerGas"], "vaultCreate.maxPriorityFeePerGas")))
     case .replaceGuardian:
-      guard let map = request["replaceGuardian"] as? [String: Any] else { throw bad("replaceGuardian") }
-      return .replaceGuardian(
-        ReplaceGuardianData(
-          config: try vaultConfig(map["config"]),
-          owners: try addresses(map["owners"], "replaceGuardian.owners"),
-          modules: try addresses(map["modules"], "replaceGuardian.modules"),
-          newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
-          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce"),
-          proposed: try map["proposed"].map(parseSafe)))
+      return try parseReplace(request["replaceGuardian"])
     default: return nil
     }
   }
+
+  static func parseReplace(_ value: Any?) throws -> VaultRequest {
+    guard let map = value as? [String: Any] else { throw bad("replaceGuardian") }
+    if map["successor"] != nil {
+      let id = try hex(map["successor"], "replaceGuardian.successor")
+      guard id.count == pairingIdBytes else { throw bad("replaceGuardian.successor") }
+      return .replaceOwn(
+        ReplaceOwnData(
+          safe: try address(map["safe"], "replaceGuardian.safe"), successor: id,
+          owners: try addresses(map["owners"], "replaceGuardian.owners"),
+          modules: try addresses(map["modules"], "replaceGuardian.modules"),
+          safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce")))
+    }
+    return .replaceGuardian(
+      ReplaceGuardianData(
+      config: try vaultConfig(map["config"]),
+      owners: try addresses(map["owners"], "replaceGuardian.owners"),
+      modules: try addresses(map["modules"], "replaceGuardian.modules"),
+      newGuardian: try address(map["newGuardian"], "replaceGuardian.newGuardian"),
+      safeNonce: try amount(map["safeNonce"], "replaceGuardian.safeNonce"),
+      proposed: try map["proposed"].map(parseSafe)))
+  }
+
+  /// The fee fields of a guardian transaction. Nonce and gas limit are decimal strings, fees decimal wei.
+  static func parseFee(_ value: Any?) throws -> FeeFields {
+    guard let map = value as? [String: Any] else { throw bad("fee") }
+    return FeeFields(
+      nonce: try decimal(map["nonce"], "fee.nonce"),
+      maxFeePerGas: try amount(map["maxFeePerGas"], "fee.maxFeePerGas"),
+      maxPriorityFeePerGas: try amount(map["maxPriorityFeePerGas"], "fee.maxPriorityFeePerGas"),
+      gasLimit: try decimal(map["gasLimit"], "fee.gasLimit"))
+  }
+
+  /// A vault the app found again from the seed. The core checks every field against the reads before it pins one.
+  static func parseRecovered(_ value: Any?) throws -> RecoveredVaultData {
+    guard let map = value as? [String: Any] else { throw bad("recovered") }
+    guard let name = map["role"] as? String, let role = VaultRole(rawValue: name) else { throw bad("recovered.role") }
+    return RecoveredVaultData(
+      role: role,
+      account: UInt32(try integer(map["account"], "recovered.account", max: 0x7fff_ffff)),
+      config: try vaultConfig(map["config"]),
+      chainId: try decimal(map["chainId"], "recovered.chainId"),
+      foundAt: try decimal(map["foundAt"], "recovered.foundAt"))
+  }
+
+  static func amountOf(_ value: Any?, _ field: String) throws -> String { try amount(value, field) }
 
   private static func vaultConfig(_ value: Any?) throws -> VaultConfigData {
     guard let map = value as? [String: Any] else { throw bad("replaceGuardian.config") }
@@ -152,18 +191,9 @@ enum SignInputParser {
     return Data(bytes)
   }
 
-  private static func signer(_ value: Any?) throws -> SignerRef {
-    guard let map = value as? [String: Any], let kind = map["kind"] as? String else {
-      throw bad("signer")
-    }
-    switch kind {
-    case "derived":
-      // Derivation indices stay below 2^31 so none of them is hardened.
-      return .derived(index: UInt32(try integer(map["index"], "signer.index", max: 0x7fff_ffff)))
-    case "imported":
-      return .imported(slot: UInt8(try integer(map["slot"], "signer.slot", max: 7)))
-    default: throw bad("signer")
-    }
+  /// A wallet id is a never-reused serial of the stored list; the core decides whether it is listed and signs.
+  static func walletId(_ value: Any?, _ field: String = "walletId") throws -> UInt32 {
+    UInt32(try integer(value, field, max: Int(UInt32.max)))
   }
 
   private static func verdict(_ map: [String: Any]) throws -> VerdictData {
@@ -216,7 +246,7 @@ enum SignInputParser {
     }
     return ContextData(
       requester: requester, clientCautions: cautions, assets: assets, head: head,
-      l1FeeEstimate: map["l1FeeEstimate"] as? String, intent: try intent(map["intent"]),
+      l1FeeEstimate: map["l1FeeEstimate"] as? String,
       permit2Reads: try permit2Reads(map["permit2Reads"]))
   }
 
@@ -233,40 +263,6 @@ enum SignInputParser {
     }
   }
 
-  private static func intent(_ value: Any?) throws -> IntentData? {
-    if value == nil || value is NSNull { return nil }
-    guard let map = value as? [String: Any], let kind = map["kind"] as? String else { throw bad("intent") }
-    switch kind {
-    case "send":
-      return .send(
-        asset: try asset(map["asset"], "intent.asset"), recipient: try address(map["recipient"], "intent.recipient"),
-        amount: try amount(map["amount"], "intent.amount"))
-    case "swap":
-      return .swap(
-        sell: try asset(map["sell"], "intent.sell"), sellAmount: try amount(map["sellAmount"], "intent.sellAmount"),
-        buy: try asset(map["buy"], "intent.buy"), buyMin: try optionalAmount(map["buyMin"], "intent.buyMin"))
-    case "approve":
-      return .approve(
-        asset: try asset(map["asset"], "intent.asset"), amount: try optionalAmount(map["amount"], "intent.amount"))
-    case "sign_in": return .signIn
-    case "not_sure": return .notSure
-    default: throw bad("intent")
-    }
-  }
-
-  private static func asset(_ value: Any?, _ field: String) throws -> IntentAsset {
-    guard let map = value as? [String: Any], let kind = map["kind"] as? String else { throw bad(field) }
-    switch kind {
-    case "native": return .native
-    case "erc20": return .erc20(token: try address(map["token"], field))
-    case "erc721":
-      return .nft(standard: .erc721, token: try address(map["token"], field), tokenId: try amount(map["tokenId"], field))
-    case "erc1155":
-      return .nft(standard: .erc1155, token: try address(map["token"], field), tokenId: try amount(map["tokenId"], field))
-    default: throw bad(field)
-    }
-  }
-
   /// The core parses and checksums the address; this only keeps obviously wrong values from crossing.
   private static func address(_ value: Any?, _ field: String) throws -> String {
     guard let text = value as? String, text.utf8.count == 42, text.hasPrefix("0x") else { throw bad(field) }
@@ -278,10 +274,5 @@ enum SignInputParser {
       text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 })
     else { throw bad(field) }
     return text
-  }
-
-  private static func optionalAmount(_ value: Any?, _ field: String) throws -> String? {
-    if value == nil || value is NSNull { return nil }
-    return try amount(value, field)
   }
 }

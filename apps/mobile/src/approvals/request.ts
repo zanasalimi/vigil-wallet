@@ -6,7 +6,14 @@ import type { ApprovalsPage } from './types';
 
 /** The core accepts a reply computed at most this many blocks behind the newest head. */
 const minBlockMargin = 64n;
-const timeoutMs = 12_000;
+/**
+ * How far past the app's own head a page may claim to reach. The server may be a few blocks ahead
+ * of the app's reader; anything further would park the cursor where no scan ever looks again.
+ */
+const headTolerance = 64n;
+// The server may spend up to eight seconds on one page; proof of work and a slow mobile link come
+// on top, and a shorter wait gave up on pages the server was about to answer.
+const timeoutMs = 20_000;
 
 export interface ApprovalsQuery {
   chainId: number;
@@ -18,7 +25,8 @@ export interface ApprovalsQuery {
 }
 
 export type ApprovalsResult =
-  { ok: true; page: ApprovalsPage } | { ok: false; reason: 'offline' | 'unavailable' };
+  | { ok: true; page: ApprovalsPage }
+  | { ok: false; reason: 'offline' | 'rate-limited' | 'unavailable' };
 
 /**
  * One page of `POST /v1/approvals`. The owner travels in the body so it never reaches a URL or
@@ -42,8 +50,13 @@ export async function requestApprovals(
     binding: { kind: 'chain', chainId: BigInt(query.chainId), minBlock },
     timeoutMs,
   });
-  if (!result.ok)
-    return { ok: false, reason: result.reason === 'offline' ? 'offline' : 'unavailable' };
+  if (!result.ok) {
+    if (result.reason === 'offline' || result.reason === 'rate-limited')
+      return { ok: false, reason: result.reason };
+    return { ok: false, reason: 'unavailable' };
+  }
   const page = parseApprovalsPage(result.body);
-  return page === null ? { ok: false, reason: 'unavailable' } : { ok: true, page };
+  if (page === null || page.toBlock > query.headBlock + headTolerance)
+    return { ok: false, reason: 'unavailable' };
+  return { ok: true, page };
 }

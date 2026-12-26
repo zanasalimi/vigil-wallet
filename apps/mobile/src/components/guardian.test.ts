@@ -74,8 +74,8 @@ describe('guardian geometry', () => {
     expect(left.slice).not.toBeNull();
     expect(right.slice).not.toBeNull();
     expect(eyeGeometry(1, rest('idle'), 168, 92).slice).toBeNull();
-    const lastY = (points: string | null, index: number): number =>
-      Number((points ?? '').split(' ')[index]?.split(',')[1]);
+    const lastY = (path: string | null, index: number): number =>
+      Number((path ?? '').match(/-?\d+(?:\.\d+)?,(-?\d+(?:\.\d+)?)/g)?.[index]?.split(',')[1]);
     // The inner edge of each eye sits higher (smaller y) than the outer edge.
     expect(lastY(left.slice, 2)).toBeLessThan(lastY(left.slice, 3));
     expect(lastY(right.slice, 3)).toBeLessThan(lastY(right.slice, 2));

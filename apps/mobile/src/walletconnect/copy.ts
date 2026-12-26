@@ -1,4 +1,4 @@
-import { chainName } from './chains';
+import { chainName, knownChainName } from './chains';
 import type { ProposalFinding } from './proposal';
 import type { RefusalCode, ToastCode } from './requests';
 
@@ -43,11 +43,7 @@ export function findingCopy(finding: ProposalFinding, host: string): FindingCopy
     case 'reserved_name':
       return { title: "This app uses a name it isn't allowed to use. Vigil won't connect to it." };
     case 'chain_unknown':
-      return {
-        title: `This app needs a network Vigil doesn't support${
-          finding.chainId === null ? '.' : ` (chain ${String(finding.chainId)}).`
-        }`,
-      };
+      return { title: "This app needs a network Vigil doesn't support." };
     case 'chain_other_mode':
       return {
         title: `This app needs ${chainName(finding.chainId)}, a mainnet. Turn on mainnet in Settings, then connect again.`,
@@ -62,22 +58,51 @@ export function findingCopy(finding: ProposalFinding, host: string): FindingCopy
 }
 
 export const permissions = [
-  'See your address and balances',
-  'Ask you to approve transactions',
-  'Never move funds without asking you',
+  { icon: 'eye', text: 'See your address and balances' },
+  { icon: 'send', text: 'Ask you to approve transactions' },
+  { icon: 'blocked', text: 'Never move funds without asking' },
 ] as const;
+
+export const watchAssetCopy = {
+  title: (symbol: string) => `Add ${symbol}?`,
+  titleHidden: (symbol: string) => `Add ${symbol} as hidden?`,
+  body: (domain: string, symbol: string) => `${domain} wants to add ${symbol} to your list.`,
+  bodyHidden: (domain: string, symbol: string) =>
+    `${domain} wants to add ${symbol} to your list. It isn't on a token list Vigil trusts, so it stays under Hidden until you choose to show it.`,
+  mismatch: (domain: string, claimed: string, listed: string) =>
+    `${domain} calls this token “${claimed}”, but the token list calls it “${listed}”. It will be listed as ${listed}.`,
+  notNow: 'Not now',
+  add: 'Add',
+  addHidden: 'Add as hidden',
+  token: 'Token',
+  tokenName: (name: string, symbol: string) => `${name} (${symbol})`,
+  network: 'Network',
+  contract: 'Contract',
+} as const;
+
+/** The one way out of a refusal: there is nothing to confirm. */
+export const refusalDismiss = 'Close';
+
+/** What the blocked banner under a refusal says; nothing was signed, and the sheet says so. */
+export const refusalBlocked = {
+  title: 'Signing is blocked',
+  body: "Vigil won't sign this. Nothing was signed.",
+} as const;
+
+export const refusalFacts = {
+  app: 'App',
+  from: 'From',
+  network: 'Network',
+  notSupported: 'Not one Vigil supports',
+  asked: 'Asked to sign',
+} as const;
 
 export interface RefusalCopy {
   title: string;
   message: string;
 }
 
-export function refusalCopy(
-  code: RefusalCode,
-  domain: string,
-  method: string,
-  chainId?: number,
-): RefusalCopy {
+export function refusalCopy(code: RefusalCode, domain: string, chainId?: number): RefusalCopy {
   switch (code) {
     case 'eth_sign_refused':
       return {
@@ -94,7 +119,7 @@ export function refusalCopy(
     case 'chain_unsupported':
       return {
         title: 'Network not supported',
-        message: `This app needs a network Vigil doesn't support${chainId === undefined ? '' : ` (chain ${String(chainId)})`}.`,
+        message: "Vigil doesn't know this network, so it can't check the request.",
       };
     case 'mainnet_off':
       return {
@@ -121,13 +146,13 @@ export function refusalCopy(
     case 'method_unsupported':
       return {
         title: 'Request not supported',
-        message: `${domain} asked for something Vigil doesn't support (${method}). Nothing was signed.`,
+        message: `${domain} asked for something Vigil doesn't support. Nothing was signed.`,
       };
     case 'chain_not_in_session':
       return {
         title: 'Network not connected',
         message: `${domain} asked to add ${
-          chainId === undefined ? 'a network' : chainName(chainId)
+          (chainId === undefined ? null : knownChainName(chainId)) ?? 'a network'
         } to its connection. Disconnect it and connect again to choose networks. Nothing changed.`,
       };
     case 'request_invalid':
@@ -140,6 +165,12 @@ export function refusalCopy(
         title: "Can't check the network",
         message:
           "Vigil couldn't get a reliable answer from the network, so it can't show this request for signing. Nothing was signed. Check your connection and ask the app to try again.",
+      };
+    case 'sources_disagree':
+      return {
+        title: 'Network sources disagree',
+        message:
+          "Vigil's two network sources disagree, so nothing was signed. Wait a minute and ask the app to try again. If you added your own node, check it in Networks.",
       };
     case 'would_fail':
       return {
@@ -175,16 +206,30 @@ export function refusalCopy(
   }
 }
 
+/** The island that closes a granted approval, as the kit words it. */
+export const approvedCopy = {
+  caption: 'Approved',
+  done: 'Done',
+  detail: (domain: string, amount: string | null) =>
+    amount === null ? domain : `${domain} · ${amount}`,
+  upTo: (amount: string, symbol: string) => `up to ${amount} ${symbol}`,
+  noLimit: (symbol: string) => `no limit on ${symbol}`,
+} as const;
+
 export function toastCopy(code: ToastCode, domain: string, detail?: string): string {
   switch (code) {
     case 'session_connected':
       return `Connected to ${domain}`;
+    case 'connect_failed':
+      return `Couldn't connect to ${domain}. Nothing was shared. Try again.`;
     case 'session_disconnected':
       return `${domain} disconnected`;
     case 'network_switched':
       return `Switched to ${detail ?? 'a new network'} for ${domain}`;
     case 'request_expired':
-      return `A request from ${domain} expired before you saw it.`;
+      return `That request has expired. Ask ${domain} to send it again.`;
+    case 'request_timed_out':
+      return `A request from ${domain} timed out waiting for the network. Nothing was signed.`;
     case 'request_rate_limited':
       return `${domain} is sending too many requests. Some were declined.`;
   }
@@ -228,3 +273,82 @@ export const pairingFailureCopy = {
   chain_unsupported:
     "WalletConnect isn't set up in this build, so Vigil can't connect to apps yet.",
 } as const;
+
+/** Words of the connected apps screen and its dialogs. */
+export const appsCopy = {
+  title: 'Connected apps',
+  back: 'Back',
+  scan: 'Scan a code',
+  note: 'Connected apps can see your address and ask you to sign. They can never move money without you.',
+  emptyTitle: 'No apps connected',
+  emptyBody: 'Connect Vigil to a site by scanning its WalletConnect code.',
+  errorBody: "Couldn't load connections. Try again.",
+  retry: 'Try again',
+  offline: "Offline. Apps can't reach you until you're back.",
+  reconnecting: 'Reconnecting...',
+  loading: 'Loading your connected apps',
+  lastUsed: (age: string) => age,
+  disconnectAll: 'Disconnect all',
+  disconnectedCaption: 'Disconnected',
+  undo: 'Undo',
+  disconnectRow: (app: string) => `Disconnect ${app}`,
+  cancel: 'Cancel',
+  disconnecting: 'Disconnecting...',
+  disconnectingStuck: 'Still disconnecting. Nothing else about the app changed.',
+  keepWaiting: 'Keep waiting',
+  tryAgain: 'Try again',
+  stillWaiting: 'Still waiting',
+  opening: (domain: string) => `Opening ${domain}\u2019s request`,
+  checking: (domain: string) => `Checking ${domain}\u2019s request`,
+  readyToReview: 'Ready to review',
+  readyBody: 'The request is open. Check it before you sign.',
+  decline: 'Cancel',
+  waiting: (network: string | null) =>
+    `Waiting for ${network ?? 'the network'} to answer. Nothing has been signed.`,
+  waitingSlow: (network: string | null) =>
+    `${network ?? 'The network'} is taking longer than usual`,
+  waitingStuck: 'Nothing has been signed. Keep waiting, try again, or cancel.',
+  all: {
+    title: (wallet: string | null) =>
+      wallet === null ? 'Disconnect all apps?' : `Disconnect all apps from ${wallet}?`,
+    body: (wallet: string | null) =>
+      `They won't see ${wallet === null ? 'your' : `${wallet}'s`} address or send requests until you connect again.`,
+  },
+  wallet: {
+    unknown: 'Wallet unknown',
+  },
+} as const;
+
+/** Words of the connect sheet. */
+export const connectCopy = {
+  changeAccountHint: 'Opens the list of wallets to connect',
+  title: (app: string) => `${app} wants to connect`,
+  intro:
+    "It will see your address and balances and can ask you to sign. It can't move anything without your approval.",
+  connect: 'Connect',
+  holdToConnect: 'Hold to connect',
+  connectVerb: 'connect',
+  cancel: 'Cancel',
+  close: 'Close',
+  flagged: 'This app is flagged as unsafe.',
+  offline: 'Connect to the internet to connect this app.',
+  account: 'Account',
+  network: 'Network',
+  page: 'Connect',
+  ok: 'OK',
+  copies: (brand: string) => `Copies ${brand} · phishing`,
+  unsupportedTitle: (app: string) => `${app} wants a network Vigil doesn't support`,
+  unsupportedBody: (network: string | null) =>
+    `${network === null ? 'It asked for a network Vigil does not know.' : `It asked for ${network}.`} Nothing was connected and nothing was shared.`,
+  ableTo: 'It will be able to',
+  verified: 'Verified domain',
+  checking: 'Checking this app...',
+  checkingStuck: 'Checking is taking longer than usual.',
+  keepWaiting: 'Keep waiting',
+  callsItself: (name: string) => `Calls itself \u201c${name}\u201d \u00b7 not verified`,
+  /** The same fact as the start of a list line that goes on with the networks. */
+  callsItselfInline: (name: string) => `Calls itself \u201c${name}\u201d, not verified`,
+} as const;
+
+/** What the link capsule says above the lock screen while an app's link waits for the unlock. */
+export const linkWaitingCopy = 'Opening an app after unlock';

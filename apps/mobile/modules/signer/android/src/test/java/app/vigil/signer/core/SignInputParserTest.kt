@@ -9,10 +9,10 @@ class SignInputParserTest {
 
   private fun request(
     kind: String = "transaction",
-    signer: Any = mapOf("kind" to "derived", "index" to 0),
+    walletId: Any = 0,
     chainId: Any = "11155111",
     payload: Any = "02c0",
-  ) = mapOf("kind" to kind, "signer" to signer, "chainId" to chainId, "payload" to payload)
+  ) = mapOf("kind" to kind, "walletId" to walletId, "chainId" to chainId, "payload" to payload)
 
   private fun context(
     requester: Any = mapOf("kind" to "wallet"),
@@ -37,7 +37,7 @@ class SignInputParserTest {
   @Test
   fun `a valid transaction request parses to typed values`() {
     val parsed = SignInputParser.parse(
-      request(signer = mapOf("kind" to "imported", "slot" to 3.0)),
+      request(walletId = 3.0),
       listOf(verdict()),
       context(
         requester = mapOf("kind" to "dapp", "domain" to "app.uniswap.org"),
@@ -47,7 +47,7 @@ class SignInputParserTest {
       ),
     )
     assertEquals(RequestKind.Transaction, parsed.kind)
-    assertEquals(SignerRef.Imported(3u), parsed.signer)
+    assertEquals(3u, parsed.wallet)
     assertEquals(11155111uL, parsed.chainId)
     assertEquals(2, parsed.payload.size)
     assertEquals(100uL, parsed.verdicts.single().minBlock)
@@ -62,15 +62,21 @@ class SignInputParserTest {
   }
 
   @Test
+  fun `the largest unsigned wallet id is accepted`() {
+    assertEquals(UInt.MAX_VALUE, SignInputParser.parse(request(walletId = 4_294_967_295.0), listOf(verdict()), context()).wallet)
+  }
+
+  @Test
   fun `malformed fields are named and refused`() {
     assertEquals("kind", invalid(request = request(kind = "eth_sign")))
     assertEquals("chainId", invalid(request = request(chainId = "0x1")))
     assertEquals("chainId", invalid(request = request(chainId = 1)))
     assertEquals("payload", invalid(request = request(payload = "0XAB")))
-    assertEquals("signer.index", invalid(request = request(signer = mapOf("kind" to "derived", "index" to 0x8000_0000L.toDouble()))))
-    assertEquals("signer.index", invalid(request = request(signer = mapOf("kind" to "derived", "index" to -1))))
-    assertEquals("signer.slot", invalid(request = request(signer = mapOf("kind" to "imported", "slot" to 8))))
-    assertEquals("signer", invalid(request = request(signer = "derived")))
+    assertEquals("walletId", invalid(request = request(walletId = -1)))
+    assertEquals("walletId", invalid(request = request(walletId = 4_294_967_296.0)))
+    assertEquals("walletId", invalid(request = request(walletId = 1.5)))
+    assertEquals("walletId", invalid(request = request(walletId = "0")))
+    assertEquals("walletId", invalid(request = request(walletId = mapOf("kind" to "derived", "index" to 0))))
     assertEquals("verdict.envelope", invalid(verdicts = listOf(verdict(envelope = "not base64!"))))
     assertEquals("verdict.requestHash", invalid(verdicts = listOf(verdict(requestHash = "ab"))))
     assertEquals("verdict.minBlock", invalid(verdicts = listOf(verdict(minBlock = "-1"))))
@@ -144,53 +150,16 @@ class SignInputParserTest {
   }
 
   @Test
-  fun `a request without an intent carries none`() {
-    assertEquals(null, parsedIntent(null))
-  }
-
-  @Test
-  fun `every intent kind parses to its typed form`() {
-    assertEquals(
-      IntentData.Send(IntentAsset.Erc20(token), holder, "500000"),
-      parsedIntent(mapOf("kind" to "send", "asset" to mapOf("kind" to "erc20", "token" to token), "recipient" to holder, "amount" to "500000")),
-    )
-    assertEquals(
-      IntentData.Swap(IntentAsset.Erc20(token), "100", IntentAsset.Native, "7"),
-      parsedIntent(
-        mapOf(
-          "kind" to "swap", "sell" to mapOf("kind" to "erc20", "token" to token), "sellAmount" to "100",
-          "buy" to mapOf("kind" to "native"), "buyMin" to "7",
-        ),
-      ),
-    )
-    assertEquals(
-      IntentData.Approve(IntentAsset.Nft(NftStandard.Erc721, token, "9"), null),
-      parsedIntent(
-        mapOf("kind" to "approve", "asset" to mapOf("kind" to "erc721", "token" to token, "tokenId" to "9"), "amount" to null),
-      ),
-    )
-    assertEquals(IntentData.SignIn, parsedIntent(mapOf("kind" to "sign_in")))
-    assertEquals(IntentData.NotSure, parsedIntent(mapOf("kind" to "not_sure")))
-  }
-
-  @Test
-  fun `a malformed intent is refused before the core sees it`() {
-    val bad = listOf(
-      "text",
-      mapOf("kind" to "claim"),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to "alice.eth", "amount" to "1"),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to holder, "amount" to "1.5"),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to holder, "amount" to "9".repeat(79)),
-      mapOf("kind" to "send", "asset" to mapOf("kind" to "gold"), "recipient" to holder, "amount" to "1"),
-      mapOf("kind" to "swap", "sell" to mapOf("kind" to "native"), "sellAmount" to "1", "buy" to mapOf("kind" to "native"), "buyMin" to "-1"),
-    )
-    bad.forEach { assertThrows(InvalidSignInput::class.java) { parsedIntent(it) } }
+  fun `an intent sent by the app is never read`() {
+    val sent = mapOf("kind" to "send", "asset" to mapOf("kind" to "native"), "recipient" to holder, "amount" to "1")
+    assertEquals(null, parsedIntent(sent))
+    assertEquals(null, parsedIntent("text"))
   }
 
   private val safe = "0x" + "33".repeat(20)
 
   private fun vaultRequest(kind: String, key: String, body: Any?) = mapOf(
-    "kind" to kind, "signer" to mapOf("kind" to "derived", "index" to 0), "chainId" to "84532", key to body,
+    "kind" to kind, "walletId" to 0, "chainId" to "84532", key to body,
   )
 
   private fun safeTxBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
@@ -281,6 +250,31 @@ class SignInputParserTest {
     assertEquals(listOf(holder, token), replace.owners)
     assertEquals(604_800u, replace.config.expirationSecs)
     assertEquals("9", replace.safeNonce)
+  }
+
+  private fun ownBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =
+    mapOf(
+      "safe" to safe, "successor" to "ab".repeat(32), "owners" to listOf(holder, token),
+      "modules" to listOf(token, holder), "safeNonce" to "9",
+    ) + overrides
+
+  @Test
+  fun `an owner replacement names the vault and the pairing and brings no config or guardian`() {
+    val parsed = parseVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody()))
+    assertEquals(RequestKind.ReplaceGuardian, parsed.kind)
+    val own = parsed.vault as VaultRequest.ReplaceOwn
+    assertEquals(safe, own.safe)
+    assertEquals(32, own.successor.size)
+    assertEquals(listOf(token, holder), own.modules)
+    assertEquals("9", own.safeNonce)
+  }
+
+  @Test
+  fun `an owner replacement with a bad pairing id or list is refused`() {
+    assertEquals("replaceGuardian.successor", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("successor" to "abcd")))))
+    assertEquals("replaceGuardian.safe", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("safe" to "x")))))
+    assertEquals("replaceGuardian.owners", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("owners" to emptyList<String>())))))
+    assertEquals("replaceGuardian.safeNonce", invalidVault(vaultRequest("replace_guardian", "replaceGuardian", ownBody(mapOf("safeNonce" to "1.0")))))
   }
 
   private fun safeBody(overrides: Map<String, Any?> = emptyMap()): Map<String, Any?> =

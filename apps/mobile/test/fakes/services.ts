@@ -1,11 +1,11 @@
-import type { ChainAccess } from '../../src/rpc/access';
+import type { ChainAccess, ConnectivitySource } from '../../src/rpc/access';
 import type { ChainReader } from '../../src/rpc/reader';
 import { createStore } from '../../src/store/store';
 import { emptyPersona } from '../../src/store/persona';
 import { defaultSettings } from '../../src/wallet/settings';
 import type { PriceSnapshot } from '../../src/prices/prices';
 import type { ConnectivityState, PriceClient, WalletServices } from '../../src/wallet/services';
-import type { SignerAccount } from '../../src/signing/signer';
+import type { SignerAccount, WalletId } from '../../src/signing/signer';
 import { createClipboardGuard } from '../../src/address/clipboard';
 import { noPendingNative } from '../../src/wallet/native';
 import { createAlertServices } from '../../src/alerts/services';
@@ -17,7 +17,7 @@ import { fakeSigner } from './signer';
 import { fakeVault } from './vault';
 
 import type { VaultCore } from '../../src/vaults/core';
-import type { PairedGuardian } from '../../src/vaults/types';
+import { createBookHandle } from '../../src/vaultbook/bookStore';
 import type { VaultSigner } from '../../src/signing/native';
 
 export const unavailableVaultCore: VaultCore = {
@@ -32,6 +32,8 @@ export const unavailableVaultCore: VaultCore = {
   execCall: () => null,
   replaceGuardianMatching: () => null,
   guardianGasFloor: () => null,
+  movedVault: () => null,
+  movedConfig: () => null,
 };
 
 export const unavailableVaultSigner: VaultSigner = {
@@ -41,8 +43,12 @@ export const unavailableVaultSigner: VaultSigner = {
 };
 
 export const testAccount: SignerAccount = {
-  signer: { kind: 'derived', index: 0 },
+  walletId: 0 as WalletId,
   address: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+  name: 'Main',
+  kind: 'derived',
+  ownsVault: false,
+  accountIndex: 0,
 };
 
 const unavailablePrices: PriceClient = {
@@ -83,6 +89,8 @@ export function accessWith(readers: readonly ChainReader[]): ChainAccess {
       return first === undefined || second === undefined ? null : [first, second];
     },
     allDown: () => readers.length === 0,
+    setUserUrls: () => undefined,
+    probeChainId: (chain) => Promise.resolve({ chainId: chain.id, block: 24_881_302n }),
   };
 }
 
@@ -94,8 +102,10 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
   const clock = { now: 1_800_000_000_000 };
   const copied: string[] = [];
   const shared: string[] = [];
+  const vault = overrides.vault ?? fakeVault();
   return {
-    vault: fakeVault(),
+    vault,
+    book: createBookHandle(vault),
     lifecycle: { lock: () => Promise.resolve(), reset: () => Promise.resolve(true) },
     access: accessWith([]),
     signer: fakeSigner({ kind: 'unavailable' }, [testAccount]),
@@ -103,7 +113,6 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     vaultCore: unavailableVaultCore,
     vaultSigner: unavailableVaultSigner,
     randomSalt: () => `0x${'09'.repeat(32)}`,
-    pairedGuardian: createStore<PairedGuardian | null>(null),
     persona: createStore(emptyPersona),
     settings: createStore(defaultSettings),
     prices: createStore<PriceSnapshot | null>(null),
@@ -113,6 +122,7 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     alerts: createAlertServices({ matcher: fakeMatcher }),
     native: noPendingNative,
     connectivity: createStore<ConnectivityState>({ offline: false }),
+    device: { subscribe: () => () => undefined },
     platform: {
       copyText: (text) => {
         copied.push(text);
@@ -131,5 +141,26 @@ export function testServices(overrides: Partial<WalletServices> = {}): WalletSer
     copied,
     shared,
     ...overrides,
+  };
+}
+
+/** A device connection the test flips by hand. It reports its state to each new listener, as the system does. */
+export function controllableDevice(online = true): ConnectivitySource & {
+  set(next: boolean): void;
+} {
+  const listeners = new Set<(online: boolean) => void>();
+  let current = online;
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      listener(current);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (next) => {
+      current = next;
+      for (const listener of listeners) listener(next);
+    },
   };
 }

@@ -2,6 +2,8 @@ import { StyleSheet, View } from 'react-native';
 
 import { theme } from '../theme';
 import { AppText } from './AppText';
+import { Icon, type IconName } from './Icon';
+import { badgeHeight, badgeIconSize } from './metrics';
 
 export const badgeVariants = ['neutral', 'safe', 'warning', 'danger'] as const;
 export type BadgeVariant = (typeof badgeVariants)[number];
@@ -9,12 +11,14 @@ export type BadgeVariant = (typeof badgeVariants)[number];
 export interface BadgeProps {
   variant: BadgeVariant;
   label: string;
+  /** A 14 point glyph before the label, as the kit's Hidden badge has. */
+  icon?: IconName;
   testID?: string;
 }
 
 const looks: Readonly<Record<BadgeVariant, { background: string; foreground: string }>> = {
   neutral: {
-    background: theme.color.background['surface-3'],
+    background: theme.color.background['surface-2'],
     foreground: theme.color.text.secondary,
   },
   safe: { background: theme.color.status['safe-bg'], foreground: theme.color.status.safe },
@@ -23,11 +27,14 @@ const looks: Readonly<Record<BadgeVariant, { background: string; foreground: str
 };
 
 /** A short status label. The words carry the meaning; the tint only supports them. */
-export function Badge({ variant, label, testID = 'badge' }: BadgeProps) {
+export function Badge({ variant, label, icon, testID = 'badge' }: BadgeProps) {
   const look = looks[variant];
   return (
     <View testID={testID} style={[styles.badge, { backgroundColor: look.background }]}>
-      <AppText variant="caption" weight="600" style={{ color: look.foreground }}>
+      {icon === undefined ? null : (
+        <Icon name={icon} size={badgeIconSize} color={look.foreground} testID={`${testID}-icon`} />
+      )}
+      <AppText variant="label" weight="600" style={[styles.label, { color: look.foreground }]}>
         {label}
       </AppText>
     </View>
@@ -36,9 +43,14 @@ export function Badge({ variant, label, testID = 'badge' }: BadgeProps) {
 
 const styles = StyleSheet.create({
   badge: {
+    alignItems: 'center',
     alignSelf: 'flex-start',
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: theme.space['2'],
-    paddingVertical: theme.space['0.5'],
+    flexDirection: 'row',
+    gap: theme.space['1'],
+    borderRadius: theme.radius.full,
+    height: badgeHeight,
+    justifyContent: 'center',
+    paddingHorizontal: theme.space['2.5'],
   },
+  label: { letterSpacing: 0 },
 });

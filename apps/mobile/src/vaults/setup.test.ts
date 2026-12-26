@@ -1,5 +1,6 @@
 import type { Address, Hex } from 'viem';
 
+import { walletIdOf } from '../../test/fakes/wallets';
 import { fakeReader } from '../../test/fakes/reader';
 import { accessWith } from '../../test/fakes/services';
 import { supportedChains } from '../chains/chains';
@@ -52,6 +53,8 @@ function core(overrides: Partial<VaultCore> = {}): VaultCore {
     execCall: () => null,
     replaceGuardianMatching: () => null,
     guardianGasFloor: () => null,
+    movedVault: () => null,
+    movedConfig: () => null,
     ...overrides,
   };
 }
@@ -88,12 +91,21 @@ function harness(options: {
 const input = {
   chain: baseSepolia,
   owner,
-  signer: { kind: 'derived', index: 0 } as const,
+  walletId: walletIdOf(0),
   guardian,
   cooldownHours: 24 as const,
 };
 
 describe('startSetup', () => {
+  it.each([
+    ['nonce', { transactionCount: () => Promise.resolve(9) }],
+    ['tip', { priorityFee: () => Promise.resolve(0n) }],
+  ])('signs nothing while the sources disagree on the %s', async (_name, odd) => {
+    const { deps, created } = harness({ readers: [reader(odd), reader()] });
+    expect(await startSetup(deps, input)).toEqual({ kind: 'sources-disagree' });
+    expect(created).toEqual([]);
+  });
+
   it('signs the plan with the chain nonce and fees, then broadcasts it', async () => {
     const sent: Hex[] = [];
     const live = reader({
@@ -107,7 +119,7 @@ describe('startSetup', () => {
     expect(result.kind).toBe('sent');
     expect(created).toEqual([
       {
-        signer: input.signer,
+        walletId: input.walletId,
         chainId: 84532,
         owner,
         guardian,
@@ -277,7 +289,15 @@ describe('checkDeployed', () => {
       readers: [down, down],
       core: core({ readCalls: () => [{ to: config.safe, data: null }] }),
     });
-    expect(await checkDeployed(deps, config)).toEqual({ kind: 'pending' });
+    // The reads are tried again a few seconds apart before the chain counts as unreadable.
+    jest.useFakeTimers();
+    try {
+      const result = checkDeployed(deps, config);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(await result).toEqual({ kind: 'pending' });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('is protected only from the core, and records the block the Safe appeared in', async () => {

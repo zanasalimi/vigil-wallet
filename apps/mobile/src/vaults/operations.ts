@@ -3,16 +3,16 @@ import type { Address, Hex } from 'viem';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
-import { readBalance } from '../rpc/crossCheck';
+import type { Sleep } from '../rpc/settled';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
-import { prepareCall } from '../send/prepare';
+import { prepareCallSettled, readSendBalance } from '../send/prepare';
 import type { Call } from '../send/transaction';
 import {
   transactionRiskVerdicts,
   type RiskLookup,
   type SubjectLookup,
 } from '../signing/riskVerdicts';
-import type { SignerRef, TransactionSigner } from '../signing/signer';
+import type { WalletId, TransactionSigner } from '../signing/signer';
 import type { VaultCore } from './core';
 import type { ItemFields, VaultConfig } from './types';
 
@@ -24,9 +24,14 @@ export interface OperationDeps {
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
   risk?: RiskLookup;
   riskSubjects?: SubjectLookup;
+  /** Pause before reading again; a real timer unless a test replaces it. */
+  sleep?: Sleep;
 }
 
-type SendDeps = Pick<OperationDeps, 'access' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
+type SendDeps = Pick<
+  OperationDeps,
+  'access' | 'signer' | 'verdict' | 'risk' | 'riskSubjects' | 'sleep'
+>;
 
 export type VaultOperation =
   | { kind: 'queue'; item: ItemFields }
@@ -41,6 +46,7 @@ export type OperationResult =
   | { kind: 'locked' }
   | { kind: 'unavailable' }
   | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
   /** The estimate failed, so the chain would reject it; nothing was signed. */
   | { kind: 'would-fail'; reason: string | null }
   | { kind: 'short-of-fee'; shortfall: bigint }
@@ -49,7 +55,7 @@ export type OperationResult =
 interface SendInput {
   chain: SupportedChain;
   from: Address;
-  signer: SignerRef;
+  walletId: WalletId;
   call: Call;
   plainRecipient: boolean;
 }
@@ -57,23 +63,27 @@ interface SendInput {
 async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
-  const prepared = await prepareCall(deps.access, {
-    chain: input.chain,
-    from: input.from,
-    call: input.call,
-    nativeToPlainAddress: input.plainRecipient,
-    assets: [],
-    cautions: [],
-  });
+  const prepared = await prepareCallSettled(
+    deps.access,
+    {
+      chain: input.chain,
+      from: input.from,
+      call: input.call,
+      nativeToPlainAddress: input.plainRecipient,
+      assets: [],
+      cautions: [],
+    },
+    deps.sleep,
+  );
   if (!prepared.ok) {
     return prepared.reason.kind === 'would-fail'
       ? { kind: 'would-fail', reason: prepared.reason.reason }
-      : { kind: 'unreachable' };
+      : { kind: prepared.reason.kind };
   }
-  const balance = await readBalance(pair, input.from);
-  if (balance.kind === 'unavailable' || balance.kind === 'single') return { kind: 'unreachable' };
+  const balance = await readSendBalance(pair, input.from, deps.sleep);
+  if (balance === null) return { kind: 'unreachable' };
   const needed = prepared.prepared.maxTotalFee + input.call.value;
-  if (balance.value < needed) return { kind: 'short-of-fee', shortfall: needed - balance.value };
+  if (balance < needed) return { kind: 'short-of-fee', shortfall: needed - balance };
 
   // A missing verdict is not an error: the core then asks the user for a hold instead.
   const query = {
@@ -88,7 +98,7 @@ async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> 
   ]);
   const outcome = await deps.signer.requestSignature({
     ...prepared.prepared.request,
-    signer: input.signer,
+    walletId: input.walletId,
     verdicts: [...(verdict?.ok === true ? [verdict.verdict] : []), ...riskVerdicts],
   });
   if (outcome.kind !== 'signed') return outcome;
@@ -107,7 +117,7 @@ export async function sendVaultOperation(
   input: {
     chain: SupportedChain;
     config: VaultConfig;
-    signer: SignerRef;
+    walletId: WalletId;
     operation: VaultOperation;
   },
 ): Promise<OperationResult> {
@@ -123,7 +133,7 @@ export async function sendVaultOperation(
   const result = await send(deps, {
     chain: input.chain,
     from: config.owner,
-    signer: input.signer,
+    walletId: input.walletId,
     call: built,
     plainRecipient: false,
   });
@@ -137,7 +147,7 @@ export async function sendVaultOperation(
  */
 export function sendGuardianCancel(
   deps: SendDeps,
-  input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
+  input: { chain: SupportedChain; from: Address; walletId: WalletId; call: Call },
 ): Promise<OperationResult> {
   return sendCall(deps, input);
 }
@@ -148,7 +158,7 @@ export function sendGuardianCancel(
  */
 export function sendCall(
   deps: SendDeps,
-  input: { chain: SupportedChain; from: Address; signer: SignerRef; call: Call },
+  input: { chain: SupportedChain; from: Address; walletId: WalletId; call: Call },
 ): Promise<OperationResult> {
   return send(deps, { ...input, plainRecipient: false });
 }
@@ -159,7 +169,7 @@ export function sendTopUp(
   input: {
     chain: SupportedChain;
     from: Address;
-    signer: SignerRef;
+    walletId: WalletId;
     guardian: Address;
     amount: bigint;
   },
@@ -167,7 +177,7 @@ export function sendTopUp(
   return send(deps, {
     chain: input.chain,
     from: input.from,
-    signer: input.signer,
+    walletId: input.walletId,
     call: { to: input.guardian, value: input.amount, data: '0x' },
     plainRecipient: true,
   });

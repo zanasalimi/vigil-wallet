@@ -7,9 +7,10 @@ yanked = "deny"
 # Every unmaintained crate fails the check unless it is listed below with a reason.
 unmaintained = "all"
 ignore = [
-    # The AVX-512 backend only compiles on nightly. The toolchain is pinned to stable and the
-    # mobile targets are ARM, so the affected code is never built.
-    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; stable toolchain, ARM targets" },
+    # The AVX-512 backend only compiles on nightly. Every shipped binary, x86_64 Android and the
+    # server included, is built with the pinned stable toolchain, so the affected code is never
+    # built.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; shipped builds use stable" },
     # crypto-bigint 0.5 reaches only the backend simulator, through revm's k256 0.13, where it
     # recovers signers from public data. On-device signing uses k256 0.14, and `just audit`
     # fails if crypto-bigint 0.5 ever enters the device crates. Drop once revm moves to k256 0.14.

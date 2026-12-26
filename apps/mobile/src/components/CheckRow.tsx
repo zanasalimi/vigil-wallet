@@ -13,21 +13,24 @@ const words: Record<CheckState, string> = { pass: 'Done', fail: 'Not yet', loadi
 export interface CheckRowProps {
   label: string;
   state: CheckState;
+  /** Replaces the word beside the row, for a check that could not run rather than failed. */
+  word?: string;
   testID?: string;
 }
 
 /** A line in a checklist. The state is written out and given an icon, so colour is never the signal. */
-export function CheckRow({ label, state, testID }: CheckRowProps) {
+export function CheckRow({ label, state, word, testID }: CheckRowProps) {
+  const shown = word ?? words[state];
   return (
     <View
       style={styles.row}
       accessible
       accessibilityLabel={label}
-      accessibilityValue={{ text: words[state] }}
+      accessibilityValue={{ text: shown }}
       testID={testID}
     >
       <Icon
-        name={state === 'pass' ? 'check' : state === 'fail' ? 'close' : 'clock'}
+        name={state === 'pass' ? 'check' : state === 'fail' ? 'close' : 'timer'}
         size={theme.size['icon-md']}
         color={state === 'pass' ? theme.color.text.primary : theme.color.text.secondary}
       />
@@ -35,7 +38,7 @@ export function CheckRow({ label, state, testID }: CheckRowProps) {
         {label}
       </AppText>
       <AppText variant="footnote" color="secondary">
-        {words[state]}
+        {shown}
       </AppText>
     </View>
   );

@@ -31,6 +31,15 @@ final class AttemptCacheTests: XCTestCase {
     XCTAssertEqual(draws, 2)
   }
 
+  func testClearingDropsTheMintSoTheSameAttemptMintsAgain() {
+    let attempt = UUID()
+    let first = get(attempt)
+    cache.clear()
+
+    XCTAssertNotEqual(get(attempt), first)
+    XCTAssertEqual(draws, 2)
+  }
+
   func testEachReplacementRequestIsItsOwnAttemptUntilCopied() {
     func data() -> ReplaceGuardianData {
       ReplaceGuardianData(

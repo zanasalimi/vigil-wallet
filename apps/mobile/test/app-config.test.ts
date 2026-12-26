@@ -54,3 +54,37 @@ describe('background notifications', () => {
     expect(entry.indexOf('./src/push/wakeTask')).toBeLessThan(entry.indexOf('expo-router/entry'));
   });
 });
+
+describe('permissions', () => {
+  it('asks iOS for no photo library access, since the system picker needs none', () => {
+    const plugins = (appJson.expo['plugins'] ?? []) as unknown[];
+    const picker = plugins.find(
+      (entry) => Array.isArray(entry) && entry[0] === 'expo-image-picker',
+    );
+    expect(picker).toEqual([
+      'expo-image-picker',
+      expect.objectContaining({ photosPermission: false }),
+    ]);
+  });
+
+  it('does not let the image picker plugin remove the camera permission the scanner needs', () => {
+    const plugins = (appJson.expo['plugins'] ?? []) as unknown[];
+    const picker = plugins.find(
+      (entry) => Array.isArray(entry) && entry[0] === 'expo-image-picker',
+    ) as [string, Record<string, unknown>];
+    expect(picker[1]['cameraPermission']).not.toBe(false);
+    const android = appJson.expo['android'] as { blockedPermissions?: string[] };
+    expect(android.blockedPermissions ?? []).not.toContain('android.permission.CAMERA');
+  });
+
+  it('blocks the overlay and storage permissions that dev tooling adds to test builds', () => {
+    const android = appJson.expo['android'] as { blockedPermissions?: string[] };
+    expect(android.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ]),
+    );
+  });
+});

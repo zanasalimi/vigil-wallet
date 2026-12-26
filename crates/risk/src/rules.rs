@@ -706,6 +706,43 @@ mod tests {
     }
 
     #[test]
+    fn a_contract_is_young_until_the_week_is_over_and_unknown_until_the_month_is() {
+        let at = |age: u64| {
+            let mut facts = Facts::default();
+            facts.insert(
+                addr(SPENDER),
+                ContractFacts {
+                    age_secs: Some(age),
+                    ..trusted_contract()
+                },
+            );
+            classify(&facts, &addr(SPENDER))
+        };
+        assert_eq!(at(YOUNG_CONTRACT_SECS - 1), SpenderClass::Young);
+        assert_eq!(at(YOUNG_CONTRACT_SECS), SpenderClass::Unknown);
+        assert_eq!(at(ESTABLISHED_CONTRACT_SECS - 1), SpenderClass::Unknown);
+        assert_eq!(at(ESTABLISHED_CONTRACT_SECS), SpenderClass::Trusted);
+    }
+
+    #[test]
+    fn a_simulated_approval_for_another_spender_of_the_same_token_is_still_a_grant() {
+        let other = Grant {
+            token: addr(USDC),
+            spender: addr(0xCC),
+            amount: U256::from(1u8),
+            kind: GrantKind::Allowance,
+        };
+        let mut input = base(vec![approve(U256::from(1u8))], Some(trusted_contract()));
+        input.simulation = Simulation::Succeeded(Effects {
+            approvals: vec![other],
+            ..Effects::default()
+        });
+        let grants = merged_grants(&input);
+        assert!(grants.contains(&other));
+        assert_eq!(grants.len(), 2);
+    }
+
+    #[test]
     fn clean_request_is_safe() {
         let v = assess(&base(
             vec![approve(U256::from(5_000_000u64))],

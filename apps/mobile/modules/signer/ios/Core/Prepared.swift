@@ -63,6 +63,8 @@ struct TransactionView: Equatable {
   let feeCap: SheetAmount
   let l1FeeEstimate: SheetAmount?
   let dataHex: String
+  /// The core's verified registry name for `to`; nil for an unnamed contract.
+  var toName: String? = nil
 }
 
 enum VaultKind { case create, replaceGuardian, transfer, queue, other }
@@ -80,6 +82,18 @@ struct VaultView: Equatable {
   }
 }
 
+/// A grant over every item the wallet holds in a collection, as the core read it from the call.
+struct OperatorGrantView: Equatable {
+  let operatorAddress: String
+  let operatorLabel: String
+  let operatorVerified: Bool
+  let collection: String
+  let collectionLabel: String
+  let allItems: Bool
+  let lasts: String
+  let leavesNothingNow: Bool
+}
+
 /// The guardian of a vault being created, as this phone's own pairing stored it rather than as the app described it.
 struct VaultGuardian: Equatable {
   let label: String
@@ -90,6 +104,7 @@ struct SheetModel: Equatable {
   let kind: RequestKind
   /// The dapp's host, or nil when the wallet built the request itself.
   let requester: String?
+  /// The address the request signs from.
   let from: String
   let chainId: UInt64
   let chainName: String
@@ -103,6 +118,8 @@ struct SheetModel: Equatable {
   let verdictExpiresAt: UInt64?
   /// Every reason code behind the outcome, in the registry's wire names.
   var codes: [String] = []
+  /// The user's name for the wallet it signs from; empty where no list was consulted.
+  var fromName = ""
   var typedData: TypedDataView?
   var delegations: [DelegationView] = []
   var calls: [CallView] = []
@@ -111,10 +128,18 @@ struct SheetModel: Equatable {
   /// What the core found when it compared that answer with the request.
   var intentResult: IntentComparison?
   var vault: VaultView?
+  var operatorGrant: OperatorGrantView?
 }
 
 /// The core's own verdict on the stated intent; no screen infers it from other reasons.
-enum IntentComparison { case matched, mismatch, unsure, notCompared }
+enum IntentComparison {
+  case matched, mismatch, unsure
+  /// The pick was the core's own reading of the request. It is noted, never counted as a check.
+  case acknowledged
+  /// The pick named what the request is, but the core had nothing to compare it with. It is never worded as checked.
+  case described
+  case notCompared
+}
 
 /// One decoded leaf of typed data or one argument of a call, already sanitised by the core.
 struct SheetField: Equatable {

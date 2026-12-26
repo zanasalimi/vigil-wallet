@@ -1,4 +1,5 @@
 import type { SignContextInput, SignResult } from '../../modules/signer';
+import { mainWallets, walletIdOf } from '../../test/fakes/wallets';
 import { createNativeSigning, type NativeSigningDeps, type TypedDataRequest } from './native';
 
 // A permit's or order's expiry is judged against the clock the core is given. Without the
@@ -8,7 +9,7 @@ describe('typed data and the chain clock', () => {
   it('hands the core the newest block time for typed data, as it does for transactions', async () => {
     const contexts: SignContextInput[] = [];
     const native: NativeSigningDeps = {
-      address: () => Promise.resolve('0x1111111111111111111111111111111111111111'),
+      wallets: () => Promise.resolve(mainWallets('0x1111111111111111111111111111111111111111')),
       isUnlocked: () => true,
       sign: (_input, _verdicts, context) => {
         contexts.push(context);
@@ -18,7 +19,7 @@ describe('typed data and the chain clock', () => {
     };
     const head = { baseFeePerGas: 15n, gasLimit: 30_000_000n, timestamp: 1_700_000_000n };
     const request: TypedDataRequest & { head: typeof head } = {
-      signer: { kind: 'derived', index: 0 },
+      walletId: walletIdOf(0),
       chainId: 11155111,
       json: '{}',
       requester: { kind: 'dapp', domain: 'app.example.org', verified: true },

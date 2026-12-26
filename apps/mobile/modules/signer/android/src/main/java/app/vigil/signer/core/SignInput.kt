@@ -3,7 +3,8 @@ package app.vigil.signer.core
 /** What JavaScript hands over for one signature, validated and typed. */
 data class SignInput(
   val kind: RequestKind,
-  val signer: SignerRef,
+  /** The id of a signing wallet of the stored list. Native resolves it; an unlisted id is refused by the core. */
+  val wallet: UInt,
   val chainId: ULong,
   val payload: ByteArray,
   val verdicts: List<VerdictData>,
@@ -61,13 +62,21 @@ sealed interface VaultRequest {
     val safeNonce: String,
     /** Set on the guardian: the owner's transaction, which is signed only if the core builds exactly it. */
     val proposed: Safe? = null,
+    /** Set on the owner once the book has been read: what the core builds the replacement from. */
+    val own: OwnReplacement? = null,
   ) : VaultRequest
-}
 
-sealed interface SignerRef {
-  data class Derived(val index: UInt) : SignerRef
-
-  data class Imported(val slot: UByte) : SignerRef
+  /**
+   * What the owner's app may say about a replacement: which vault, which of its own pairings holds the new
+   * guardian, and the fresh list reads. The vault's terms and the guardian come from the book, not from here.
+   */
+  class ReplaceOwn(
+    val safe: String,
+    val successor: ByteArray,
+    val owners: List<String>,
+    val modules: List<String>,
+    val safeNonce: String,
+  ) : VaultRequest
 }
 
 class VerdictData(val envelope: ByteArray, val requestHash: ByteArray, val minBlock: ULong)
@@ -117,4 +126,15 @@ sealed interface IntentData {
   data object SignIn : IntentData
 
   data object NotSure : IntentData
+
+  /** The chip the core derived from the request's own bytes. Only the core produces it. */
+  data object Derived : IntentData
+
+  /** A chip of a different kind than the request. Only the core produces it. */
+  data class Decoy(val pretext: Pretext) : IntentData
 }
+
+enum class Pretext { Claim, SignIn, Send, Validate }
+
+/** The stored book and the pairing with the new guardian, which the core builds an owner's replacement from. */
+class OwnReplacement(val book: ByteArray, val successor: PairingRecord)

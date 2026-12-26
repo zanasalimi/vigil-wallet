@@ -5,12 +5,14 @@ use super::hardware::HardwareError;
 pub enum KeyError {
     #[error("The entropy must be 16 or 32 bytes.")]
     InvalidEntropy,
-    #[error("The PIN must be 6 digits or 8 to 64 printable ASCII characters.")]
-    InvalidPin,
-    #[error("The PIN is wrong.")]
+    #[error("The password must be 1 to 256 bytes of UTF-8 text.")]
+    InvalidPassword,
+    #[error("The password must have 10 to 64 characters and not be a common one.")]
+    WeakPassword,
+    #[error("The password is wrong.")]
     WrongPin,
-    #[error("The new PIN must differ from the other PIN.")]
-    PinsEqual,
+    #[error("Choose a different password.")]
+    PasswordsEqual,
     #[error("The index is out of range.")]
     IndexOutOfRange,
     #[error("A recovery phrase has 12 or 24 words.")]
@@ -23,6 +25,10 @@ pub enum KeyError {
     DuplicateKey,
     #[error("The wallet already holds the most imported keys it can.")]
     ImportSlotsFull,
+    #[error("This key is one of the wallet's own accounts or guardian keys.")]
+    OwnKey,
+    #[error("Guardian words cannot be replaced while a pairing uses their keys.")]
+    GuardingActive,
     #[error("The presence keys must both be valid P-256 public keys, or both absent.")]
     InvalidPresenceKey,
     #[error("The passphrase is too weak.")]
@@ -55,7 +61,7 @@ impl From<HardwareError> for KeyError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum UnlockError {
-    #[error("The PIN is wrong.")]
+    #[error("The password is wrong.")]
     WrongPin,
     #[error("The stored data cannot be read.")]
     Corrupted,

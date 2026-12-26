@@ -1,7 +1,8 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { chunkAddress, diffAddresses } from '../address/address';
 import { theme } from '../theme';
+import { monoStyle } from '../theme/mono';
 import { AppText } from './AppText';
 
 export interface AddressTextProps {
@@ -10,6 +11,8 @@ export interface AddressTextProps {
   marks?: readonly boolean[];
   /** Where the groups sit when the address wraps. Centre it under a centred heading. */
   align?: 'start' | 'center';
+  /** Sets the first and last group bolder, the ends a sender checks first. */
+  edges?: boolean;
   testID?: string;
 }
 
@@ -44,6 +47,7 @@ export function AddressText({
   address,
   marks,
   align = 'start',
+  edges = false,
   testID = 'address-text',
 }: AddressTextProps) {
   const groups = groupsWithMarks(address, marks);
@@ -62,7 +66,12 @@ export function AddressText({
         testID={`${testID}-groups`}
         style={[styles.wrap, align === 'center' ? styles.centered : null]}
       >
-        <AppText variant="callout" style={styles.mono}>
+        <AppText
+          variant="callout"
+          testID={edges ? `${testID}-edge` : undefined}
+          {...(edges ? { weight: '600' as const } : {})}
+          style={styles.mono}
+        >
           0x
         </AppText>
         {groups.map((group, at) => (
@@ -72,7 +81,9 @@ export function AddressText({
                 key={index}
                 variant="callout"
                 testID={entry.marked ? 'address-mark' : undefined}
-                {...(entry.marked ? { weight: '600' as const } : {})}
+                {...(entry.marked || (edges && (at === 0 || at === groups.length - 1))
+                  ? { weight: '600' as const }
+                  : {})}
                 style={[styles.mono, entry.marked ? styles.marked : null]}
               >
                 {entry.char}
@@ -92,6 +103,45 @@ export function AddressText({
         </AppText>
       )}
     </View>
+  );
+}
+
+/**
+ * The whole address for a screen that only shows it, as Receive does: one string broken into two
+ * equal halves, so no text size leaves a short orphan on the second line. The first six and last four characters are the ones a sender
+ * checks, so they are bolder and brighter than the rest.
+ */
+export function AddressLine({
+  address,
+  testID = 'address-line',
+}: {
+  address: string;
+  testID?: string;
+}) {
+  const half = Math.ceil(address.length / 2);
+  const start = address.slice(0, edgeStart);
+  const firstMiddle = address.slice(edgeStart, half);
+  const lastMiddle = address.slice(half, -edgeEnd);
+  const end = address.slice(-edgeEnd);
+  return (
+    <AppText
+      testID={testID}
+      variant="detail"
+      color="secondary"
+      accessible
+      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
+      style={styles.line}
+    >
+      <AppText testID={`${testID}-start`} variant="detail" color="primary" weight="600">
+        {start}
+      </AppText>
+      {firstMiddle}
+      {'\n'}
+      {lastMiddle}
+      <AppText testID={`${testID}-end`} variant="detail" color="primary" weight="600">
+        {end}
+      </AppText>
+    </AppText>
   );
 }
 
@@ -117,6 +167,10 @@ export function AddressDiff({ known, candidate }: AddressDiffProps) {
   );
 }
 
+// "0x" and the first four hex characters, and the last four: what a sender compares by eye.
+const edgeStart = 6;
+const edgeEnd = 4;
+
 const styles = StyleSheet.create({
   wrap: {
     columnGap: theme.space['2'],
@@ -125,8 +179,66 @@ const styles = StyleSheet.create({
     rowGap: theme.space['0.5'],
   },
   centered: { justifyContent: 'center' },
+  // The kit holds the address to 300 points so it wraps in two even-looking lines.
+  line: { textAlign: 'center', maxWidth: 300, alignSelf: 'center' },
   centeredText: { textAlign: 'center' },
   mono: { fontVariant: ['tabular-nums'] },
   marked: { textDecorationLine: 'underline' },
   diff: { gap: theme.space['1.5'] },
+  block: { alignItems: 'center', gap: theme.space['1'] },
+  blockLine: { flexDirection: 'row', gap: theme.space['2.5'] },
+  blockLineNarrow: { gap: theme.space['2'] },
 });
+
+/** At or under this width the kit sets the address a little smaller and closer. */
+const narrowWidth = 370;
+const groupsPerLine = 5;
+const addressLarge = theme.typography.address.fontSize;
+const addressSmall = theme.typography['address-sm'].fontSize;
+
+/**
+ * An address shown on its own, as the kit's check and detail pages draw it: ten groups in two
+ * centred lines, the first and last bold and the rest quieter, since those are the ones that are
+ * compared by eye.
+ */
+export function AddressBlock({
+  address,
+  testID = 'address-block',
+}: {
+  address: string;
+  testID?: string;
+}) {
+  const { width } = useWindowDimensions();
+  const narrow = width <= narrowWidth;
+  const [first = '', ...rest] = chunkAddress(address);
+  const groups = [`0x${first}`, ...rest];
+  const lines = [groups.slice(0, groupsPerLine), groups.slice(groupsPerLine)];
+  return (
+    <View
+      testID={testID}
+      accessible
+      accessibilityLabel={`Address ${chunkAddress(address).join(' ')}`}
+      style={styles.block}
+    >
+      {lines.map((line, row) => (
+        <View key={row} style={[styles.blockLine, narrow ? styles.blockLineNarrow : null]}>
+          {line.map((group, at) => {
+            const edge = row === 0 && at === 0 ? true : row === 1 && at === line.length - 1;
+            return (
+              <AppText
+                key={at}
+                variant={narrow ? 'address-sm' : 'address'}
+                color={edge ? 'primary' : 'secondary'}
+                {...(edge ? { weight: '600' as const } : {})}
+                style={monoStyle(narrow ? addressSmall : addressLarge, edge ? '600' : '500')}
+                importantForAccessibility="no"
+              >
+                {group}
+              </AppText>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+}

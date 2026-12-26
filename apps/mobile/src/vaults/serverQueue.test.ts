@@ -107,6 +107,12 @@ describe('requestVaultQueue', () => {
     expect(await requestVaultQueue(send, query)).toEqual({ ok: false, reason: 'unavailable' });
   });
 
+  it('reports a rate limit as its own reason so callers can wait instead of failing', async () => {
+    expect(
+      await requestVaultQueue(recorder({ ok: false, reason: 'rate-limited' }).send, query),
+    ).toEqual({ ok: false, reason: 'rate-limited' });
+  });
+
   it('keeps offline apart from unavailable', async () => {
     expect(await requestVaultQueue(recorder({ ok: false, reason: 'offline' }).send, query)).toEqual(
       {

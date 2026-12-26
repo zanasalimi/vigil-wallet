@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
  * The Storage Access Framework: the user picks or names the file in the system's own screen and
  * this app is handed only that one document.
  */
-class SafDocuments(private val currentActivity: () -> Activity?) : Documents {
+class SafDocuments(private val currentActivity: () -> Activity?, private val onOpen: () -> Unit = { }) : Documents {
   private var waiting: CompletableDeferred<Intent?>? = null
   private var waitingFor = 0
 
@@ -46,6 +46,8 @@ class SafDocuments(private val currentActivity: () -> Activity?) : Documents {
     val result = CompletableDeferred<Intent?>()
     waiting = result
     waitingFor = code
+    // The picker sends the app to the background; marked, that trip starts no auto-lock.
+    onOpen()
     withContext(Dispatchers.Main) { activity.startActivityForResult(intent, code) }
     return result.await()
   }

@@ -1,15 +1,15 @@
 # What Vigil will not do over WalletConnect. Each refusal is an
-# informational sheet with no confirm control, and the dapp gets the code the protocol expects.
+# informational sheet with no confirm control, closed with OK, and the dapp gets the code the protocol expects.
 appId: app.vigil.wallet
 tags:
   - walletconnect
 env:
-  PIN: '482615'
+  PASSWORD: 'vigil e2e password 1'
 ---
 - runFlow:
     file: subflows/connect-dapp.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
 
 # eth_sign can approve anything without showing what.
 - runFlow:
@@ -25,6 +25,11 @@ env:
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4200}
@@ -35,14 +40,15 @@ env:
     file: subflows/dapp-request.yaml
     env:
       REQUEST_BODY: '{"method":"eth_signTypedData_v4","fixture":"x6-safe-tx-delegatecall-over-walletconnect"}'
-- runFlow: subflows/answer-intent.yaml
 - extendedWaitUntil:
     visible:
       id: sign-sheet
     timeout: 60000
-- assertVisible:
-    id: sign-badge
-    text: Blocked
+- extendedWaitUntil:
+    visible:
+      id: sign-badge
+      text: Blocked. Nothing was signed.
+    timeout: 10000
 - assertVisible: .*Vigil does not know what this kind of request does.*
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
@@ -64,6 +70,11 @@ env:
 - runFlow: subflows/assert-no-way-to-sign.yaml
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4200}
@@ -74,9 +85,14 @@ env:
     env:
       REQUEST_BODY: '{"method":"wallet_sendCalls","params":[]}'
 - extendedWaitUntil:
-    visible: app.example.org asked for something Vigil doesn't support (wallet_sendCalls). Nothing was signed.
+    visible: app.example.org asked for something Vigil doesn't support. Nothing was signed.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 
 # A chain Vigil does not support, with the dapp's own RPC, is refused and never added.
 - runFlow:
@@ -84,9 +100,15 @@ env:
     env:
       REQUEST_BODY: '{"fixture":"d3-add-unknown-chain"}'
 - extendedWaitUntil:
-    visible: This app needs a network Vigil doesn't support (chain 174065).
+    visible: Network not supported
+- assertVisible: Vigil doesn't know this network, so it can't check the request.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - runFlow: subflows/last-dapp-answer.yaml
 - assertTrue:
     condition: ${output.dapp.error.code == 4902}
@@ -100,6 +122,11 @@ env:
     visible: The app asked to use an account that isn't connected. Nothing was signed.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 
 # Vigil does not deploy contracts.
 - runFlow:
@@ -110,5 +137,10 @@ env:
     visible: Vigil doesn't deploy contracts. Nothing was signed.
 - tapOn:
     id: wc-close
+# The sheet leaves once the wallet's answer has gone through the relay, which can take a while.
+- extendedWaitUntil:
+    notVisible:
+      id: wc-refusal-sheet
+    timeout: 90000
 - assertNotVisible:
     id: sign-sheet

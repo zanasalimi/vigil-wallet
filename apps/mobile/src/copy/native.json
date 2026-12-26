@@ -1,0 +1,1312 @@
+{
+  "lock.title": "Welcome back",
+  "lock.unlock_title": {
+    "text": "Unlock Vigil",
+    "kotlin": "UNLOCK_TITLE",
+    "swift": "unlockReason"
+  },
+  "lock.erase_title": {
+    "text": "Erase Vigil from this phone",
+    "kotlin": "ERASE_TITLE",
+    "swift": "erasePrompt"
+  },
+  "lock.opening": {
+    "text": "Opening",
+    "platform": "ios",
+    "swift": "opening"
+  },
+  "biometric.enrol_title": {
+    "text": "Turn on biometric unlock",
+    "platform": "android"
+  },
+  "biometric.disable_title": "Turn off biometric unlock",
+  "biometric.use_device_pin": {
+    "text": "Use PIN",
+    "platform": "android",
+    "kotlin": "USE_DEVICE_PIN"
+  },
+  "biometric.reason": {
+    "text": "Turn on biometric unlock for Vigil",
+    "platform": "ios"
+  },
+  "pin.use_pin": {
+    "text": "Use a 6-digit PIN",
+    "kotlin": "USE_PIN",
+    "swift": "usePin"
+  },
+  "pin.passcode_chars": {
+    "text": "Use letters, numbers and symbols from a standard keyboard.",
+    "kotlin": "PASSCODE_CHARS",
+    "swift": "passcodeChars"
+  },
+  "pin.entered": {
+    "text": "{count:Int} of {total:Int} digits entered",
+    "platform": "ios",
+    "swift": "entered"
+  },
+  "password.label": "Password",
+  "password.current": "Current password",
+  "password.new": "New password",
+  "password.repeat": "Repeat password",
+  "password.show": "Show password",
+  "password.hide": "Hide password",
+  "password.submit.unlock": "Unlock",
+  "password.submit.continue": "Continue",
+  "password.submit.next": "Next",
+  "password.submit.done": "Done",
+  "password.submit.erase": "Erase Vigil",
+  "password.submit.set": "Set it",
+  "password.submit.change": "Change password",
+  "password.submit.second": "Set second password",
+  "password.verifying": "Checking",
+  "password.wrong": "That password isn't right.",
+  "password.not_current": "That's not your current password",
+  "password.tries_left": "{count:Int} tries left before a short wait.",
+  "password.locked_title": "Too many tries",
+  "password.locked_body": "Try again in {countdown:String}.",
+  "password.different": "Choose a different password.",
+  "password.mismatch": "Those passwords don't match.",
+  "password.pair_mismatch": "Those don't match. Type it again.",
+  "password.type_again": "Type it again",
+  "password.failed": "Couldn't check that. Try again.",
+  "password.rule_length": "At least 10 characters",
+  "password.rule_common": "Not a common password",
+  "password.rule_different": "Different from your main password",
+  "password.rule_met": "Done",
+  "password.rule_unmet": "Not yet",
+  "password.strength.idle": "How strong it is",
+  "password.strength.too_short": "Too easy to guess",
+  "password.strength.weak": "Getting there",
+  "password.strength.okay": "Strong",
+  "password.strength.strong": "Very strong",
+  "password.strength_spoken": "Password strength: {level:String}",
+  "password.weak_hint": "Add a few more words to make it stronger.",
+  "password.paste_off": "Paste is turned off for passwords. Type it in.",
+  "password.change_title": "Change password",
+  "password.erase_title": "Enter your password to erase",
+  "sign.wrong_password": "That password isn't right. Nothing was signed. Try again.",
+  "sign.not_confirmed": "Couldn't confirm it was you. Nothing was signed. Try again.",
+  "sign.locked": "Your wallet locked itself. Nothing was signed. Unlock it and try again.",
+  "password.sign_title": "Enter your password to sign",
+  "password.create_title": "Create a password",
+  "password.sign_body": "This phone has no screen lock, so your password confirms every signature.",
+  "password.sign_confirm_body": "Your password confirms this signature.",
+  "password.guarded_title": "Enter your password to confirm",
+  "password.guarded_body": "Changing a vault needs your password, not only a tap.",
+  "password.forget_title": "Enter your password to forget this vault",
+  "password.remove_wallet_title": "Enter your password to remove this wallet",
+  "import_key.title": "Enter the private key",
+  "import_key.body": "64 characters, 0 to 9 and a to f, with or without 0x.",
+  "import_key.label": "Private key",
+  "import_key.chip": "Screenshots blocked",
+  "import_key.paste": "Paste",
+  "import_key.paste_note": "The clipboard is cleared after pasting",
+  "import_key.show": "Show key",
+  "import_key.hide": "Hide key",
+  "import_key.invalid": "That isn't a valid private key. It should be 64 characters, 0 to 9 and a to f.",
+  "import_key.busy": "Importing...",
+  "import_key.held": "That key is already in Vigil.",
+  "password.guardian_words_title": "Enter your password to see your guardian words",
+  "duress.second_title": "Second password",
+  "duress.second_body": "A second password opens a different wallet on this phone.",
+  "duress.second_label": "Second password",
+  "duress.second_repeat": "Repeat second password",
+  "duress.second_warning": "Setting or removing a second password erases the other wallet's data on this phone. You can get it back only with its own recovery phrase or backup file.",
+  "duress.hold_set": "Hold to set second password",
+  "duress.hold_remove": "Hold to remove second password",
+  "duress.set_action": "Set second password",
+  "duress.remove_action": "Remove second password",
+  "duress.tap_again": "Tap again to confirm, within 5 seconds",
+  "duress.migrate_title": "Vigil now uses a password",
+  "duress.migrate_body": "Choose a password to open Vigil from now on. Your wallet and funds are unchanged.",
+  "duress.migrate_step": "Step {step:Int} of {total:Int}",
+  "duress.migrate_second": "If you use a second password, set it again now",
+  "duress.migrate_second_body": "Setting it clears the other wallet's local data on this phone (its contacts, connections and pairings). Its funds stay on the network, and you can restore that wallet from its recovery phrase or backup file.",
+  "duress.migrate_set": "Set second password",
+  "duress.migrate_pick_body": "Pick one you'll remember. It has to be different from the password you just chose.",
+  "duress.migrate_skip": "I don't use one",
+  "duress.migrate_failed": "Couldn't save your password. Your old PIN still works. Try again.",
+  "duress.migrate_second_failed": "Couldn't set the second password. Try again, or choose I don't use one.",
+  "duress.migrate_securing": "Securing your wallet...",
+  "duress.migrate_securing_stuck": "Securing is taking longer than usual.",
+  "backup.title": "Choose a backup password",
+  "backup.body": "12 or more characters. You need it to open this backup, and it can't be your password.",
+  "backup.confirm_title": "Enter it again",
+  "backup.confirm_body": "So we know it's the one you meant.",
+  "backup.weak": "Too easy to guess. Use 12 or more characters that aren't a common phrase.",
+  "backup.in_use": "This can't be used as a backup password. Choose another.",
+  "backup.mismatch": "Those passwords don't match. Try again.",
+  "backup.restore_title": {
+    "text": "Enter your backup password",
+    "kotlin": "RESTORE_TITLE",
+    "swift": "restoreTitle"
+  },
+  "backup.restore_body": {
+    "text": "The password you chose when you made this backup.",
+    "kotlin": "RESTORE_BODY",
+    "swift": "restoreBody"
+  },
+  "backup.restore_wrong": {
+    "text": "That password didn't open the file. Check it, or pick the right file.",
+    "kotlin": "RESTORE_WRONG",
+    "swift": "restoreWrong"
+  },
+  "common.delete": {
+    "text": "Delete",
+    "kotlin": "DELETE",
+    "swift": "delete"
+  },
+  "common.submit": {
+    "text": "Continue",
+    "kotlin": "SUBMIT",
+    "swift": "submit"
+  },
+  "common.cancel": {
+    "text": "Cancel",
+    "kotlin": "CANCEL",
+    "swift": "cancel"
+  },
+  "common.done": {
+    "text": "Done",
+    "kotlin": "DONE",
+    "swift": "done"
+  },
+  "words.reveal_title": {
+    "text": "Your {count:Int} words",
+    "kotlin": "revealTitle",
+    "swift": "revealTitle"
+  },
+  "words.reveal_body": {
+    "text": "Write them down in order. Anyone who has them can take everything.",
+    "kotlin": "REVEAL_BODY",
+    "swift": "revealBody"
+  },
+  "words.hold_to_reveal": {
+    "text": "Hold to reveal",
+    "kotlin": "HOLD_TO_REVEAL",
+    "swift": "holdToReveal"
+  },
+  "words.hidden_status": {
+    "text": "Hidden \u00b7 screenshots blocked",
+    "kotlin": "HIDDEN_STATUS",
+    "swift": "hiddenStatus"
+  },
+  "words.revealed_status": {
+    "text": "Visible while you hold",
+    "kotlin": "REVEALED_STATUS",
+    "swift": "revealedStatus"
+  },
+  "words.wrote_down": {
+    "text": "I wrote them down",
+    "kotlin": "WROTE_DOWN",
+    "swift": "wroteDown"
+  },
+  "words.screen_reader_title": {
+    "text": "Your screen reader will read the words aloud.",
+    "kotlin": "SCREEN_READER_TITLE",
+    "swift": "screenReaderTitle"
+  },
+  "words.screen_reader_body": {
+    "text": "Make sure nobody can hear.",
+    "kotlin": "SCREEN_READER_BODY",
+    "swift": "screenReaderBody"
+  },
+  "words.reveal": {
+    "text": "Reveal",
+    "kotlin": "REVEAL",
+    "swift": "reveal"
+  },
+  "words.check_title": {
+    "text": "Quick check",
+    "kotlin": "CHECK_TITLE",
+    "swift": "checkTitle"
+  },
+  "words.check_body": {
+    "text": "Tap word {positions:String}. This proves the paper copy is right.",
+    "kotlin": "checkBody",
+    "swift": "checkBody"
+  },
+  "words.wrong_word": {
+    "text": "That's not word #{position:Int}. Check your paper and try again.",
+    "kotlin": "wrongWord",
+    "swift": "wrongWord"
+  },
+  "words.picker_title": {
+    "text": "Enter your recovery phrase",
+    "kotlin": "PICKER_TITLE",
+    "swift": "pickerTitle"
+  },
+  "words.picker_body": {
+    "text": "Pick each word from the list. Your keyboard never sees it.",
+    "kotlin": "PICKER_BODY",
+    "swift": "pickerBody"
+  },
+  "phrase.empty": "Your 12 or 24 words, in order",
+  "phrase.count": "{filled:Int} / {size:Int} words",
+  "words.12": "12 words",
+  "words.24": "24 words",
+  "words.import": {
+    "text": "Import",
+    "kotlin": "IMPORT",
+    "swift": "importAction"
+  },
+  "words.paste": {
+    "text": "Paste",
+    "kotlin": "PASTE",
+    "swift": "paste"
+  },
+  "words.pasted": {
+    "text": "Words pasted. We cleared your clipboard.",
+    "kotlin": "PASTED",
+    "swift": "pasted"
+  },
+  "words.bad_checksum": {
+    "text": "These words aren't a valid recovery phrase. Check each word and its order.",
+    "kotlin": "BAD_CHECKSUM",
+    "swift": "badChecksum"
+  },
+  "words.paste_not_phrase": {
+    "text": "The clipboard doesn't contain a recovery phrase.",
+    "kotlin": "PASTE_NOT_PHRASE",
+    "swift": "pasteNotPhrase"
+  },
+  "words.unsupported_length": {
+    "text": "Vigil supports 12- and 24-word phrases. Phrases of other lengths can't be imported.",
+    "kotlin": "UNSUPPORTED_LENGTH",
+    "swift": "unsupportedLength"
+  },
+  "words.clear_words_title": {
+    "text": "Clear these words?",
+    "kotlin": "CLEAR_WORDS_TITLE",
+    "swift": "clearWordsTitle"
+  },
+  "words.clear_words_body": {
+    "text": "The words you picked won't be saved.",
+    "kotlin": "CLEAR_WORDS_BODY",
+    "swift": "clearWordsBody"
+  },
+  "words.clear": {
+    "text": "Clear",
+    "kotlin": "CLEAR",
+    "swift": "clear"
+  },
+  "words.keep_editing": {
+    "text": "Keep editing",
+    "kotlin": "KEEP_EDITING",
+    "swift": "keepEditing"
+  },
+  "words.word_slot": {
+    "text": "Word {position:Int}",
+    "kotlin": "wordSlot",
+    "swift": "wordSlot"
+  },
+  "words.word_named": {
+    "text": "Word {position:Int}, {word:String}",
+    "kotlin": "wordNamed",
+    "swift": "wordNamed"
+  },
+  "words.word_unknown": {
+    "text": "Word {position:Int}, {word:String}, not in the list",
+    "kotlin": "wordUnknown",
+    "swift": "wordUnknown"
+  },
+  "words.phrase_bad_word": {
+    "text": "That word isn't in the list. Check the spelling.",
+    "kotlin": "PHRASE_BAD_WORD",
+    "swift": "phraseBadWord"
+  },
+  "words.empty_slot": {
+    "text": "empty",
+    "kotlin": "EMPTY_SLOT",
+    "swift": "emptySlot"
+  },
+  "words.screenshot_title": {
+    "text": "Screenshot taken",
+    "platform": "ios",
+    "swift": "screenshotTitle"
+  },
+  "words.screenshot_body": {
+    "text": "Screenshots can end up in your photo cloud. If you took one of your words, delete it from Photos and Recently Deleted.",
+    "platform": "ios",
+    "swift": "screenshotBody"
+  },
+  "capture.unprotected": {
+    "text": "Vigil can't block screenshots on this iPhone, so it won't show this screen. Update Vigil, then try again.",
+    "platform": "ios",
+    "swift": "captureUnprotected"
+  },
+  "words.got_it": {
+    "text": "Got it",
+    "platform": "ios",
+    "swift": "gotIt"
+  },
+  "words.recording_hidden": {
+    "text": "Hidden while your screen is being recorded.",
+    "platform": "ios",
+    "swift": "recordingHidden"
+  },
+  "words.keyboard_third_party": "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your password.",
+  "words.phrase_keyboard_third_party": {
+    "text": "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your words.",
+    "platform": "android",
+    "kotlin": "PHRASE_KEYBOARD_THIRD_PARTY"
+  },
+  "words.keyboard_change": "Change keyboard",
+  "vault.compare_title": {
+    "text": "Check the code",
+    "kotlin": "COMPARE_TITLE",
+    "swift": "compareTitle"
+  },
+  "vault.compare_body": {
+    "text": "The other phone should show the same 6 digits. If anything is different, tap No.",
+    "kotlin": "COMPARE_BODY",
+    "swift": "compareBody"
+  },
+  "vault.codes_match": {
+    "text": "They match",
+    "kotlin": "CODES_MATCH",
+    "swift": "codesMatch"
+  },
+  "vault.codes_differ": {
+    "text": "No",
+    "kotlin": "CODES_DIFFER",
+    "swift": "codesDiffer"
+  },
+  "vault.compare_peer_checking": {
+    "text": "The other phone is checking",
+    "kotlin": "COMPARE_PEER_CHECKING",
+    "swift": "comparePeerChecking"
+  },
+  "vault.guardian_title": {
+    "text": "Is this your guardian phone?",
+    "kotlin": "GUARDIAN_TITLE",
+    "swift": "guardianTitle"
+  },
+  "vault.guardian_body": {
+    "text": "Your vault names this address as its guardian. Open the guardian phone and check that it shows the same address. Confirm only if it does.",
+    "kotlin": "GUARDIAN_BODY",
+    "swift": "guardianBody"
+  },
+  "vault.guardian_confirm": {
+    "text": "It's my guardian phone",
+    "kotlin": "GUARDIAN_CONFIRM",
+    "swift": "guardianConfirm"
+  },
+  "vault.guardian_decline": {
+    "text": "I don't know this address",
+    "kotlin": "GUARDIAN_DECLINE",
+    "swift": "guardianDecline"
+  },
+  "vault.owner_title": {
+    "text": "Is this your main phone?",
+    "kotlin": "OWNER_TITLE",
+    "swift": "ownerTitle"
+  },
+  "vault.owner_body": {
+    "text": "Your vault names this address as its other key. Open the main phone and check that it shows the same address. Confirm only if it does.",
+    "kotlin": "OWNER_BODY",
+    "swift": "ownerBody"
+  },
+  "vault.owner_confirm": {
+    "text": "It's my main phone",
+    "kotlin": "OWNER_CONFIRM",
+    "swift": "ownerConfirm"
+  },
+  "import_key.presence_title": {
+    "text": "Enter your password to add a key",
+    "kotlin": "PASSWORD_IMPORT_KEY_TITLE",
+    "swift": "passwordImportKeyTitle"
+  },
+  "import_key.confirm_title": {
+    "text": "This is the wallet it would add",
+    "kotlin": "IMPORT_CONFIRM_TITLE",
+    "swift": "importConfirmTitle"
+  },
+  "import_key.confirm": {
+    "text": "Import",
+    "kotlin": "IMPORT_CONFIRM",
+    "swift": "importConfirm"
+  },
+  "vault.forget_title": {
+    "text": "Forget this vault?",
+    "kotlin": "FORGET_TITLE",
+    "swift": "forgetTitle"
+  },
+  "vault.forget_body": {
+    "text": "This phone will stop watching it, but it is still one of the vault's two keys. To stop being a guardian, replace it from the main phone first.",
+    "kotlin": "FORGET_BODY",
+    "swift": "forgetBody"
+  },
+  "vault.forget_confirm": {
+    "text": "Forget",
+    "kotlin": "FORGET_CONFIRM",
+    "swift": "forgetConfirm"
+  },
+  "vault.forget_decline": {
+    "text": "Keep",
+    "kotlin": "FORGET_DECLINE",
+    "swift": "forgetDecline"
+  },
+  "vault.remove_title": {
+    "text": "Remove this vault?",
+    "kotlin": "REMOVE_TITLE",
+    "swift": "removeTitle"
+  },
+  "vault.remove_body": {
+    "text": "This phone is no longer one of the vault's keys. Removing it only erases what this phone saved about the vault. The vault and its funds are not affected. This can't be undone.",
+    "kotlin": "REMOVE_BODY",
+    "swift": "removeBody"
+  },
+  "vault.remove_confirm": {
+    "text": "Remove",
+    "kotlin": "REMOVE_CONFIRM",
+    "swift": "removeConfirm"
+  },
+  "vault.abandon_title": {
+    "text": "Remove this unfinished vault?",
+    "kotlin": "ABANDON_TITLE",
+    "swift": "abandonTitle"
+  },
+  "vault.abandon_body": {
+    "text": "Vigil couldn't confirm this vault was created. If it was, removing it means this phone stops showing and watching it. The funds stay in the vault, and you can add it back by scanning its code on your guardian phone. If you keep it, Vigil checks it again later.",
+    "kotlin": "ABANDON_BODY",
+    "swift": "abandonBody"
+  },
+  "vault.replace_body": {
+    "text": "Vigil couldn't confirm this vault was created. If it was, removing it means this phone stops showing and watching it. The funds stay in the vault, and you can add it back by scanning its code on your guardian phone. If you keep it, Vigil stops setting up the new vault and checks this one again later.",
+    "kotlin": "REPLACE_BODY",
+    "swift": "replaceBody"
+  },
+  "sheet.sign": {
+    "text": "Sign",
+    "kotlin": "SIGN",
+    "swift": "sign"
+  },
+  "sheet.hold_to_sign": {
+    "text": "Hold to sign",
+    "kotlin": "HOLD_TO_SIGN",
+    "swift": "holdToSign"
+  },
+  "sheet.hold_anyway": {
+    "text": "Hold to sign anyway",
+    "kotlin": "HOLD_ANYWAY",
+    "swift": "holdAnyway"
+  },
+  "sheet.keep_holding": {
+    "text": "Keep holding",
+    "kotlin": "KEEP_HOLDING",
+    "swift": "keepHolding"
+  },
+  "sheet.status_checking": {
+    "text": "Checking\u2026",
+    "kotlin": "STATUS_CHECKING",
+    "swift": "statusChecking"
+  },
+  "sheet.status_safe": {
+    "text": "All clear. Hold to sign.",
+    "kotlin": "STATUS_SAFE",
+    "swift": "statusSafe"
+  },
+  "sheet.status_caution": {
+    "text": "Couldn't be sure. Your call.",
+    "kotlin": "STATUS_CAUTION",
+    "swift": "statusCaution"
+  },
+  "sheet.status_guarded": {
+    "text": "This changes your vault. Hold, then enter your PIN.",
+    "kotlin": "STATUS_GUARDED",
+    "swift": "statusGuarded"
+  },
+  "sheet.status_blocked": {
+    "text": "Blocked. Nothing was signed.",
+    "kotlin": "STATUS_BLOCKED",
+    "swift": "statusBlocked"
+  },
+  "sheet.title_transaction": {
+    "text": "Transaction request",
+    "kotlin": "TITLE_TRANSACTION",
+    "swift": "titleTransaction"
+  },
+  "sheet.title_signature": {
+    "text": "Signature request",
+    "kotlin": "TITLE_SIGNATURE",
+    "swift": "titleSignature"
+  },
+  "sheet.title_vault": {
+    "text": "Vault request",
+    "kotlin": "TITLE_VAULT",
+    "swift": "titleVault"
+  },
+  "sheet.title_review": {
+    "text": "Review",
+    "kotlin": "TITLE_REVIEW",
+    "swift": "titleReview"
+  },
+  "sheet.domain_verified": {
+    "text": "Verified domain",
+    "kotlin": "DOMAIN_VERIFIED",
+    "swift": "domainVerified"
+  },
+  "sheet.you_send": {
+    "text": "You send",
+    "kotlin": "YOU_SEND",
+    "swift": "youSend"
+  },
+  "sheet.fee_paid_to": {
+    "text": "Paid to {network:String}, not to Vigil",
+    "kotlin": "feePaidTo",
+    "swift": "feePaidTo"
+  },
+  "sheet.less_than": {
+    "text": "Less than {amount:String}",
+    "kotlin": "lessThan",
+    "swift": "lessThan"
+  },
+  "sheet.send_to": {
+    "text": "to {who:String}",
+    "kotlin": "sendTo",
+    "swift": "sendTo"
+  },
+  "sheet.from_line": {
+    "text": "From {who:String}",
+    "kotlin": "fromLine",
+    "swift": "fromLine"
+  },
+  "sheet.fee_at_most": {
+    "text": "at most",
+    "kotlin": "FEE_AT_MOST",
+    "swift": "feeAtMost"
+  },
+  "sheet.show_full_message": {
+    "text": "Show full message",
+    "kotlin": "SHOW_FULL_MESSAGE",
+    "swift": "showFullMessage"
+  },
+  "sheet.gas_limit": {
+    "text": "Gas limit",
+    "kotlin": "GAS_LIMIT",
+    "swift": "gasLimit"
+  },
+  "sheet.nonce_read": {
+    "text": "{nonce:String} \u00b7 read from the chain",
+    "kotlin": "nonceRead",
+    "swift": "nonceRead"
+  },
+  "sheet.check_simulated": {
+    "text": "Simulated",
+    "kotlin": "CHECK_SIMULATED",
+    "swift": "checkSimulated"
+  },
+  "sheet.sim_same": {
+    "text": "Same as shown",
+    "kotlin": "SIM_SAME",
+    "swift": "simSame"
+  },
+  "sheet.sim_failed": {
+    "text": "Couldn't run it, can't be sure",
+    "kotlin": "SIM_FAILED",
+    "swift": "simFailed"
+  },
+  "sheet.sim_reverted": {
+    "text": "It would fail",
+    "kotlin": "SIM_REVERTED",
+    "swift": "simReverted"
+  },
+  "sheet.check_findings": {
+    "text": "Risk checks",
+    "kotlin": "CHECK_FINDINGS",
+    "swift": "checkFindings"
+  },
+  "sheet.findings_none": {
+    "text": "Nothing found",
+    "kotlin": "FINDINGS_NONE",
+    "swift": "findingsNone"
+  },
+  "sheet.findings_some": {
+    "text": "{count:Int} to look at",
+    "kotlin": "findingsSome",
+    "swift": "findingsSome"
+  },
+  "sheet.confirm_sign": {
+    "text": "Confirm sign",
+    "kotlin": "CONFIRM_SIGN",
+    "swift": "confirmSign"
+  },
+  "sheet.sign_armed": {
+    "text": "Tap again to sign, within 5 seconds",
+    "kotlin": "SIGN_ARMED",
+    "swift": "signArmed"
+  },
+  "sheet.sign_expired": {
+    "text": "Sign request expired. Tap Sign to start again.",
+    "kotlin": "SIGN_EXPIRED",
+    "swift": "signExpired"
+  },
+  "sheet.review_transaction": {
+    "text": "Review transaction",
+    "kotlin": "REVIEW_TRANSACTION",
+    "swift": "reviewTransaction"
+  },
+  "sheet.signing": {
+    "text": "Signing",
+    "kotlin": "SIGNING",
+    "swift": "signing"
+  },
+  "sheet.reject": {
+    "text": "Reject",
+    "kotlin": "REJECT",
+    "swift": "reject"
+  },
+  "sheet.close": {
+    "text": "Close",
+    "kotlin": "CLOSE",
+    "swift": "close"
+  },
+  "sheet.sign_anyway": {
+    "text": "Sign anyway",
+    "kotlin": "SIGN_ANYWAY",
+    "swift": "signAnyway"
+  },
+  "sheet.acknowledge_failure": {
+    "text": "I understand it will probably fail and still cost a fee.",
+    "kotlin": "ACKNOWLEDGE_FAILURE",
+    "swift": "acknowledgeFailure"
+  },
+  "sheet.unlimited": {
+    "text": "Unlimited",
+    "kotlin": "UNLIMITED",
+    "swift": "unlimited"
+  },
+  "sheet.presence_title": {
+    "text": "Confirm to sign",
+    "kotlin": "PRESENCE_TITLE",
+    "swift": "presenceTitle"
+  },
+  "sheet.presence_help": {
+    "text": "Signing needs your fingerprint, face or phone passcode. Try again, or reject.",
+    "kotlin": "PRESENCE_HELP",
+    "swift": "presenceHelp"
+  },
+  "sheet.sign_failed": {
+    "text": "Something went wrong preparing this signature. Nothing was signed. Try again.",
+    "kotlin": "SIGN_FAILED",
+    "swift": "signFailed"
+  },
+  "sheet.you": {
+    "text": "You",
+    "kotlin": "YOU",
+    "swift": "wallet"
+  },
+  "sheet.details": {
+    "text": "Details",
+    "kotlin": "DETAILS",
+    "swift": "details"
+  },
+  "sheet.nothing_leaves": {
+    "text": "Nothing leaves your wallet",
+    "kotlin": "NOTHING_LEAVES",
+    "swift": "nothingLeaves"
+  },
+  "sheet.operator_can_move": {
+    "text": "{who:String} can move",
+    "kotlin": "operatorCanMove",
+    "swift": "operatorCanMove"
+  },
+  "sheet.all_items": {
+    "text": "All items",
+    "kotlin": "ALL_ITEMS",
+    "swift": "allItems"
+  },
+  "sheet.leaves_now": {
+    "text": "Leaves your wallet now",
+    "kotlin": "LEAVES_NOW",
+    "swift": "leavesNow"
+  },
+  "sheet.nothing": {
+    "text": "Nothing",
+    "kotlin": "NOTHING",
+    "swift": "nothing"
+  },
+  "sheet.operator": {
+    "text": "Operator",
+    "kotlin": "OPERATOR",
+    "swift": "operatorTitle"
+  },
+  "sheet.collection": {
+    "text": "Collection",
+    "kotlin": "COLLECTION",
+    "swift": "collection"
+  },
+  "sheet.unreadable_amount": {
+    "text": "Amount can't be shown",
+    "kotlin": "UNREADABLE_AMOUNT",
+    "swift": "unreadable"
+  },
+  "sheet.approves": {
+    "text": "Gives permission to spend",
+    "kotlin": "APPROVES",
+    "swift": "approves"
+  },
+  "sheet.network": {
+    "text": "Network",
+    "kotlin": "NETWORK",
+    "swift": "network"
+  },
+  "sheet.from": {
+    "text": "From",
+    "kotlin": "FROM",
+    "swift": "from"
+  },
+  "sheet.to": {
+    "text": "To",
+    "kotlin": "TO",
+    "swift": "to"
+  },
+  "sheet.contract": {
+    "text": "Contract",
+    "kotlin": "CONTRACT",
+    "swift": "contract"
+  },
+  "sheet.verified_name": {
+    "text": "{who:String} \u00b7 verified",
+    "kotlin": "verifiedName",
+    "swift": "verifiedName"
+  },
+  "sheet.not_verified": {
+    "text": "Not verified",
+    "kotlin": "NOT_VERIFIED",
+    "swift": "notVerified"
+  },
+  "sheet.amount": {
+    "text": "Amount",
+    "kotlin": "AMOUNT",
+    "swift": "amount"
+  },
+  "sheet.nonce": {
+    "text": "Nonce",
+    "kotlin": "NONCE",
+    "swift": "nonce"
+  },
+  "sheet.network_fee": {
+    "text": "Network fee",
+    "kotlin": "NETWORK_FEE",
+    "swift": "networkFee"
+  },
+  "sheet.l1_fee": {
+    "text": "Layer 1 fee, estimate",
+    "kotlin": "L1_FEE",
+    "swift": "l1Fee"
+  },
+  "sheet.raw_data": {
+    "text": "Raw data",
+    "kotlin": "RAW_DATA",
+    "swift": "rawData"
+  },
+  "sheet.message": {
+    "text": "Message",
+    "kotlin": "MESSAGE",
+    "swift": "message"
+  },
+  "sheet.contract_creation": {
+    "text": "New contract",
+    "kotlin": "CONTRACT_CREATION",
+    "swift": "contractCreation"
+  },
+  "sheet.spender": {
+    "text": "Spender",
+    "kotlin": "SPENDER",
+    "swift": "spender"
+  },
+  "sheet.token": {
+    "text": "Token",
+    "kotlin": "TOKEN",
+    "swift": "token"
+  },
+  "sheet.tokens": {
+    "text": "tokens",
+    "kotlin": "TOKENS",
+    "swift": "tokens"
+  },
+  "sheet.valid_until": {
+    "text": "Valid until",
+    "kotlin": "VALID_UNTIL",
+    "swift": "validUntil"
+  },
+  "sheet.sign_before": {
+    "text": "Valid to sign until",
+    "kotlin": "SIGN_BEFORE",
+    "swift": "signBefore"
+  },
+  "sheet.no_expiry": {
+    "text": "No expiry",
+    "kotlin": "NO_EXPIRY",
+    "swift": "noExpiry"
+  },
+  "sheet.primary_type": {
+    "text": "Type",
+    "kotlin": "PRIMARY_TYPE",
+    "swift": "primaryType"
+  },
+  "sheet.domain_name": {
+    "text": "App name",
+    "kotlin": "DOMAIN_NAME",
+    "swift": "domainName"
+  },
+  "sheet.domain_version": {
+    "text": "Version",
+    "kotlin": "DOMAIN_VERSION",
+    "swift": "domainVersion"
+  },
+  "sheet.delegate": {
+    "text": "Delegate",
+    "kotlin": "DELEGATE",
+    "swift": "delegate"
+  },
+  "sheet.any_network": {
+    "text": "Any network",
+    "kotlin": "ANY_NETWORK",
+    "swift": "anyNetwork"
+  },
+  "sheet.calls_title": {
+    "text": "Steps inside this transaction",
+    "kotlin": "CALLS_TITLE",
+    "swift": "callsTitle"
+  },
+  "sheet.vault": {
+    "text": "Vault",
+    "kotlin": "VAULT",
+    "swift": "vault"
+  },
+  "sheet.guardian": {
+    "text": "Guardian",
+    "kotlin": "GUARDIAN",
+    "swift": "guardian"
+  },
+  "sheet.guardian_account": {
+    "text": "Guardian account",
+    "kotlin": "GUARDIAN_ACCOUNT",
+    "swift": "guardianAccount"
+  },
+  "sheet.vault_create_title": {
+    "text": "Create a vault",
+    "kotlin": "VAULT_CREATE_TITLE",
+    "swift": "vaultCreateTitle"
+  },
+  "sheet.vault_replace_title": {
+    "text": "Replace the guardian",
+    "kotlin": "VAULT_REPLACE_TITLE",
+    "swift": "vaultReplaceTitle"
+  },
+  "sheet.vault_transfer_title": {
+    "text": "Skip the vault's waiting time",
+    "kotlin": "VAULT_TRANSFER_TITLE",
+    "swift": "vaultTransferTitle"
+  },
+  "sheet.vault_queue_title": {
+    "text": "Queue a withdrawal",
+    "kotlin": "VAULT_QUEUE_TITLE",
+    "swift": "vaultQueueTitle"
+  },
+  "sheet.vault_other_title": {
+    "text": "Vault transaction",
+    "kotlin": "VAULT_OTHER_TITLE",
+    "swift": "vaultOtherTitle"
+  },
+  "sheet.guarded_hold": {
+    "text": "Hold to confirm",
+    "kotlin": "GUARDED_HOLD",
+    "swift": "guardedHold"
+  },
+  "sheet.unknown_token": {
+    "text": "Unknown token",
+    "kotlin": "UNKNOWN_TOKEN",
+    "swift": "unknownToken"
+  },
+  "sheet.unverified_token": {
+    "text": "unverified token",
+    "kotlin": "UNVERIFIED_TOKEN",
+    "swift": "unverifiedToken"
+  },
+  "sheet.typed_caption": {
+    "text": "Signatures aren't simulated. This is exactly what the data says.",
+    "kotlin": "TYPED_CAPTION",
+    "swift": "typedCaption"
+  },
+  "sheet.signing_what": {
+    "text": "What you're signing",
+    "kotlin": "SIGNING_WHAT",
+    "swift": "signingWhat"
+  },
+  "sheet.contract_signature_title": {
+    "text": "Contract signature",
+    "kotlin": "CONTRACT_SIGNATURE_TITLE",
+    "swift": "contractSignatureTitle"
+  },
+  "sheet.contract_signature_body": {
+    "text": "A smart contract account will check this signature, not only your address.",
+    "kotlin": "CONTRACT_SIGNATURE_BODY",
+    "swift": "contractSignatureBody"
+  },
+  "sheet.transfer_body": {
+    "text": "This signature is single use.",
+    "kotlin": "TRANSFER_BODY",
+    "swift": "transferBody"
+  },
+  "sheet.you_give": {
+    "text": "You give",
+    "kotlin": "YOU_GIVE",
+    "swift": "youGive"
+  },
+  "sheet.you_get": {
+    "text": "You get",
+    "kotlin": "YOU_GET",
+    "swift": "youGet"
+  },
+  "sheet.others_get": {
+    "text": "Others get",
+    "kotlin": "OTHERS_GET",
+    "swift": "othersGet"
+  },
+  "sheet.offer_valid": {
+    "text": "Offer valid until",
+    "kotlin": "OFFER_VALID",
+    "swift": "offerValid"
+  },
+  "sheet.delegation_title": {
+    "text": "Delegates your account",
+    "kotlin": "DELEGATION_TITLE",
+    "swift": "delegationTitle"
+  },
+  "sheet.delegation_clears": {
+    "text": "Removes the delegation",
+    "kotlin": "DELEGATION_CLEARS",
+    "swift": "delegationClears"
+  },
+  "sheet.signing_blocked": {
+    "text": "Signing is blocked",
+    "kotlin": "SIGNING_BLOCKED",
+    "swift": "signingBlocked"
+  },
+  "sheet.intent_matches": {
+    "text": "Matches what you asked",
+    "kotlin": "INTENT_MATCHES",
+    "swift": "intentMatches"
+  },
+  "sheet.intent_mismatch": {
+    "text": "Doesn't match",
+    "kotlin": "INTENT_MISMATCH",
+    "swift": "intentMismatch"
+  },
+  "sheet.intent_unsure": {
+    "text": "You weren't sure what this does",
+    "kotlin": "INTENT_UNSURE",
+    "swift": "intentUnsure"
+  },
+  "sheet.intent_changed": {
+    "text": "You changed your answer",
+    "kotlin": "INTENT_CHANGED",
+    "swift": "intentChanged"
+  },
+  "sheet.intent_unavailable": {
+    "text": "Couldn't compare",
+    "kotlin": "INTENT_UNAVAILABLE",
+    "swift": "intentUnavailable"
+  },
+  "sheet.intent_ask": {
+    "text": "What were you trying to do?",
+    "kotlin": "INTENT_ASK",
+    "swift": "intentAsk"
+  },
+  "sheet.status_intent_ask": {
+    "text": "I'll check it once you answer",
+    "kotlin": "STATUS_INTENT_ASK",
+    "swift": "statusIntentAsk"
+  },
+  "sheet.intent_said": {
+    "text": "You said: {label:String}",
+    "kotlin": "intentSaid",
+    "swift": "intentSaid"
+  },
+  "sheet.intent_wrong": {
+    "text": "That isn\u2019t what this request does. {does:String} Pick again, or reject it.",
+    "kotlin": "intentWrong",
+    "swift": "intentWrong"
+  },
+  "sheet.intent_unsure_note": {
+    "text": "If you didn\u2019t start this, reject it. {does:String}",
+    "kotlin": "intentUnsureNote",
+    "swift": "intentUnsureNote"
+  },
+  "sheet.status_intent_checked": {
+    "text": "Checked. Hold to sign.",
+    "kotlin": "STATUS_INTENT_CHECKED",
+    "swift": "statusIntentChecked"
+  },
+  "sheet.status_intent_described": {
+    "text": "Not compared with what it does. Hold to sign.",
+    "kotlin": "STATUS_INTENT_DESCRIBED",
+    "swift": "statusIntentDescribed"
+  },
+  "sheet.status_intent_again": {
+    "text": "Answer again to continue",
+    "kotlin": "STATUS_INTENT_AGAIN",
+    "swift": "statusIntentAgain"
+  },
+  "sheet.status_intent_unsure": {
+    "text": "Only sign if you started this",
+    "kotlin": "STATUS_INTENT_UNSURE",
+    "swift": "statusIntentUnsure"
+  },
+  "sheet.check_does": {
+    "text": "What it does",
+    "kotlin": "CHECK_DOES",
+    "swift": "checkDoes"
+  },
+  "sheet.check_does_unsure": {
+    "text": "You weren\u2019t sure what it does",
+    "kotlin": "CHECK_DOES_UNSURE",
+    "swift": "checkDoesUnsure"
+  },
+  "sheet.show_less": {
+    "text": "Show fewer checks",
+    "kotlin": "SHOW_LESS",
+    "swift": "showLess"
+  },
+  "sheet.check_passed": {
+    "text": "Passed",
+    "kotlin": "CHECK_PASSED",
+    "swift": "checkPassed"
+  },
+  "sheet.check_warning": {
+    "text": "Needs a look",
+    "kotlin": "CHECK_WARNING",
+    "swift": "checkWarning"
+  },
+  "sheet.check_failed": {
+    "text": "Failed",
+    "kotlin": "CHECK_FAILED",
+    "swift": "checkFailed"
+  },
+  "sheet.check_running": {
+    "text": "Checking",
+    "kotlin": "CHECK_RUNNING",
+    "swift": "checkRunning"
+  },
+  "sheet.scroll_to_review": {
+    "text": "Scroll to review",
+    "kotlin": "SCROLL_TO_REVIEW",
+    "swift": "scrollToReview"
+  },
+  "sheet.blocked_body": {
+    "text": "Vigil won't sign this. Nothing was signed.",
+    "kotlin": "BLOCKED_BODY",
+    "swift": "blockedBody"
+  },
+  "sheet.checking_recipient": {
+    "text": "Checking who this goes to",
+    "kotlin": "CHECKING_RECIPIENT",
+    "swift": "checkingRecipient"
+  },
+  "sheet.unreadable_title": {
+    "text": "This signature can't be read",
+    "kotlin": "UNREADABLE_TITLE",
+    "swift": "unreadableTitle"
+  },
+  "sheet.unreadable_body": {
+    "text": "The data is malformed, so there's no way to know what you'd agree to. Vigil won't sign it.",
+    "kotlin": "UNREADABLE_BODY",
+    "swift": "unreadableBody"
+  },
+  "sheet.less_than_expected": {
+    "text": "You'll get less than expected",
+    "kotlin": "LESS_THAN_EXPECTED",
+    "swift": "lessThanExpected"
+  },
+  "sheet.less_than_expected_body": {
+    "text": "{leaves:String} leaves and {arrives:String} arrives. This token takes a fee on transfers.",
+    "kotlin": "lessThanExpectedBody",
+    "swift": "lessThanExpectedBody"
+  },
+  "sheet.blocked_word": {
+    "text": "Blocked",
+    "kotlin": "BLOCKED_WORD",
+    "swift": "blockedWord"
+  },
+  "sheet.check_word": {
+    "text": "Check",
+    "kotlin": "CHECK_WORD",
+    "swift": "checkWord"
+  },
+  "sheet.permit_title": {
+    "text": "Let {spender:String} spend your {symbol:String}",
+    "kotlin": "permitTitle",
+    "swift": "permitTitle"
+  },
+  "sheet.permit_body": {
+    "text": "Up to {amount:String}, until {date:String}. It doesn't move anything yet; the spender can do it later without asking again.",
+    "kotlin": "permitBody",
+    "swift": "permitBody"
+  },
+  "sheet.permit2_title": {
+    "text": "Let {spender:String} use {amount:String} through Permit2",
+    "kotlin": "permit2Title",
+    "swift": "permit2Title"
+  },
+  "sheet.permit2_body": {
+    "text": "Access lasts until {date:String}.",
+    "kotlin": "permit2Body",
+    "swift": "permit2Body"
+  },
+  "sheet.transfer_title": {
+    "text": "Let {spender:String} take up to {amount:String} once",
+    "kotlin": "transferTitle",
+    "swift": "transferTitle"
+  },
+  "sheet.unknown_token_body": {
+    "text": "{token:String}. Vigil can't show a readable amount.",
+    "kotlin": "unknownTokenBody",
+    "swift": "unknownTokenBody"
+  },
+  "sheet.restricted_by": {
+    "text": "Restricted by {zone:String}",
+    "kotlin": "restrictedBy",
+    "swift": "restrictedBy"
+  },
+  "sheet.any_from_collection": {
+    "text": "Any item from {collection:String}",
+    "kotlin": "anyFromCollection",
+    "swift": "anyFromCollection"
+  },
+  "sheet.delegation_body": {
+    "text": "This would hand control of your account to {delegate:String}. Vigil blocks it.",
+    "kotlin": "delegationBody",
+    "swift": "delegationBody"
+  },
+  "sheet.generic_caution": {
+    "text": "Vigil can't fully check this. Review it carefully.",
+    "kotlin": "GENERIC_CAUTION",
+    "swift": "genericCaution"
+  },
+  "sheet.generic_blocked": {
+    "text": "Vigil won't sign this.",
+    "kotlin": "GENERIC_BLOCKED",
+    "swift": "genericBlocked"
+  },
+  "sheet.you_sign": {
+    "text": "Sign this message",
+    "platform": "ios",
+    "swift": "youSign"
+  },
+  "sheet.presence_reason": {
+    "text": "Sign: {line:String}",
+    "platform": "ios",
+    "swift": "presenceReason"
+  },
+  "sheet.more_checks_one": {
+    "text": "1 more check",
+    "kotlin": "MORE_CHECKS_ONE",
+    "swift": "moreChecksOne"
+  },
+  "sheet.more_checks_other": {
+    "text": "{count:Int} more checks",
+    "kotlin": "moreChecksOther",
+    "swift": "moreChecksOther"
+  },
+  "device.warning": "This phone looks modified, so Vigil cannot be sure what is on screen. Check every detail before you sign.",
+  "device.overlay_title": {
+    "text": "Another app is drawing over Vigil",
+    "kotlin": "OVERLAY_TITLE",
+    "swift": "overlayTitle"
+  },
+  "device.overlay_body": {
+    "text": "Close it, or turn off screen overlays for it in Settings, then try again.",
+    "kotlin": "OVERLAY_BODY",
+    "swift": "overlayBody"
+  },
+  "refusal.eth_sign_unsupported": "Vigil never signs eth_sign. This kind of signature can approve anything without showing what. Ask the app for a normal transaction or message.",
+  "refusal.binary_message": "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
+  "refusal.hash_shaped_message": "This message can't be read. It's raw data, not text, so Vigil won't sign it.",
+  "refusal.empty_message": "This message is empty, so there is nothing to sign.",
+  "refusal.unsupported_typed_data": "Vigil can't read this signature yet.",
+  "refusal.domain_chain_mismatch": "Wrong network. The signature is for a different chain than the request said.",
+  "refusal.domain_incomplete": "Missing details. The signature doesn't say which network or contract it's for, so it could be reused elsewhere. Vigil won't sign it.",
+  "refusal.domain_unexpected_field": "This signature carries a field Vigil doesn't expect in its header. Vigil won't sign what it can't fully explain.",
+  "refusal.chain_id_mismatch": "Wrong network. This transaction is for a different chain than the request said.",
+  "refusal.unknown_chain": "Vigil doesn't know this network, so it can't check the request.",
+  "refusal.pre_eip155": "Old transaction format. It can be replayed on other networks.",
+  "refusal.eip7702_not_allowed": "Account delegation isn't allowed. This would hand control of your account to another contract.",
+  "refusal.unsupported_transaction_type": "Vigil can't read this kind of transaction.",
+  "refusal.safe_delegatecall": "This hands your Safe's full authority to another contract. Vigil blocks it.",
+  "refusal.malformed_input": "This request is damaged and can't be read.",
+  "refusal.input_too_large": "This request is too large to read safely. Vigil won't sign it.",
+  "refusal.request_expired": "This request has already expired. Ask the app for a new one.",
+  "refusal.reserved_name": "This name is reserved. Choose another.",
+  "refusal.vault_request_external": "An app asked for a signature on your vault. Vault changes happen inside Vigil, so Vigil won't sign it.",
+  "refusal.safe_not_paired": "This isn't a request this phone can sign for its paired vault. Vigil refuses it.",
+  "refusal.replacement_attempts": "This guardian change was signed too many times without finishing. Wait for the network to settle, then start again.",
+  "refusal.account_reserved": "This account is kept for guarding a vault, so it signs nothing else. Vigil refuses it.",
+  "refusal.wallet_not_listed": "This wallet is not in your list on this phone, so Vigil refuses to sign with it.",
+  "refusal.watch_only": "This wallet is watch-only, so it has no key here to sign with. Vigil refuses it.",
+  "refusal.not_vault_owner": "Only the vault's owner account can sign for this vault. Vigil refuses it.",
+  "blocked.spender_is_eoa": "The spender is a personal account, not a contract. Real apps use contracts, so Vigil blocks this.",
+  "blocked.hidden_transfer": "Part of this sends your assets to a personal account you didn't pick. Vigil blocks it.",
+  "blocked.order_no_payment": "You'd get nothing. This order gives away your assets and pays you nothing. Vigil blocks it.",
+  "blocked.overlay_detected": "Another app is drawing over Vigil. Close it, or turn off screen overlays for it in Settings, then try again.",
+  "blocked.implementation_changed": "This contract changed just now. Its code was swapped after Vigil checked it. Vigil blocks it. Nothing was signed.",
+  "blocked.verifying_contract_lookalike": "Look-alike contract. This address imitates a known one but isn't it. Vigil blocks it.",
+  "blocked.safe_admin_call": "This changes who controls your Safe. Vigil blocks it.",
+  "blocked.delay_config_change": "This changes the safety delay on your vault. Vigil blocks it.",
+  "blocked.fee_absurd": "The network fee is far higher than it should be. Vigil blocks it.",
+  "blocked.gas_limit_absurd": "The gas limit is far higher than the network allows. Vigil blocks it.",
+  "blocked.vault_wrong_chain": "This address has no vault on this network. Money sent here may be lost. Vigil blocks it.",
+  "blocked.nested_too_deep": "This hides calls more than three levels deep, so Vigil can't show what they do. Vigil blocks it.",
+  "blocked.non_canonical_calldata": "This request is written in an unusual way that only some older contracts accept, and it can do more than it looks like. Vigil blocks it.",
+  "blocked.intent_mismatch": "This isn't what you said you wanted to do. Signing is blocked.",
+  "blocked.phishing_domain": "This site is on a published scam list. Vigil blocks it.",
+  "blocked.phishing_address": "Reported address. This address is on a published scam list. Vigil blocks it.",
+  "blocked.hack_flag_red": "This contract has an active security warning. Vigil blocks it.",
+  "blocked.too_many_parties": "Too many addresses. This involves more addresses than Vigil can check before you sign. Vigil blocks it.",
+  "blocked.permit2_nonce_unverified": "This permit isn't the one Permit2 would accept now, or Vigil couldn't check it. Vigil blocks it.",
+  "caution.unlimited_approval": "This lets a contract spend an unlimited amount of this token.",
+  "caution.far_expiry": "This lasts longer than 30 days. Prefer a shorter one.",
+  "caution.approval_for_all": "This lets a contract move all of your tokens in a collection.",
+  "caution.no_slippage_protection": "This swap accepts any price, so you could get far less than you expect.",
+  "caution.recipient_not_sender": "The result goes to an address that isn't yours.",
+  "caution.offchain_order": "This signs an order that anyone can fill later without asking you again.",
+  "caution.contract_signature": "Contract signature. A smart contract account will check this signature, not only your address.",
+  "caution.intent_unsure": "You weren't sure what this does. Vigil shows what the check found. Sign only if you started this.",
+  "caution.intent_changed": "You changed your answer. Is it what you meant?",
+  "caution.risk_incomplete": "Couldn't fully check this contract. A source Vigil uses didn't answer. Treat it as unknown.",
+  "caution.unverified_contract": "Its code isn't published. No one can read what this contract does.",
+  "caution.unknown_calldata": "Part of this can't be read. Vigil can't explain one of the steps.",
+  "caution.contract_creation": "This deploys a new contract from your account.",
+  "caution.unknown_verifying_contract": "Unfamiliar contract. Vigil doesn't recognise the contract that will use this signature.",
+  "caution.eip7702_delegation": "This lets another contract act for your account. Only continue if you started this.",
+  "caution.eip7702_any_chain": "This delegation works on every network, not only this one.",
+  "caution.unknown_token_outflow": "This sends a token Vigil doesn't recognise.",
+  "caution.spender_unknown": "Vigil has no record of who this spender is. Treat it as unknown.",
+  "caution.spender_young": "This spender was created only a few days ago.",
+  "caution.upgradeable_contract": "The owner can change this contract's code.",
+  "caution.env_opcode_on_value_path": "Behaves differently over time. The result changes with the block number or time, so the prediction may not hold. Sign only if you trust it.",
+  "caution.hack_flag_caution": "This contract has a recent security warning. Review it carefully.",
+  "caution.address_lookalike": "This address looks almost like one you know, but isn't the same. Check every character.",
+  "caution.clipboard_mismatch": "The address changed after you copied it. Pick the one you meant.",
+  "caution.control_characters": "This text contains hidden characters. Vigil shows them so nothing is concealed.",
+  "caution.idn_domain": "This site name uses look-alike letters from another alphabet.",
+  "caution.recipient_name_changed": "The name for this address changed since you last used it.",
+  "caution.recipient_is_contract": "The recipient is a contract, not a personal account. Check that it can receive funds.",
+  "caution.recipient_delegated": "The recipient has handed control of their account to a contract.",
+  "caution.sources_disagree": "Vigil's network sources disagree about the latest state.",
+  "caution.replaces_pending": "This replaces a transaction that is still pending.",
+  "caution.dapp_domain_unconfirmed": "Vigil couldn't confirm which site is asking. Only continue if you started this.",
+  "caution.contract_call": "This asks a contract to do something. Vigil shows the predicted result but can't confirm the contract's intent yet.",
+  "caution.personal_message": "Signatures can log you in, and some sites use them to take action for you. Only sign if you started this.",
+  "caution.delta_mismatch": "The check shows a different amount leaving than you are sending.",
+  "caution.verdict_unavailable": "Vigil's server didn't answer, so we can't show what this will do. Hold to sign only if you trust where it came from.",
+  "caution.simulation_failed": "The check of this transaction failed, so we can't show what it will do.",
+  "caution.simulation_reverted": "This transaction will probably fail. If you sign, you'll still pay the network fee.",
+  "caution.delay_bypass": "This skips the vault's waiting time. Only continue if you started it and both phones are yours.",
+  "caution.guardian_topup_over_cap": "This is more than a guardian account needs. Funds sent there can't be moved back except as fees.",
+  "sheet.guarded.safe_admin_call": "This changes who controls your vault. Only confirm if you started it.",
+  "sheet.guarded.delay_config_change": "This changes the safety delay on your vault. Only confirm if you started it."
+}

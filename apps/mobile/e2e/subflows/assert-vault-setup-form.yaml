@@ -1,20 +1,26 @@
-# The first setup screen, as every phone with no vault sees it: the prerequisite rows before any
-# form. Opens it from the explainer. A new wallet has no backup and no balance yet, so Continue
-# stays off for the real wallet and the decoy alike.
+# The setup form, as every wallet with no vault sees it. Opens it from the intro. A new wallet
+# has no backup and no balance yet, so Create vault stays off for the real wallet and the decoy
+# alike, and says what is missing instead of hiding.
 appId: app.vigil.wallet
 ---
-- tapOn:
-    id: vault-set-up
+- tapOn: Create a vault
 - extendedWaitUntil:
-    visible:
-      id: vault-prerequisites
+    visible: Set up a vault
+- assertVisible: Vault name
+- assertVisible: A withdrawal waits this long, so your guardian can stop it.
+- assertVisible: 24 hours
+- assertVisible: 48 hours
 - assertVisible: Before you start
-- assertVisible: Backup of this phone is complete
-- assertVisible: A second phone with Vigil
+- assertVisible: Wallet backed up
+- assertVisible: Enough for the fee
 - assertVisible:
-    id: vault-prereq-continue
+    text: Create vault
     enabled: false
 - assertNotVisible:
-    id: vault-create
-- assertNotVisible:
     id: vault-dashboard
+# Back to the intro, so the next assertions start from the same place on both wallets.
+- tapOn:
+    id: nav-back
+- extendedWaitUntil:
+    visible:
+      id: vault-intro

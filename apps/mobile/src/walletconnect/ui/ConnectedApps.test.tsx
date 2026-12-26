@@ -1,7 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
+import type { Wallet, WalletId } from '../../../modules/signer';
+import { appsCopy } from '../copy';
 import type { SessionSummary } from '../manager';
-import { ConnectedApps } from './ConnectedApps';
+import type { WaitingRead } from '../requests';
+import { ConnectedApps, type ConnectedAppsProps } from './ConnectedApps';
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
@@ -11,6 +15,10 @@ jest.mock('../../components/useReducedMotion', () => ({
   useReducedMotion: () => false,
   useScreenReaderEnabled: () => false,
 }));
+jest.mock('../../components/haptics', () => ({ haptic: jest.fn() }));
+
+// The first render of the animated parts compiles them, which is slow on a cold cache.
+jest.setTimeout(30_000);
 
 const now = Date.UTC(2026, 11, 8, 14) / 1000;
 const account = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -20,6 +28,8 @@ const sessions: SessionSummary[] = [
     topic: 'a',
     domain: 'app.uniswap.org',
     account,
+    walletId: null,
+    verified: true,
     chains: [11155111, 84532],
     connectedAt: Date.UTC(2026, 11, 8, 9) / 1000,
     lastUsedAt: now - 2 * 3600,
@@ -28,51 +38,130 @@ const sessions: SessionSummary[] = [
     topic: 'b',
     domain: 'aave.com',
     account,
+    walletId: null,
+    verified: false,
     chains: [11155111],
     connectedAt: now - 86_400 * 3,
     lastUsedAt: now - 86_400 * 3,
   },
 ];
 
-function setup(list: SessionSummary[] = sessions, state: 'ready' | 'reconnecting' = 'ready') {
+function setup(overrides: Partial<ConnectedAppsProps> = {}) {
   const handlers = {
-    onConnectApp: jest.fn(),
+    onBack: jest.fn(),
+    onScan: jest.fn(),
+    onOpenSettings: jest.fn(),
+    onRetry: jest.fn(),
     onDisconnect: jest.fn(),
     onDisconnectAll: jest.fn(),
+    onDecline: jest.fn(),
+    onRetryRead: jest.fn(),
   };
-  return {
-    handlers,
-    view: <ConnectedApps sessions={list} now={now} state={state} {...handlers} />,
+  const props: ConnectedAppsProps = {
+    status: 'ready',
+    sessions,
+    now,
+    state: 'ready',
+    waiting: [],
+    handedOver: [],
+    disconnecting: new Set(),
+    disconnectingAll: false,
+    camera: 'ok',
+    ...handlers,
+    ...overrides,
   };
+  return { handlers, view: <ConnectedApps {...props} /> };
 }
 
-describe('ConnectedApps list', () => {
-  it('shows domain, short account, networks and times for each session', async () => {
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('Connected apps list', () => {
+  it('shows each app by its domain with its networks and last use', async () => {
     const { view } = setup();
     await render(view);
     expect(screen.getByText('app.uniswap.org')).toBeOnTheScreen();
-    expect(screen.getByText('0x5290…9EE7 · Sepolia, Base Sepolia')).toBeOnTheScreen();
-    expect(screen.getByText('Connected 8 Dec')).toBeOnTheScreen();
-    expect(screen.getByText('Last used 2 h ago')).toBeOnTheScreen();
+    expect(screen.getAllByText(/Sepolia, Base Sepolia \u00b7 2 hours ago$/)[0]).toBeOnTheScreen();
+    expect(screen.queryByText(/Last used/)).toBeNull();
     expect(screen.getByText('aave.com')).toBeOnTheScreen();
   });
 
-  it('shows the empty state with a way to connect', async () => {
-    const { view, handlers } = setup([]);
+  it('does not add a line for the wallet an app is connected to', async () => {
+    const { view } = setup();
     await render(view);
-    expect(screen.getByText('No connected apps')).toBeOnTheScreen();
-    expect(
-      screen.getByText('Connect to a dapp by scanning its WalletConnect code.'),
-    ).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Connect an app' }));
-    expect(handlers.onConnectApp).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Disconnect all')).toBeNull();
+    expect(screen.queryByText(/0x5290/)).toBeNull();
   });
 
-  it('says it is reconnecting when the relay is down', async () => {
-    const { view } = setup(sessions, 'reconnecting');
+  it('puts a green check beside a verified domain and none beside the others', async () => {
+    const { view } = setup();
     await render(view);
-    expect(screen.getByText('Reconnecting…')).toBeOnTheScreen();
+    const checks = screen.getAllByTestId('verified-check', { includeHiddenElements: true });
+    expect(checks).toHaveLength(1);
+    expect(screen.getByLabelText(/^app\.uniswap\.org, Verified domain/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^aave\.com\./)).toBeOnTheScreen();
+  });
+
+  it('joins what the app calls itself and the networks into one wrapping line', async () => {
+    const [first, second] = sessions;
+    if (first === undefined || second === undefined) throw new Error('fixture');
+    const { view } = setup({ sessions: [{ ...first, claimedName: 'Uniswap' }, second] });
+    await render(view);
+    const line = screen.getByText(/^Calls itself \u201cUniswap\u201d, not verified \u00b7 /);
+    expect(line.props['numberOfLines']).toBeUndefined();
+  });
+
+  it('gives each row 10 points above and below, as the kit does', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.getByTestId('app-row-a')).toHaveStyle({ paddingVertical: 10 });
+  });
+
+  it('is a pushed screen with Back and a scan shortcut in the bar', async () => {
+    const { view, handlers } = setup();
+    await render(view);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button', { name: 'Scan a code' }));
+    expect(handlers.onScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what connected apps can and cannot do', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(
+      screen.getByText(
+        'Connected apps can see your address and ask you to sign. They can never move money without you.',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('has no Connect button under the list, only the scan shortcut and a quiet Disconnect all', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.queryByTestId('connect-app')).toBeNull();
+    expect(screen.getByTestId('disconnect-all')).toBeOnTheScreen();
+  });
+
+  it('shows the name an app gives itself under its domain, marked as not verified', async () => {
+    const [first, second] = sessions;
+    if (first === undefined || second === undefined) throw new Error('fixture');
+    const { view } = setup({ sessions: [{ ...first, claimedName: 'Uniswap Interface' }, second] });
+    await render(view);
+    expect(
+      screen.getByText(/^Calls itself \u201cUniswap Interface\u201d, not verified \u00b7 /),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByText('app.uniswap.org')).toHaveLength(1);
+    expect(screen.queryByText(/Calls itself .*aave/)).toBeNull();
+  });
+
+  it('draws each app with its logo tile', async () => {
+    const { view } = setup();
+    await render(view);
+    expect(screen.getAllByTestId('dapp-logo', { includeHiddenElements: true })).toHaveLength(2);
   });
 
   it('draws the domain as plain text, never as a link', async () => {
@@ -82,34 +171,382 @@ describe('ConnectedApps list', () => {
   });
 });
 
-describe('ConnectedApps disconnect', () => {
-  it('opens the detail and disconnects one session', async () => {
+describe('Connected apps states', () => {
+  it('shows skeleton rows while loading, not an empty list', async () => {
+    const { view } = setup({ status: 'loading', sessions: [] });
+    await render(view);
+    expect(screen.getByTestId('apps-loading')).toBeOnTheScreen();
+    expect(screen.queryByText('No apps connected')).toBeNull();
+  });
+
+  it('shows the empty state with a way to scan', async () => {
+    const { view, handlers } = setup({ sessions: [] });
+    await render(view);
+    expect(screen.getByText('No apps connected')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Connect Vigil to a site by scanning its WalletConnect code.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Scan a code'));
+    expect(handlers.onScan).toHaveBeenCalled();
+    expect(screen.queryByTestId('disconnect-all')).toBeNull();
+  });
+
+  it('shows how to turn the camera on when it is denied and nothing is connected', async () => {
+    const { view, handlers } = setup({ sessions: [], camera: 'denied' });
+    await render(view);
+    expect(screen.getByText('Camera is off for Vigil')).toBeOnTheScreen();
+    expect(screen.getByText(appsCopy.emptyTitle)).toBeOnTheScreen();
+    expect(screen.getByText(appsCopy.emptyBody)).toBeOnTheScreen();
+    expect(screen.queryByText(appsCopy.scan)).toBeNull();
+    await fireEvent.press(screen.getByText('Open settings'));
+    expect(handlers.onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it could not load and offers Try again', async () => {
+    const { view, handlers } = setup({ status: 'error', sessions: [] });
+    await render(view);
+    expect(screen.getByText("Couldn't load connections. Try again.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(handlers.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is reconnecting and that apps cannot reach the phone while offline', async () => {
+    const { view } = setup({ state: 'reconnecting' });
+    await render(view);
+    expect(screen.getByText('Reconnecting...')).toBeOnTheScreen();
+    expect(screen.getByText("Offline. Apps can't reach you until you're back.")).toBeOnTheScreen();
+  });
+
+  it('replaces a row action with a spinner while that app disconnects', async () => {
+    const { view } = setup({ disconnecting: new Set(['a']) });
+    await render(view);
+    expect(
+      screen.getByTestId('disconnecting-a', { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId('disconnect-a')).toBeNull();
+    expect(screen.getByTestId('disconnect-b')).toBeOnTheScreen();
+  });
+
+  it('disables Disconnect all while it works and says what it is doing after 2 seconds', async () => {
+    const { view } = setup({ disconnectingAll: true });
+    await render(view);
+    await act(() => {
+      jest.advanceTimersByTime(2_000);
+    });
+    expect(screen.getByText('Disconnecting...')).toBeOnTheScreen();
+  });
+
+  it('offers Keep waiting after 10 seconds of a stuck disconnect, without Cancel', async () => {
+    const { view } = setup({ disconnecting: new Set(['a']) });
+    await render(view);
+    await act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText('Keep waiting')).toBeOnTheScreen();
+    expect(screen.queryByText('Cancel')).toBeNull();
+  });
+});
+
+jest.setTimeout(30_000);
+
+describe('a request waiting for the network', () => {
+  const read: WaitingRead = {
+    topic: 'a',
+    id: 7,
+    domain: 'app.uniswap.org',
+    chainId: 8453,
+    startedAtMs: 0,
+  };
+
+  it('opens the waiting sheet for the request, naming whose it is', async () => {
+    const { view } = setup({ waiting: [read] });
+    await render(view);
+    expect(screen.getByText('Opening app.uniswap.org\u2019s request')).toBeOnTheScreen();
+  });
+
+  it('says Ready to review when the read ends before 2 seconds, then lets go', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    await rendered.rerender(setup({ waiting: [], handedOver: ['a:7'] }).view);
+    expect(screen.getByText('Ready to review')).toBeOnTheScreen();
+    expect(screen.queryByText('Cancel')).toBeNull();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1400);
+    });
+    expect(screen.queryByText('Ready to review')).toBeNull();
+    expect(screen.queryByTestId('request-waiting-sheet')).toBeNull();
+  });
+
+  it('goes straight to the refusal when a read fails within 2 seconds', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(800);
+    });
+    await rendered.rerender(setup({ waiting: [], handedOver: [] }).view);
+    expect(screen.queryByText('Ready to review')).toBeNull();
+    expect(screen.queryByTestId('request-waiting-sheet')).toBeNull();
+  });
+
+  it('just closes when a slow read ends after the words have appeared', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2500);
+    });
+    expect(screen.getByText('Checking app.uniswap.org\u2019s request')).toBeOnTheScreen();
+    await rendered.rerender(setup({ waiting: [] }).view);
+    expect(screen.queryByText('Ready to review')).toBeNull();
+  });
+
+  it('does not claim Ready to review for a read the user cancelled', async () => {
+    const rendered = await render(setup({ waiting: [read] }).view);
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Cancel'));
+    });
+    await rendered.rerender(setup({ waiting: [] }).view);
+    expect(screen.queryByText('Ready to review')).toBeNull();
+  });
+
+  it('cancels that request from the sheet, and retries only the read', async () => {
+    const { view, handlers } = setup({ waiting: [read] });
+    await render(view);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Try again'));
+    });
+    expect(handlers.onRetryRead).toHaveBeenCalledWith('a', 7);
+    expect(handlers.onDecline).not.toHaveBeenCalled();
+    await act(async () => {
+      await fireEvent.press(screen.getByText('Cancel'));
+    });
+    expect(handlers.onDecline).toHaveBeenCalledWith('a', 7);
+  });
+});
+
+describe('Connected apps disconnect', () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Platform.OS = originalOs;
+  });
+
+  it('disconnects one app at once on iPhone, with no dialog and no Undo', async () => {
+    Platform.OS = 'ios';
+    const { view, handlers } = setup();
+    const rendered = await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-a'));
+    expect(handlers.onDisconnect).toHaveBeenCalledWith('a');
+    expect(screen.queryByTestId('dialog-confirm')).toBeNull();
+    // The toast waits for the list to confirm the app is gone.
+    expect(screen.queryByTestId('toast-caption')).toBeNull();
+    const rest = sessions.filter((session) => session.topic !== 'a');
+    await rendered.rerender(setup({ sessions: rest }).view);
+    expect(screen.getByTestId('toast-caption')).toHaveTextContent('Disconnected');
+    expect(screen.queryByText('Undo')).toBeNull();
+  });
+
+  it('takes the app off the list on Android and offers Undo, which keeps it', async () => {
+    Platform.OS = 'android';
     const { view, handlers } = setup();
     await render(view);
-    await fireEvent.press(screen.getByText('app.uniswap.org'));
-    expect(screen.getByText(account)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Disconnect' }));
+    await fireEvent.press(screen.getByTestId('disconnect-a'));
+    expect(screen.queryByTestId('disconnect-a')).toBeNull();
+    expect(screen.getByText('Disconnected app.uniswap.org')).toBeOnTheScreen();
+    expect(handlers.onDisconnect).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Undo'));
+    expect(screen.getByTestId('disconnect-a')).toBeOnTheScreen();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(handlers.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('disconnects for real once the Android snackbar has gone', async () => {
+    Platform.OS = 'android';
+    const { view, handlers } = setup();
+    await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-b'));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+    expect(handlers.onDisconnect).toHaveBeenCalledTimes(1);
+    expect(handlers.onDisconnect).toHaveBeenCalledWith('b');
+  });
+
+  it('still disconnects when the screen closes before the snackbar ends', async () => {
+    Platform.OS = 'android';
+    const { view, handlers } = setup();
+    const rendered = await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-a'));
+    await rendered.unmount();
     expect(handlers.onDisconnect).toHaveBeenCalledWith('a');
   });
 
-  it('asks before disconnecting everything', async () => {
+  it('asks before disconnecting everything and keeps everything on Cancel', async () => {
     const { view, handlers } = setup();
     await render(view);
-    await fireEvent.press(screen.getByRole('button', { name: 'Disconnect all' }));
+    await fireEvent.press(screen.getByTestId('disconnect-all'));
     expect(screen.getByText('Disconnect all apps?')).toBeOnTheScreen();
     expect(
-      screen.getByText("They'll need to connect again to ask you for anything."),
+      screen.getByText("They won't see your address or send requests until you connect again."),
     ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('dialog-cancel'));
     expect(handlers.onDisconnectAll).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('confirm-disconnect-all'));
+    await fireEvent.press(screen.getByTestId('disconnect-all'));
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
     expect(handlers.onDisconnectAll).toHaveBeenCalledTimes(1);
+    expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['a', 'b']);
+  });
+});
+
+const main = {
+  id: 1 as WalletId,
+  kind: 'derived',
+  name: 'Main',
+  address: '0x8F3a91C2d1000000000000000000000000000001',
+  canSign: true,
+  ownsVault: false,
+  accountIndex: 0,
+} satisfies Wallet;
+const imported = {
+  id: 2 as WalletId,
+  kind: 'imported',
+  name: 'Imported 1',
+  address: '0x4C7d2E91b0000000000000000000000000000002',
+  canSign: true,
+  ownsVault: false,
+  accountIndex: null,
+} satisfies Wallet;
+const wallets: readonly Wallet[] = [main, imported];
+
+const forWallet = (walletId: WalletId, topic: string, domain: string): SessionSummary => ({
+  topic,
+  domain,
+  account,
+  walletId,
+  verified: false,
+  chains: [11155111],
+  connectedAt: now - 86_400,
+  lastUsedAt: now - 86_400,
+});
+const owned: SessionSummary[] = [
+  forWallet(main.id, 'm1', 'app.uniswap.org'),
+  forWallet(main.id, 'm2', 'aave.com'),
+  forWallet(main.id, 'm3', 'curve.fi'),
+  forWallet(imported.id, 'i1', 'opensea.io'),
+];
+
+describe('ConnectedApps active wallet', () => {
+  it('lists only the apps of the active wallet and has no wallet switcher', async () => {
+    const { view } = setup({ sessions: owned, wallets, activeWalletId: imported.id });
+    await render(view);
+    expect(screen.getByText('opensea.io')).toBeOnTheScreen();
+    expect(screen.queryByText('app.uniswap.org')).toBeNull();
+    expect(screen.queryByTestId('apps-wallet-chip')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Change wallet/ })).toBeNull();
   });
 
-  it('keeps everything when the user cancels the confirmation', async () => {
-    const { view, handlers } = setup();
+  it('falls back to the first wallet when the active one is not listed', async () => {
+    const { view } = setup({ sessions: owned, wallets, activeWalletId: 99 as WalletId });
     await render(view);
-    await fireEvent.press(screen.getByRole('button', { name: 'Disconnect all' }));
-    await fireEvent.press(screen.getByTestId('cancel-disconnect-all'));
-    expect(handlers.onDisconnectAll).not.toHaveBeenCalled();
+    expect(screen.getByText('app.uniswap.org')).toBeOnTheScreen();
+    expect(screen.queryByText('opensea.io')).toBeNull();
+  });
+
+  it('shows the empty state for a wallet with no apps', async () => {
+    const { view } = setup({ sessions: owned.slice(3), wallets, activeWalletId: main.id });
+    await render(view);
+    expect(screen.getByText('No apps connected')).toBeOnTheScreen();
+    expect(screen.queryByTestId('disconnect-all')).toBeNull();
+  });
+
+  it('lists every app while no wallet list is known', async () => {
+    const { view } = setup({ sessions: owned });
+    await render(view);
+    expect(screen.getByText('opensea.io')).toBeOnTheScreen();
+  });
+
+  it('names the active wallet in the Disconnect all dialog and disconnects only its apps', async () => {
+    const { view, handlers } = setup({ sessions: owned, wallets, activeWalletId: imported.id });
+    await render(view);
+    await fireEvent.press(screen.getByTestId('disconnect-all'));
+    expect(screen.getByText('Disconnect all apps from Imported 1?')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "They won't see Imported 1's address or send requests until you connect again.",
+      ),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('dialog-confirm'));
+    expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['i1']);
+  });
+
+  describe('an app whose wallet is unknown', () => {
+    const unknown = { ...forWallet(main.id, 'u1', 'old.example'), walletId: null };
+
+    it.each([main.id, imported.id])(
+      'is listed under wallet %s with a muted note, so it can be disconnected',
+      async (active) => {
+        const { view } = setup({
+          sessions: [...owned, unknown],
+          wallets,
+          activeWalletId: active,
+        });
+        await render(view);
+        expect(screen.getByText('old.example')).toBeOnTheScreen();
+        expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
+        expect(screen.getByTestId('disconnect-u1')).toBeOnTheScreen();
+      },
+    );
+
+    it('is ended by Disconnect all for any wallet', async () => {
+      const { view, handlers } = setup({
+        sessions: [...owned, unknown],
+        wallets,
+        activeWalletId: imported.id,
+      });
+      await render(view);
+      await fireEvent.press(screen.getByTestId('disconnect-all'));
+      await fireEvent.press(screen.getByTestId('dialog-confirm'));
+      expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['i1', 'u1']);
+    });
+
+    describe('with a wallet this list does not hold', () => {
+      // A watch-only wallet, or one removed since, is not in the list the screen is given.
+      const stray = forWallet(99 as WalletId, 's1', 'stray.example');
+
+      it.each([main.id, imported.id])(
+        'is listed under wallet %s as a wallet unknown',
+        async (active) => {
+          const { view } = setup({
+            sessions: [...owned, stray],
+            wallets,
+            activeWalletId: active,
+          });
+          await render(view);
+          expect(screen.getByText('stray.example')).toBeOnTheScreen();
+          expect(screen.getByText('Wallet unknown')).toBeOnTheScreen();
+        },
+      );
+
+      it('is ended by Disconnect all', async () => {
+        const { view, handlers } = setup({
+          sessions: [...owned, stray],
+          wallets,
+          activeWalletId: main.id,
+        });
+        await render(view);
+        await fireEvent.press(screen.getByTestId('disconnect-all'));
+        await fireEvent.press(screen.getByTestId('dialog-confirm'));
+        expect(handlers.onDisconnectAll).toHaveBeenCalledWith(['m1', 'm2', 'm3', 's1']);
+      });
+    });
+
+    it('is not marked unknown when no wallet list is known', async () => {
+      const { view } = setup({ sessions: [unknown] });
+      await render(view);
+      expect(screen.queryByText('Wallet unknown')).toBeNull();
+    });
   });
 });

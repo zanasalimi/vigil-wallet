@@ -1,7 +1,9 @@
 # 0012. RPC providers and privacy
 
-- Status: Accepted, amended by [0020](0020-ci-coverage-and-backend-without-provider-keys.md)
+- Status: Accepted, amended by [0020](0020-ci-coverage-and-backend-without-provider-keys.md) and [0032](0032-approval-history-from-explorer-indexes.md)
 - Date: 2026-12-08
+- Amended 2026-12-26: a disagreement on the nonce now refuses, fees take the lower of the two
+  readings and freshness takes the higher head. See "Disagreement" below.
 
 ## Context
 
@@ -24,9 +26,16 @@ able to drive a signing decision.
   mismatch. A user endpoint is never the only source for data that affects signing (nonce,
   simulation inputs, chain head for response freshness); it is cross-checked against a
   built-in endpoint.
-- **Disagreement:** if endpoints disagree on a value that affects signing beyond a per-chain
-  tolerance (for example chain head by more than a few blocks), signing gets the caution
-  treatment and the user sees why.
+- **Disagreement:** amended 2026-12-26. The app reads signing inputs from two sources.
+  - Nonce: different pending counts refuse the transaction and the user is told why. Neither
+    count is taken, so one source cannot choose the nonce.
+  - Fees: the lower base fee and the lower priority fee are used, so one source cannot raise
+    what is paid. The reading counts as a disagreement when either value differs by more than
+    27% (two full blocks of base-fee growth) or the head times differ by more than 24 seconds.
+    Block numbers are not compared, because block times differ widely between chains. Signing
+    then carries a caution and the user sees why; the guardian and vault creation sheets show
+    no caution, so those two refuse.
+  - Freshness: the age of a server answer is bounded by the higher of the two heads.
 - **Backend:** Alchemy is the primary provider for every supported chain and testnet, through
   one environment variable, `ALCHEMY_API_KEY`; the API derives each chain's URL from a
   built-in table of Alchemy network names. Public endpoints are the fallback when Alchemy

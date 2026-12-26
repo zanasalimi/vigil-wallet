@@ -21,10 +21,15 @@ const nativePrefixes = [
   'sign-',
   'pin-key-',
   'word-',
+  'phrase-entry',
   'seed-word-',
   'seed-reveal-',
   'check-prompt',
   'check-chip-',
+  'pair-code',
+  'pair-matches',
+  'pair-differs',
+  'intent-chip-',
 ];
 // Ids of Android's own views, which the app neither owns nor can rename.
 const systemPrefix = 'android:id/';
@@ -140,7 +145,12 @@ for (const flow of flows) {
       problems.push(`${name}: id ${id} is not a valid pattern`);
       continue;
     }
+    // A subflow that takes the parent id as a parameter can only be checked against the
+    // forwarded suffixes; the caller's own id is checked where the caller passes it.
+    const forwarded =
+      /^\$\{[^}]*\}/.test(id) && known.suffixes.includes(id.replace(/^\$\{[^}]*\}/, ''));
     const defined =
+      forwarded ||
       known.exact.has(sample) ||
       [...known.exact].some((candidate) => pattern.test(candidate)) ||
       known.patterns.some((candidate) => candidate.test(sample)) ||

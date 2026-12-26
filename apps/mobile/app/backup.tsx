@@ -1,13 +1,23 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { BackupScreen } from '../src/screens/BackupScreen';
+import { useNav } from '../src/nav/useNav';
+import { withParams } from '../src/nav/routes';
 
 export default function BackupRoute() {
-  const router = useRouter();
+  const nav = useNav();
+  const { failed } = useLocalSearchParams<{ failed?: string }>();
   return (
     <BackupScreen
+      failed={failed === '1'}
       onBack={() => {
-        router.back();
+        nav.back();
+      }}
+      onShowGuardianWords={() => {
+        nav.open(withParams('/guardian-words', { mode: 'show' }));
+      }}
+      onSaveFile={() => {
+        nav.open('/backup-file');
       }}
     />
   );

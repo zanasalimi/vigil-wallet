@@ -288,3 +288,27 @@ proptest! {
         prop_assert_eq!(pairing.expiry_timestamp, Some(expiry));
     }
 }
+
+/// The app hands a link to this parser unread, so the deep-link fixtures are decided here.
+#[test]
+fn the_deep_link_fixtures_are_accepted_or_refused_as_they_say() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/attacks/cases");
+    let (mut attacks, mut controls) = (0, 0);
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let case: serde_json::Value = serde_json::from_str(&text).unwrap();
+        if case["kind"] != "deep_link" {
+            continue;
+        }
+        let id = case["id"].as_str().unwrap();
+        let parsed = parse(case["input"]["url"].as_str().unwrap());
+        if case["role"] == "attack" {
+            attacks += 1;
+            assert!(parsed.is_err(), "{id} was accepted");
+        } else {
+            controls += 1;
+            assert_eq!(parsed.err(), None, "{id} was refused");
+        }
+    }
+    assert_eq!((attacks, controls), (2, 3));
+}

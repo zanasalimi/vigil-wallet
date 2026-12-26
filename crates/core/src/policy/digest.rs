@@ -7,9 +7,9 @@ use sha2::{Digest, Sha256};
 
 use super::types::{
     Amount, ApprovalChange, ApprovalStandard, Asset, DecodedCall, Delegation, Intent, IntentResult,
-    OrderItem, PolicyOutcome, ReasonCode, Requester, Severity, SignRequest, Signer, Simulation,
-    SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary, TypedDataKind,
-    TypedDataSummary, TypedField, VaultActionKind,
+    OrderItem, PolicyOutcome, Pretext, ReasonCode, Requester, Severity, SignRequest, Signer,
+    Simulation, SimulationStatus, Summary, SummaryKind, SummaryLine, TransactionSummary,
+    TypedDataKind, TypedDataSummary, TypedField, VaultActionKind,
 };
 use crate::digest::{self, SigningKind};
 use crate::vault::{safe_tx_hash, setup_preview};
@@ -187,6 +187,7 @@ impl Encoder {
 
     fn transaction(&mut self, tx: &TransactionSummary) {
         self.option(tx.to.as_ref(), |e, to| e.address(*to));
+        self.option(tx.to_name.as_ref(), |e, name| e.text(name));
         self.amount(&tx.value);
         self.option(tx.transfer.as_ref(), |e, t| {
             e.address(t.recipient);
@@ -269,6 +270,16 @@ impl Encoder {
             }
             Intent::SignIn => self.u8(3),
             Intent::NotSure => self.u8(4),
+            Intent::Derived => self.u8(5),
+            Intent::Decoy(pretext) => {
+                self.u8(6);
+                self.u8(match pretext {
+                    Pretext::Claim => 0,
+                    Pretext::SignIn => 1,
+                    Pretext::Send => 2,
+                    Pretext::Validate => 3,
+                });
+            }
         }
     }
 
@@ -278,6 +289,8 @@ impl Encoder {
             IntentResult::Mismatch => 1,
             IntentResult::Unsure => 2,
             IntentResult::NotCompared => 3,
+            IntentResult::Acknowledged => 4,
+            IntentResult::Described => 5,
         });
     }
 
@@ -368,6 +381,16 @@ impl Encoder {
                 VaultActionKind::Other => 3,
                 VaultActionKind::Queue => 4,
             });
+        });
+        self.option(summary.operator_grant.as_ref(), |e, g| {
+            e.address(g.operator);
+            e.text(&g.operator_label);
+            e.u8(u8::from(g.operator_verified));
+            e.address(g.collection);
+            e.text(&g.collection_label);
+            e.u8(u8::from(g.all_items));
+            e.text(&g.lasts);
+            e.u8(u8::from(g.leaves_nothing_now));
         });
     }
 

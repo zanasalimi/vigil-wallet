@@ -6,6 +6,12 @@
 //! entropy, eight optional imported keys by slot, and a map of the persona's lists. The secret
 //! part is written and read by hand so no key passes through a general-purpose value tree
 //! that would leave unzeroized copies behind.
+//!
+//! The persona store holds the app's JSON document. A backup keeps only its address book, as
+//! the JSON text of `persona.contacts` under `address_book`, and a restore writes it back as a
+//! document the app reads. The wallet list is passed in by the caller and kept as its own
+//! fixed-size bytes under `wallets`. Files written before this kept a CBOR map read from the store; the
+//! map is still accepted and anything in it the app cannot read is left behind.
 
 use ciborium::Value;
 use hkdf::Hkdf;
@@ -17,7 +23,9 @@ use super::aead::{self, NONCE_LEN, TAG_LEN};
 use super::kdf::{self, BACKUP_FLOOR, KdfParams};
 use super::session::{BackupWritten, Session};
 use super::slot::{BackupLink, MAX_IMPORTED_KEYS, SecretKey, array_at};
+use super::store::EMPTY_DOCUMENT;
 use super::{BackupError, Hardware, KeyError, fill_random};
+use crate::wallets::WalletList;
 
 pub const BACKUP_FILE_LEN: usize = HEADER_LEN + 2 * SECTION_LEN;
 
@@ -31,8 +39,11 @@ const SECTION_LEN: usize = SALT_LEN + NONCE_LEN + SECTION_PLAINTEXT_LEN + TAG_LE
 const CONTENT_VERSION: u8 = 0x01;
 const KEY_INFO: &[u8] = b"vigil-backup-v1";
 const MAX_PASSPHRASE_BYTES: usize = 1024;
-/// Lists of a persona that go into a backup; everything else in the store stays on the device.
-const LIST_KEYS: [&str; 3] = ["watch_only", "address_book", "accounts"];
+/// The backup's name for the persona's address book.
+const ADDRESS_BOOK: &str = "address_book";
+const WALLETS: &str = "wallets";
+/// The version tag of the app's store document; the app refuses a document without it.
+const APP_DOCUMENT_VERSION: u8 = 1;
 
 /// A parsed file: the header (which is part of every section's associated data), its
 /// parameters and the two sections.
@@ -228,20 +239,80 @@ fn decode_document(bytes: &[u8]) -> Option<Document> {
     })
 }
 
-/// The part of a persona store that a backup keeps.
-fn extract_lists(store_document: &[u8]) -> Result<Vec<u8>, KeyError> {
-    let Value::Map(entries) =
-        ciborium::from_reader(store_document).map_err(|_| KeyError::Corrupted)?
-    else {
+/// The part of a persona store that a backup keeps: the address book, if it has entries, and
+/// the wallet list. A store the app never wrote is the core's empty map and keeps no address
+/// book.
+fn extract_lists(store_document: &[u8], wallets: &[u8]) -> Result<Vec<u8>, KeyError> {
+    if WalletList::decode(wallets).is_err() {
         return Err(KeyError::Corrupted);
-    };
-    let kept: Vec<(Value, Value)> = entries
-        .into_iter()
-        .filter(|(key, _)| matches!(key, Value::Text(name) if LIST_KEYS.contains(&name.as_str())))
-        .collect();
+    }
+    let mut kept = vec![(
+        Value::Text(WALLETS.to_owned()),
+        Value::Bytes(wallets.to_vec()),
+    )];
+    if store_document != EMPTY_DOCUMENT {
+        let document: serde_json::Value =
+            serde_json::from_slice(store_document).map_err(|_| KeyError::Corrupted)?;
+        let root = document.as_object().ok_or(KeyError::Corrupted)?;
+        let contacts = match root.get("persona") {
+            None => None,
+            Some(persona) => persona
+                .as_object()
+                .ok_or(KeyError::Corrupted)?
+                .get("contacts"),
+        };
+        match contacts {
+            None => {}
+            Some(serde_json::Value::Array(entries)) if entries.is_empty() => {}
+            Some(contacts @ serde_json::Value::Array(_)) => kept.push((
+                Value::Text(ADDRESS_BOOK.to_owned()),
+                Value::Text(serde_json::to_string(contacts).map_err(|_| KeyError::Internal)?),
+            )),
+            Some(_) => return Err(KeyError::Corrupted),
+        }
+    }
     let mut out = Vec::new();
     ciborium::into_writer(&Value::Map(kept), &mut out).map_err(|_| KeyError::Internal)?;
     Ok(out)
+}
+
+fn wallet_list_in(lists: &[u8]) -> Option<Vec<u8>> {
+    let Ok(Value::Map(entries)) = ciborium::from_reader::<Value, _>(lists) else {
+        return None;
+    };
+    entries
+        .into_iter()
+        .find_map(|(key, value)| match (key, value) {
+            (Value::Text(name), Value::Bytes(list)) if name == WALLETS => Some(list),
+            _ => None,
+        })
+}
+
+/// The store document a restore starts from: the app's document holding the backed-up address
+/// book, or the core's empty map when there is none. The address book is not worth refusing
+/// the keys over, so one the app could not read (only a file from before the JSON store can
+/// hold one) is left out rather than failing the restore.
+fn restored_store_document(lists: &[u8]) -> Result<Vec<u8>, KeyError> {
+    let Ok(Value::Map(entries)) = ciborium::from_reader::<Value, _>(lists) else {
+        return Err(KeyError::Corrupted);
+    };
+    let contacts = entries.iter().find_map(|(key, value)| match (key, value) {
+        (Value::Text(name), Value::Text(json)) if name == ADDRESS_BOOK => {
+            match serde_json::from_str::<serde_json::Value>(json) {
+                Ok(array @ serde_json::Value::Array(_)) => Some(array),
+                _ => None,
+            }
+        }
+        _ => None,
+    });
+    match contacts {
+        Some(contacts) => serde_json::to_vec(&serde_json::json!({
+            "v": APP_DOCUMENT_VERSION,
+            "persona": { "contacts": contacts },
+        }))
+        .map_err(|_| KeyError::Internal),
+        None => Ok(EMPTY_DOCUMENT.to_vec()),
+    }
 }
 
 fn section_plaintext(document: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
@@ -275,7 +346,7 @@ fn section_document(plaintext: &[u8]) -> Option<Document> {
 pub struct OpenedBackup {
     pub(crate) entropy: Zeroizing<Vec<u8>>,
     imported: [Option<SecretKey>; MAX_IMPORTED_KEYS],
-    pub(crate) lists: Vec<u8>,
+    lists: Vec<u8>,
     key: SecretKey,
     salt: [u8; SALT_LEN],
     index: u8,
@@ -288,6 +359,18 @@ impl OpenedBackup {
             *target = source.as_ref().map(|key| Zeroizing::new(**key));
         }
         copy
+    }
+
+    /// The wallet list the section was written with; `None` for a file from before lists were
+    /// kept, which restores to the default list.
+    #[must_use]
+    pub fn wallet_list(&self) -> Option<Vec<u8>> {
+        wallet_list_in(&self.lists)
+    }
+
+    /// The persona store document a restore seals for this section's persona.
+    pub(crate) fn store_document(&self) -> Result<Vec<u8>, KeyError> {
+        restored_store_document(&self.lists)
     }
 
     pub(crate) fn link(&self) -> BackupLink {
@@ -362,8 +445,12 @@ fn assemble(header: &[u8], sections: [&[u8]; 2]) -> Vec<u8> {
 }
 
 impl Session {
-    fn backup_plaintext(&self, store: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
-        let lists = extract_lists(&self.store_open(store)?)?;
+    fn backup_plaintext(
+        &self,
+        store: &[u8],
+        wallets: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+        let lists = extract_lists(&self.store_open(store)?, wallets)?;
         let document = encode_document(&self.contents.entropy, &self.contents.imported, &lists)?;
         section_plaintext(&document)
     }
@@ -372,14 +459,16 @@ impl Session {
     /// `None` creates a new file that replaces any existing one; `Some` writes this slot's
     /// section of it, claiming the section the slot was given when it was created
     /// (`NotAvailable` if it was given none), and keeps the file's KDF parameters. The
-    /// passphrase is always tried as this slot's PIN (a counted attempt) and, with a file,
-    /// against the other section; either opening makes it `PassphraseInUse`.
+    /// passphrase is always tried as this slot's password (a counted attempt) and, with a file,
+    /// against the other section; either opening makes it `PassphraseInUse`. A `wallets` list
+    /// that does not decode is `Corrupted` before the password is tried.
     pub fn backup_seal(
         &mut self,
         passphrase: &[u8],
         params: &KdfParams,
         file: Option<&[u8]>,
         store: &[u8],
+        wallets: &[u8],
         hardware: &dyn Hardware,
     ) -> Result<BackupWritten, KeyError> {
         if !passphrase_strength(passphrase).acceptable {
@@ -428,23 +517,26 @@ impl Session {
                 (header_bytes(params), *params, index, None)
             }
         };
-        let plaintext = self.backup_plaintext(store)?;
+        let plaintext = self.backup_plaintext(store, wallets)?;
 
         let mut salt = [0u8; SALT_LEN];
         fill_random(&mut salt)?;
-        let as_pin = (passphrase.as_bytes(), self.salt.as_slice(), self.params);
+        let as_password = (passphrase.as_bytes(), self.salt.as_slice(), self.params);
         let other_salt = other.and_then(|section| section.get(..SALT_LEN));
-        let (pin_run, other_run) = match other_salt {
+        let (password_run, other_run) = match other_salt {
             Some(other_salt) => {
                 let (first, second) =
-                    kdf::argon2id_both(as_pin, (passphrase.as_bytes(), other_salt, params));
+                    kdf::argon2id_both(as_password, (passphrase.as_bytes(), other_salt, params));
                 (first, Some(second))
             }
-            None => (kdf::argon2id(as_pin.0, as_pin.1, &as_pin.2), None),
+            None => (
+                kdf::argon2id(as_password.0, as_password.1, &as_password.2),
+                None,
+            ),
         };
-        let pin_run = pin_run?;
-        let pin_kek = kdf::finish_kek(&pin_run, &self.salt, self.slot, hardware)?;
-        let in_use_as_pin = pin_kek.matches(&self.kek);
+        let password_run = password_run?;
+        let password_kek = kdf::finish_kek(&password_run, &self.salt, self.slot, hardware)?;
+        let in_use_as_password = password_kek.matches(&self.kek);
         let in_use_as_section = match (other, other_run) {
             (Some(section), Some(run)) => {
                 let run = run?;
@@ -452,7 +544,7 @@ impl Session {
             }
             _ => false,
         };
-        if in_use_as_pin || in_use_as_section {
+        if in_use_as_password || in_use_as_section {
             return Err(KeyError::PassphraseInUse);
         }
 
@@ -484,7 +576,12 @@ impl Session {
     }
 
     /// Rewrites this slot's section with its stored key after imports or list changes.
-    pub fn backup_update(&self, file: &[u8], store: &[u8]) -> Result<Vec<u8>, KeyError> {
+    pub fn backup_update(
+        &self,
+        file: &[u8],
+        store: &[u8],
+        wallets: &[u8],
+    ) -> Result<Vec<u8>, KeyError> {
         let link = self
             .contents
             .backup
@@ -502,7 +599,7 @@ impl Session {
         if open_section(file.header, current, key).is_none() {
             return Err(KeyError::Corrupted);
         }
-        let plaintext = self.backup_plaintext(store)?;
+        let plaintext = self.backup_plaintext(store, wallets)?;
         let mine = seal_section(file.header, &link.salt, key, &plaintext)?;
         Ok(assemble(
             file.header,
@@ -653,32 +750,123 @@ mod tests {
         assert!(decode_document(&trailing_garbage).is_none());
     }
 
-    #[test]
-    fn only_the_listed_keys_of_the_store_reach_the_backup() {
-        let store = cbor(&Value::Map(vec![
-            (text("walletconnect"), text("secret session data")),
-            (text("watch_only"), Value::Array(vec![text("0xabc")])),
-            (text("settings"), Value::Bool(true)),
-            (text("accounts"), Value::Array(vec![])),
-            (Value::Integer(5.into()), text("not a text key")),
-        ]));
-        let lists = extract_lists(&store).unwrap();
-        let Value::Map(kept) = ciborium::from_reader::<Value, _>(lists.as_slice()).unwrap() else {
+    const CONTACTS: &str =
+        r#"[{"name":"Rent","address":"0x1111111111111111111111111111111111111111"}]"#;
+
+    /// A valid wallet list: Main at account 0.
+    fn wallets() -> Vec<u8> {
+        let mut out = vec![0u8; crate::wallets::LIST_LEN];
+        out[..5].copy_from_slice(b"VGWL\x01");
+        out[6] = 1;
+        out[8..12].copy_from_slice(&1u32.to_be_bytes());
+        out[12] = 1;
+        out[16] = 1;
+        out[22..42].copy_from_slice(&[0x11; 20]);
+        out[42] = 4;
+        out[43..47].copy_from_slice(b"Main");
+        out
+    }
+
+    fn kept_names(lists: &[u8]) -> Vec<String> {
+        let Value::Map(kept) = ciborium::from_reader::<Value, _>(lists).unwrap() else {
             panic!("not a map");
         };
-        let names: Vec<_> = kept
-            .iter()
-            .map(|(key, _)| match key {
-                Value::Text(name) => name.clone(),
-                _ => String::new(),
-            })
-            .collect();
-        assert_eq!(names, ["watch_only", "accounts"]);
-        assert_eq!(
-            extract_lists(&cbor(&Value::Array(vec![]))),
-            Err(KeyError::Corrupted)
+        kept.iter()
+            .map(|(key, _)| key.as_text().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn only_the_address_book_of_the_store_reaches_the_backup() {
+        let store = format!(
+            r#"{{"v":1,"persona":{{"contacts":{CONTACTS},"walletConnect":{{"k":"secret"}}}},"settings":{{}},"native":{{"book":""}}}}"#
         );
-        assert_eq!(extract_lists(&[0xff]), Err(KeyError::Corrupted));
+        let lists = extract_lists(store.as_bytes(), &wallets()).unwrap();
+        assert_eq!(kept_names(&lists), ["wallets", "address_book"]);
+        assert_eq!(wallet_list_in(&lists), Some(wallets()));
+        let restored: serde_json::Value =
+            serde_json::from_slice(&restored_store_document(&lists).unwrap()).unwrap();
+        let contacts: serde_json::Value = serde_json::from_str(CONTACTS).unwrap();
+        assert_eq!(
+            restored,
+            serde_json::json!({ "v": 1, "persona": { "contacts": contacts } })
+        );
+    }
+
+    #[test]
+    fn a_store_without_an_address_book_keeps_nothing() {
+        for store in [
+            &b"\xa0"[..],
+            br#"{"v":1}"#,
+            br#"{"v":1,"persona":{}}"#,
+            br#"{"v":1,"persona":{"contacts":[]}}"#,
+        ] {
+            let lists = extract_lists(store, &wallets()).unwrap();
+            assert_eq!(
+                kept_names(&lists),
+                ["wallets"],
+                "{}",
+                String::from_utf8_lossy(store)
+            );
+            assert_eq!(restored_store_document(&lists).unwrap(), EMPTY_DOCUMENT);
+        }
+    }
+
+    #[test]
+    fn a_store_that_is_not_the_apps_document_cannot_be_backed_up() {
+        for store in [
+            &b""[..],
+            &[0xff],
+            &cbor(&Value::Map(vec![(
+                text("watch_only"),
+                Value::Array(vec![]),
+            )])),
+            b"[]",
+            br#"{"persona":[]}"#,
+            br#"{"persona":{"contacts":{}}}"#,
+            br#"{"v":1"#,
+        ] {
+            assert_eq!(
+                extract_lists(store, &wallets()),
+                Err(KeyError::Corrupted),
+                "{}",
+                String::from_utf8_lossy(store)
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_wallet_list_that_decodes_is_kept() {
+        let mut broken = wallets();
+        broken[12] = 2;
+        for list in [&broken[..], &[], &wallets()[1..]] {
+            assert_eq!(extract_lists(b"\xa0", list), Err(KeyError::Corrupted));
+        }
+    }
+
+    #[test]
+    fn files_from_before_the_json_store_still_restore() {
+        // Lists as the CBOR-reading version kept them: none of it is a document the app reads.
+        let legacy = cbor(&Value::Map(vec![
+            (text("watch_only"), Value::Array(vec![text("0xabc")])),
+            (text("address_book"), Value::Bytes(vec![7; 8])),
+            (text("accounts"), Value::Array(vec![])),
+        ]));
+        let document = encode_document(&[1; 16], &Default::default(), &legacy).unwrap();
+        let decoded = decode_document(&document).unwrap();
+        assert_eq!(wallet_list_in(&decoded.lists), None);
+        assert_eq!(
+            restored_store_document(&decoded.lists).unwrap(),
+            EMPTY_DOCUMENT
+        );
+        let other_key = cbor(&Value::Map(vec![(text("watch_only"), text("[]"))]));
+        assert_eq!(restored_store_document(&other_key).unwrap(), EMPTY_DOCUMENT);
+        let unreadable_book = cbor(&Value::Map(vec![(text("address_book"), text("{"))]));
+        assert_eq!(
+            restored_store_document(&unreadable_book).unwrap(),
+            EMPTY_DOCUMENT
+        );
+        assert_eq!(restored_store_document(&[0xff]), Err(KeyError::Corrupted));
     }
 
     #[test]
@@ -783,8 +971,13 @@ mod tests {
         const DURESS: &[u8] = b"Tq5&zW1^nB8*cD3y";
 
         fn session(slot: SlotId, index: u8) -> (Session, Vec<u8>) {
-            let mut contents =
-                new_contents(&[slot.letter(); 16], None, crate::keys::SlotMode::Wallet).unwrap();
+            let mut contents = new_contents(
+                &[slot.letter(); 16],
+                None,
+                crate::keys::AccountZero::Normal,
+                crate::keys::GuardianEntropy::generate().unwrap(),
+            )
+            .unwrap();
             contents.backup = Some(BackupLink {
                 key: None,
                 salt: [0; 16],
@@ -797,7 +990,9 @@ mod tests {
                 Kek::from_bytes([1; 32]),
                 [4; 16],
                 DEVICE_FLOOR,
-            );
+                false,
+            )
+            .unwrap();
             (session, store)
         }
 
@@ -805,7 +1000,14 @@ mod tests {
         fn files() -> (Vec<u8>, Session, Vec<u8>) {
             let (mut decoy, decoy_store) = session(SlotId::B, 1);
             let decoy_file = decoy
-                .backup_seal(DURESS, &BACKUP_FLOOR, None, &decoy_store, &Hmac)
+                .backup_seal(
+                    DURESS,
+                    &BACKUP_FLOOR,
+                    None,
+                    &decoy_store,
+                    &super::wallets(),
+                    &Hmac,
+                )
                 .unwrap()
                 .file;
             let (real, real_store) = session(SlotId::A, 0);
@@ -816,8 +1018,15 @@ mod tests {
         fn a_passphrase_that_opens_the_other_section_is_refused() {
             let (decoy_file, mut real, store) = files();
             assert_eq!(
-                real.backup_seal(DURESS, &BACKUP_FLOOR, Some(&decoy_file), &store, &Hmac)
-                    .err(),
+                real.backup_seal(
+                    DURESS,
+                    &BACKUP_FLOOR,
+                    Some(&decoy_file),
+                    &store,
+                    &super::wallets(),
+                    &Hmac
+                )
+                .err(),
                 Some(KeyError::PassphraseInUse)
             );
         }
@@ -826,7 +1035,14 @@ mod tests {
         fn a_passphrase_that_opens_nothing_is_accepted_and_replaces_only_this_section() {
             let (decoy_file, mut real, store) = files();
             let written = real
-                .backup_seal(REAL, &BACKUP_FLOOR, Some(&decoy_file), &store, &Hmac)
+                .backup_seal(
+                    REAL,
+                    &BACKUP_FLOOR,
+                    Some(&decoy_file),
+                    &store,
+                    &super::wallets(),
+                    &Hmac,
+                )
                 .unwrap();
             let before = parse_file(&decoy_file).unwrap();
             let after = parse_file(&written.file).unwrap();
@@ -845,8 +1061,15 @@ mod tests {
             let (mut bare, _) = session(SlotId::A, 0);
             bare.contents.backup = None;
             assert_eq!(
-                bare.backup_seal(REAL, &BACKUP_FLOOR, Some(&decoy_file), &store, &Hmac)
-                    .err(),
+                bare.backup_seal(
+                    REAL,
+                    &BACKUP_FLOOR,
+                    Some(&decoy_file),
+                    &store,
+                    &super::wallets(),
+                    &Hmac
+                )
+                .err(),
                 Some(KeyError::NotAvailable)
             );
         }

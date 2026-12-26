@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// A result in a list of checks. The glyph and the colour always travel together.
+/// A result in a list of checks. The mark, the colour and the word always travel together.
 enum CheckStatus {
   case pass, warn, fail, loading
 
-  var symbol: String {
+  var pattern: DotPattern {
     switch self {
-    case .pass: return "checkmark"
-    case .warn: return "exclamationmark"
-    case .fail: return "xmark"
-    case .loading: return "ellipsis"
+    case .pass: return .check
+    case .warn: return .bang
+    case .fail: return .cross
+    case .loading: return .scan
     }
   }
 
@@ -18,7 +18,7 @@ enum CheckStatus {
     case .pass: return Palette.safe
     case .warn: return Palette.warning
     case .fail: return Palette.danger
-    case .loading: return Palette.textSecondary
+    case .loading: return Palette.textPrimary
     }
   }
 
@@ -32,59 +32,109 @@ enum CheckStatus {
   }
 }
 
-/// One line of the checks list: a status disc, what was checked, and the answer on the right.
+/// One line of the kit's checks list: a dot matrix that scans while the check runs and then turns
+/// into a check, a bang or a cross, what was checked, and the answer sliding in on the right.
 struct CheckRow: View {
   let status: CheckStatus
   let title: String
   var value: String?
-  @ScaledMetric(relativeTo: .callout) private var disc: CGFloat = 26
+
+  private static let dots = 7
+  private static let dotSize: CGFloat = 26
+  private static let rowHeight: CGFloat = 46
+  private static let answerTravel: CGFloat = 8
+
+  private var resolved: Bool { status != .loading }
+
+  private var answerTint: Color {
+    switch status {
+    case .warn: return Palette.warning
+    case .fail: return Palette.danger
+    default: return Palette.textSecondary
+    }
+  }
 
   var body: some View {
     HStack(spacing: Space.s3) {
-      Image(systemName: status.symbol).font(.caption.weight(.bold)).foregroundColor(Palette.textInverse)
-        .frame(width: disc, height: disc).background(status.tint).clipShape(Circle())
-      Text(title).font(.callout).foregroundColor(status == .loading ? Palette.textSecondary : Palette.textPrimary)
-      Spacer(minLength: Space.s2)
-      if let value {
-        Text(value).font(.footnote).foregroundColor(status == .pass ? Palette.textSecondary : status.tint)
-          .multilineTextAlignment(.trailing)
-      }
+      DotsView(count: Self.dots, color: status.tint, pattern: status.pattern)
+        .frame(width: Self.dotSize, height: Self.dotSize)
+      // The label keeps one line; a long answer wraps under its right side.
+      Text(title).kit(KitType.checkTitle).foregroundColor(resolved ? Palette.textPrimary : Palette.textTertiary)
+        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+      Text(value ?? "").kit(KitType.rowSub).monospacedDigit().foregroundColor(answerTint)
+        .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing)
+        .offset(x: resolved ? 0 : -Self.answerTravel)
+        .opacity(resolved ? 1 : 0)
     }
-    .frame(minHeight: 46)
+    .motion(Motion.smooth, value: resolved)
+    .padding(.vertical, Space.s2)
+    .frame(minHeight: Self.rowHeight)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel([status.word, title, value].compactMap { $0 }.joined(separator: ". "))
+    .accessibilityLabel([status.word, title, value.flatMap { $0.isEmpty ? nil : $0 }].compactMap { $0 }.joined(separator: ". "))
   }
 }
 
-enum BannerKind { case danger, warning, neutral }
+enum BannerKind {
+  case danger, warning, neutral
 
-/// A banner with a round icon, a title and one sentence. Not dismissible.
+  fileprivate var glyph: Glyph {
+    switch self {
+    case .danger: return .blocked
+    case .warning: return .alert
+    case .neutral: return .info
+    }
+  }
+}
+
+/// The kit's banner: a round icon, a title and one sentence in the banner's own tint. Not dismissible.
 struct Banner: View {
   let kind: BannerKind
   let title: String
   let message: String
-  @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 40
 
-  private var look: (fill: Color, disc: Color, symbol: String, glyph: Color) {
+  private static let disc: CGFloat = 40
+
+  private var fill: Color {
     switch kind {
-    case .danger: return (Palette.dangerBackground, Palette.danger, "xmark", Palette.textPrimary)
-    case .warning: return (Palette.warningBackground, Palette.warning, "exclamationmark", Palette.textInverse)
-    case .neutral: return (Palette.surface1, Palette.surface3, "info", Palette.textPrimary)
+    case .danger: return Palette.dangerBackground
+    case .warning: return Palette.warningBackground
+    case .neutral: return Palette.surface1
+    }
+  }
+
+  private var discFill: Color {
+    switch kind {
+    case .danger: return Palette.danger
+    case .warning: return Palette.warning
+    case .neutral: return Palette.surface3
+    }
+  }
+
+  private var ink: Color { kind == .warning ? Palette.textInverse : Palette.textPrimary }
+
+  private var bodyInk: Color {
+    switch kind {
+    case .danger: return Palette.dangerText
+    case .warning: return Palette.warningText
+    case .neutral: return Palette.textSecondary
     }
   }
 
   var body: some View {
     HStack(spacing: Space.s3) {
-      Image(systemName: look.symbol).font(.body.weight(.bold)).foregroundColor(look.glyph)
-        .frame(width: disc, height: disc).background(look.disc).clipShape(Circle())
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundColor(Palette.textPrimary)
-        Text(message).font(.footnote).foregroundColor(Palette.textSecondary)
+      ZStack {
+        Circle().fill(discFill)
+        GlyphView(glyph: kind.glyph, color: ink, size: Size.iconField)
       }
-      Spacer(minLength: 0)
+      .frame(width: Self.disc, height: Self.disc)
+      VStack(alignment: .leading, spacing: Space.s0_5) {
+        Text(title).kit(KitType.bannerTitle).foregroundColor(Palette.textPrimary)
+        Text(message).kit(KitType.bannerBody).foregroundColor(bodyInk)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-    .background(look.fill).clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    .padding(EdgeInsets(top: Space.s3, leading: Space.s3_5, bottom: Space.s3, trailing: Space.s3))
+    .background(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).fill(fill))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(title). \(message)")
   }

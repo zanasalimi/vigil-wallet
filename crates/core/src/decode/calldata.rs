@@ -825,6 +825,11 @@ fn describe_inner(
                 describe_inner(ctx, &nested.call, nested.target.or(target), out, &inner);
             }
         }
+        Call::Permit2Approve { token, spender, amount: value, .. }
+            if value.is_zero() && target == Some(super::PERMIT2) =>
+        {
+            out.info(format!("{prefix}Removes the Permit2 allowance of {spender} for token {token}"));
+        }
         Call::Permit2Approve { token, spender, amount: value, expiration } => {
             out.info(format!(
                 "{prefix}Lets {spender} spend {} of token {token} through Permit2",

@@ -244,6 +244,7 @@ export async function createWalletKitPort(
       chains: parsed.chains,
       account: parsed.account,
       peerUrl: session.peer.metadata.url,
+      peerName: session.peer.metadata.name,
     };
   };
 

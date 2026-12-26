@@ -3,8 +3,11 @@ import type { Address } from 'viem';
 import type { ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
 
-// A chain cannot have more than 2^64 blocks, so the search ends in at most 64 reads.
-const maxReads = 64;
+// A chain cannot have more than 2^64 blocks; with five ways to split a range each round, a
+// search never needs more than this many rounds.
+const maxRounds = 28;
+// Matches what a public node answers at once from one client, so a round costs one round trip.
+const probesPerRound = 4n;
 
 async function firstBlockWithCode(reader: ChainReader, address: Address): Promise<bigint | null> {
   const head = (await reader.head()).number;
@@ -14,41 +17,71 @@ async function firstBlockWithCode(reader: ChainReader, address: Address): Promis
       (code) => code !== '0x',
       () => null,
     );
-  if ((await hasCode(head)) !== true) return null;
-  // Invariant: code at `high`; below `low`, no code or unknown.
+  // Invariant: code at `high` once it has moved off the head, which is read at the end together
+  // with the block before the answer; below `low`, no code or unknown.
   let low = 0n;
   let high = head;
-  for (let reads = 0; low < high; reads += 1) {
-    if (reads >= maxReads) return null;
-    const middle = (low + high) / 2n;
-    if ((await hasCode(middle)) === true) high = middle;
-    else low = middle + 1n;
+  for (let round = 0; low < high; round += 1) {
+    if (round >= maxRounds) return null;
+    const span = high - low;
+    const points = new Set<bigint>();
+    for (let step = 1n; step <= probesPerRound; step += 1n) {
+      points.add(low + (span * step) / (probesPerRound + 1n));
+    }
+    // Asked together; a point equal to `high` is already known to have code.
+    const probes = [...points].filter((point) => point < high).sort((x, y) => (x < y ? -1 : 1));
+    const answers = await Promise.all(probes.map(hasCode));
+    const firstWithCode = answers.indexOf(true);
+    const lastEmpty = firstWithCode === -1 ? probes.length - 1 : firstWithCode - 1;
+    if (firstWithCode !== -1) high = probes[firstWithCode] ?? high;
+    const below = probes[lastEmpty];
+    if (below !== undefined) low = below + 1n;
+    if (probes.length === 0) low = high;
   }
   // An unknown block was passed over as if empty, so the answer stands only once the block
   // before it is read and has no code.
-  if (high === 0n) return high;
-  return (await hasCode(high - 1n)) === false ? high : null;
+  const [atAnswer, before] = await Promise.all([
+    high === head ? hasCode(high) : Promise.resolve(true),
+    high === 0n ? Promise.resolve(false) : hasCode(high - 1n),
+  ]);
+  return atAnswer === true && before === false ? high : null;
 }
 
 /**
- * The block a contract first has code in, found by bisecting `eth_getCode` on each source.
- * It only decides where a log scan starts, so when the two disagree the earlier answer wins:
- * starting too early costs time. A source that cannot tell, because it has pruned the state
- * before the contract or fails, is left out and the other one decides. A start that is too
- * late cannot hide a withdrawal: every waiting item must be found against the Delay's own
- * counters, or the queue is not shown at all.
+ * Whether `reader` agrees the contract was made at `block`: true when it has no code just before
+ * it, false when it has code earlier and must be searched, null when it cannot tell (pruned or
+ * failing) and is left out. The block itself is not read: a source that sees the code later
+ * leaves the earlier answer standing, so only the block before can change the result.
+ */
+async function confirms(
+  reader: ChainReader,
+  address: Address,
+  block: bigint,
+): Promise<boolean | null> {
+  if (block === 0n) return true;
+  const code = await reader.codeAt(address, block - 1n).catch(() => null);
+  return code === null ? null : code === '0x';
+}
+
+/**
+ * The block a contract first has code in, found by bisecting `eth_getCode` on the first source
+ * and confirming the answer on the second with one read, which is half the requests of
+ * bisecting both. It only decides where a log scan starts, so when the two disagree the earlier
+ * answer wins: starting too early costs time. A source that cannot tell, because it has pruned
+ * the state before the contract or fails, is left out and the other one decides. A start that
+ * is too late cannot hide a withdrawal: every waiting item must be found against the Delay's
+ * own counters, or the queue is not shown at all.
  * With no answer from either the result is null and the caller scans from the start.
  */
 export async function findCreationBlock(
   pair: ReaderPair,
   address: Address,
 ): Promise<bigint | null> {
-  const answers = await Promise.all(
-    pair.map((reader) => firstBlockWithCode(reader, address).catch(() => null)),
-  );
-  return answers.reduce<bigint | null>(
-    (earliest, block) =>
-      block === null ? earliest : earliest === null || block < earliest ? block : earliest,
-    null,
-  );
+  const [primary, other] = pair;
+  const first = await firstBlockWithCode(primary, address).catch(() => null);
+  if (first === null) return firstBlockWithCode(other, address).catch(() => null);
+  const agreement = await confirms(other, address, first);
+  if (agreement !== false) return first;
+  const second = await firstBlockWithCode(other, address).catch(() => null);
+  return second === null || first < second ? first : second;
 }

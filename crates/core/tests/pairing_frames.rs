@@ -52,6 +52,7 @@ fn samples() -> Vec<Frame> {
             pubkey,
             nonce: [5; 16],
             label: MAIN_LABEL.to_owned(),
+            owner_name: OWNER_NAME.to_owned(),
             params: PARAMS,
             signature,
         },
@@ -237,7 +238,10 @@ fn an_unknown_version_or_kind_is_refused() {
     let mut payload = commit_payload();
     payload[1] = 0;
     assert_eq!(frame_decode(&part(&payload)), Err(FrameError::UnknownKind));
-    payload[1] = 9;
+    payload[1] = 10;
+    assert_eq!(frame_decode(&part(&payload)), Err(FrameError::UnknownKind));
+    // The reveal before it carried the owner's name; an old phone's reveal is not read as one.
+    payload[1] = 3;
     assert_eq!(frame_decode(&part(&payload)), Err(FrameError::UnknownKind));
 }
 
@@ -462,6 +466,7 @@ fn pair_parameters_survive_the_wire_unchanged() {
         pubkey: key.public_key().unwrap(),
         nonce: [1; 16],
         label: "A".to_owned(),
+        owner_name: String::new(),
         params: odd,
         signature: key.sign(&[0; 32]).unwrap(),
     };

@@ -1,0 +1,44 @@
+# The guardian words window that opens before a phone's first join: reveal the words, pass the
+# three-word check, continue the join and leave with the words in output.words. Needs a debug
+# build, where the words are readable on screen through seed-reveal-latch. Pass PASSWORD in case
+# the window asks for it.
+appId: app.vigil.wallet
+---
+- runFlow:
+    when:
+      visible: Enter your password.*
+    commands:
+      - runFlow:
+          file: enter-password.yaml
+          env:
+            LABEL: (Current p|P)assword
+            PASSWORD: ${PASSWORD}
+            SUBMIT: Continue
+# A phone with a screen lock confirms its owner with the system prompt as well.
+- runFlow: system-credential.yaml
+- tapOn:
+    id: seed-reveal-latch
+- evalScript: ${output.words = []; output.at = 1}
+- repeat:
+    times: 12
+    commands:
+      - copyTextFrom:
+          id: seed-word-${output.at}
+      - evalScript: ${output.words.push(maestro.copiedText.replace(/^(Word )?[0-9]+[, ]+/, '')); output.at = output.at + 1}
+- tapOn: I wrote them down
+- assertVisible: Quick check
+- copyTextFrom:
+    id: check-prompt
+- evalScript: >-
+    ${output.positions = maestro.copiedText.match(/#([0-9]+)/g).map(function (p) { return Number(p.slice(1)); })}
+- tapOn:
+    id: check-chip-${output.words[output.positions[0] - 1]}
+- tapOn:
+    id: check-chip-${output.words[output.positions[1] - 1]}
+- tapOn:
+    id: check-chip-${output.words[output.positions[2] - 1]}
+- extendedWaitUntil:
+    visible:
+      id: guardian-words-continue
+- tapOn:
+    id: guardian-words-continue

@@ -95,6 +95,22 @@ export interface VaultCore {
    * at `maxFeePerGas`. Null when the core cannot price the chain.
    */
   guardianGasFloor(chainId: number, maxFeePerGas: bigint): bigint | null;
+  /**
+   * The vault a handed-over frame names, and the calls that check it on chain. The frame is only read here; its signature
+   * is checked when the signer uses it. Null for a frame that names no vault.
+   */
+  movedVault(parts: readonly string[], nowSecs: number): MovedVaultRef | null;
+  /** The whole configuration once the reads show exactly that vault; null when they do not. */
+  movedConfig(moved: MovedVaultRef, results: readonly Uint8Array[]): VaultConfig | null;
+}
+
+/** A vault a handed-over frame names. `vault` stays opaque: it goes back to the core as it came. */
+export interface MovedVaultRef {
+  vault: core.VaultMove;
+  owner: Address;
+  guardian: Address;
+  safe: Address;
+  calls: readonly ReadCall[];
 }
 
 /** A guardian replacement as a Safe transaction, and the vault once it has run. */
@@ -322,6 +338,32 @@ export function coreVault(): VaultCore {
           },
           after: fromFfiConfig(built.config),
         };
+      } catch {
+        return null;
+      }
+    },
+
+    movedVault(parts, nowSecs) {
+      try {
+        const named = core.frameMovedVault(core.frameDecode([...parts], BigInt(nowSecs)));
+        return {
+          vault: named.vault,
+          owner: getAddress(named.vault.owner),
+          guardian: getAddress(named.vault.guardian),
+          safe: getAddress(named.vault.safe),
+          calls: named.readCalls.map((call) => {
+            const data = new Uint8Array(call.data);
+            return { to: getAddress(call.to), data: data.length === 0 ? null : toHex(data) };
+          }),
+        };
+      } catch {
+        return null;
+      }
+    },
+
+    movedConfig(moved, results) {
+      try {
+        return fromFfiConfig(core.movedVaultConfig(moved.vault, { results: results.map(buffer) }));
       } catch {
         return null;
       }

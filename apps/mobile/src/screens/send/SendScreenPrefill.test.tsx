@@ -111,3 +111,13 @@ describe('a pasted name in place of a copied address', () => {
     expect(notePaste).toHaveBeenCalledWith('vigil-pay.eth');
   });
 });
+
+describe('the Send title', () => {
+  it('names who is paid from the first frame of a request with an amount', async () => {
+    await show(services(), { recipient: other, amountText: '0.5' });
+    expect(screen.getByRole('header', { name: 'Send to 0x1111\u20261111' })).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: 'Send' })).toBeNull();
+    await settle();
+    expect(screen.getByRole('header', { name: 'Send to 0x1111\u20261111' })).toBeOnTheScreen();
+  });
+});

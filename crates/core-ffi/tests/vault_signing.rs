@@ -6,20 +6,23 @@
 )]
 
 //! Vault requests through the native signer: the one-transaction creation, and the admin
-//! change that only the PIN can confirm.
+//! change that only the password can confirm.
+
+mod wallets_support;
 
 use std::sync::Arc;
+use wallets_support::{MAIN, account, wallets};
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use vigil_core_ffi::{
     Confirmation, HardwareBinding, HardwareError, HardwareKind, KdfParams, PolicyOutcome,
-    ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, Signer, SlotId,
-    SlotMode, VaultActionKind, VaultConfig, VaultParams, VaultRef, provision,
+    ReasonCode, Requester, Seed, Session, SignContext, SignError, SignRequest, SlotId,
+    VaultActionKind, VaultConfig, VaultParams, VaultRef, VaultRole, provision,
     replace_guardian_request, replace_guardian_request_matching, unlock, vault_plan,
 };
 
-const PIN: &[u8] = b"123456";
+const PASSWORD: &[u8] = b"plum orbit cascade 48";
 const GUARDIAN: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const NEW_GUARDIAN: &str = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 const FLOOR: KdfParams = KdfParams {
@@ -27,7 +30,6 @@ const FLOOR: KdfParams = KdfParams {
     iterations: 3,
     parallelism: 1,
 };
-const SIGNER: Signer = Signer::Derived { index: 0 };
 
 struct Android;
 
@@ -63,8 +65,7 @@ fn public(seed: u8) -> Vec<u8> {
 fn session() -> Arc<Session> {
     let provisioned = provision(
         Seed::from_entropy(vec![0x7f; 16]).unwrap(),
-        SlotMode::Wallet,
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         FLOOR,
         Some(public(1)),
         Some(public(2)),
@@ -72,7 +73,7 @@ fn session() -> Arc<Session> {
     )
     .unwrap();
     unlock(
-        PIN.to_vec(),
+        PASSWORD.to_vec(),
         provisioned.slot_a,
         provisioned.slot_b,
         hardware(),
@@ -97,6 +98,7 @@ fn context() -> SignContext {
 fn holding(config: &VaultConfig) -> SignContext {
     SignContext {
         vaults: vec![VaultRef {
+            role: VaultRole::Owner,
             chain_id: config.chain_id,
             safe: config.safe.clone(),
             delay: config.delay.clone(),
@@ -120,7 +122,7 @@ fn params(owner: String) -> VaultParams {
 
 fn create(owner: String) -> SignRequest {
     SignRequest::VaultCreate {
-        signer: SIGNER,
+        wallet: MAIN,
         params: params(owner),
         nonce: 0,
         max_fee_per_gas: "2000000000".into(),
@@ -138,19 +140,24 @@ fn sign(
         request.clone(),
         vec![],
         context,
+        wallets(session),
         confirmed.to_vec(),
-        Confirmation::Pin { pin: PIN.to_vec() },
+        Confirmation::Password {
+            password: PASSWORD.to_vec(),
+        },
         hardware(),
     )
 }
 
 #[test]
-fn a_vault_creation_is_prepared_and_signed_with_the_pin() {
+fn a_vault_creation_is_prepared_and_signed_with_the_password() {
     let session = session();
-    let request = create(session.address(0).unwrap());
-    let prepared = session.prepare(request.clone(), vec![], context()).unwrap();
+    let request = create(account(&session, 0).unwrap());
+    let prepared = session
+        .prepare(request.clone(), vec![], context(), wallets(&session))
+        .unwrap();
     // Setting up a vault deploys contracts, so it is held as a contract call however clean
-    // the answers for its targets are; the PIN still signs it.
+    // the answers for its targets are; the password still signs it.
     assert_eq!(
         prepared.outcome,
         PolicyOutcome::Caution {
@@ -168,7 +175,7 @@ fn a_creation_for_another_owner_is_refused() {
     let session = session();
     let request = create(GUARDIAN.into());
     assert!(matches!(
-        session.prepare(request.clone(), vec![], context()),
+        session.prepare(request.clone(), vec![], context(), wallets(&session)),
         Err(SignError::Refused { .. })
     ));
     assert!(sign(&session, &request, context(), &[0; 32]).is_err());
@@ -177,7 +184,7 @@ fn a_creation_for_another_owner_is_refused() {
 #[test]
 fn a_malformed_creation_is_refused_without_a_panic() {
     let session = session();
-    let mut bad = create(session.address(0).unwrap());
+    let mut bad = create(account(&session, 0).unwrap());
     if let SignRequest::VaultCreate {
         max_fee_per_gas, ..
     } = &mut bad
@@ -185,13 +192,13 @@ fn a_malformed_creation_is_refused_without_a_panic() {
         *max_fee_per_gas = "1.5".into();
     }
     assert!(matches!(
-        session.prepare(bad, vec![], context()),
+        session.prepare(bad, vec![], context(), wallets(&session)),
         Err(SignError::Refused { .. })
     ));
 }
 
 fn replacement(session: &Session) -> (VaultConfig, vigil_core_ffi::ReplaceGuardian) {
-    let owner = session.address(0).unwrap();
+    let owner = account(session, 0).unwrap();
     let config = vault_plan(params(owner.clone())).unwrap().config;
     let request = replace_guardian_request(
         config.clone(),
@@ -205,18 +212,23 @@ fn replacement(session: &Session) -> (VaultConfig, vigil_core_ffi::ReplaceGuardi
 }
 
 #[test]
-fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
+fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_password() {
     let session = session();
     let (config, replacement) = replacement(&session);
     assert_eq!(replacement.tx.safe, config.safe);
 
     let with_ticket = SignRequest::SafeTx {
-        signer: SIGNER,
+        wallet: MAIN,
         tx: replacement.tx.clone(),
         ticket: Some(replacement.ticket.clone()),
     };
     let prepared = session
-        .prepare(with_ticket.clone(), vec![], holding(&config))
+        .prepare(
+            with_ticket.clone(),
+            vec![],
+            holding(&config),
+            wallets(&session),
+        )
         .unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Guarded { .. }));
     assert_eq!(
@@ -234,11 +246,11 @@ fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
 
     // The same transaction without the ticket is an admin call the policy refuses.
     let without = SignRequest::SafeTx {
-        signer: SIGNER,
+        wallet: MAIN,
         tx: replacement.tx.clone(),
         ticket: None,
     };
-    match session.prepare(without, vec![], holding(&config)) {
+    match session.prepare(without, vec![], holding(&config), wallets(&session)) {
         Ok(prepared) => assert!(!matches!(prepared.outcome, PolicyOutcome::Allowed)),
         Err(error) => assert!(matches!(error, SignError::Refused { .. })),
     }
@@ -247,11 +259,11 @@ fn a_guardian_replacement_is_signable_only_with_its_ticket_and_the_pin() {
     let mut changed = replacement.tx;
     changed.nonce = "2".into();
     let forged = SignRequest::SafeTx {
-        signer: SIGNER,
+        wallet: MAIN,
         tx: changed,
         ticket: Some(replacement.ticket),
     };
-    let prepared = session.prepare(forged, vec![], holding(&config));
+    let prepared = session.prepare(forged, vec![], holding(&config), wallets(&session));
     assert!(!matches!(
         prepared,
         Ok(vigil_core_ffi::Prepared {
@@ -269,11 +281,13 @@ fn a_replacement_is_not_honoured_for_a_vault_that_records_another_guardian() {
     for recorded in [NEW_GUARDIAN, "0x0000000000000000000000000000000000000000"] {
         held.vaults[0].guardian = recorded.into();
         let request = SignRequest::SafeTx {
-            signer: SIGNER,
+            wallet: MAIN,
             tx: replacement.tx.clone(),
             ticket: Some(replacement.ticket.clone()),
         };
-        let prepared = session.prepare(request, vec![], held.clone()).unwrap();
+        let prepared = session
+            .prepare(request, vec![], held.clone(), wallets(&session))
+            .unwrap();
         assert!(
             matches!(prepared.outcome, PolicyOutcome::Blocked { .. }),
             "{recorded}"
@@ -284,7 +298,7 @@ fn a_replacement_is_not_honoured_for_a_vault_that_records_another_guardian() {
 #[test]
 fn a_replacement_for_reads_that_are_not_this_vault_is_refused() {
     let session = session();
-    let owner = session.address(0).unwrap();
+    let owner = account(&session, 0).unwrap();
     let config = vault_plan(params(owner.clone())).unwrap().config;
     let error = replace_guardian_request(
         config.clone(),
@@ -302,7 +316,7 @@ fn the_guardian_signs_the_owners_exact_transaction_through_its_own_ticket() {
     let session = session();
     let (config, owners) = replacement(&session);
     let guardians_reads = (
-        vec![GUARDIAN.to_string(), session.address(0).unwrap()],
+        vec![GUARDIAN.to_string(), account(&session, 0).unwrap()],
         vec![config.canceller.clone(), config.delay.clone()],
     );
     let ours = replace_guardian_request_matching(
@@ -318,12 +332,12 @@ fn the_guardian_signs_the_owners_exact_transaction_through_its_own_ticket() {
     assert_eq!(ours.config, owners.config);
 
     let request = SignRequest::SafeTx {
-        signer: SIGNER,
+        wallet: MAIN,
         tx: ours.tx,
         ticket: Some(ours.ticket),
     };
     let prepared = session
-        .prepare(request.clone(), vec![], holding(&config))
+        .prepare(request.clone(), vec![], holding(&config), wallets(&session))
         .unwrap();
     assert!(matches!(prepared.outcome, PolicyOutcome::Guarded { .. }));
 

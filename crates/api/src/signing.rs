@@ -25,7 +25,7 @@ pub enum SignerError {
     #[error("the signing key file could not be created")]
     NotCreated,
     #[error(
-        "the signing key is the public development key; set VIGIL_ALLOW_DEV_KEY=1 for a local server only"
+        "the signing key is the public development key, which only a local build with the dev-key feature accepts"
     )]
     DevKey,
 }
@@ -77,15 +77,16 @@ impl Signer {
         Ok(Self::from_seed(seed))
     }
 
-    /// Refuses the development key, whose seed is public, unless `allow` is set. Returns
-    /// whether it is in use so the caller can warn.
+    /// Refuses the development key, whose seed is public, unless this build has the `dev-key`
+    /// feature. A build decision, so no setting of a deployed server can turn it on. Returns
+    /// whether the key is in use so the caller can warn.
     ///
     /// # Errors
     ///
-    /// `DevKey` when this is the development key and `allow` is false.
-    pub fn check_not_dev_key(&self, allow: bool) -> Result<bool, SignerError> {
+    /// `DevKey` when this is the development key and the build does not accept it.
+    pub fn check_not_dev_key(&self) -> Result<bool, SignerError> {
         let is_dev = is_dev_public_key(self.key.verifying_key().as_bytes());
-        if is_dev && !allow {
+        if is_dev && !cfg!(feature = "dev-key") {
             return Err(SignerError::DevKey);
         }
         Ok(is_dev)
@@ -193,26 +194,23 @@ mod tests {
         Signer::from_seed(seed.as_slice().try_into().unwrap())
     }
 
+    // Run with and without the feature: nothing at run time can change which build this is.
     #[test]
-    fn the_development_key_is_refused_without_the_opt_in() {
+    fn the_development_key_starts_only_a_build_made_for_it() {
         let signer = dev_signer();
         assert_eq!(signer.kid(), "428e02c6bfc0ce1c");
-        assert!(matches!(
-            signer.check_not_dev_key(false),
-            Err(SignerError::DevKey)
-        ));
+        let checked = signer.check_not_dev_key();
+        if cfg!(feature = "dev-key") {
+            assert!(matches!(checked, Ok(true)));
+        } else {
+            assert!(matches!(checked, Err(SignerError::DevKey)));
+        }
     }
 
     #[test]
-    fn the_development_key_is_reported_when_opted_in() {
-        assert!(matches!(dev_signer().check_not_dev_key(true), Ok(true)));
-    }
-
-    #[test]
-    fn another_key_starts_either_way() {
+    fn another_key_starts_any_build() {
         let signer = Signer::from_seed(&SEED);
-        assert!(matches!(signer.check_not_dev_key(false), Ok(false)));
-        assert!(matches!(signer.check_not_dev_key(true), Ok(false)));
+        assert!(matches!(signer.check_not_dev_key(), Ok(false)));
     }
 
     #[test]

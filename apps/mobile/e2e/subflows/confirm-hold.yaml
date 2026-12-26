@@ -1,19 +1,25 @@
-# Signs what the native sheet shows when the sheet is Caution: a deliberate hold, then presence.
-# Pass PIN.
+# Signs what the native sheet shows: every outcome that can be signed takes a deliberate hold,
+# then presence. Pass PASSWORD.
 appId: app.vigil.wallet
 ---
 - extendedWaitUntil:
     visible:
       id: sign-sheet
-    timeout: 30000
+    timeout: 90000
 # A sheet longer than the screen shows its control only once it has been read to the end.
 - scrollUntilVisible:
     element:
       id: sign-hold
     direction: DOWN
+# The hold works only once the last check has landed.
+- extendedWaitUntil:
+    visible:
+      id: sign-hold
+      enabled: true
+    timeout: 10000
 - longPressOn:
     id: sign-hold
 - runFlow:
     file: presence.yaml
     env:
-      PIN: ${PIN}
+      PASSWORD: ${PASSWORD}
