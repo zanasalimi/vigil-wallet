@@ -29,7 +29,7 @@ use crate::tokens;
 /// the addresses past the limit never checked.
 pub const MAX_RISK_SUBJECTS: usize = 12;
 use crate::vault::{
-    AdminIntent, AdminTicket, MAX_OWNED_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx,
+    AdminIntent, AdminTicket, Installed, MAX_OWNED_VAULTS, MULTISEND_CALL_ONLY, Operation, SafeTx,
     VAULT_SLOTS, VaultConfig, VaultParams, guardian_topup_cap, replacement_guardian, setup_preview,
     setup_steps,
 };
@@ -566,27 +566,7 @@ impl<'a> Builder<'a> {
                 });
                 return;
             }
-            if let Call::SafeExec {
-                to: item_to,
-                value,
-                data,
-                operation,
-                safe_tx_gas,
-                base_gas,
-                gas_price,
-                gas_token,
-                refund_receiver,
-                signatures,
-            } = decode_calldata(&fields.data)
-                && safe_tx_gas.is_zero()
-                && base_gas.is_zero()
-                && gas_price.is_zero()
-                && gas_token == Address::ZERO
-                && refund_receiver == Address::ZERO
-                && is_two_ecdsa_signatures(&signatures)
-                && let Some(installed) =
-                    replacement_guardian(&vault_config(vault), item_to, value, &data, operation)
-            {
+            if let Some(installed) = sent_replacement(vault, &fields.data) {
                 // The batch is what this core builds for this vault, so a guardian replacement is all
                 // it does, and the guardian it installs is shown here because it is only the old
                 // guardian's own screen that authenticated it. The Safe checks the signatures against
@@ -1938,6 +1918,36 @@ fn collect_recipients(
             _ => {}
         }
     }
+}
+
+/// What an `execTransaction` to `vault`'s Safe installs, when it sends exactly the guardian
+/// replacement this core builds, signed by both owners and paying no gas refund. The sheet's
+/// summary and the intent option both read it here, so they cannot disagree.
+pub(crate) fn sent_replacement(vault: &VaultRef, data: &[u8]) -> Option<Installed> {
+    let Call::SafeExec {
+        to,
+        value,
+        data,
+        operation,
+        safe_tx_gas,
+        base_gas,
+        gas_price,
+        gas_token,
+        refund_receiver,
+        signatures,
+    } = decode_calldata(data)
+    else {
+        return None;
+    };
+    let unpaid = safe_tx_gas.is_zero()
+        && base_gas.is_zero()
+        && gas_price.is_zero()
+        && gas_token == Address::ZERO
+        && refund_receiver == Address::ZERO;
+    if !unpaid || !is_two_ecdsa_signatures(&signatures) {
+        return None;
+    }
+    replacement_guardian(&vault_config(vault), to, value, &data, operation)
 }
 
 /// The parts of a vault's configuration a guardian replacement is rebuilt from. The delay's cooldown and

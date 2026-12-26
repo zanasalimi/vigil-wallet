@@ -6,6 +6,7 @@
 use alloy_primitives::{Address, U256, keccak256};
 
 use super::chain;
+use super::evaluate::sent_replacement;
 use super::format;
 use super::types::{
     Asset, Intent, OperatorGrant, Pretext, SignError, SignRequest, VaultRef, VaultRole,
@@ -116,7 +117,7 @@ fn derive_exact(
 
 /// What a call to a vault of this install does, read from the exact bytes: queueing a withdrawal
 /// or other call in the owner's Delay, releasing or clearing the queue, and the guardian's
-/// cancel. Anything else, or a vault the list does not hold for this account, is `None`.
+/// cancel, and sending a signed guardian replacement to the Safe. Anything else, or a vault the list does not hold for this account, is `None`.
 fn derive_vault_call(
     chain_id: u64,
     tx: &[u8],
@@ -130,7 +131,7 @@ fn derive_vault_call(
     }
     let vault = vaults
         .iter()
-        .find(|v| v.chain_id == chain_id && [v.delay, v.canceller].contains(&to))?;
+        .find(|v| v.chain_id == chain_id && [v.safe, v.delay, v.canceller].contains(&to))?;
     match vault.role {
         VaultRole::Guardian
             if vault.canceller == to && vault.guardian == from && is_cancel(&fields.data) =>
@@ -140,6 +141,14 @@ fn derive_vault_call(
                 format!("Stop the waiting withdrawals from the vault, up to number {waiting}"),
                 "stops the vault's waiting withdrawals".to_owned(),
                 "Stop waiting withdrawals".to_owned(),
+            ))
+        }
+        VaultRole::Owner if vault.safe == to => {
+            let guardian = short(sent_replacement(vault, &fields.data)?.guardian);
+            Some(vault_act(
+                "Replace your vault's guardian".to_owned(),
+                format!("replaces your vault's guardian with {guardian}"),
+                format!("New guardian {guardian}"),
             ))
         }
         VaultRole::Owner if vault.delay == to => match decode_calldata(&fields.data) {

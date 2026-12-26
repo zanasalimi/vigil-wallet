@@ -1678,3 +1678,75 @@ fn a_vault_contract_is_named_only_for_the_account_that_uses_it() {
         None
     );
 }
+
+#[test]
+fn sending_a_replacement_both_phones_signed_is_named_as_a_guardian_replacement() {
+    let data = replacement_exec_ok();
+    assert_eq!(replacement().0.data.len(), 1572);
+    let request = owner_tx(config().safe, &data);
+    let vaults = held_vault().vaults;
+    let options = intent_options(&request, OWNER, NOW, &vaults)
+        .unwrap()
+        .unwrap();
+    let derived = options
+        .chips
+        .iter()
+        .find(|chip| chip.kind == ChipKind::Derived)
+        .unwrap();
+    assert_eq!(derived.label, "Replace your vault's guardian");
+    let new = NEW_GUARDIAN.to_checksum(None);
+    let short = format!("{}\u{2026}{}", &new[..6], &new[new.len() - 4..]);
+    assert_eq!(
+        options.does,
+        format!("It replaces your vault's guardian with {short}.")
+    );
+    assert_eq!(options.row, format!("New guardian {short}"));
+    assert!(intent_for_choice(&request, OWNER, NOW, &vaults, "decoy_validate").is_ok());
+}
+
+#[test]
+fn only_the_exact_replacement_of_an_owned_vault_is_named_as_one() {
+    let c = config();
+    let (tx, _) = replacement();
+    let held = held_vault().vaults;
+    let generic = |to: Address, data: &[u8], vaults: &[VaultRef]| {
+        let label = derived_label(&owner_tx(to, data), OWNER, vaults);
+        assert!(label.starts_with("Something else: call "), "{label}");
+    };
+    let ok = replacement_exec_ok();
+    generic(c.safe, &ok, &[]);
+    generic(c.safe, &ok, &guarded_vault().vaults);
+    generic(FRIEND, &ok, &held);
+    let mut other_chain = held.clone();
+    other_chain[0].chain_id = 8_453;
+    generic(c.safe, &ok, &other_chain);
+    generic(
+        c.safe,
+        &replacement_exec(&tx, FRIEND, 1, 0, Address::ZERO),
+        &held,
+    );
+    generic(
+        c.safe,
+        &replacement_exec(&tx, tx.to, 0, 0, Address::ZERO),
+        &held,
+    );
+    generic(
+        c.safe,
+        &replacement_exec(&tx, tx.to, 1, 1, Address::ZERO),
+        &held,
+    );
+    generic(c.safe, &replacement_exec(&tx, tx.to, 1, 0, FRIEND), &held);
+    generic(
+        c.safe,
+        &with_signatures(replacement_exec_ok(), &[27, 1]),
+        &held,
+    );
+    let mut changed = tx.clone();
+    let last = changed.data.len() - 40;
+    changed.data[last] ^= 1;
+    generic(
+        c.safe,
+        &replacement_exec(&changed, tx.to, 1, 0, Address::ZERO),
+        &held,
+    );
+}
