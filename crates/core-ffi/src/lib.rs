@@ -46,6 +46,12 @@ pub use scaffolding::*;
 
 const MAX_ENVELOPE_LEN: usize = 1024 * 1024;
 
+/// Lets the release gate recognise a development build even when the optimiser has not kept
+/// the development key as one run of bytes.
+#[cfg(feature = "dev-key")]
+#[used]
+static DEV_BUILD_MARKER: [u8; 27] = *b"VIGIL-DEVELOPMENT-KEY-BUILD";
+
 /// The process-wide server trust anchor. Only native code can replace it.
 static TRUST_ANCHOR: RwLock<Option<core::TrustAnchor>> = RwLock::new(None);
 
