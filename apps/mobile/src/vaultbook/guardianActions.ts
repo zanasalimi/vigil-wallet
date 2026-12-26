@@ -12,6 +12,7 @@ import {
   vaultPair,
 } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
+import type { ReaderPair } from '../rpc/access';
 import { failReasonOf, operationFailure } from './failures';
 import {
   readReplacement,
@@ -44,6 +45,21 @@ type SignedFailure = Exclude<GuardianTxResult, { status: 'signed' | 'stale' }>;
 
 function declined(result: SignedFailure): FailReason {
   return result.status === 'failed' ? failReasonOf(result.reason) : 'rejected';
+}
+
+/** A guardian price read on fresh pairs until the sources answer alike, else why they did not. */
+async function pricedOn<T extends object>(
+  pairs: () => ReaderPair | null,
+  read: (pair: ReaderPair) => Promise<T | 'sources-disagree' | null>,
+): Promise<T | 'sources-disagree' | 'offline'> {
+  let failure: 'sources-disagree' | 'offline' = 'offline';
+  const priced = await onFreshPairs(pairs, async (pair) => {
+    const answer = await read(pair);
+    if (answer !== 'sources-disagree') return answer;
+    failure = 'sources-disagree';
+    return null;
+  });
+  return priced ?? failure;
 }
 
 export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'changed'>) {
@@ -89,11 +105,11 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
       const newTxNonce = request.target === 'all' ? queueNonce : request.target.nonce + 1n;
       // Already ran, or nothing is waiting: there is nothing left to stop.
       if (!(txNonce < newTxNonce && newTxNonce <= queueNonce)) return fail('expired');
-      const priced = await onFreshPairs(
+      const priced = await pricedOn(
         () => vaultPair(deps.access),
         (fresh) => readGuardianFee(fresh, config.guardian, cancelGasLimit),
       );
-      if (priced === null) return fail('offline');
+      if (typeof priced === 'string') return fail(priced);
       if (priced.balance < cancelGasLimit * priced.maxFeePerGas) return fail('short-of-fee');
       onStep('signing');
       const signed = await deps.vault.guardianCancel(
@@ -118,16 +134,16 @@ export function createGuardianActions(deps: AdapterDeps, snap: Pick<Snapshotter,
     if (vaultPair(deps.access) === null) return fail('offline');
     const to = await pickWalletAccount(deps);
     if (to === null) return fail('unavailable');
-    const priced = await onFreshPairs(
+    const priced = await pricedOn(
       () => vaultPair(deps.access),
       async (fresh) => {
         const fee = await readGuardianFee(fresh, held.config.guardian, transferGasLimit);
-        if (fee === null) return null;
+        if (fee === null || fee === 'sources-disagree') return fee;
         const l1Reserve = await readSweepL1Reserve(fresh, to.address, fee);
         return l1Reserve === null ? null : { ...fee, l1Reserve };
       },
     );
-    if (priced === null) return fail('offline');
+    if (typeof priced === 'string') return fail(priced);
     const gasCost = transferGasLimit * priced.maxFeePerGas;
     if (priced.balance <= gasCost) return ok('nothing');
     // The node refuses a transfer whose value and fees, the layer-one data fee included, exceed the balance.

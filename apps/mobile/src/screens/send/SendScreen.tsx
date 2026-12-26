@@ -74,9 +74,14 @@ export interface SendScreenProps {
 }
 
 function prepareMessage(reason: PrepareFailure): string {
-  return reason.kind === 'unreachable'
-    ? copy.send.broadcastUnreachable
-    : sendCopy.amount.wouldFail(reason.reason);
+  switch (reason.kind) {
+    case 'unreachable':
+      return copy.send.broadcastUnreachable;
+    case 'sources-disagree':
+      return copy.network.sourcesDisagreeBlocked;
+    case 'would-fail':
+      return sendCopy.amount.wouldFail(reason.reason);
+  }
 }
 
 type Stage =

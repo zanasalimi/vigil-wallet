@@ -108,13 +108,22 @@ describe('prepareSend', () => {
     expect(result.ok && result.prepared.request.l1FeeEstimate).toBe(100n);
   });
 
-  it('refuses to prepare while the sources disagree on the nonce', async () => {
+  it('refuses with its own reason while the sources disagree on the nonce', async () => {
     const result = await prepareSend(
       accessOf(node('a', { transactionCount: () => Promise.resolve(40) }), node('b')),
       draft(),
       noSleep,
     );
-    expect(result).toEqual({ ok: false, reason: { kind: 'unreachable' } });
+    expect(result).toEqual({ ok: false, reason: { kind: 'sources-disagree' } });
+  });
+
+  it('looks again, so a node that is only behind for a moment does not refuse the send', async () => {
+    let asked = 0;
+    const behind = node('a', {
+      transactionCount: () => Promise.resolve((asked += 1) === 1 ? 40 : 41),
+    });
+    const result = await prepareSend(accessOf(behind, node('b')), draft(), noSleep);
+    expect(result.ok && result.prepared.nonce).toBe(41);
   });
 
   it('raises the sources caution when the fee readings diverge', async () => {

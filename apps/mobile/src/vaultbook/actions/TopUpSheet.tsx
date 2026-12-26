@@ -14,7 +14,7 @@ import type { TopUpPlan } from '../service';
 
 const text = vaultActionCopy.topUp;
 
-export type TopUpStatus = 'idle' | 'loading' | 'sending' | 'error' | 'offline';
+export type TopUpStatus = 'idle' | 'loading' | 'sending' | 'error' | 'offline' | 'sources-disagree';
 
 export interface TopUpSheetProps {
   visible: boolean;

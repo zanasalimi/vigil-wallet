@@ -8,6 +8,7 @@ import { useSecureScreen } from '../../shell/useSecureScreen';
 import { useWallet } from '../../wallet/context';
 import { useVaultsService, useVaultsSnapshot } from '../context';
 import type { StopRequest, StopStep } from '../service';
+import type { FailReason } from '../types';
 import { useNowSeconds } from '../useNowSeconds';
 import { GuardingDetailView, type StopProgress, type VaultCodeState } from './GuardingDetailView';
 import { useWallets } from '../../wallet/useWallets';
@@ -40,6 +41,7 @@ export function GuardingDetailScreen({
   const now = useNowSeconds(wallet.nowMs);
   const [step, setStep] = useState<StopStep>('signing');
   const [stopping, setStopping] = useState<'idle' | 'running' | 'failed'>('idle');
+  const [stopReason, setStopReason] = useState<FailReason | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [topUp, setTopUp] = useState(false);
   const [leaveFailed, setLeaveFailed] = useState(false);
@@ -58,6 +60,7 @@ export function GuardingDetailScreen({
     setStopping('running');
     void service.stop({ vaultId, target }, setStep).then((result) => {
       setStopping(result.ok ? 'idle' : 'failed');
+      setStopReason(result.ok ? null : result.reason);
       reload();
       if (result.ok && vault !== undefined) {
         void alertsController(wallet).stoppedHere(vault.key.chainId, vault.key.safe);
@@ -69,7 +72,7 @@ export function GuardingDetailScreen({
     stopping === 'running'
       ? { kind: 'running', step, phase }
       : stopping === 'failed'
-        ? { kind: 'failed' }
+        ? { kind: 'failed', ...(stopReason === null ? {} : { reason: stopReason }) }
         : { kind: 'idle' };
 
   const stage =

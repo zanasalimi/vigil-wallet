@@ -140,7 +140,11 @@ function CodePage(props: EarlyReleaseViewProps) {
         <Banner
           variant="danger"
           title={pending ? text.unconfirmedTitle : text.failTitle}
-          message={pending ? vaultFlowCopy.failure('unconfirmed') : text.failBody(props.hours)}
+          message={
+            pending || stage.reason === 'sources-disagree'
+              ? vaultFlowCopy.failure(stage.reason)
+              : text.failBody(props.hours)
+          }
           testID="early-fail"
         />
       ) : null}

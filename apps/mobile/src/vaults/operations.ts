@@ -46,6 +46,7 @@ export type OperationResult =
   | { kind: 'locked' }
   | { kind: 'unavailable' }
   | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
   /** The estimate failed, so the chain would reject it; nothing was signed. */
   | { kind: 'would-fail'; reason: string | null }
   | { kind: 'short-of-fee'; shortfall: bigint }
@@ -77,7 +78,7 @@ async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> 
   if (!prepared.ok) {
     return prepared.reason.kind === 'would-fail'
       ? { kind: 'would-fail', reason: prepared.reason.reason }
-      : { kind: 'unreachable' };
+      : { kind: prepared.reason.kind };
   }
   const balance = await readSendBalance(pair, input.from, deps.sleep);
   if (balance === null) return { kind: 'unreachable' };

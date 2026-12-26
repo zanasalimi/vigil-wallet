@@ -97,6 +97,15 @@ const input = {
 };
 
 describe('startSetup', () => {
+  it.each([
+    ['nonce', { transactionCount: () => Promise.resolve(9) }],
+    ['tip', { priorityFee: () => Promise.resolve(0n) }],
+  ])('signs nothing while the sources disagree on the %s', async (_name, odd) => {
+    const { deps, created } = harness({ readers: [reader(odd), reader()] });
+    expect(await startSetup(deps, input)).toEqual({ kind: 'sources-disagree' });
+    expect(created).toEqual([]);
+  });
+
   it('signs the plan with the chain nonce and fees, then broadcasts it', async () => {
     const sent: Hex[] = [];
     const live = reader({

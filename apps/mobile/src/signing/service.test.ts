@@ -14,7 +14,10 @@ import { createSigningService } from './service';
 import type { TransactionRequest } from './signer';
 import { permit2 } from '../approvals/confirm';
 
-jest.mock('../send/prepare', () => ({ prepareCall: jest.fn() }));
+jest.mock('../send/prepare', () => ({
+  ...jest.requireActual<object>('../send/prepare'),
+  prepareCall: jest.fn(),
+}));
 jest.mock('../send/broadcast', () => ({ broadcastTransaction: jest.fn() }));
 jest.mock('./implementation', () => ({ implementationChanged: jest.fn() }));
 
@@ -1279,6 +1282,14 @@ describe('signing service, looking again before the sheet', () => {
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(sheet).toHaveBeenCalledTimes(1);
     expect(requests).toHaveLength(1);
+  });
+
+  it('says the sources disagree once they still do after looking again', async () => {
+    prepare.mockResolvedValue({ ok: false, reason: { kind: 'sources-disagree' } });
+    const { send, sheet } = timed();
+    expect(await send()).toEqual({ status: 'refused', reason: 'sources_disagree' });
+    expect(prepare).toHaveBeenCalledTimes(4);
+    expect(sheet).not.toHaveBeenCalled();
   });
 
   it('gives up after three more looks when nothing bounds the request', async () => {

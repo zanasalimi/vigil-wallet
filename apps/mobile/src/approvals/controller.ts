@@ -68,7 +68,8 @@ export type Notice =
   | { kind: 'revoke-failed' }
   | { kind: 'not-revocable' }
   | { kind: 'short-of-fee'; chainId: number; shortfall: bigint }
-  | { kind: 'revoke-offline' };
+  | { kind: 'revoke-offline' }
+  | { kind: 'sources-disagree' };
 
 export interface ApprovalsState {
   chains: ChainView[];
@@ -651,6 +652,9 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
         case 'unreachable':
           notify({ kind: 'revoke-offline' });
           break;
+        case 'sources-disagree':
+          notify({ kind: 'sources-disagree' });
+          break;
         case 'unavailable':
         case 'broadcast-failed':
           notify({ kind: 'revoke-failed' });
@@ -716,6 +720,9 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
           break;
         case 'unreachable':
           notify({ kind: 'revoke-offline' });
+          break;
+        case 'sources-disagree':
+          notify({ kind: 'sources-disagree' });
           break;
         case 'unavailable':
         case 'broadcast-failed':

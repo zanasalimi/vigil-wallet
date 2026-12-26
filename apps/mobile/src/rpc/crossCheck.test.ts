@@ -1,6 +1,5 @@
 import { fakeReader } from '../../test/fakes/reader';
 import {
-  headBlockTolerance,
   headTolerance,
   readBalance,
   readCode,
@@ -87,8 +86,8 @@ describe('readNonce', () => {
   it('has no answer when the sources differ, so one of them cannot move the nonce', async () => {
     const honest = fakeReader('a', { transactionCount: () => Promise.resolve(5) });
     const inflated = fakeReader('b', { transactionCount: () => Promise.resolve(1_000) });
-    expect(await readNonce([honest, inflated], account)).toEqual({ kind: 'unavailable' });
-    expect(await readNonce([inflated, honest], account)).toEqual({ kind: 'unavailable' });
+    expect(await readNonce([honest, inflated], account)).toEqual({ kind: 'sources-disagree' });
+    expect(await readNonce([inflated, honest], account)).toEqual({ kind: 'sources-disagree' });
   });
 
   it('refuses to answer from one source, because the nonce gates signing', async () => {
@@ -118,12 +117,12 @@ describe('readFees', () => {
 
   it('takes the lower base fee and priority fee, with the newer head for block and time', async () => {
     const result = await readFees([
-      reader('a', 10n, 1000n, 3n, 100n),
-      reader('b', 11n, 1001n, 4n, 110n),
+      reader('a', 10n, 1000n, 30n, 100n),
+      reader('b', 11n, 1001n, 31n, 110n),
     ]);
     expect(result).toEqual({
       kind: 'agree',
-      value: { baseFee: 100n, priorityFee: 3n, headTimestamp: 1001n },
+      value: { baseFee: 100n, priorityFee: 30n, headTimestamp: 1001n },
       blockNumber: 11n,
     });
   });
@@ -148,14 +147,28 @@ describe('readFees', () => {
   });
 
   it.each([
-    [headBlockTolerance, 'agree'],
-    [headBlockTolerance + 1n, 'disagree'],
-  ])('compares block numbers: %s blocks apart is %s', async (gap, kind) => {
+    [127n, 'agree'],
+    [128n, 'disagree'],
+  ])('bounds the tip like the base fee: 100 against %s is %s', async (other, kind) => {
     const result = await readFees([
-      reader('a', 100n, 1000n, 1n, 7n),
-      reader('b', 100n + gap, 1000n, 1n, 7n),
+      reader('a', 10n, 1000n, other, 7n),
+      reader('b', 10n, 1000n, 100n, 7n),
     ]);
     expect(result.kind).toBe(kind);
+  });
+
+  it('flags a zero tip against a priced one, and accepts two zero tips', async () => {
+    const zero = reader('a', 10n, 1000n, 0n, 7n);
+    expect((await readFees([zero, reader('b', 10n, 1000n, 5n, 7n)])).kind).toBe('disagree');
+    expect((await readFees([zero, reader('b', 10n, 1000n, 0n, 7n)])).kind).toBe('agree');
+  });
+
+  it('judges lag by time, not block count, so a fast chain is not flagged', async () => {
+    const result = await readFees([
+      reader('a', 100n, 1000n, 1n, 7n),
+      reader('b', 180n, 1020n, 1n, 7n),
+    ]);
+    expect(result.kind).toBe('agree');
   });
 
   it('is unavailable when a head carries no base fee', async () => {

@@ -127,6 +127,8 @@ export interface VaultsSnapshot {
 /** Why a vault action or flow did not finish. Each has its own plain sentence in the copy. */
 export type FailReason =
   | 'offline'
+  /** The two network sources gave different answers, so nothing was signed or sent. */
+  | 'sources-disagree'
   | 'short-of-fee'
   | 'unavailable'
   | 'rejected'

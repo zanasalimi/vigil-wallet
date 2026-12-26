@@ -49,7 +49,9 @@ export interface PreparedSend {
 }
 
 export type PrepareFailure =
-  { kind: 'unreachable' } | { kind: 'would-fail'; reason: string | null };
+  | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
+  | { kind: 'would-fail'; reason: string | null };
 
 export type PrepareResult =
   { ok: true; prepared: PreparedSend } | { ok: false; reason: PrepareFailure };
@@ -100,6 +102,14 @@ export function prepareSend(
   return prepareCallSettled(access, call, sleep);
 }
 
+/** A failure that another look can clear: a node turning reads away, or one lagging the other. */
+export function worthAnotherLook(result: PrepareResult): boolean {
+  return (
+    !result.ok &&
+    (result.reason.kind === 'unreachable' || result.reason.kind === 'sources-disagree')
+  );
+}
+
 /**
  * `prepareCall`, read again while the chain cannot be read. It only reads, so it is safe to
  * repeat before anything is signed. A refusal by the chain is an answer and is returned at once.
@@ -109,11 +119,12 @@ export async function prepareCallSettled(
   draft: CallDraft,
   sleep: Sleep = timerSleep,
 ): Promise<PrepareResult> {
+  let last: PrepareResult = { ok: false, reason: { kind: 'unreachable' } };
   const answered = await settled(sleep, async () => {
-    const result = await prepareCall(access, draft);
-    return !result.ok && result.reason.kind === 'unreachable' ? null : result;
+    last = await prepareCall(access, draft);
+    return worthAnotherLook(last) ? null : last;
   });
-  return answered ?? { ok: false, reason: { kind: 'unreachable' } };
+  return answered ?? last;
 }
 
 /** The balance a send is checked against, from two sources; null when it stays unreadable. */
@@ -138,7 +149,10 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
   if (pair === null) return unreachable;
 
   const [nonce, fees] = await Promise.all([readNonce(pair, draft.from), readFees(pair)]);
-  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return unreachable;
+  if (nonce.kind === 'sources-disagree') {
+    return { ok: false, reason: { kind: 'sources-disagree' } };
+  }
+  if (nonce.kind === 'unavailable') return unreachable;
   if (fees.kind === 'unavailable' || fees.kind === 'single') return unreachable;
 
   const cautions = new Set<ClientCaution>(draft.cautions);

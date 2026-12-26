@@ -20,6 +20,7 @@ import {
 import { testAccount } from '../../test/fakes/services';
 import { fakeSigner } from '../../test/fakes/signer';
 import type { AdapterDeps } from './deps';
+import { vaultChain } from './chain';
 import { createGuardianActions } from './guardianActions';
 
 jest.mock('../send/broadcast', () => ({ broadcastTransaction: jest.fn() }));
@@ -192,6 +193,31 @@ describe('stop', () => {
         jest.fn(),
       ),
     ).toEqual({ ok: true, value: undefined });
+  });
+
+  it.each([
+    ['nonce', { transactionCount: () => Promise.resolve(9) }],
+    ['tip', { priorityFee: () => Promise.resolve(0n) }],
+  ])('signs nothing and says why when the sources disagree on the %s', async (_name, odd) => {
+    const { deps } = setup();
+    const pair = deps.access.signingPair(vaultChain());
+    if (pair === null) throw new Error('no pair');
+    const split = {
+      ...deps,
+      access: {
+        ...deps.access,
+        signingPair: () => [pair[0], { ...pair[1], ...odd }] as const,
+      },
+    };
+    const cancel = jest.fn();
+    split.vault.guardianCancel = cancel;
+    expect(
+      await createGuardianActions(split, { changed: jest.fn() }).stop(
+        { vaultId: pairingA, target: 'all' },
+        jest.fn(),
+      ),
+    ).toEqual({ ok: false, reason: 'sources-disagree' });
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   it('fails closed when the two sources disagree about the counters', async () => {

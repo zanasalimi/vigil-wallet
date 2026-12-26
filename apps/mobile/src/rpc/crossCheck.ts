@@ -2,23 +2,29 @@ import type { Address, Hex } from 'viem';
 
 import type { ChainReader } from './reader';
 
-/** Seconds two sources' newest blocks may differ before they count as disagreeing (contract). */
+/**
+ * Seconds two sources' newest blocks may differ before they count as disagreeing (contract).
+ * Judged by time only: block times differ by two orders of magnitude between chains.
+ */
 export const headTolerance = 24;
 
-/** The same window in blocks, at the two-second block time of the fastest supported chain. */
-export const headBlockTolerance = 12n;
-
 /**
- * Percent the higher base fee may reach of the lower one. EIP-1559 moves it at most 12.5% a
- * block, so two full blocks in a row (26.6%) are an ordinary lag between sources.
+ * Percent the higher base fee or tip may reach of the lower one. EIP-1559 moves the base fee at
+ * most 12.5% a block, so two full blocks in a row (26.6%) are an ordinary lag between sources.
  */
-const baseFeeSpreadPercent = 127n;
+const feeSpreadPercent = 127n;
 
 export type Reading<T> =
   | { kind: 'agree'; value: T; blockNumber?: bigint }
   | { kind: 'disagree'; value: T; blockNumber?: bigint }
   /** Only one source answered. Fine for display, never enough for a signing input. */
   | { kind: 'single'; value: T; blockNumber?: bigint }
+  | { kind: 'unavailable' };
+
+export type NonceReading =
+  | { kind: 'agree'; value: number }
+  /** Both answered, with different counts. Told apart from no answer so the person can be told. */
+  | { kind: 'sources-disagree' }
   | { kind: 'unavailable' };
 
 type Pair = readonly [ChainReader, ChainReader];
@@ -76,11 +82,11 @@ export async function readTokenBalances(
  * Pending transaction count from two sources. A difference gives no answer: taking either count
  * would let one source choose the nonce, for instance a far future one that parks a signature.
  */
-export async function readNonce(pair: Pair, address: Address): Promise<Reading<number>> {
+export async function readNonce(pair: Pair, address: Address): Promise<NonceReading> {
   const counts = await settle(pair, (reader) => reader.transactionCount(address, 'pending'));
   const [a, b] = counts;
   if (a.status !== 'fulfilled' || b.status !== 'fulfilled') return { kind: 'unavailable' };
-  return a.value === b.value ? { kind: 'agree', value: a.value } : { kind: 'unavailable' };
+  return a.value === b.value ? { kind: 'agree', value: a.value } : { kind: 'sources-disagree' };
 }
 
 /** Contract code at an address from two sources. A recipient that looks like a person on one and a contract on the other is a disagreement. */
@@ -102,6 +108,8 @@ export interface FeeInputs {
 
 const lower = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 const higher = (a: bigint, b: bigint): bigint => (a > b ? a : b);
+const tooFarApart = (a: bigint, b: bigint): boolean =>
+  higher(a, b) * 100n > lower(a, b) * feeSpreadPercent;
 
 /**
  * The lower base fee and the lower priority fee of two sources, so that neither can raise what
@@ -129,8 +137,8 @@ export async function readFees(pair: Pair): Promise<Reading<FeeInputs>> {
   const baseFee = lower(a.baseFeePerGas, b.baseFeePerGas);
   const apart =
     higher(a.timestamp, b.timestamp) - lower(a.timestamp, b.timestamp) > BigInt(headTolerance) ||
-    higher(a.number, b.number) - lower(a.number, b.number) > headBlockTolerance ||
-    higher(a.baseFeePerGas, b.baseFeePerGas) * 100n > baseFee * baseFeeSpreadPercent;
+    tooFarApart(a.baseFeePerGas, b.baseFeePerGas) ||
+    tooFarApart(tipA.value, tipB.value);
   const value = {
     baseFee,
     priorityFee: lower(tipA.value, tipB.value),

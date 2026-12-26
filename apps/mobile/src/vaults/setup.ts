@@ -42,6 +42,7 @@ export type SetupStart =
   | { kind: 'sent'; hash: Hex; config: VaultConfig }
   | { kind: 'refused'; reason: PlanFailure }
   | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
   /** The owner account cannot pay the guardian's gas reserve and the fee; `shortfall` is wei. */
   | { kind: 'short-of-funds'; shortfall: bigint }
   | { kind: 'cancelled' }
@@ -77,7 +78,11 @@ export async function startSetup(
     readFees(pair),
     readBalance(pair, input.owner),
   ]);
-  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return { kind: 'unreachable' };
+  // The creation sheet shows no caution, so fees the sources disagree on are refused too.
+  if (nonce.kind === 'sources-disagree' || fees.kind === 'disagree') {
+    return { kind: 'sources-disagree' };
+  }
+  if (nonce.kind === 'unavailable') return { kind: 'unreachable' };
   if (fees.kind === 'unavailable' || fees.kind === 'single') return { kind: 'unreachable' };
   if (balance.kind === 'unavailable' || balance.kind === 'single') return { kind: 'unreachable' };
 

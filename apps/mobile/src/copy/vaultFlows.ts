@@ -1,10 +1,12 @@
 import type { FailReason } from '../vaultbook/types';
+import { copy } from './copy';
 import { inSentence } from './vaults';
 
 // Words for pairing, joining, withdrawing and handing a vault to a new phone.
 
 const failures: Readonly<Record<FailReason, string>> = {
   offline: 'Connect to the internet to pair, then try again.',
+  'sources-disagree': copy.network.sourcesDisagreeBlocked,
   'short-of-fee': 'This wallet needs a little more to pay the network fee. Add some and try again.',
   unavailable: "Couldn't start. Nothing was shared. Try again.",
   rejected: 'That was cancelled. Nothing was shared.',

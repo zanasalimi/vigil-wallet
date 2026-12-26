@@ -166,6 +166,12 @@ export function refusalCopy(code: RefusalCode, domain: string, chainId?: number)
         message:
           "Vigil couldn't get a reliable answer from the network, so it can't show this request for signing. Nothing was signed. Check your connection and ask the app to try again.",
       };
+    case 'sources_disagree':
+      return {
+        title: 'Network sources disagree',
+        message:
+          "Vigil's two network sources disagree, so nothing was signed. Wait a minute and ask the app to try again. If you added your own node, check it in Networks.",
+      };
     case 'would_fail':
       return {
         title: 'This transaction would fail',

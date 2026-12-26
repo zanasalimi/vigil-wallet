@@ -279,7 +279,9 @@ export function WithdrawReview(props: WithdrawReviewProps) {
         )}
         {props.start.status === 'error' ? (
           <AppText color="secondary" testID="withdraw-start-error">
-            {text.error}
+            {props.start.reason === 'sources-disagree'
+              ? vaultFlowCopy.failure(props.start.reason)
+              : text.error}
           </AppText>
         ) : null}
         <ProgressLine

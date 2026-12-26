@@ -90,13 +90,14 @@ describe('readGuardianFee', () => {
       address(9) as `0x${string}`,
       150_000n,
     );
-    expect(result?.fee).toEqual({
+    if (result === null || result === 'sources-disagree') throw new Error('no fee');
+    expect(result.fee).toEqual({
       nonce: '0',
       maxFeePerGas: '2100',
       maxPriorityFeePerGas: '100',
       gasLimit: '150000',
     });
-    expect(result?.balance).toBe(0n);
+    expect(result.balance).toBe(0n);
   });
 
   it('gives nothing when only one source answers', async () => {

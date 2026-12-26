@@ -7,7 +7,7 @@ import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { settled, settlePauseMs, timerSleep, type Sleep } from '../rpc/settled';
 import { broadcastTransaction } from '../send/broadcast';
-import { prepareCall } from '../send/prepare';
+import { prepareCall, worthAnotherLook, type PrepareResult } from '../send/prepare';
 import type { Call } from '../send/transaction';
 import { approveOf } from './approveCall';
 import { readSigningHead } from './head';
@@ -83,6 +83,12 @@ const delegatedPrefix = '0xef0100';
 /** What another look at the chain can take: the pause before it, then one request's timeout. */
 const anotherLookMs = settlePauseMs + 5_000;
 const unreadable = { ok: false, reason: { kind: 'unreachable' } } as const;
+
+const prepareRefusals = {
+  unreachable: 'network_unreachable',
+  'sources-disagree': 'sources_disagree',
+  'would-fail': 'would_fail',
+} as const;
 /** A 7702 designator is exactly the prefix and a 20-byte address: 23 bytes. */
 const delegatedLength = 2 + 23 * 2;
 
@@ -294,6 +300,7 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
       // so asking what the user meant first would only end in a refusal they did not expect.
       // A busy node is asked again, but only while the answer can still reach whoever asked.
       const timeLeft = () => (input.answerByMs ?? Infinity) - (deps.nowMs ?? Date.now)();
+      let failed: PrepareResult = unreadable;
       const read = async () => {
         const result = await prepareCall(access, {
           chain,
@@ -303,7 +310,9 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           assets: assetsOn(chain.id),
           cautions: [],
         });
-        return !result.ok && result.reason.kind === 'unreachable' ? null : result;
+        if (!worthAnotherLook(result)) return result;
+        failed = result;
+        return null;
       };
       const prepared = await rerunnable(input.retry, async (current) => {
         const wanted = () => current() && !withdrawn(input.signal);
@@ -318,12 +327,10 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
           async () => (paused && !wanted() ? unreadable : read()),
           () => wanted() && timeLeft() > anotherLookMs,
         );
-        return answered ?? unreadable;
+        return answered ?? failed;
       });
       if (!prepared.ok) {
-        return refusedFor(
-          prepared.reason.kind === 'would-fail' ? 'would_fail' : 'network_unreachable',
-        );
+        return refusedFor(prepareRefusals[prepared.reason.kind]);
       }
       // A read that came back too late must not put a sheet up for a request that has run out.
       if (timeLeft() <= 0) return refusedFor('network_unreachable');

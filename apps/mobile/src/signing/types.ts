@@ -23,6 +23,7 @@ export interface DappRequester {
 export type RefusedReason =
   | 'request_invalid'
   | 'network_unreachable'
+  | 'sources_disagree'
   | 'would_fail'
   | 'limit_failed'
   | 'signing_unavailable'

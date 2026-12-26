@@ -92,6 +92,15 @@ describe('a read turned away before the sheet', () => {
 });
 
 describe('executeRevoke', () => {
+  it('says the sources disagree rather than that the network is unreachable', async () => {
+    const { deps, signer } = build(
+      { kind: 'signed', rawTransaction: '0x02' },
+      { readers: [node('a', { transactionCount: () => Promise.resolve(9) }), node('b')] },
+    );
+    expect(await executeRevoke(deps, request)).toEqual({ kind: 'sources-disagree' });
+    expect(signer.requests).toHaveLength(0);
+  });
+
   it('records a sent revoke so it shows in history and can be sped up', async () => {
     const { deps, persona } = build({ kind: 'signed', rawTransaction: '0x02' });
     const result = await executeRevoke(deps, {

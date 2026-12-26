@@ -318,7 +318,11 @@ export function AlertDetailScreen({
   const noGas = notice?.kind === 'short-of-fee';
   const offlineNotice = offline || notice?.kind === 'revoke-offline';
   const failure =
-    notice?.kind === 'not-revocable' || notice?.kind === 'revoked' ? noticeText(notice) : null;
+    notice?.kind === 'not-revocable' ||
+    notice?.kind === 'revoked' ||
+    notice?.kind === 'sources-disagree'
+      ? noticeText(notice)
+      : null;
 
   const label = revoking
     ? alertsCopy.detail.revoking

@@ -53,6 +53,7 @@ export type RevokeResult =
   | { kind: 'unavailable' }
   /** The chain could not be read well enough to build the transaction. */
   | { kind: 'unreachable' }
+  | { kind: 'sources-disagree' }
   /** The native balance cannot pay the fee cap; `shortfall` is the exact missing wei. */
   | { kind: 'short-of-fee'; shortfall: bigint }
   | { kind: 'broadcast-failed'; reason: BroadcastFailure };
@@ -86,7 +87,10 @@ export async function sendCall(
     },
     deps.sleep,
   );
-  if (!prepared.ok) return { kind: 'unreachable' };
+  if (!prepared.ok) {
+    const disagree = prepared.reason.kind === 'sources-disagree';
+    return { kind: disagree ? 'sources-disagree' : 'unreachable' };
+  }
 
   const balance = await readSendBalance(pair, input.from, deps.sleep);
   if (balance === null) return { kind: 'unreachable' };

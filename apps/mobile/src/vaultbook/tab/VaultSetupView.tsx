@@ -31,7 +31,9 @@ export type VaultSetupStage =
 // Only the reasons a person can act on are named; anything else stays the general sentence.
 const failureSentence = (reason: FailReason | undefined): string => {
   if (reason === 'offline') return text.offline;
-  if (reason === 'short-of-fee' || reason === 'owned-full') return vaultFlowCopy.failure(reason);
+  if (reason === 'short-of-fee' || reason === 'owned-full' || reason === 'sources-disagree') {
+    return vaultFlowCopy.failure(reason);
+  }
   return text.failed;
 };
 

@@ -312,6 +312,8 @@ function sendFailure(
       return signingFailure(result);
     case 'unreachable':
       return 'offline';
+    case 'sources-disagree':
+      return 'sources-disagree';
     case 'short-of-fee':
       return 'short-of-fee';
     case 'would-fail':

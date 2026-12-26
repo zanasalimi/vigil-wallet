@@ -24,6 +24,8 @@ export const copy = {
     unreachable: (network: string, time: string) =>
       `Can't reach ${network} right now. Balances shown are from ${time}.`,
     sourcesDisagree: "Vigil's data sources disagree about this network right now.",
+    sourcesDisagreeBlocked:
+      "Vigil's two network sources disagree, so nothing was sent. Wait a minute and try again. If you added your own node, check it in Networks.",
     balanceUnconfirmed: "Couldn't confirm this balance. Two sources show different amounts.",
     stale: 'Network data is more than 2 minutes old.',
   },

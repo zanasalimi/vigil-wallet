@@ -459,6 +459,8 @@ function setupFailure(
   switch (result.kind) {
     case 'unreachable':
       return 'offline';
+    case 'sources-disagree':
+      return 'sources-disagree';
     case 'short-of-funds':
       return 'short-of-fee';
     case 'refused':

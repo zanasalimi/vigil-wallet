@@ -59,6 +59,7 @@ export type RefusalCode =
   | 'chain_not_in_session'
   | 'request_invalid'
   | 'network_unreachable'
+  | 'sources_disagree'
   | 'would_fail'
   | 'limit_failed'
   | 'signing_unavailable'

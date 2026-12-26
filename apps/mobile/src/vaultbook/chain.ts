@@ -65,6 +65,8 @@ export async function addressUsed(pair: ReaderPair, address: Address): Promise<b
     readNonce(pair, address),
     readBalance(pair, address),
   ]);
+  // Different counts mean at least one source saw a transaction, so the address is not fresh.
+  if (nonce.kind === 'sources-disagree') return true;
   if (nonce.kind === 'unavailable' || balance.kind === 'unavailable') return null;
   if (balance.kind === 'single') return null;
   return nonce.value > 0 || balance.value > 0n;
@@ -105,18 +107,22 @@ export interface FeeRead {
   maxFeePerGas: bigint;
 }
 
-/** The nonce and fees a guardian transaction from `from` is built with, read from two sources. */
+/**
+ * The nonce and fees a guardian transaction from `from` is built with, read from two sources.
+ * The guardian sheet shows no caution, so a disagreement on either is refused, not signed.
+ */
 export async function readGuardianFee(
   pair: ReaderPair,
   from: Address,
   gasLimit: bigint,
-): Promise<FeeRead | null> {
+): Promise<FeeRead | 'sources-disagree' | null> {
   const [nonce, fees, balance] = await Promise.all([
     readNonce(pair, from),
     readFees(pair),
     readBalance(pair, from),
   ]);
-  if (nonce.kind === 'unavailable' || nonce.kind === 'single') return null;
+  if (nonce.kind === 'sources-disagree' || fees.kind === 'disagree') return 'sources-disagree';
+  if (nonce.kind === 'unavailable') return null;
   if (fees.kind === 'unavailable' || fees.kind === 'single') return null;
   if (balance.kind === 'unavailable' || balance.kind === 'single') return null;
   const maxFeePerGas = feeCap(fees.value.baseFee, fees.value.priorityFee);

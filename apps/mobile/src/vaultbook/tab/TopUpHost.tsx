@@ -15,6 +15,10 @@ export interface TopUpHostProps {
   onReceive: () => void;
 }
 
+function statusOf(reason: string | undefined): TopUpStatus {
+  return reason === 'offline' || reason === 'sources-disagree' ? reason : 'error';
+}
+
 /** Reads what a top up needs, then sends it from this wallet through the service. */
 export function TopUpHost({
   target,
@@ -38,7 +42,7 @@ export function TopUpHost({
         setPlan(result.value);
         setStatus('idle');
       } else {
-        setStatus(result.reason === 'offline' ? 'offline' : 'error');
+        setStatus(statusOf(result.reason));
       }
     });
   }, [service, target]);
@@ -46,7 +50,7 @@ export function TopUpHost({
 
   const finish = (result: { ok: boolean; reason?: string }) => {
     if (result.ok) onClose();
-    else setStatus(result.reason === 'offline' ? 'offline' : 'error');
+    else setStatus(statusOf(result.reason));
   };
 
   return (

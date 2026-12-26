@@ -41,5 +41,6 @@ describe('operationFailure', () => {
     expect(operationFailure({ kind: 'broadcast-failed', reason: 'unreachable' })).toBe('offline');
     expect(operationFailure({ kind: 'broadcast-failed', reason: 'slot-used' })).toBe('unknown');
     expect(operationFailure({ kind: 'cancelled' })).toBe('rejected');
+    expect(operationFailure({ kind: 'sources-disagree' })).toBe('sources-disagree');
   });
 });

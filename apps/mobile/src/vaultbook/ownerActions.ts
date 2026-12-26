@@ -45,6 +45,12 @@ const sizingGuardian: Address = '0x000000000000000000000000000000000000dEaD';
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const fail = (reason: FailReason): Outcome<never> => ({ ok: false, reason });
 
+const quoteFailures = {
+  unreachable: 'offline',
+  'sources-disagree': 'sources-disagree',
+  'would-fail': 'unknown',
+} as const;
+
 interface PendingRelease {
   tx: SafeTxFields;
   ownerSignature: Hex;
@@ -268,7 +274,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
       },
       sleep,
     );
-    if (!prepared.ok) return fail(prepared.reason.kind === 'unreachable' ? 'offline' : 'unknown');
+    if (!prepared.ok) return fail(quoteFailures[prepared.reason.kind]);
     // Fail closed: a refused, timed-out or unsigned answer leaves the review saying it could not check.
     const verdict = await deps.backend
       .verdict({

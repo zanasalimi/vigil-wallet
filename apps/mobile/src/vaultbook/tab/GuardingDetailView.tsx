@@ -15,6 +15,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { VaultAlertNotice } from './VaultAlertNotice';
 import type { SlowOpPhase } from '../../components/slowOp';
 import { displayVaultName } from '../../components/vaultName';
+import { vaultFlowCopy } from '../../copy/vaultFlows';
 import { vaultTabCopy } from '../../copy/vaults';
 import { formatTokenDetail } from '../../money/amount';
 import { FrameQr } from '../../pairing/FrameQr';
@@ -23,7 +24,13 @@ import { ScreenScroll } from '../../screens/ScreenScroll';
 import { theme } from '../../theme';
 import { formatCountdown, formatTimeLeft } from '../../vaults/format';
 import type { StopRequest, StopStep } from '../service';
-import type { QueuedWithdrawal, VaultNetwork, VaultSummary, VaultsSnapshot } from '../types';
+import type {
+  FailReason,
+  QueuedWithdrawal,
+  VaultNetwork,
+  VaultSummary,
+  VaultsSnapshot,
+} from '../types';
 import { IosDelayNote } from './IosDelayNote';
 
 const text = vaultTabCopy.detail;
@@ -32,7 +39,9 @@ export type GuardingDetailStage =
   { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; vault: VaultSummary };
 
 export type StopProgress =
-  { kind: 'idle' } | { kind: 'running'; step: StopStep; phase: SlowOpPhase } | { kind: 'failed' };
+  | { kind: 'idle' }
+  | { kind: 'running'; step: StopStep; phase: SlowOpPhase }
+  | { kind: 'failed'; reason?: FailReason };
 
 export type VaultCodeState =
   | { kind: 'hidden' }
@@ -216,7 +225,9 @@ export function GuardingDetailView(props: GuardingDetailViewProps) {
         ) : null}
         {props.stop.kind === 'failed' ? (
           <AppText variant="callout" accessibilityRole="alert">
-            {text.stopFailed}
+            {props.stop.reason === 'sources-disagree'
+              ? vaultFlowCopy.failure(props.stop.reason)
+              : text.stopFailed}
           </AppText>
         ) : null}
 

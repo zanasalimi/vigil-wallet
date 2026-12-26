@@ -106,6 +106,8 @@ export function noticeText(notice: Notice): string {
       return copy.approvals.revokeFailed;
     case 'not-revocable':
       return copy.approvals.notRevocable;
+    case 'sources-disagree':
+      return copy.network.sourcesDisagreeBlocked;
     case 'revoke-offline':
       return approvalsCopy.offlineReason;
     case 'short-of-fee': {

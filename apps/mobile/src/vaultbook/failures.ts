@@ -57,6 +57,8 @@ export function operationFailure(result: Exclude<OperationResult, { kind: 'sent'
       return signingFailure(result);
     case 'unreachable':
       return 'offline';
+    case 'sources-disagree':
+      return 'sources-disagree';
     case 'broadcast-failed':
       return result.reason === 'unreachable' ? 'offline' : 'unknown';
     case 'would-fail':

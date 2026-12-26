@@ -62,6 +62,10 @@ describe('VaultSetupScreen', () => {
       'This wallet needs a little more to pay the network fee. Add some and try again.',
     ],
     ['owned-full', "This wallet can't own another vault right now. Nothing was created."],
+    [
+      'sources-disagree',
+      "Vigil's two network sources disagree, so nothing was sent. Wait a minute and try again. If you added your own node, check it in Networks.",
+    ],
   ] as const)('says why creating failed (%s)', async (reason, sentence) => {
     await setup({ createVault: () => Promise.resolve({ ok: false, reason }) });
     await fireEvent.press(screen.getByText('Create vault'));
