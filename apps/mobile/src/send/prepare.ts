@@ -61,7 +61,7 @@ const refusal =
   /revert|insufficient funds|out ?of ?funds|gas required exceeds|out of gas|invalid opcode/i;
 
 /** Whether an estimate failed because the chain would refuse the call, rather than the node. */
-function refusedByChain(error: unknown): boolean {
+export function refusedByChain(error: unknown): boolean {
   const said = (cause: unknown): boolean => {
     const { code, message, details } = cause as {
       code?: unknown;

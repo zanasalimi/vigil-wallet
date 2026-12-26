@@ -11,6 +11,7 @@ import {
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess, ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
+import { refusedByChain } from '../send/prepare';
 import type { PersonaData } from '../store/persona';
 import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import { verifyVault } from './chainRead';
@@ -35,16 +36,17 @@ const modulePage = 10n;
 type Answer = Hex | 'reverted';
 
 /**
- * A revert is an answer, a dead endpoint is not. The head is read after every call, answered or
- * not, so a source that cannot report it makes the whole read fail instead of counting as "no",
- * and so a revert (which a real Safe's other module gives) costs the same requests as an
- * address with nothing behind it.
+ * A revert is an answer; a call a node turned away or never finished is not, and fails the whole
+ * read. The head is read after every call, answered or reverted, so a source that cannot report it
+ * also fails the read, and so a revert (which a real Safe's other module gives) costs the same
+ * requests as an address with nothing behind it.
  */
 async function ask(reader: ChainReader, to: Address, data: Hex): Promise<Answer> {
   let answer: Answer;
   try {
     answer = (await reader.call(to, data)).toLowerCase() as Hex;
-  } catch {
+  } catch (error) {
+    if (!refusedByChain(error)) throw error;
     answer = 'reverted';
   }
   await reader.head();

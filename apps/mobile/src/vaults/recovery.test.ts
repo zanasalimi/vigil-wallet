@@ -278,6 +278,29 @@ describe('verifyRecoveryCandidate', () => {
     expect(await verifyRecoveryCandidate(deps, candidate, owner)).toEqual({ kind: 'unreadable' });
   });
 
+  // Both sources turning the same call away is no answer about the contract, so it must not read
+  // as a revert and send a real vault home as "not a vault".
+  it('is unreadable when a call is turned away for limits rather than reverted', async () => {
+    const failures = [
+      Object.assign(new Error('HTTP request failed.'), { status: 429 }),
+      new Error('The request took too long to respond.'),
+    ];
+    const settings = encodeFunctionData({ abi: delayAbi, functionName: 'txCooldown' });
+    const lists = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
+    for (const failure of failures) {
+      for (const refused of [lists, settings]) {
+        const answering = readerOf(goodWorld);
+        const busy = readerOf(goodWorld, {
+          call: (to, data) =>
+            data === refused ? Promise.reject(failure) : answering.call(to, data),
+        });
+        expect(await verifyRecoveryCandidate(depsOf([busy, busy]), candidate, owner)).toEqual({
+          kind: 'unreadable',
+        });
+      }
+    }
+  });
+
   it('is unreadable without two sources, and not a vault on a chain it has no pins for', async () => {
     expect(await verifyRecoveryCandidate(depsOf(null), candidate, owner)).toEqual({
       kind: 'unreadable',
