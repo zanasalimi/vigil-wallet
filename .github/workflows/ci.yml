@@ -90,8 +90,8 @@ jobs:
 
   # The signer module's Kotlin logic has JVM unit tests that nothing else runs, and only this job
   # builds the Android release. The Android project does not exist in the repository, so it is
-  # generated first, as the iOS jobs do.
-  android:
+  # generated first, as the iOS jobs do. The branch ruleset requires this job by its name.
+  android-signer-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
