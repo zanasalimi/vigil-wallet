@@ -36,17 +36,35 @@ const RELEASE_GATE_MARKER = '// vigil-release-gate';
 // would believe forged answers. The gate reads what is about to be packaged, not the flags
 // the libraries were meant to be built with.
 const RELEASE_GATE = `${RELEASE_GATE_MARKER}
-def vigilReleaseGate = tasks.register('vigilReleaseGate', Exec) {
-    dependsOn 'mergeReleaseNativeLibs'
-    def script = file("\${rootDir}/../modules/core-ffi/scripts/release-gate.mts")
-    def sources = file("\${rootDir}/../modules/core-ffi/android/src/main")
-    doFirst {
-        def merged = tasks.named('mergeReleaseNativeLibs').get().outputs.files.files.findAll { it.exists() }
-        commandLine(['node', script.absolutePath, sources.absolutePath] + merged*.absolutePath)
+def vigilGatedVariants = []
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.debuggable) return
+        def name = variant.name.capitalize()
+        def merge = "merge\${name}NativeLibs"
+        def gate = tasks.register("vigilReleaseGate\${name}", Exec) {
+            dependsOn merge
+            def core = "\${rootDir}/../modules/core-ffi"
+            def script = file("\${core}/scripts/release-gate.mts")
+            def sources = ['android/src/main', 'cpp/generated', 'src/generated'].collect { file("\${core}/\${it}") }
+            doFirst {
+                def merged = tasks.named(merge).get().outputs.files.files.findAll { it.exists() }
+                commandLine(['node', script.absolutePath] + (sources + merged)*.absolutePath)
+            }
+        }
+        def packages = ["package\${name}".toString(), "package\${name}Bundle".toString()]
+        tasks.configureEach { if (packages.contains(it.name)) it.dependsOn(gate) }
+        vigilGatedVariants << [name: variant.name, tasks: packages + merge.toString()]
     }
 }
-tasks.configureEach {
-    if (name == 'packageRelease' || name == 'packageReleaseBundle') dependsOn vigilReleaseGate
+// A renamed task would leave the gate hanging on nothing, so that stops the build here.
+afterEvaluate {
+    vigilGatedVariants.each { variant ->
+        def missing = variant.tasks.findAll { !tasks.names.contains(it) }
+        if (missing) {
+            throw new GradleException("No release gate for \${variant.name}: missing \${missing.join(', ')}")
+        }
+    }
 }
 `;
 
