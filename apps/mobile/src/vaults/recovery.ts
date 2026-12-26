@@ -11,7 +11,7 @@ import {
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess, ReaderPair } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import { refusedByChain } from '../send/prepare';
+import { refusedByChain } from '../rpc/refusal';
 import type { PersonaData } from '../store/persona';
 import type { VaultCandidate, VaultVerification } from '../wallet/native';
 import { verifyVault } from './chainRead';

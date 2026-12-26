@@ -4,7 +4,7 @@ import { fakeReader } from '../../test/fakes/reader';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import type { ChainReader } from '../rpc/reader';
-import { prepareCall, prepareSend, revertReason, type SendDraft } from './prepare';
+import { prepareCall, prepareSend, type SendDraft } from './prepare';
 
 const from = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const to = '0x1111111111111111111111111111111111111111';
@@ -195,20 +195,6 @@ describe('a gas estimate that fails', () => {
         reason: { kind: 'would-fail', reason: null },
       });
     }
-  });
-});
-
-describe('revertReason', () => {
-  it('is null for an error with no revert data', () => {
-    expect(revertReason(new Error('boom'))).toBeNull();
-  });
-
-  it('shortens and sanitises long reasons to 120 characters', () => {
-    const text = 'x'.repeat(300);
-    const data = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [text]).slice(2)}` as const;
-    const error = new BaseError('r', { cause: Object.assign(new Error('x'), { data }) });
-    const reason = revertReason(error);
-    expect(reason).toBe(`${'x'.repeat(120)}…`);
   });
 });
 
