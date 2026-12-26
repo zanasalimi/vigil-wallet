@@ -311,6 +311,11 @@ call emits nothing and the revoke is blocked.
 | X15 | Device clock manipulation defeating response expiry | A response expires at the later of the system clock and the newest block timestamp from the app's own RPCs, so a clock set back cannot revive it; `far_expiry` counts from the earlier of the two, so a clock set forward cannot shorten a long grant. Each choice is the one that is worse for the request. The server's unauthenticated `Date` header is never used for verification | Implemented for transactions, typed data and personal messages; the app passes the newest block it read, and the clock alone is used only when that read fails |
 | X17 | SSRF or cache poisoning in the backend | Egress allow-list (RPC providers, Sourcify, push gateways and the explorer hosts api.etherscan.io, base-sepolia.blockscout.com, testnet-explorer.optimism.io, base.blockscout.com and explorer.optimism.io; explorer calls are HTTPS only and never follow redirects); cache keys bound to chain and address | Planned |
 
+Availability: a read before a send, a revoke, a withdrawal quote or a guardian change is tried at
+most four times, 3 s apart; a dapp transaction whose chain reads end after the earlier of the
+pre-sheet timeout and its expiry opens no sheet; an RPC failure that is not a chain revert never
+counts as a contract's answer.
+
 ### C. Supply chain and release
 
 | ID | Threat | Mitigation | Status |
