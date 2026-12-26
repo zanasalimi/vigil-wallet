@@ -49,19 +49,33 @@ env:
       id: settings-change-password
 - tapOn:
     id: settings-change-password
+# The page is one form. A weak password leaves its button off. On iOS the keyboard stays up, as
+# nothing on this page closes it.
+- tapOn: Current password
+- inputText: ${PASSWORD}
 - runFlow:
-    file: subflows/enter-password.yaml
-    env:
-      LABEL: Current password
-      PASSWORD: ${PASSWORD}
-      SUBMIT: Next
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: New password
+- inputText: abc12345
 - runFlow:
-    file: subflows/enter-password.yaml
-    env:
-      LABEL: New password
-      PASSWORD: abc12345
-      SUBMIT: Next
-- assertVisible: Too easy to guess.*
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: Type it again
+- inputText: abc12345
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- assertVisible: 'Password strength: Too easy to guess'
+- assertVisible:
+    text: Change password
+    enabled: false
 
 # The Advanced security row is always present and reads the same: no setting, label or
 # accessible text names the decoy.
