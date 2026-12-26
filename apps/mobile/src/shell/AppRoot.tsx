@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { AccessibilityInfo, AppState, StyleSheet, View } from 'react-native';
 
-import { bindSession, type BaseServices } from '../app/createServices';
+import { bindSession, followOwnNodes, type BaseServices } from '../app/createServices';
 import { lockCopy } from '../copy/lock';
 import { OnboardingFlow } from '../onboarding/OnboardingFlow';
 import { markFileExported, markPhraseChecked, markPhraseImported } from '../store/persona';
@@ -116,6 +116,11 @@ export function AppRoot({
   const services = useMemo(
     () => (session === null ? null : bindSession(base, session, shell)),
     [base, session, shell],
+  );
+
+  useEffect(
+    () => (session === null ? undefined : followOwnNodes(base.access, session.persona)),
+    [base, session],
   );
 
   useEffect(() => {

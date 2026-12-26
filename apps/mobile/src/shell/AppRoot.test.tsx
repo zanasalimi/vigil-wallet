@@ -58,7 +58,7 @@ function Wallet() {
   return <Text testID="wallet">{seen ? 'seen' : 'unseen'}</Text>;
 }
 
-async function mount(vault: FakeVault, inbox?: LinkInbox) {
+async function mount(vault: FakeVault, inbox?: LinkInbox, services = testServices()) {
   const stop = jest.fn(() => Promise.resolve());
   const walletConnect = {
     start: jest.fn(() => Promise.resolve()),
@@ -73,7 +73,7 @@ async function mount(vault: FakeVault, inbox?: LinkInbox) {
     walletConnect,
     onSaveError: jest.fn(),
   });
-  const base: BaseServices = { ...testServices() };
+  const base: BaseServices = { ...services };
   await render(
     <AppRoot
       shell={shell}
@@ -168,6 +168,27 @@ describe('AppRoot', () => {
     expect(await screen.findByTestId('lock-screen')).toBeOnTheScreen();
     expect(screen.queryByTestId('wallet')).toBeNull();
     expect(parts.stop).toHaveBeenCalled();
+  });
+
+  it("forgets the open persona's own nodes when the wallet locks", async () => {
+    const services = testServices();
+    const setUserUrls = jest.spyOn(services.access, 'setUserUrls');
+    const own = encodeDocument({
+      persona: {
+        ...emptyPersona,
+        historyNoteSeen: true,
+        rpcUrls: { '11155111': 'https://mine.example' },
+      },
+      settings: defaultSettings,
+    });
+    const vault = fakeVault({ stores: { A: own, B: document } });
+    const { shell } = await mount(vault, undefined, services);
+    await screen.findByTestId('wallet');
+    // The lock screen asks to unlock at once; refusing keeps the wallet locked.
+    vault.results.unlock = { status: 'cancelled' };
+    expect(setUserUrls).toHaveBeenLastCalledWith({ 11155111: 'https://mine.example' });
+    await act(() => shell.lock());
+    expect(setUserUrls).toHaveBeenLastCalledWith({});
   });
 
   it('follows the phone locking: the wallet closes at once and the lock screen shows', async () => {

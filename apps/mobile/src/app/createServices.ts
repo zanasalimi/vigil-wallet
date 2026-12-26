@@ -15,14 +15,14 @@ import { readBackendConfig } from '../api/config';
 import { nativeProtection } from '../api/nativeProtection';
 import { coreLimitBuilder, coreRevokeBuilder } from '../approvals/coreRevoke';
 import { supportedChains } from '../chains/chains';
-import { rpcUrlsByChain } from '../store/persona';
-import { createChainAccess } from '../rpc/access';
+import { rpcUrlsByChain, type PersonaData } from '../store/persona';
+import { createChainAccess, type ChainAccess } from '../rpc/access';
 import { readLocalNodes } from '../rpc/localNode';
 import { netInfoConnectivity } from '../rpc/netInfoConnectivity';
 import { createReader } from '../rpc/viemReader';
 import type { Shell, ShellSession } from '../shell/controller';
 import type { Vault } from '../vault/vault';
-import { createStore } from '../store/store';
+import { createStore, type Store } from '../store/store';
 import type { PriceSnapshot } from '../prices/prices';
 import type { NativeSigning } from '../signing/native';
 import { coreVault } from '../vaults/core';
@@ -108,6 +108,22 @@ export function createBaseServices(
 }
 
 /**
+ * Keeps the node pools on one persona's own nodes while its session is open. The returned stop
+ * takes them out again, so they are never asked on behalf of the other persona.
+ */
+export function followOwnNodes(access: ChainAccess, persona: Store<PersonaData>): () => void {
+  const apply = () => {
+    access.setUserUrls(rpcUrlsByChain(persona.get()));
+  };
+  apply();
+  const stop = persona.subscribe(apply);
+  return () => {
+    stop();
+    access.setUserUrls({});
+  };
+}
+
+/**
  * The services of one unlocked persona. The prices and connectivity stores are fresh for each
  * unlock, so nothing read under one persona is still in memory under the next.
  */
@@ -116,13 +132,9 @@ export function bindSession(
   session: ShellSession,
   shell: Shell,
 ): WalletServices {
-  // The own node address belongs to the unlocked persona, so each unlock puts its own (or none) in
-  // the pools, and an edit takes effect at once.
-  const useOwnNodes = () => {
-    base.access.setUserUrls(rpcUrlsByChain(session.persona.get()));
-  };
-  useOwnNodes();
-  session.persona.subscribe(useOwnNodes);
+  // The own node address belongs to the unlocked persona, and it must be in the pools before the
+  // first screen reads. `followOwnNodes` then keeps it there until the session closes.
+  base.access.setUserUrls(rpcUrlsByChain(session.persona.get()));
   return {
     ...base,
     prices: createStore<PriceSnapshot | null>(null),
