@@ -4,6 +4,8 @@
 //   node scripts/generate.mjs android      plus the Android libraries and Kotlin bindings
 //   node scripts/generate.mjs ios          plus the iOS xcframework and Swift bindings
 //
+// Add --release to android or ios for libraries that ship; without it they are debug builds.
+//
 // Set VIGIL_DEV_FIXTURES=1 for a development build that pins the development server key.
 //
 // The native libraries are built with the signer surface, which native code needs. The
@@ -16,6 +18,8 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { nativeBuildArgs } from './native-build.mts';
+
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(packageDir, '../../../..');
 // Release is the default. The development key only gets into a build that asks for it.
@@ -24,7 +28,7 @@ const namespace = 'vigil_core_ffi';
 
 const platform = process.argv[2];
 if (!['typescript', 'android', 'ios'].includes(platform ?? '')) {
-  process.stderr.write('usage: generate.mjs typescript|android|ios\n');
+  process.stderr.write('usage: generate.mjs typescript|android|ios [--release]\n');
   process.exit(2);
 }
 
@@ -80,10 +84,8 @@ function hidePodHeaders() {
   writeFileSync(podspec, patched);
 }
 
-if (platform === 'android') {
-  ubrn(['build', 'android', '--config', config, '--native-bindings']);
-} else if (platform === 'ios') {
-  ubrn(['build', 'ios', '--config', config, '--native-bindings']);
+if (platform === 'android' || platform === 'ios') {
+  ubrn(nativeBuildArgs(platform, config, process.argv.slice(3)));
 }
 
 run('cargo', ['build', '--locked', '--package', 'vigil-core-ffi'], repoRoot);

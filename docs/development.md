@@ -49,6 +49,9 @@ it, so it is only for a local server and a development build on your own machine
    (`pnpm --filter @vigil/core-ffi bindings:android`). The release gate scans the libraries
    in `apps/mobile/modules/core-ffi/android` and fails while the development key is in them.
 
+The native libraries are debug builds unless asked otherwise. Before building the app for
+release, add `--release` (`pnpm --filter @vigil/core-ffi bindings:android --release`).
+
 ### Windows notes
 
 - The Android build can fail in CMake for `rngesturehandler` because the generated paths pass

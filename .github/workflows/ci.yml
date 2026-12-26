@@ -120,7 +120,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Rust libraries for the emulator and device ABIs, and the Kotlin bindings the module needs.
-      - run: pnpm --filter @vigil/core-ffi bindings:android
+      - run: pnpm --filter @vigil/core-ffi bindings:android --release
 
       # The kit scenario is a development aid that stubs signing; none of it may ship.
       - name: Check the release bundle for development-only code

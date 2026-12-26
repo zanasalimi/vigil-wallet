@@ -36,5 +36,5 @@ runs:
 
     # Rust static libraries for device and simulator, the xcframework, and the bindings.
     # The release configuration is the default, so no development key is pinned.
-    - run: pnpm --filter @vigil/core-ffi bindings:ios
+    - run: pnpm --filter @vigil/core-ffi bindings:ios --release
       shell: bash
