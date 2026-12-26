@@ -118,4 +118,6 @@ audit:
     # crates. cargo tree fails when the package is absent, which is the passing case.
     if [ "{{ rust }}" = yes ] && cargo tree --locked -p vigil-core -p vigil-core-ffi --all-features -e normal --target all -i crypto-bigint@0.5.5 2>/dev/null | grep -q crypto-bigint; then echo "crypto-bigint 0.5 is reachable from vigil-core or vigil-core-ffi" >&2; exit 1; fi
     if [ "{{ rust }}" = yes ]; then cargo deny --locked check; else echo "No Rust crates; skipping cargo deny."; fi
-    if [ "{{ rust }}" = yes ]; then cargo audit; else echo "No Rust crates; skipping cargo audit."; fi
+    # One ignore list in three files, which the tools cannot share.
+    ids() { grep -oE '"RUSTSEC-[0-9]{4}-[0-9]{4}"' "$1" | sort; }; diff <(ids deny.toml) <(ids .cargo/audit.toml); diff <(ids deny.toml) <(ids fuzz/.cargo/audit.toml)
+    if [ "{{ rust }}" = yes ]; then cargo audit; (cd fuzz && cargo audit); else echo "No Rust crates; skipping cargo audit."; fi

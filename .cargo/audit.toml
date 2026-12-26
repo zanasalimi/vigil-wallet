@@ -1,7 +1,17 @@
+# The same advisories as deny.toml and fuzz/.cargo/audit.toml; `just audit` fails when the
+# lists differ.
 [advisories]
-# The AVX-512 backend of curve25519-dalek only compiles on nightly. The toolchain is pinned
-# to stable and the mobile targets are ARM, so the affected code is never built.
-# crypto-bigint 0.5 reaches only the backend simulator, through revm's k256 0.13, where it
-# recovers signers from public data. On-device signing uses k256 0.14, and `just audit` fails
-# if crypto-bigint 0.5 ever enters the device crates.
-ignore = ["RUSTSEC-2026-0620", "RUSTSEC-2026-0387"]
+ignore = [
+    # The AVX-512 backend of curve25519-dalek only compiles on nightly. The toolchain is pinned
+    # to stable and the mobile targets are ARM, so the affected code is never built.
+    "RUSTSEC-2026-0620",
+    # crypto-bigint 0.5 reaches only the backend simulator, through revm's k256 0.13, where it
+    # recovers signers from public data. On-device signing uses k256 0.14, and `just audit`
+    # fails if crypto-bigint 0.5 ever enters the device crates.
+    "RUSTSEC-2026-0387",
+    # Unmaintained crates that reach no shipped binary. astral-tokio-tar comes with
+    # testcontainers, a test-only dependency of the API.
+    "RUSTSEC-2026-0440",
+    # paste is a proc-macro alloy uses at build time only.
+    "RUSTSEC-2024-0436",
+]
