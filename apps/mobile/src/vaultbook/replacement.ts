@@ -5,19 +5,14 @@ import { coreRiskSubjects } from '../signing/riskSubjects';
 import { sameSafeTx } from '../signing/native';
 import { settled } from '../rpc/settled';
 import { updateVault } from '../store/persona';
-import {
-  awaitReceipt,
-  readHasCode,
-  readSafeNonce,
-  receiptPollMs,
-  verifyVault,
-} from '../vaults/chainRead';
+import { awaitReceipt, readHasCode, receiptPollMs, verifyVault } from '../vaults/chainRead';
 import { sendCall } from '../vaults/operations';
-import { readSafeLists, verifyRecoveryCandidate } from '../vaults/recovery';
+import { verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
 import { vaultChain, vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, signingFailure } from './failures';
+import { readSafeState } from './guardianReplacement';
 import { heldVault, ownerSigner, type Held } from './held';
 import { vaultChainId } from './network';
 import { releaseWindowMs, safeTxInput, sameAddresses } from './safeTx';
@@ -89,11 +84,9 @@ export function createReplacement(
     if (check.kind !== 'protected') return failed('offline');
     // Trying again from a stop starts a new pairing, so a node that turns one burst away is asked
     // again here instead.
-    const [lists, nonce] = await Promise.all([
-      settled(sleep, () => readSafeLists(pair, config.safe)),
-      settled(sleep, () => readSafeNonce(pair, config.safe)),
-    ]);
-    if (lists === null || nonce === null) return failed('offline');
+    const state = await settled(sleep, () => readSafeState(pair, config.safe));
+    if (state === null) return failed('offline');
+    const { nonce, lists } = state;
     const newGuardian = getAddress(successor.peer);
     // The signer builds the replacement from its book and signs that same transaction, so this phone uses what
     // comes back; building it here too would draw another salt and the signature would not fit.
@@ -162,11 +155,9 @@ export function createReplacement(
     const pair = vaultPair(deps.access);
     if (pair === null) return fail('offline');
     // The chain decides whether this is still the next transaction and the same owners and modules.
-    const [nonce, lists] = await Promise.all([
-      settled(sleep, () => readSafeNonce(pair, config.safe)),
-      settled(sleep, () => readSafeLists(pair, config.safe)),
-    ]);
-    if (nonce === null || lists === null) return fail('offline');
+    const state = await settled(sleep, () => readSafeState(pair, config.safe));
+    if (state === null) return fail('offline');
+    const { nonce, lists } = state;
     if (
       nonce !== waiting.tx.nonce ||
       !sameAddresses(lists.owners, waiting.owners) ||

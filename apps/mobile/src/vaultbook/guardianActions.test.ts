@@ -621,6 +621,27 @@ describe('a request to replace this guardian', () => {
     expect(await actions.approveRelease()).toEqual({ ok: true, value: ['vgp1:1/1:CCCC'] });
   });
 
+  it('takes the nonce and the owners from the same look, at the scan and at approval', async () => {
+    const movedBetweenLooks = () => {
+      nonceOf.mockResolvedValueOnce(3n).mockResolvedValue(4n);
+      listsOf.mockResolvedValueOnce(null);
+    };
+    movedBetweenLooks();
+    expect(await armed().actions.verifyReleaseRequest(['x'])).toEqual({
+      ok: false,
+      reason: 'stale',
+    });
+
+    nonceOf.mockResolvedValue(3n);
+    const { deps, actions } = armed();
+    const approve = jest.fn();
+    deps.vault.pairReleaseApprove = approve;
+    await actions.verifyReleaseRequest(['x']);
+    movedBetweenLooks();
+    expect(await actions.approveRelease()).toEqual({ ok: false, reason: 'stale' });
+    expect(approve).not.toHaveBeenCalled();
+  });
+
   it('reads the chain again at approval and refuses if it moved while the sheet was open', async () => {
     const { deps, actions } = armed();
     const approve = jest.fn();

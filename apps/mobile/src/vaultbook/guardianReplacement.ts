@@ -6,6 +6,7 @@ import { settled } from '../rpc/settled';
 import { readHasCode, readSafeNonce } from '../vaults/chainRead';
 import { readSafeLists } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
+import type { ReaderPair } from '../rpc/access';
 import { vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { sameAddresses } from './safeTx';
@@ -66,6 +67,15 @@ function swappedIn(data: Hex): Address | null {
 }
 
 /**
+ * The Safe's next number, owners and modules from one look. Null unless that look read all of them,
+ * so a number from before a change is never held against owners from after it.
+ */
+export async function readSafeState(pair: ReaderPair, safe: Address) {
+  const [nonce, lists] = await Promise.all([readSafeNonce(pair, safe), readSafeLists(pair, safe)]);
+  return nonce === null || lists === null ? null : { nonce, lists };
+}
+
+/**
  * A batch the owner's phone asks this phone to sign is a replacement only if it is exactly the one the
  * core builds from fresh reads of the vault for the guardian it names. Anything more or less, such as
  * an extra owner or a changed threshold, is not what the two phones agreed and is refused.
@@ -78,11 +88,10 @@ export async function readReplacement(
   const pair = vaultPair(deps.access);
   if (pair === null) return { ok: false, reason: 'offline' };
   const sleep = sleeper(deps);
-  const nonce = await settled(sleep, () => readSafeNonce(pair, config.safe));
-  if (nonce === null) return { ok: false, reason: 'offline' };
+  const state = await settled(sleep, () => readSafeState(pair, config.safe));
+  if (state === null) return { ok: false, reason: 'offline' };
+  const { nonce, lists } = state;
   if (nonce !== tx.nonce) return { ok: false, reason: 'stale' };
-  const lists = await settled(sleep, () => readSafeLists(pair, config.safe));
-  if (lists === null) return { ok: false, reason: 'offline' };
   const newGuardian = swappedIn(tx.data);
   if (
     newGuardian === null ||
@@ -132,11 +141,9 @@ export async function recheckReplacement(
   if (pair === null) return 'offline';
   const { config, tx } = replacement;
   const sleep = sleeper(deps);
-  const [nonce, lists] = await Promise.all([
-    settled(sleep, () => readSafeNonce(pair, config.safe)),
-    settled(sleep, () => readSafeLists(pair, config.safe)),
-  ]);
-  if (nonce === null || lists === null) return 'offline';
+  const state = await settled(sleep, () => readSafeState(pair, config.safe));
+  if (state === null) return 'offline';
+  const { nonce, lists } = state;
   if (
     nonce !== tx.nonce ||
     !sameAddresses(lists.owners, replacement.owners) ||

@@ -158,6 +158,20 @@ describe('preparing the request', () => {
     expect(prepared.ok).toBe(true);
   });
 
+  it('signs with the nonce and the owners of one look', async () => {
+    const { replacement, deps } = setup();
+    const signedWith: bigint[] = [];
+    const sign = deps.vaultSigner.signReplaceGuardian.bind(deps.vaultSigner);
+    deps.vaultSigner.signReplaceGuardian = (request) => {
+      signedWith.push(request.safeNonce);
+      return sign(request);
+    };
+    nonce.mockResolvedValueOnce(3n).mockResolvedValue(4n);
+    lists.mockResolvedValueOnce(null);
+    await replacement.prepare();
+    expect(signedWith).toEqual([4n]);
+  });
+
   it('stops when the chain does not show the vault as agreed', async () => {
     verify.mockResolvedValue({ kind: 'mismatch', field: 'owners' });
     expect(await setup().replacement.prepare()).toEqual({ ok: false, reason: 'mismatch' });
@@ -267,6 +281,16 @@ describe('finishing with the old guardian answer', () => {
     nonce.mockResolvedValueOnce(null);
     lists.mockResolvedValueOnce(null);
     expect((await replacement.finish(['a'])).kind).toBe('done');
+  });
+
+  // A number kept from one look and owners from a later one would describe no moment the vault had.
+  it('takes the nonce and the owners from the same look after the answer', async () => {
+    const { replacement } = setup();
+    await replacement.prepare();
+    nonce.mockResolvedValueOnce(3n).mockResolvedValue(4n);
+    lists.mockResolvedValueOnce(null);
+    expect(await replacement.finish(['a'])).toEqual({ kind: 'failed', reason: 'stale' });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('is offline when the chain cannot be read again', async () => {
