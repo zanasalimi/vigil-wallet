@@ -1695,12 +1695,11 @@ fn sending_a_replacement_both_phones_signed_is_named_as_a_guardian_replacement()
         .unwrap();
     assert_eq!(derived.label, "Replace your vault's guardian");
     let new = NEW_GUARDIAN.to_checksum(None);
-    let short = format!("{}\u{2026}{}", &new[..6], &new[new.len() - 4..]);
     assert_eq!(
         options.does,
-        format!("It replaces your vault's guardian with {short}.")
+        format!("It replaces your vault's guardian with {new}.")
     );
-    assert_eq!(options.row, format!("New guardian {short}"));
+    assert_eq!(options.row, format!("New guardian {new}"));
     assert!(intent_for_choice(&request, OWNER, NOW, &vaults, "decoy_validate").is_ok());
 }
 
@@ -1749,4 +1748,18 @@ fn only_the_exact_replacement_of_an_owned_vault_is_named_as_one() {
         &replacement_exec(&changed, tx.to, 1, 0, Address::ZERO),
         &held,
     );
+}
+
+#[test]
+fn an_owned_vaults_actions_are_named_only_for_the_owners_own_account() {
+    let c = config();
+    let vaults = held_vault().vaults;
+    for request in [
+        owner_tx(c.safe, &replacement_exec_ok()),
+        queue_request(FRIEND, 1, vec![]),
+        owner_tx(c.delay, &sel("skipExpired()")),
+    ] {
+        let label = derived_label(&request, FRIEND, &vaults);
+        assert!(label.starts_with("Something else: call "), "{label}");
+    }
 }

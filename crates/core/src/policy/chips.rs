@@ -143,39 +143,43 @@ fn derive_vault_call(
                 "Stop waiting withdrawals".to_owned(),
             ))
         }
-        VaultRole::Owner if vault.safe == to => {
-            let guardian = short(sent_replacement(vault, &fields.data)?.guardian);
+        VaultRole::Owner if vault.safe == to && vault.owner == from => {
+            // In full: whoever holds this address can stop the vault's withdrawals, and a
+            // shortened one can be imitated.
+            let guardian = sent_replacement(vault, &fields.data)?.guardian;
             Some(vault_act(
                 "Replace your vault's guardian".to_owned(),
                 format!("replaces your vault's guardian with {guardian}"),
                 format!("New guardian {guardian}"),
             ))
         }
-        VaultRole::Owner if vault.delay == to => match decode_calldata(&fields.data) {
-            Call::ModuleExec {
-                to: item_to,
-                value,
-                data,
-                operation: 0,
-            } if ![vault.safe, vault.delay].contains(&item_to) => {
-                queued_item(chain_id, from, item_to, value, &data)
+        VaultRole::Owner if vault.delay == to && vault.owner == from => {
+            match decode_calldata(&fields.data) {
+                Call::ModuleExec {
+                    to: item_to,
+                    value,
+                    data,
+                    operation: 0,
+                } if ![vault.safe, vault.delay].contains(&item_to) => {
+                    queued_item(chain_id, from, item_to, value, &data)
+                }
+                _ if has_selector(&fields.data, "skipExpired()") && fields.data.len() == 4 => {
+                    Some(vault_act(
+                        "Clear the expired withdrawals from your vault".to_owned(),
+                        "clears the expired withdrawals from your vault".to_owned(),
+                        "Clear expired withdrawals".to_owned(),
+                    ))
+                }
+                _ if has_selector(&fields.data, "executeNextTx(address,uint256,bytes,uint8)") => {
+                    Some(vault_act(
+                        "Release the next waiting withdrawal from your vault".to_owned(),
+                        "releases the next waiting withdrawal from your vault".to_owned(),
+                        "Release the waiting withdrawal".to_owned(),
+                    ))
+                }
+                _ => None,
             }
-            _ if has_selector(&fields.data, "skipExpired()") && fields.data.len() == 4 => {
-                Some(vault_act(
-                    "Clear the expired withdrawals from your vault".to_owned(),
-                    "clears the expired withdrawals from your vault".to_owned(),
-                    "Clear expired withdrawals".to_owned(),
-                ))
-            }
-            _ if has_selector(&fields.data, "executeNextTx(address,uint256,bytes,uint8)") => {
-                Some(vault_act(
-                    "Release the next waiting withdrawal from your vault".to_owned(),
-                    "releases the next waiting withdrawal from your vault".to_owned(),
-                    "Release the waiting withdrawal".to_owned(),
-                ))
-            }
-            _ => None,
-        },
+        }
         _ => None,
     }
 }
