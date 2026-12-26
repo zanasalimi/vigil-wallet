@@ -1301,6 +1301,71 @@ describe('signing service, looking again before the sheet', () => {
     expect(sheet).not.toHaveBeenCalled();
   });
 
+  /** A service held in its first pause until `wake` is called, with the person's Try again. */
+  function paused() {
+    const { native, requests } = signing();
+    let wake: () => void = () => undefined;
+    let ask: () => void = () => undefined;
+    const service = createSigningService({
+      signing: native,
+      access,
+      sleep: () =>
+        new Promise<void>((resolve) => {
+          wake = resolve;
+        }),
+    });
+    const retry = {
+      subscribe: (listener: () => void) => {
+        ask = listener;
+        return () => undefined;
+      },
+    };
+    const controller = new AbortController();
+    const outcome = service.sendTransaction({
+      ...input({ to: recipient }),
+      retry,
+      signal: controller.signal,
+    });
+    const settle = async () => {
+      for (let index = 0; index < 30; index += 1) await Promise.resolve();
+    };
+    return {
+      outcome,
+      requests,
+      controller,
+      settle,
+      wake: () => {
+        wake();
+      },
+      ask: () => {
+        ask();
+      },
+    };
+  }
+
+  it('stops the old reads once the person asks to try again', async () => {
+    prepare.mockResolvedValueOnce(unreachable);
+    const h = paused();
+    await h.settle();
+    h.ask();
+    expect((await h.outcome).status).toBe('signed');
+    h.wake();
+    await h.settle();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('does not read again when the request is withdrawn during a pause', async () => {
+    prepare.mockResolvedValue(unreachable);
+    const h = paused();
+    await h.settle();
+    h.controller.abort();
+    h.wake();
+    await h.outcome;
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(h.requests).toEqual([]);
+  });
+
   it('takes a refusal by the chain at once', async () => {
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: null } });
     const { send } = timed();

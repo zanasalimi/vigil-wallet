@@ -128,20 +128,26 @@ const retried = Symbol('retried');
 /**
  * Runs a read and, each time the person asks to try again, starts it over and drops the answer of
  * the one before. Only reads that come before the sheet go through here, so a retry can never
- * repeat a signature or a broadcast.
+ * repeat a signature or a broadcast. `current` turns false for a run that has been replaced, so
+ * it can stop asking the nodes for an answer nobody will take.
  */
-async function rerunnable<T>(retry: ReadRetry | undefined, run: () => Promise<T>): Promise<T> {
-  if (retry === undefined) return run();
+async function rerunnable<T>(
+  retry: ReadRetry | undefined,
+  run: (current: () => boolean) => Promise<T>,
+): Promise<T> {
+  if (retry === undefined) return run(() => true);
   for (;;) {
+    let replaced = false;
     let asked: () => void = () => undefined;
     const again = new Promise<typeof retried>((resolve) => {
       asked = () => {
+        replaced = true;
         resolve(retried);
       };
     });
     const stop = retry.subscribe(asked);
     try {
-      const result = await Promise.race([run(), again]);
+      const result = await Promise.race([run(() => !replaced), again]);
       if (result !== retried) return result;
     } finally {
       stop();
@@ -289,11 +295,18 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
         });
         return !result.ok && result.reason.kind === 'unreachable' ? null : result;
       };
-      const prepared = await rerunnable(input.retry, async () => {
+      const prepared = await rerunnable(input.retry, async (current) => {
+        const wanted = () => current() && !withdrawn(input.signal);
+        const pause = deps.sleep ?? timerSleep;
+        // Asked again after each pause: the person may have moved on while it ran.
+        let paused = false;
         const answered = await settled(
-          deps.sleep ?? timerSleep,
-          read,
-          () => !withdrawn(input.signal) && timeLeft() > anotherLookMs,
+          async (ms) => {
+            await pause(ms);
+            paused = true;
+          },
+          async () => (paused && !wanted() ? unreadable : read()),
+          () => wanted() && timeLeft() > anotherLookMs,
         );
         return answered ?? unreadable;
       });
