@@ -159,8 +159,15 @@ env:
       RELAY_URL: ${RELAY_URL}
 
 # Once the new guardian has the vault, this phone shows it as the guardian.
-- tapOn:
-    id: nav-back
+# Back leaves the code, then the guardian page, for the vault.
+- repeat:
+    while:
+      notVisible:
+        id: vault-dashboard
+    times: 3
+    commands:
+      - tapOn:
+          id: nav-back
 - extendedWaitUntil:
     visible:
       id: vault-dashboard

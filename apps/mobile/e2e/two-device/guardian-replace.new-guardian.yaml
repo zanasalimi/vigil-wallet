@@ -60,7 +60,10 @@ env:
       RELAY_URL: ${RELAY_URL}
 - tapOn: Done
 
-# The first read of the vault comes from the network, which a public node can take a while to answer.
+# Done returns to Home. The first read of the vault comes from the network, which a public node
+# can take a while to answer.
+- tapOn:
+    id: tab-vault
 - tapOn: Guarding.*
 - extendedWaitUntil:
     visible: .*All quiet.*
