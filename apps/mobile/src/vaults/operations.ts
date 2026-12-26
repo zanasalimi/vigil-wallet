@@ -3,6 +3,7 @@ import type { Address, Hex } from 'viem';
 import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
+import type { Sleep } from '../rpc/settled';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { prepareCallSettled, readSendBalance } from '../send/prepare';
 import type { Call } from '../send/transaction';
@@ -24,7 +25,7 @@ export interface OperationDeps {
   risk?: RiskLookup;
   riskSubjects?: SubjectLookup;
   /** Pause before reading again; a real timer unless a test replaces it. */
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: Sleep;
 }
 
 type SendDeps = Pick<

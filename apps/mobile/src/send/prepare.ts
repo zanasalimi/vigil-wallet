@@ -1,9 +1,8 @@
 import type { Address, Hex } from 'viem';
 
 import type { SupportedChain } from '../chains/chains';
-import type { ChainAccess } from '../rpc/access';
+import type { ChainAccess, ReaderPair } from '../rpc/access';
 import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
-import type { ReaderPair } from '../rpc/access';
 import { refusedByChain, revertReason } from '../rpc/refusal';
 import { settled, timerSleep, type Sleep } from '../rpc/settled';
 import type { ClientCaution, SigningAsset, TransactionRequest } from '../signing/signer';
