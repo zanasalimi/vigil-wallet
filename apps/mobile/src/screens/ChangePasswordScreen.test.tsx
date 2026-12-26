@@ -45,6 +45,14 @@ describe('ChangePasswordScreen', () => {
     expect(vault.calls).toContain('setScreenSecure:true');
   });
 
+  it('lets a drag close the keyboard, which can lie over the button', async () => {
+    await mount();
+    expect(screen.getByTestId('change-password-scroll').props).toMatchObject({
+      keyboardDismissMode: 'on-drag',
+      keyboardShouldPersistTaps: 'handled',
+    });
+  });
+
   it('goes back from the bar', async () => {
     const { onBack } = await mount();
     await fireEvent.press(screen.getByTestId('nav-back'));

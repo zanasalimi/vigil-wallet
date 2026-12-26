@@ -49,8 +49,8 @@ env:
       id: settings-change-password
 - tapOn:
     id: settings-change-password
-# The page is one form. A weak password leaves its button off. On iOS the keyboard stays up, as
-# nothing on this page closes it.
+# The page is one form. A weak password leaves its button off. The keyboard is closed after each
+# field on Android only; on iOS it stays up, as the flow needs nothing under it.
 - tapOn: Current password
 - inputText: ${PASSWORD}
 - runFlow:
