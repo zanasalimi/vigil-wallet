@@ -42,6 +42,8 @@ final class SecretFieldView: ExpoView {
   private let container = SecureContainerView()
   private var hosting: UIHostingController<SecretFieldContent>?
   private var model: SecretFieldModel?
+  /// Every entry on the page: the password, and the current and repeated ones where it asks.
+  private var models: [SecretFieldModel] = []
   private var built: (SecretPurpose, SubmitLabel?, Bool, Bool, Placeholder)?
   private var observer: NSObjectProtocol?
 
@@ -50,6 +52,9 @@ final class SecretFieldView: ExpoView {
     container.frame = bounds
     container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(container)
+    container.onUnprotected = { [weak self] in
+      MainActor.assumeIsolated { self?.maskUnprotected() }
+    }
     // Shown text is hidden the moment the app leaves the foreground.
     observer = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
@@ -60,6 +65,12 @@ final class SecretFieldView: ExpoView {
 
   deinit {
     if let observer { NotificationCenter.default.removeObserver(observer) }
+  }
+
+  @MainActor
+  private func maskUnprotected() {
+    models.forEach { $0.forbidReveal() }
+    onState(["empty": true, "unprotected": true])
   }
 
   /// Builds the field once both props and the host are known, and again only if a prop changes.
@@ -143,6 +154,8 @@ final class SecretFieldView: ExpoView {
     container.contentView.addSubview(controller.view)
     hosting = controller
     self.model = model
+    models = [model, again, currentModel].compactMap { $0 }
+    if container.isShownUnprotected { maskUnprotected() }
     if backup { onState(scoreEvent(0)) } else if let event = stateEvent(purpose, empty: true) { onState(event) }
   }
 

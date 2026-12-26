@@ -25,6 +25,15 @@ final class PhraseFieldModelTests: XCTestCase {
     XCTAssertEqual(model.takeWords(), Array(0..<12))
   }
 
+  func testAMaskedFieldDrawsNoWordButStillHandsThePhraseOver() {
+    let model = model()
+    XCTAssertEqual(model.shown("abandon"), "abandon")
+    model.mask()
+    fillTwelve(model)
+    XCTAssertFalse(model.shown(model.entry.chipText(0)).contains("w"))
+    XCTAssertEqual(model.takeWords(), Array(0..<12))
+  }
+
   func testTypingOnPastAFullTwelveStartsTwentyFour() {
     let model = model()
     fillTwelve(model)

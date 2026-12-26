@@ -47,14 +47,17 @@ final class InertSecureField: UITextField {
 /// subview, not only a moved layer: SwiftUI places touches by walking the view tree, so a layer
 /// moved on its own leaves buttons that draw but never receive a tap. The field itself takes no
 /// touches of its own, so this view hands them to the content. If the canvas is ever not found the content
-/// stays a plain subview. A presented screen then refuses to show it (`requireProtection`); the fields
-/// embedded in a page still rely on `CaptureMonitor` hiding them while a recording is running.
+/// stays a plain subview. A presented screen then refuses to show it (`requireProtection`), and a
+/// field embedded in a page masks what is typed (`onUnprotected`).
 final class SecureContainerView: UIView {
   private let field = InertSecureField()
   let contentView = UIView()
   private(set) var isLayerSecured = false
   /// The reason shown in place of content that cannot be kept out of captures.
   private(set) var refusal: UIView?
+  /// Called when the view reaches the screen without protection, for a field that then masks itself.
+  var onUnprotected: (() -> Void)?
+  private(set) var isShownUnprotected = false
   private var closeRefused: (() -> Void)?
   private let findCanvas: (UITextField) -> UIView?
 
@@ -63,8 +66,13 @@ final class SecureContainerView: UIView {
   }
 
   private static func secureCanvas(of field: UITextField) -> UIView? {
-    guard let secureLayer = field.layer.sublayers?.first else { return nil }
-    return field.subviews.first(where: { $0.layer === secureLayer })
+    guard let secureLayer = field.layer.sublayers?.first,
+      let canvas = field.subviews.first(where: { $0.layer === secureLayer }),
+      // UIKit's capture-protected view is private; its class name is the cheap proof that the
+      // first sublayer is still that canvas. A rename fails closed.
+      String(describing: type(of: canvas)).contains("CanvasView")
+    else { return nil }
+    return canvas
   }
 
   init(frame: CGRect, findCanvas: @escaping (UITextField) -> UIView?) {
@@ -112,6 +120,10 @@ final class SecureContainerView: UIView {
     guard window != nil else { return }
     secureContent()
     if closeRefused != nil && contentView.isHidden { showRefusal() }
+    if !isLayerSecured && !isReviewCanvas {
+      isShownUnprotected = true
+      onUnprotected?()
+    }
   }
 
   /// Keeps the content hidden unless it can be kept out of screenshots and recordings. Once on
@@ -170,6 +182,15 @@ final class SecureContainerView: UIView {
       return arguments[at + 1] == "on"
     }()
   #endif
+
+  /// The simulator switch for review pictures, which is not a missing protection.
+  private var isReviewCanvas: Bool {
+    #if targetEnvironment(simulator)
+      return Self.wantsPlainCanvas
+    #else
+      return false
+    #endif
+  }
 
   /// The field builds its canvas lazily, so this is tried again once the view is on screen.
   private func secureContent() {

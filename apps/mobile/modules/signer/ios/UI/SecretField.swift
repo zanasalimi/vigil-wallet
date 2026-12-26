@@ -31,6 +31,8 @@ final class SecretFieldModel: ObservableObject {
   @Published private(set) var isEmpty = true
   @Published private(set) var check: PasswordCheck?
   @Published private(set) var revealed = false
+  /// Off when the field cannot be kept out of screenshots, so the text is never drawn.
+  @Published private(set) var canReveal = true
   @Published private(set) var shakes = 0
   @Published private(set) var showsBusyLabel = false
   @Published var isFocused = false
@@ -298,6 +300,7 @@ final class SecretFieldModel: ObservableObject {
       focusInput()
       return
     }
+    guard canReveal else { return }
     revealed = true
     revealTask = Task { [weak self] in
       try? await Task.sleep(nanoseconds: Self.revealNanos)
@@ -309,6 +312,11 @@ final class SecretFieldModel: ObservableObject {
   /// The repeat of a new password is typed into the same field under a new label.
   func relabel(_ label: String) {
     self.label = label
+  }
+
+  func forbidReveal() {
+    canReveal = false
+    hide()
   }
 
   func hide() {
@@ -573,13 +581,15 @@ private struct SecretPill: View {
           .foregroundColor(Palette.textTertiary).accessibilityHidden(true)
       }
       SecretInput(model: model, autoFocus: autoFocus)
-      Button { model.toggleReveal() } label: {
-        Image(systemName: model.revealed ? "eye.slash" : "eye")
-          .font(.system(size: Size.iconField, weight: .light))
-          .frame(width: Size.touchMin, height: Size.touchMin)
+      if model.canReveal {
+        Button { model.toggleReveal() } label: {
+          Image(systemName: model.revealed ? "eye.slash" : "eye")
+            .font(.system(size: Size.iconField, weight: .light))
+            .frame(width: Size.touchMin, height: Size.touchMin)
+        }
+        .foregroundColor(Palette.textTertiary)
+        .accessibilityLabel(model.purpose == .importKey ? importEyeLabel : (model.revealed ? Copy.passwordHide : Copy.passwordShow))
       }
-      .foregroundColor(Palette.textTertiary)
-      .accessibilityLabel(model.purpose == .importKey ? importEyeLabel : (model.revealed ? Copy.passwordHide : Copy.passwordShow))
     }
     .padding(.leading, Space.s5)
     .padding(.trailing, Space.s1)

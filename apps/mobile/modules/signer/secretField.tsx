@@ -1,6 +1,8 @@
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
+
+import { CaptureNotice } from './captureNotice';
 
 /** What submitting the field does. The work happens natively; only the outcome comes back. */
 export type SecretPurpose =
@@ -41,6 +43,8 @@ export interface SecretFieldState {
   empty: boolean;
   /** Only on the backup password step. */
   score?: BackupScore;
+  /** The field cannot be kept out of screenshots. The component says so itself. */
+  unprotected?: true;
 }
 
 export interface VigilSecretFieldProps {
@@ -105,9 +109,13 @@ export function parseSecretOutcome(raw: unknown): SecretOutcome {
 export function parseSecretState(raw: unknown): SecretFieldState {
   const empty = !isRecord(raw) || raw['empty'] !== false;
   const score = isRecord(raw) ? raw['score'] : undefined;
-  return typeof score === 'number' && Number.isInteger(score) && score >= 0 && score <= 4
-    ? { empty, score: score as BackupScore }
-    : { empty };
+  return {
+    empty,
+    ...(typeof score === 'number' && Number.isInteger(score) && score >= 0 && score <= 4
+      ? { score: score as BackupScore }
+      : {}),
+    ...(isRecord(raw) && raw['unprotected'] === true ? { unprotected: true as const } : {}),
+  };
 }
 
 /** Only whether a submit is running. */
@@ -157,20 +165,29 @@ export function VigilSecretField({
   onSubmitting,
   style,
 }: VigilSecretFieldProps): React.JSX.Element | null {
+  const [unprotected, setUnprotected] = useState(false);
   const Field = field();
   if (Field === null) return null;
   return (
-    <Field
-      purpose={purpose}
-      submitLabel={submitLabel}
-      submitSignal={submitSignal}
-      repeat={repeat}
-      different={different}
-      placeholder={placeholder}
-      style={style}
-      onState={(event) => onState?.(parseSecretState(event.nativeEvent))}
-      onResult={(event) => onResult?.(parseSecretOutcome(event.nativeEvent))}
-      onSubmitting={(event) => onSubmitting?.(parseSubmitting(event.nativeEvent))}
-    />
+    <>
+      <Field
+        purpose={purpose}
+        submitLabel={submitLabel}
+        submitSignal={submitSignal}
+        repeat={repeat}
+        different={different}
+        placeholder={placeholder}
+        style={style}
+        onState={(event) => {
+          const state = parseSecretState(event.nativeEvent);
+          // The notice is not an edit, so the page's own state is left alone.
+          if (state.unprotected) setUnprotected(true);
+          else onState?.(state);
+        }}
+        onResult={(event) => onResult?.(parseSecretOutcome(event.nativeEvent))}
+        onSubmitting={(event) => onSubmitting?.(parseSubmitting(event.nativeEvent))}
+      />
+      {unprotected ? <CaptureNotice /> : null}
+    </>
   );
 }

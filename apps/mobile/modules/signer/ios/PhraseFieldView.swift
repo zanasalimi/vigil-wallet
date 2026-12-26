@@ -31,6 +31,8 @@ final class PhraseFieldModel: ObservableObject {
   @Published private(set) var fieldText = ""
   @Published private(set) var notice: String?
   @Published private(set) var focusRequests = 0
+  /// Set when the field cannot be kept out of screenshots: no word is drawn after that.
+  @Published private(set) var masked = false
   /// How many chips at the end are new, so they pop in.
   private(set) var grew = 0
 
@@ -41,6 +43,15 @@ final class PhraseFieldModel: ObservableObject {
 
   var message: String? { entry.hasUnknownWord ? Copy.phraseBadWord : notice }
   var complete: Bool { entry.complete }
+
+  func mask() {
+    guard !masked else { return }
+    masked = true
+    changed()
+  }
+
+  /// What a chip draws for its word.
+  func shown(_ word: String) -> String { masked ? "\u{2022}\u{2022}\u{2022}\u{2022}" : word }
 
   private func changed(grew: Int = 0) {
     self.grew = grew
@@ -131,12 +142,16 @@ final class PhraseFieldView: ExpoView, PhraseSource {
   private var changes: AnyCancellable?
   private var observer: NSObjectProtocol?
   private var reported = (-1, -1, -1)
+  private var reportedMask = false
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     container.frame = bounds
     container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(container)
+    container.onUnprotected = { [weak self] in
+      MainActor.assumeIsolated { self?.model?.mask() }
+    }
   }
 
   deinit {
@@ -163,6 +178,7 @@ final class PhraseFieldView: ExpoView, PhraseSource {
     observer = NotificationCenter.default.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
     ) { [weak self] _ in MainActor.assumeIsolated { self?.model?.wipeWords() } }
+    if container.isShownUnprotected { model.mask() }
     host.attachPhrase(self)
     report()
   }
@@ -171,9 +187,14 @@ final class PhraseFieldView: ExpoView, PhraseSource {
     guard let model else { return }
     let entry = model.entry
     let state = (entry.filled, entry.size, contentHeight())
-    if state == reported { return }
+    // The mask changes no count, so it is remembered apart from them.
+    if state == reported && model.masked == reportedMask { return }
+    reportedMask = model.masked
     reported = state
-    onState(["count": state.0, "size": state.1, "complete": model.complete, "height": state.2])
+    onState([
+      "count": state.0, "size": state.1, "complete": model.complete, "height": state.2,
+      "unprotected": model.masked,
+    ])
   }
 
   /// The height the page must give the field, in points, at the width it was given.
@@ -237,7 +258,8 @@ struct PhraseFieldContent: View {
       .padding(Space.s3_5)
       .background(Palette.surface1)
       .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-      if !entry.suggestions().isEmpty { suggestionRow.padding(.top, Space.s2) }
+      // A suggestion spells out the word being typed.
+      if !model.masked && !entry.suggestions().isEmpty { suggestionRow.padding(.top, Space.s2) }
       HStack {
         Button { model.pasteFromClipboard() } label: { Label(Copy.paste, systemImage: "doc.on.clipboard") }
           .buttonStyle(GhostButtonStyle())
@@ -262,7 +284,7 @@ struct PhraseFieldContent: View {
     return Button { model.edit(position) } label: {
       HStack(spacing: Space.s1_5) {
         Text("\(position + 1)").font(.system(size: 11.5)).foregroundColor(Palette.textTertiary)
-        Text(word).font(.system(size: 14.5, weight: .medium)).foregroundColor(valid ? Palette.textPrimary : Palette.danger)
+        Text(model.shown(word)).font(.system(size: 14.5, weight: .medium)).foregroundColor(valid ? Palette.textPrimary : Palette.danger)
       }
       .padding(.horizontal, 11)
       .frame(height: Self.chipHeight)
@@ -322,6 +344,7 @@ struct PhraseEntryField: UIViewRepresentable {
 
   func updateUIView(_ field: EntryTextField, context: Context) {
     context.coordinator.model = model
+    if field.isSecureTextEntry != model.masked { field.isSecureTextEntry = model.masked }
     field.attributedPlaceholder = NSAttributedString(
       string: placeholder, attributes: [.foregroundColor: UIColor(Palette.textTertiary)])
     if field.text != model.fieldText { field.text = model.fieldText }

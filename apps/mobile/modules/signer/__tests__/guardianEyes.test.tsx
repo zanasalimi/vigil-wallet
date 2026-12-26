@@ -14,7 +14,10 @@ function loadWith(signerPresent: boolean): {
 } {
   const seen: Seen[] = [];
   let loaded: ReturnType<typeof loadWith> | undefined;
+  // The isolated registry would load a second React, whose hooks the renderer does not serve.
+  const react = jest.requireActual<typeof import('react')>('react');
   jest.isolateModules(() => {
+    jest.doMock('react', () => react);
     jest.doMock('expo', () => ({
       requireOptionalNativeModule: () => (signerPresent ? {} : null),
       requireNativeView: (): ComponentType<Record<string, unknown>> => {
@@ -37,6 +40,7 @@ function loadWith(signerPresent: boolean): {
 
 afterEach(() => {
   jest.dontMock('expo');
+  jest.dontMock('react');
 });
 
 describe('VigilGuardianEyes', () => {

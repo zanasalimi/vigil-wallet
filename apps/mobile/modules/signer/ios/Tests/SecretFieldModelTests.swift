@@ -179,6 +179,16 @@ final class SecretFieldModelTests: XCTestCase {
     XCTAssertEqual(rules.settableAsked, 0)
   }
 
+  func testAFieldThatCannotBeProtectedNeverShowsItsText() {
+    let field = model()
+    field.toggleReveal()
+    field.forbidReveal()
+    XCTAssertFalse(field.revealed)
+    XCTAssertFalse(field.canReveal)
+    field.toggleReveal()
+    XCTAssertFalse(field.revealed)
+  }
+
   func testShownTextHidesAgainOnSubmit() async {
     let field = model()
     field.toggleReveal()

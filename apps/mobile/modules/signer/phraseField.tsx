@@ -1,6 +1,8 @@
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
+
+import { CaptureNotice } from './captureNotice';
 
 /** All the page learns about the recovery phrase: how many words are in, and whether it can be sent. */
 export interface PhraseFieldState {
@@ -9,6 +11,8 @@ export interface PhraseFieldState {
   complete: boolean;
   /** What the field needs to show everything, in points; 0 until it has been laid out. */
   height: number;
+  /** The words cannot be kept out of screenshots, so the field masks them. */
+  unprotected?: true;
 }
 
 export interface VigilPhraseFieldProps {
@@ -33,7 +37,13 @@ export function parsePhraseState(raw: unknown): PhraseFieldState {
   if (size !== 12 && size !== 24) return empty;
   const tall =
     typeof height === 'number' && Number.isInteger(height) && height >= 0 && height <= maxHeight;
-  return { count, size, complete: complete === true && count === size, height: tall ? height : 0 };
+  return {
+    count,
+    size,
+    complete: complete === true && count === size,
+    height: tall ? height : 0,
+    ...(raw['unprotected'] === true ? { unprotected: true as const } : {}),
+  };
 }
 
 interface NativeProps {
@@ -62,9 +72,20 @@ export function VigilPhraseField({
   onState,
   style,
 }: VigilPhraseFieldProps): React.JSX.Element | null {
+  const [unprotected, setUnprotected] = useState(false);
   const Field = field();
   if (Field === null) return null;
   return (
-    <Field style={style} onState={(event) => onState?.(parsePhraseState(event.nativeEvent))} />
+    <>
+      <Field
+        style={style}
+        onState={(event) => {
+          const state = parsePhraseState(event.nativeEvent);
+          if (state.unprotected) setUnprotected(true);
+          onState?.(state);
+        }}
+      />
+      {unprotected ? <CaptureNotice /> : null}
+    </>
   );
 }

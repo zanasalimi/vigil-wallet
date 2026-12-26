@@ -55,6 +55,18 @@ final class SecureHostTests: XCTestCase {
     XCTAssertEqual(closed, 1)
   }
 
+  func testAnEmbeddedFieldIsToldItIsUnprotectedOnceOnScreen() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    let container = SecureContainerView(frame: window.bounds, findCanvas: { _ in nil })
+    var told = 0
+    container.onUnprotected = { told += 1 }
+    XCTAssertEqual(told, 0)
+    window.addSubview(container)
+    XCTAssertTrue(container.isShownUnprotected)
+    XCTAssertGreaterThan(told, 0)
+    XCTAssertFalse(container.contentView.isHidden)
+  }
+
   func testWithAProtectedCanvasTheContentShows() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
     let container = SecureContainerView(frame: window.bounds)
