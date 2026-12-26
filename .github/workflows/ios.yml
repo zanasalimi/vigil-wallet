@@ -32,6 +32,7 @@ on:
       - .github/workflows/ios.yml
       - .github/actions/ios-setup/**
       - .github/scripts/create-simulator.sh
+      - .github/scripts/pod-install.sh
 
 permissions:
   contents: read
@@ -96,7 +97,10 @@ jobs:
 
       - name: Generate the native project
         working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform ios
+        run: pnpm exec expo prebuild --platform ios --no-install
+
+      - name: Install the locked pods
+        run: bash .github/scripts/pod-install.sh
 
       # The simulator's Keychain refuses every call (-34018) from an app with no application
       # identifier, and an ad hoc signature without entitlements carries none. No team signs this
@@ -254,6 +258,8 @@ jobs:
           grep -q 'use_expo_modules!' Podfile
           perl -pi -e '$_ .= "$ENV{SIGNER_POD}\n" if /use_expo_modules!/' Podfile
           grep -q 'testspecs' Podfile
+          # The test spec changes the Podfile, so the lock only seeds the versions here.
+          if [ -f ../Podfile.lock ]; then cp ../Podfile.lock Podfile.lock; fi
           pod install
 
       - name: Create a simulator
@@ -293,7 +299,10 @@ jobs:
 
       - name: Generate the native project
         working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform ios
+        run: pnpm exec expo prebuild --platform ios --no-install
+
+      - name: Install the locked pods
+        run: bash .github/scripts/pod-install.sh
 
       # The simulator's Keychain refuses every call (-34018) from an app with no application
       # identifier, and an ad hoc signature without entitlements carries none. No team signs this
@@ -438,7 +447,10 @@ jobs:
 
       - name: Generate the native project
         working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform ios
+        run: pnpm exec expo prebuild --platform ios --no-install
+
+      - name: Install the locked pods
+        run: bash .github/scripts/pod-install.sh
 
       - name: Build a Release app for a device
         working-directory: apps/mobile/ios
@@ -459,6 +471,14 @@ jobs:
           pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts
           src/generated cpp/generated ios
           "$GITHUB_WORKSPACE/apps/mobile/ios/build/Build/Products/Release-iphoneos/Vigil.app"
+
+      # The lock to commit after a dependency change.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Podfile.lock
+          path: apps/mobile/ios/Podfile.lock
+          if-no-files-found: error
+          retention-days: 14
 
       # AltStore re-signs the archive with the installer's own Apple ID.
       - name: Package the unsigned ipa
