@@ -740,15 +740,6 @@ export const copy = {
       title: 'This is too large to check',
       body: "Vigil can't read something this big, so it won't sign it.",
     },
-    typed_data_disabled: {
-      title: 'Typed-data signing is off',
-      body: 'This kind of signature is turned off in this version of Vigil.',
-    },
-    invalid_uri: { title: "This link isn't valid", body: "Vigil can't use it." },
-    scheme_not_allowed: {
-      title: "This link type isn't allowed",
-      body: 'Vigil only opens links it knows how to check.',
-    },
     request_expired: { title: 'This request has expired', body: 'Ask the app for a new one.' },
     reserved_name: { title: 'This name is reserved', body: 'Choose a different name.' },
     spender_is_eoa: {
@@ -855,10 +846,6 @@ export const copy = {
       title: "You weren't sure what this does",
       body: 'Vigil shows what the check found. Sign only if you started this.',
     },
-    qr_function_call: {
-      title: 'A contract call from a QR code',
-      body: 'The code asks a contract to do something. Check the details before you go on.',
-    },
     unknown_calldata: {
       title: "Part of this can't be read",
       body: "Vigil can't explain one of the steps. The result shown is what the check predicts.",
@@ -917,17 +904,9 @@ export const copy = {
       title: 'Hidden characters',
       body: "The text contains characters that can't be seen. They are shown as codes.",
     },
-    url_in_text: {
-      title: 'Contains a link',
-      body: 'Links in a message are never opened by Vigil.',
-    },
     idn_domain: {
       title: 'Unusual website name',
       body: 'It uses letters that can look like others. Check the address carefully.',
-    },
-    token_symbol_mismatch: {
-      title: 'Not the real token',
-      body: 'Its symbol matches a well-known token, but the contract is different.',
     },
     recipient_name_changed: {
       title: 'The name now points elsewhere',
@@ -956,10 +935,6 @@ export const copy = {
     intent_changed: {
       title: 'You changed your answer',
       body: "Your first answer didn't match this request. Is this what you meant?",
-    },
-    safe_refund_params: {
-      title: 'Refund would pay someone else',
-      body: "A refund would send the vault's money to another address. Vigil refuses it.",
     },
     vault_request_external: {
       title: 'Vault changes stay in Vigil',
@@ -996,10 +971,6 @@ export const copy = {
     delay_bypass: {
       title: 'Skips the waiting time',
       body: "This sends the vault's money now, without the delay. Only continue if you started it.",
-    },
-    vault_state_unverified: {
-      title: 'Vault not checked',
-      body: "Vigil couldn't read the vault from the network, so it can't confirm what it holds.",
     },
     guardian_topup_over_cap: {
       title: 'More than a guardian needs',

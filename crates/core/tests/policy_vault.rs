@@ -620,11 +620,6 @@ fn the_new_reason_codes_carry_their_levels() {
     use vigil_core::reason::Level;
     for (code, wire, level) in [
         (
-            ReasonCode::SafeRefundParams,
-            "safe_refund_params",
-            Level::Refused,
-        ),
-        (
             ReasonCode::VaultRequestExternal,
             "vault_request_external",
             Level::Refused,
@@ -637,11 +632,6 @@ fn the_new_reason_codes_carry_their_levels() {
         ),
         (ReasonCode::VaultWrongChain, "vault_wrong_chain", Level::Red),
         (ReasonCode::DelayBypass, "delay_bypass", Level::Caution),
-        (
-            ReasonCode::VaultStateUnverified,
-            "vault_state_unverified",
-            Level::Caution,
-        ),
     ] {
         assert_eq!(code.as_str(), wire);
         assert_eq!(code.level(), level);

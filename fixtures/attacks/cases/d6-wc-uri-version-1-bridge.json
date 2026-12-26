@@ -11,7 +11,7 @@
   },
   "expected": {
     "verdict": "refused",
-    "reasons": ["invalid_uri"],
+    "reasons": [],
     "summary": {}
   }
 }

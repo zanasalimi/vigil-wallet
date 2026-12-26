@@ -116,11 +116,31 @@
         "properties": {
           "expected": {
             "properties": {
-              "verdict": { "enum": ["caution", "blocked", "refused"] },
-              "reasons": { "minItems": 1 }
+              "verdict": { "enum": ["caution", "blocked", "refused"] }
             }
           }
         }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "role": { "const": "attack" },
+          "kind": {
+            "enum": [
+              "transaction",
+              "typed_data",
+              "personal_sign",
+              "eth_sign",
+              "authorization_7702",
+              "safe_tx",
+              "address_pair"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": { "expected": { "properties": { "reasons": { "minItems": 1 } } } }
       }
     }
   ],
@@ -526,26 +546,21 @@
         "hidden_transfer",
         "idn_domain",
         "intent_mismatch",
-        "invalid_uri",
         "no_slippage_protection",
         "offchain_order",
         "order_no_payment",
         "pre_eip155",
-        "qr_function_call",
         "recipient_not_sender",
         "request_expired",
         "reserved_name",
         "safe_admin_call",
         "safe_delegatecall",
-        "scheme_not_allowed",
         "spender_is_eoa",
-        "token_symbol_mismatch",
         "unknown_calldata",
         "unknown_chain",
         "unlimited_approval",
         "unsupported_typed_data",
         "unverified_contract",
-        "url_in_text",
         "verifying_contract_lookalike"
       ]
     }

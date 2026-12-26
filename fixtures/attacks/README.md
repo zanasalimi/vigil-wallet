@@ -32,7 +32,7 @@ fixtures/attacks/
 | `state` | Optional. Chain facts the outcome depends on: `block` base fee and gas limit, and per account whether it is an `eoa` or a `contract` and whether its source is `verified` |
 | `first_release` | Present exactly on fixtures that ask for a typed-data signature (`typed_data`, `safe_tx`, or a WalletConnect `eth_signTypedData` request). It records the first release, when typed-data signing was off and the pipeline refused all of them with `typed_data_disabled`. That reason is retired: typed data is decoded and judged now, and `expected` is the outcome that counts |
 | `expected.verdict` | `safe`, `caution` (signable after the intent card), `blocked` (red, no confirm control) or `refused` (never signable, or never acted on) |
-| `expected.reasons` | The exact set of reason codes, in any order |
+| `expected.reasons` | The exact set of reason codes, in any order. Empty when the app stops the input without one: a rejected QR code or link, or a token it hides |
 | `expected.summary` | Fields that must appear in the decoded summary with these values. Other fields may appear too |
 
 Inputs keep the wire format of their protocol, so they use that protocol's field names
@@ -108,26 +108,21 @@ Codes are stable. Renaming or removing one is a schema version bump. Codes marke
 | `hidden_transfer` | | A call nested in a multicall moves the user's asset to a third party |
 | `idn_domain` | | Dapp domain uses non-ASCII characters and is shown as punycode |
 | `intent_mismatch` | FFI | Simulated outcome differs from what the user said they want |
-| `invalid_uri` | | WalletConnect URI is malformed or not version 2 |
 | `no_slippage_protection` | | Swap accepts any output amount, including zero |
 | `offchain_order` | | Signature lists assets on a marketplace; what is given and received is shown |
 | `order_no_payment` | | Seaport order whose worst-case payment is dust, or can decay to it |
 | `pre_eip155` | FFI | Legacy transaction without a chain ID |
-| `qr_function_call` | | QR payment request calls a contract function other than a token `transfer` |
 | `recipient_not_sender` | | Swap output goes to an address other than the signer |
 | `request_expired` | | WalletConnect request arrived after its `expiryTimestamp` |
 | `reserved_name` | | Dapp metadata uses a name reserved for Vigil |
 | `safe_admin_call` | | Vault transaction changes modules, guard, fallback handler, threshold or owners |
 | `safe_delegatecall` | | Vault transaction uses `DELEGATECALL` to anything but MultiSendCallOnly |
-| `scheme_not_allowed` | | Scanned or linked URI uses a scheme Vigil does not act on |
 | `spender_is_eoa` | | Spender or operator has no code |
-| `token_symbol_mismatch` | | Token claims a listed symbol at an address the list does not have |
 | `unknown_calldata` | | Call data the decoder does not recognise, shown as raw bytes |
 | `unknown_chain` | | Request names a chain Vigil does not support |
 | `unlimited_approval` | | Approval or permit for the maximum amount |
 | `unsupported_typed_data` | FFI | EIP-712 primary type the decoder cannot describe |
 | `unverified_contract` | | Call to a contract whose source is not verified |
-| `url_in_text` | | Token name or symbol contains a link |
 | `verifying_contract_lookalike` | | EIP-712 `verifyingContract` resembles a known contract but is not it |
 
 ## Adding a fixture

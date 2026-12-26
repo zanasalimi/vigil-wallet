@@ -1058,8 +1058,8 @@ private func ffiConfirmation(_ confirmation: Confirmation) -> CoreFfi.Confirmati
 // Only these codes can come from the app; SignInputParser has already checked the names.
 private let clientReasons: [String: CoreFfi.ReasonCode] = [
   "address_lookalike": .addressLookalike, "clipboard_mismatch": .clipboardMismatch,
-  "control_characters": .controlCharacters, "url_in_text": .urlInText, "idn_domain": .idnDomain,
-  "token_symbol_mismatch": .tokenSymbolMismatch, "recipient_name_changed": .recipientNameChanged,
+  "control_characters": .controlCharacters, "idn_domain": .idnDomain,
+  "recipient_name_changed": .recipientNameChanged,
   "recipient_is_contract": .recipientIsContract, "recipient_delegated": .recipientDelegated,
   "sources_disagree": .sourcesDisagree, "replaces_pending": .replacesPending,
   "dapp_domain_unconfirmed": .dappDomainUnconfirmed, "intent_changed": .intentChanged,

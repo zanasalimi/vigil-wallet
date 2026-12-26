@@ -1015,20 +1015,20 @@ pub struct TypedDataSummary {
 #[derive(uniffi::Enum)]
 pub enum ReasonCode {
     EthSignUnsupported, BinaryMessage, HashShapedMessage, EmptyMessage, UnsupportedTypedData,
-    TypedDataDisabled, DomainChainMismatch, DomainIncomplete, ChainIdMismatch, UnknownChain,
+    DomainChainMismatch, DomainIncomplete, ChainIdMismatch, UnknownChain,
     PreEip155, Eip7702NotAllowed, UnsupportedTransactionType, SafeDelegatecall, MalformedInput,
-    InputTooLarge, InvalidUri, SchemeNotAllowed, RequestExpired, ReservedName,
+    InputTooLarge, RequestExpired, ReservedName,
     SpenderIsEoa, HiddenTransfer, VerifyingContractLookalike, SafeAdminCall, DelayConfigChange,
     FeeAbsurd, GasLimitAbsurd, NestedTooDeep, NonCanonicalCalldata, IntentMismatch, PhishingDomain, PhishingAddress,
     HackFlagRed, TooManyParties, DomainUnexpectedField, OrderNoPayment, OverlayDetected, ImplementationChanged,
     ContractSignature, IntentUnsure, IntentChanged, RiskIncomplete,
     UnlimitedApproval, FarExpiry, ApprovalForAll, NoSlippageProtection, RecipientNotSender,
-    OffchainOrder, UnverifiedContract, QrFunctionCall, UnknownCalldata, ContractCreation,
+    OffchainOrder, UnverifiedContract, UnknownCalldata, ContractCreation,
     UnknownVerifyingContract, Eip7702Delegation, Eip7702AnyChain,
     UnknownTokenOutflow, SpenderUnknown, SpenderYoung, UpgradeableContract, EnvOpcodeOnValuePath,
     HackFlagCaution,
-    AddressLookalike, ClipboardMismatch, ControlCharacters, UrlInText, IdnDomain,
-    TokenSymbolMismatch, RecipientNameChanged, RecipientIsContract, RecipientDelegated,
+    AddressLookalike, ClipboardMismatch, ControlCharacters, IdnDomain,
+    RecipientNameChanged, RecipientIsContract, RecipientDelegated,
     SourcesDisagree, ReplacesPending, DappDomainUnconfirmed,
     ContractCall, PersonalMessage, DeltaMismatch, VerdictUnavailable, SimulationFailed,
     SimulationReverted,
@@ -1461,9 +1461,8 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Level | Codes | Raised by |
 | --- | --- | --- |
 | Refused | `eth_sign_unsupported`, `binary_message`, `hash_shaped_message`, `empty_message`, `unsupported_typed_data`, `domain_chain_mismatch`, `domain_incomplete`, `domain_unexpected_field`, `chain_id_mismatch`, `unknown_chain`, `pre_eip155`, `eip7702_not_allowed`, `unsupported_transaction_type`, `safe_delegatecall`, `malformed_input`, `input_too_large` | core |
-| Refused | `typed_data_disabled` | retired: no longer raised, kept so the name is never reused |
-| Refused | `safe_refund_params`, `vault_request_external`, `safe_not_paired` | core, vault requests |
-| Refused | `invalid_uri`, `scheme_not_allowed`, `request_expired`, `reserved_name` | app input checks; never reach signing |
+| Refused | `vault_request_external`, `safe_not_paired` | core, vault requests |
+| Refused | `request_expired`, `reserved_name` | app input checks; never reach signing |
 | Red | `hidden_transfer`, `order_no_payment`, `verifying_contract_lookalike`, `safe_admin_call`, `delay_config_change`, `fee_absurd`, `gas_limit_absurd`, `nested_too_deep`, `non_canonical_calldata`, `too_many_parties` | core |
 | Red | `vault_wrong_chain` | core, vault requests |
 | Red | `permit2_nonce_unverified` | core: a Permit2 permit whose nonce is not the one Permit2 holds, or whose read is missing or disagrees |
@@ -1471,11 +1470,11 @@ signing policy, not the request, so fixture comparisons leave them out.
 | Red | `spender_is_eoa` | risk verdicts; also the app, from the code it reads through its own RPCs, passed in `SignContext.client_cautions` so a server cannot hide it |
 | Red | `intent_mismatch` | the core's intent check; also simulation verdicts |
 | Red | `phishing_domain`, `phishing_address`, `hack_flag_red` | risk verdicts |
-| Caution | `unlimited_approval`, `far_expiry`, `approval_for_all`, `no_slippage_protection`, `recipient_not_sender`, `offchain_order`, `contract_signature`, `intent_unsure`, `qr_function_call`, `unknown_calldata`, `contract_creation`, `unknown_verifying_contract`, `eip7702_delegation`, `eip7702_any_chain` | core |
+| Caution | `unlimited_approval`, `far_expiry`, `approval_for_all`, `no_slippage_protection`, `recipient_not_sender`, `offchain_order`, `contract_signature`, `intent_unsure`, `unknown_calldata`, `contract_creation`, `unknown_verifying_contract`, `eip7702_delegation`, `eip7702_any_chain` | core |
 | Caution | `unverified_contract`, `unknown_token_outflow`, `spender_unknown`, `spender_young`, `upgradeable_contract`, `env_opcode_on_value_path`, `hack_flag_caution`, `risk_incomplete` | risk verdicts; the core also raises `unknown_token_outflow` for a transfer of an unlisted token, and `risk_incomplete` for typed data without a counted verdict about its verifying contract |
-| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `url_in_text`, `idn_domain`, `token_symbol_mismatch`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message and typed-data text |
+| Caution | `address_lookalike`, `clipboard_mismatch`, `control_characters`, `idn_domain`, `recipient_name_changed`, `recipient_is_contract`, `recipient_delegated`, `sources_disagree`, `replaces_pending`, `dapp_domain_unconfirmed`, `intent_changed` | app, passed in `SignContext.client_cautions`; the core also raises `control_characters` for message and typed-data text |
 | Caution | `contract_call`, `personal_message`, `delta_mismatch`, `verdict_unavailable`, `simulation_failed`, `simulation_reverted` | core, policy |
-| Caution | `delay_bypass`, `vault_state_unverified` | core, vault requests |
+| Caution | `delay_bypass` | core, vault requests |
 | Caution | `guardian_topup_over_cap` | core, a transfer to the guardian address of a guarded vault above ten cancels' worth of fees |
 
 The rules that combine codes: the level becomes Red when `unlimited_approval`, `far_expiry` or
@@ -1484,6 +1483,11 @@ when any typed-data grant, whatever its amount, names a spender with one of thos
 or with no counted verdict, which is `spender_unknown`. A
 revoke's `delta_mismatch` is Red as described under *Revokes*. Only codes cross the wire, so
 the core applies these rules itself to the reasons it counts.
+
+Retired names, which no layer raises and which are never used again: `typed_data_disabled`,
+`invalid_uri`, `scheme_not_allowed`, `safe_refund_params`, `qr_function_call`, `url_in_text`,
+`token_symbol_mismatch`, `vault_state_unverified`. A rejected link or code, and a hidden or
+unlisted token, are explained by the screen that stops them.
 
 ### Native signer surface (Kotlin and Swift only)
 

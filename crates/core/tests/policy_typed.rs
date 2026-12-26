@@ -83,7 +83,6 @@ fn an_exact_short_permit_with_a_clean_verdict_is_signable_after_confirmation() {
         "{:?}",
         p.outcome
     );
-    assert!(!reasons(&p).contains(&R::TypedDataDisabled));
     p.authorise(&p.confirm_digest).unwrap();
     assert_eq!(
         p.authorise(&[0; 32]).unwrap_err(),

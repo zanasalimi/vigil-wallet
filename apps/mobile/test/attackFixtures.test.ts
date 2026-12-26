@@ -221,7 +221,7 @@ describe('token metadata', () => {
     },
   );
 
-  it.each(attacks.filter((fixture) => fixture.expected.reasons.includes('url_in_text')))(
+  it.each(attacks.filter((fixture) => fixture.expected.summary['links_rendered'] === false))(
     'replaces the link text of $id with a fixed label',
     (fixture) => {
       const view = classify(fixture, 'shown');

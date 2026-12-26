@@ -63,7 +63,6 @@ registry! {
     HashShapedMessage => "hash_shaped_message", Refused, false;
     EmptyMessage => "empty_message", Refused, false;
     UnsupportedTypedData => "unsupported_typed_data", Refused, false;
-    TypedDataDisabled => "typed_data_disabled", Refused, false;
     DomainChainMismatch => "domain_chain_mismatch", Refused, false;
     DomainIncomplete => "domain_incomplete", Refused, false;
     DomainUnexpectedField => "domain_unexpected_field", Refused, false;
@@ -75,11 +74,8 @@ registry! {
     SafeDelegatecall => "safe_delegatecall", Refused, false;
     MalformedInput => "malformed_input", Refused, false;
     InputTooLarge => "input_too_large", Refused, false;
-    InvalidUri => "invalid_uri", Refused, false;
-    SchemeNotAllowed => "scheme_not_allowed", Refused, false;
     RequestExpired => "request_expired", Refused, false;
     ReservedName => "reserved_name", Refused, false;
-    SafeRefundParams => "safe_refund_params", Refused, false;
     VaultRequestExternal => "vault_request_external", Refused, false;
     SafeNotPaired => "safe_not_paired", Refused, false;
     ReplacementAttempts => "replacement_attempts", Refused, false;
@@ -117,7 +113,6 @@ registry! {
     IntentChanged => "intent_changed", Caution, true;
     RiskIncomplete => "risk_incomplete", Caution, false;
     UnverifiedContract => "unverified_contract", Caution, false;
-    QrFunctionCall => "qr_function_call", Caution, false;
     UnknownCalldata => "unknown_calldata", Caution, false;
     ContractCreation => "contract_creation", Caution, false;
     UnknownVerifyingContract => "unknown_verifying_contract", Caution, false;
@@ -132,9 +127,7 @@ registry! {
     AddressLookalike => "address_lookalike", Caution, true;
     ClipboardMismatch => "clipboard_mismatch", Caution, true;
     ControlCharacters => "control_characters", Caution, true;
-    UrlInText => "url_in_text", Caution, true;
     IdnDomain => "idn_domain", Caution, true;
-    TokenSymbolMismatch => "token_symbol_mismatch", Caution, true;
     RecipientNameChanged => "recipient_name_changed", Caution, true;
     RecipientIsContract => "recipient_is_contract", Caution, true;
     RecipientDelegated => "recipient_delegated", Caution, true;
@@ -148,7 +141,6 @@ registry! {
     SimulationFailed => "simulation_failed", Caution, false;
     SimulationReverted => "simulation_reverted", Caution, false;
     DelayBypass => "delay_bypass", Caution, false;
-    VaultStateUnverified => "vault_state_unverified", Caution, false;
     GuardianTopupOverCap => "guardian_topup_over_cap", Caution, false;
 }
 
@@ -176,7 +168,6 @@ impl ReasonCode {
             self,
             Self::ContractCall
                 | Self::PersonalMessage
-                | Self::TypedDataDisabled
                 | Self::VerdictUnavailable
                 | Self::SimulationFailed
                 | Self::SimulationReverted
