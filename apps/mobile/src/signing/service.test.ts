@@ -1018,6 +1018,31 @@ describe('signing service, the head for typed data and messages', () => {
     expect(seen[0]).toMatchObject({ timestamp: 1_700_000_000n });
   });
 
+  it('bounds the age of risk answers by the newer head of the two readers', async () => {
+    const at = (url: string, number: bigint) =>
+      fakeReader(url, {
+        head: () => Promise.resolve({ number, timestamp: 1n, baseFeePerGas: 1n }),
+        code: () => Promise.resolve('0x60'),
+      });
+    const asked: (bigint | null)[] = [];
+    const { native } = signing({
+      signTypedData: () => Promise.resolve({ kind: 'signed', signature: `0x${'cd'.repeat(65)}` }),
+    });
+    await createSigningService({
+      signing: native,
+      access: {
+        ...access,
+        signingPair: () => [at('https://a.example', 5n), at('https://b.example', 9n)],
+      },
+      riskSubjects: () => [{ address: recipient, role: 'target' }],
+      risk: (query) => {
+        asked.push(query.headBlock);
+        return Promise.resolve({ ok: false, reason: 'unavailable' });
+      },
+    }).signTypedData(typed);
+    expect(asked).toEqual([9n]);
+  });
+
   it('keeps null when the head cannot be read, so the core uses the clock', async () => {
     const seen: unknown[] = [];
     const { native } = signing({

@@ -194,10 +194,20 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
     return implementationChanged(access, chain, implementations);
   }
 
-  /** The newest block the app's own readers see, to bound how old an answer may be. */
+  /**
+   * The newest block either signing reader sees, to bound how old a server answer may be. The
+   * higher one, so a lagging reader cannot let a stale answer through.
+   */
   async function headOf(chainId: number): Promise<bigint | null> {
     try {
-      return (await access.display(chainById(chainId), 1)[0]?.head())?.number ?? null;
+      const pair = access.signingPair(chainById(chainId));
+      if (pair === null) return null;
+      const reads = await Promise.allSettled(pair.map((reader) => reader.head()));
+      return reads.reduce<bigint | null>((newest, read) => {
+        if (read.status !== 'fulfilled') return newest;
+        const { number } = read.value;
+        return newest === null || number > newest ? number : newest;
+      }, null);
     } catch {
       return null;
     }

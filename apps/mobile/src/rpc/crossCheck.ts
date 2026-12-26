@@ -1,9 +1,18 @@
 import type { Address, Hex } from 'viem';
 
-import type { BlockHead, ChainReader } from './reader';
+import type { ChainReader } from './reader';
 
 /** Seconds two sources' newest blocks may differ before they count as disagreeing (contract). */
 export const headTolerance = 24;
+
+/** The same window in blocks, at the two-second block time of the fastest supported chain. */
+export const headBlockTolerance = 12n;
+
+/**
+ * Percent the higher base fee may reach of the lower one. EIP-1559 moves it at most 12.5% a
+ * block, so two full blocks in a row (26.6%) are an ordinary lag between sources.
+ */
+const baseFeeSpreadPercent = 127n;
 
 export type Reading<T> =
   | { kind: 'agree'; value: T; blockNumber?: bigint }
@@ -63,14 +72,15 @@ export async function readTokenBalances(
   });
 }
 
-/** Pending transaction count from two sources. The higher one wins so a nonce is never reused. */
+/**
+ * Pending transaction count from two sources. A difference gives no answer: taking either count
+ * would let one source choose the nonce, for instance a far future one that parks a signature.
+ */
 export async function readNonce(pair: Pair, address: Address): Promise<Reading<number>> {
   const counts = await settle(pair, (reader) => reader.transactionCount(address, 'pending'));
   const [a, b] = counts;
   if (a.status !== 'fulfilled' || b.status !== 'fulfilled') return { kind: 'unavailable' };
-  return a.value === b.value
-    ? { kind: 'agree', value: a.value }
-    : { kind: 'disagree', value: Math.max(a.value, b.value) };
+  return a.value === b.value ? { kind: 'agree', value: a.value } : { kind: 'unavailable' };
 }
 
 /** Contract code at an address from two sources. A recipient that looks like a person on one and a contract on the other is a disagreement. */
@@ -90,11 +100,14 @@ export interface FeeInputs {
   headTimestamp: bigint;
 }
 
-function newer(a: BlockHead, b: BlockHead): BlockHead {
-  return a.number >= b.number ? a : b;
-}
+const lower = (a: bigint, b: bigint): bigint => (a < b ? a : b);
+const higher = (a: bigint, b: bigint): bigint => (a > b ? a : b);
 
-/** Base fee from the newer head and the mean of the two priority-fee suggestions, rounded up. */
+/**
+ * The lower base fee and the lower priority fee of two sources, so that neither can raise what
+ * is paid on its own. Block number and time are the newer ones, the stricter floor for how old
+ * a server answer may be.
+ */
 export async function readFees(pair: Pair): Promise<Reading<FeeInputs>> {
   const [heads, tips] = await Promise.all([
     settle(pair, (reader) => reader.head()),
@@ -110,15 +123,22 @@ export async function readFees(pair: Pair): Promise<Reading<FeeInputs>> {
   ) {
     return { kind: 'unavailable' };
   }
-  const best = newer(headA.value, headB.value);
-  const gap = headA.value.timestamp - headB.value.timestamp;
-  const apart = (gap < 0n ? -gap : gap) > BigInt(headTolerance);
-  const base = best.baseFeePerGas;
-  if (base === null) return { kind: 'unavailable' };
+  const a = headA.value;
+  const b = headB.value;
+  if (a.baseFeePerGas === null || b.baseFeePerGas === null) return { kind: 'unavailable' };
+  const baseFee = lower(a.baseFeePerGas, b.baseFeePerGas);
+  const apart =
+    higher(a.timestamp, b.timestamp) - lower(a.timestamp, b.timestamp) > BigInt(headTolerance) ||
+    higher(a.number, b.number) - lower(a.number, b.number) > headBlockTolerance ||
+    higher(a.baseFeePerGas, b.baseFeePerGas) * 100n > baseFee * baseFeeSpreadPercent;
   const value = {
-    baseFee: base,
-    priorityFee: (tipA.value + tipB.value + 1n) / 2n,
-    headTimestamp: best.timestamp,
+    baseFee,
+    priorityFee: lower(tipA.value, tipB.value),
+    headTimestamp: higher(a.timestamp, b.timestamp),
   };
-  return { kind: apart ? 'disagree' : 'agree', value, blockNumber: best.number };
+  return {
+    kind: apart ? 'disagree' : 'agree',
+    value,
+    blockNumber: higher(a.number, b.number),
+  };
 }

@@ -142,7 +142,7 @@ export async function prepareCall(access: ChainAccess, draft: CallDraft): Promis
   if (fees.kind === 'unavailable' || fees.kind === 'single') return unreachable;
 
   const cautions = new Set<ClientCaution>(draft.cautions);
-  if (nonce.kind === 'disagree' || fees.kind === 'disagree') cautions.add('sources_disagree');
+  if (fees.kind === 'disagree') cautions.add('sources_disagree');
 
   let feePair: FeePair = {
     maxFeePerGas: computeMaxFee(fees.value.baseFee, fees.value.priorityFee),

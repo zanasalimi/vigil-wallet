@@ -108,12 +108,21 @@ describe('prepareSend', () => {
     expect(result.ok && result.prepared.request.l1FeeEstimate).toBe(100n);
   });
 
-  it('raises the sources caution and uses the higher nonce when the sources disagree', async () => {
+  it('refuses to prepare while the sources disagree on the nonce', async () => {
     const result = await prepareSend(
       accessOf(node('a', { transactionCount: () => Promise.resolve(40) }), node('b')),
       draft(),
+      noSleep,
     );
-    expect(result.ok && result.prepared.nonce).toBe(41);
+    expect(result).toEqual({ ok: false, reason: { kind: 'unreachable' } });
+  });
+
+  it('raises the sources caution when the fee readings diverge', async () => {
+    const result = await prepareSend(
+      accessOf(node('a', { head: () => Promise.resolve(head(100n, 20n)) }), node('b')),
+      draft(),
+    );
+    expect(result.ok && result.prepared.maxFeePerGas).toBe(22n);
     expect(result.ok && result.prepared.cautions).toEqual(['sources_disagree']);
   });
 
