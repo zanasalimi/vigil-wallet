@@ -26,7 +26,7 @@ env:
 - assertVisible: Wallet backed up
 - assertVisible: Enough for the fee
 
-# Nothing here asks for a guardian: the vault is created first and the guardian is paired after.
+# The form asks for no guardian: Create vault leads to pairing, and the vault is made at its end.
 - assertNotVisible: Pair a guardian phone
 - assertNotVisible:
     id: vault-dashboard
