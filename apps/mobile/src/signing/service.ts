@@ -5,6 +5,7 @@ import type { VerdictInput, VerdictResult } from '../api/simulate';
 import { readPermit2Allowance } from '../approvals/permitNonce';
 import { chainById } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
+import { settled, settlePauseMs, timerSleep, type Sleep } from '../rpc/settled';
 import { broadcastTransaction } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { Call } from '../send/transaction';
@@ -61,6 +62,9 @@ export interface SigningServiceDeps {
   permit2Reads?: (json: string, chainId: number, owner: string) => Permit2Query[] | null;
   /** The user's balance of a token, to cap the exact amount offered. Null when unknown. */
   balanceOf?: (chainId: number, token: string, holder: string) => Promise<bigint | null>;
+  /** The clock a request's deadline is read against, and the pause before reading again. */
+  nowMs?: () => number;
+  sleep?: Sleep;
 }
 
 /** One read of Permit2, built by the core. */
@@ -76,6 +80,9 @@ const rejected: SigningOutcome = { status: 'rejected' };
 const withdrawn = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 const maxTypedDataBytes = 65_536;
 const delegatedPrefix = '0xef0100';
+/** What another look at the chain can take: the pause before it, then one request's timeout. */
+const anotherLookMs = settlePauseMs + 5_000;
+const unreadable = { ok: false, reason: { kind: 'unreachable' } } as const;
 /** A 7702 designator is exactly the prefix and a 20-byte address: 23 bytes. */
 const delegatedLength = 2 + 23 * 2;
 
@@ -269,21 +276,34 @@ export function createSigningService(deps: SigningServiceDeps): SigningService {
 
       // Prepared before the intent card: a call the chain would reject cannot reach the sheet,
       // so asking what the user meant first would only end in a refusal they did not expect.
-      const prepared = await rerunnable(input.retry, () =>
-        prepareCall(access, {
+      // A busy node is asked again, but only while the answer can still reach whoever asked.
+      const timeLeft = () => (input.answerByMs ?? Infinity) - (deps.nowMs ?? Date.now)();
+      const read = async () => {
+        const result = await prepareCall(access, {
           chain,
           from: input.account as `0x${string}`,
           call,
           nativeToPlainAddress: false,
           assets: assetsOn(chain.id),
           cautions: [],
-        }),
-      );
+        });
+        return !result.ok && result.reason.kind === 'unreachable' ? null : result;
+      };
+      const prepared = await rerunnable(input.retry, async () => {
+        const answered = await settled(
+          deps.sleep ?? timerSleep,
+          read,
+          () => !withdrawn(input.signal) && timeLeft() > anotherLookMs,
+        );
+        return answered ?? unreadable;
+      });
       if (!prepared.ok) {
         return refusedFor(
           prepared.reason.kind === 'would-fail' ? 'would_fail' : 'network_unreachable',
         );
       }
+      // A read that came back too late must not put a sheet up for a request that has run out.
+      if (timeLeft() <= 0) return refusedFor('network_unreachable');
 
       input.onSheet?.();
       let unsigned = prepared.prepared.request.unsignedTransaction;

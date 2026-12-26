@@ -72,6 +72,11 @@ export interface SendTransactionInput {
   /** Re-runs the chain read that comes before the sheet. Never reaches a signature. */
   retry?: ReadRetry;
   /**
+   * Unix milliseconds after which the request is no longer waited for. No sheet opens past it,
+   * and the chain read is not repeated when too little time is left.
+   */
+  answerByMs?: number;
+  /**
    * Aborted when the session the request came from is flagged or ended. The service checks it
    * before it asks for a signature and again before it returns one or broadcasts.
    */

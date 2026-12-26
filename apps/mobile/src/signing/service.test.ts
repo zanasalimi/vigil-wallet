@@ -237,7 +237,8 @@ describe('signing service, transactions', () => {
   it('refuses when the chain cannot be read or the call would fail', async () => {
     const { native, requests } = signing();
     prepare.mockResolvedValue({ ok: false, reason: { kind: 'unreachable' } });
-    const service = createSigningService({ signing: native, access });
+    const sleep = () => Promise.resolve();
+    const service = createSigningService({ signing: native, access, sleep });
     expect(await service.sendTransaction(input({ to: recipient }))).toEqual({
       status: 'refused',
       reason: 'network_unreachable',
@@ -1220,5 +1221,93 @@ describe('signing service, regression coverage for an unlimited approve to a per
       riskSubjects: () => [{ address: eoaSpender, role: 'spender' }],
     }).sendTransaction(fixture);
     expect(outcome).toEqual({ status: 'refused' });
+  });
+});
+
+describe('signing service, looking again before the sheet', () => {
+  const unreachable = { ok: false, reason: { kind: 'unreachable' } } as const;
+  const offline = { status: 'refused', reason: 'network_unreachable' } as const;
+
+  /** A service whose pauses only move its own clock. */
+  function timed() {
+    const { native, requests } = signing();
+    const clock = { now: 0 };
+    const sheet = jest.fn();
+    const service = createSigningService({
+      signing: native,
+      access,
+      nowMs: () => clock.now,
+      sleep: (ms) => {
+        clock.now += ms;
+        return Promise.resolve();
+      },
+    });
+    const send = (more: { answerByMs?: number; signal?: AbortSignal } = {}) =>
+      service.sendTransaction({ ...input({ to: recipient }), onSheet: sheet, ...more });
+    return { send, clock, sheet, requests };
+  }
+
+  it('reads again when a busy node turns the read away, and opens the sheet once', async () => {
+    prepare.mockResolvedValueOnce(unreachable);
+    const { send, sheet, requests } = timed();
+    expect((await send({ answerByMs: 30_000 })).status).toBe('signed');
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(sheet).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('gives up after three more looks when nothing bounds the request', async () => {
+    prepare.mockResolvedValue(unreachable);
+    const { send, sheet } = timed();
+    expect(await send()).toEqual(offline);
+    expect(prepare).toHaveBeenCalledTimes(4);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  // Another look needs its 3 s pause and up to 5 s for the read itself.
+  it.each([
+    [8_000, 1],
+    [8_001, 2],
+    [12_000, 3],
+  ])('with %i ms left looks %i times and no more', async (answerByMs, looks) => {
+    prepare.mockResolvedValue(unreachable);
+    const { send, clock, sheet } = timed();
+    expect(await send({ answerByMs })).toEqual(offline);
+    expect(prepare).toHaveBeenCalledTimes(looks);
+    expect(clock.now).toBeLessThan(answerByMs);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  it('never opens the sheet for a read that came back after the request ran out', async () => {
+    const { send, clock, sheet, requests } = timed();
+    prepare.mockImplementationOnce(() => {
+      clock.now = 20_000;
+      return Promise.resolve({ ok: true, prepared });
+    });
+    expect(await send({ answerByMs: 10_000 })).toEqual(offline);
+    expect(sheet).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it('stops reading once the request is withdrawn', async () => {
+    const controller = new AbortController();
+    prepare.mockImplementation(() => {
+      controller.abort();
+      return Promise.resolve(unreachable);
+    });
+    const { send, sheet } = timed();
+    await send({ signal: controller.signal });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(sheet).not.toHaveBeenCalled();
+  });
+
+  it('takes a refusal by the chain at once', async () => {
+    prepare.mockResolvedValue({ ok: false, reason: { kind: 'would-fail', reason: null } });
+    const { send } = timed();
+    expect(await send({ answerByMs: 30_000 })).toEqual({
+      status: 'refused',
+      reason: 'would_fail',
+    });
+    expect(prepare).toHaveBeenCalledTimes(1);
   });
 });

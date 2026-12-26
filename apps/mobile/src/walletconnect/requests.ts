@@ -295,6 +295,8 @@ export class RequestCoordinator {
   // The latest requests that reached the signing sheet, so the waiting sheet can tell a real hand-over from a failed read.
   private readonly handedOverKeys: string[] = [];
   private readonly retries = new WeakMap<AbortSignal, ReadRetry>();
+  /** When each open request stops being waited for, in the clock of `nowMs`. */
+  private readonly deadlines = new WeakMap<AbortSignal, number>();
   private readonly waitingListeners = new Set<() => void>();
 
   constructor(private readonly deps: CoordinatorDeps) {}
@@ -580,9 +582,18 @@ export class RequestCoordinator {
       },
       end,
     });
+    const waitMs = this.deps.preSheetTimeoutMs ?? defaultPreSheetTimeoutMs;
+    const expiresInMs =
+      request.expiryTimestamp === undefined
+        ? Infinity
+        : (request.expiryTimestamp - this.deps.nowSeconds()) * 1000;
+    this.deadlines.set(
+      controller.signal,
+      (this.deps.nowMs ?? Date.now)() + Math.min(waitMs, expiresInMs),
+    );
     timer = setTimeout(() => {
       end('timeout');
-    }, this.deps.preSheetTimeoutMs ?? defaultPreSheetTimeoutMs);
+    }, waitMs);
     this.handOvers.set(controller.signal, () => {
       this.handedOverKeys.push(key);
       if (this.handedOverKeys.length > maxHandedOver) this.handedOverKeys.shift();
@@ -784,6 +795,7 @@ export class RequestCoordinator {
       );
     }
     const retry = this.retries.get(signal);
+    const answerByMs = this.deadlines.get(signal);
     const outcome = await this.deps.signing.sendTransaction({
       requester: { kind: 'dapp', domain: session.domain, verified: session.verified },
       account: session.account,
@@ -793,6 +805,7 @@ export class RequestCoordinator {
       signal,
       onSheet: this.handOvers.get(signal) ?? noop,
       ...(retry === undefined ? {} : { retry }),
+      ...(answerByMs === undefined ? {} : { answerByMs }),
       onApproval: (note: ApprovalNote) => {
         this.deps.onApproval?.(session.account, note);
         if (note.outcome === 'granted') {

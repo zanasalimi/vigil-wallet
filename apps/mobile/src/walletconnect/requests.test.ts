@@ -311,6 +311,7 @@ describe('eth_sendTransaction', () => {
         onSheet: expect.any(Function) as () => void,
         onApproval: expect.any(Function) as () => void,
         retry: expect.any(Object) as object,
+        answerByMs: expect.any(Number) as number,
       },
     ]);
     expect(h.last()).toEqual({ result: '0xhash' });

@@ -68,13 +68,14 @@ function build() {
       add: () => Promise.resolve(),
     },
   });
-  const send = (id: number): void => {
+  const send = (id: number, more: Partial<SessionRequest> = {}): void => {
     const request: SessionRequest = {
       topic,
       id,
       chainId: 'eip155:11155111',
       method: 'eth_sendTransaction',
       params: [tx],
+      ...more,
     };
     coordinator.handle(request);
   };
@@ -193,5 +194,19 @@ describe('the queue cap', () => {
     expect(refused[0]?.response).toEqual({
       error: { code: -32005, message: 'Too many requests waiting' },
     });
+  });
+});
+
+describe('how long the answer is still wanted', () => {
+  // The service stops reading the chain again when too little of this is left.
+  it.each([
+    ['the wait before the sheet', {}, 30_000],
+    ['the expiry, when the app gives up sooner', { expiryTimestamp: 1_010 }, 10_000],
+    ['the wait before the sheet, when the app waits longer', { expiryTimestamp: 1_300 }, 30_000],
+  ])('tells the service it ends with %s', async (_name, more, remaining) => {
+    const h = build();
+    h.send(1, more);
+    await flush();
+    expect(h.calls[0]?.answerByMs).toBe(Date.now() + remaining);
   });
 });
