@@ -47,13 +47,28 @@ final class InertSecureField: UITextField {
 /// subview, not only a moved layer: SwiftUI places touches by walking the view tree, so a layer
 /// moved on its own leaves buttons that draw but never receive a tap. The field itself takes no
 /// touches of its own, so this view hands them to the content. If the canvas is ever not found the content
-/// stays a plain subview, and `CaptureMonitor` still hides it while a recording is running.
+/// stays a plain subview. A presented screen then refuses to show it (`requireProtection`); the fields
+/// embedded in a page still rely on `CaptureMonitor` hiding them while a recording is running.
 final class SecureContainerView: UIView {
   private let field = InertSecureField()
   let contentView = UIView()
   private(set) var isLayerSecured = false
+  /// The reason shown in place of content that cannot be kept out of captures.
+  private(set) var refusal: UIView?
+  private var closeRefused: (() -> Void)?
+  private let findCanvas: (UITextField) -> UIView?
 
-  override init(frame: CGRect) {
+  override convenience init(frame: CGRect) {
+    self.init(frame: frame, findCanvas: SecureContainerView.secureCanvas)
+  }
+
+  private static func secureCanvas(of field: UITextField) -> UIView? {
+    guard let secureLayer = field.layer.sublayers?.first else { return nil }
+    return field.subviews.first(where: { $0.layer === secureLayer })
+  }
+
+  init(frame: CGRect, findCanvas: @escaping (UITextField) -> UIView?) {
+    self.findCanvas = findCanvas
     super.init(frame: frame)
     field.isSecureTextEntry = true
     field.translatesAutoresizingMaskIntoConstraints = false
@@ -88,12 +103,59 @@ final class SecureContainerView: UIView {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event)
     else { return nil }
-    return contentView.hitTest(convert(point, to: contentView), with: event) ?? self
+    let shown = refusal ?? contentView
+    return shown.hitTest(convert(point, to: shown), with: event) ?? self
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window != nil { secureContent() }
+    guard window != nil else { return }
+    secureContent()
+    if closeRefused != nil && contentView.isHidden { showRefusal() }
+  }
+
+  /// Keeps the content hidden unless it can be kept out of screenshots and recordings. Once on
+  /// screen without that protection, the view says why and `close` leaves it.
+  func requireProtection(close: @escaping () -> Void) {
+    closeRefused = close
+    contentView.isHidden = !isLayerSecured
+  }
+
+  private func showRefusal() {
+    guard refusal == nil else { return }
+    let reason = UILabel()
+    reason.text = Copy.captureUnprotected
+    reason.font = .preferredFont(forTextStyle: .body)
+    reason.adjustsFontForContentSizeCategory = true
+    reason.textColor = UIColor(Palette.textPrimary)
+    reason.textAlignment = .center
+    reason.numberOfLines = 0
+
+    var style = UIButton.Configuration.filled()
+    style.cornerStyle = .capsule
+    style.baseBackgroundColor = UIColor(Palette.textPrimary)
+    style.baseForegroundColor = UIColor(Palette.textInverse)
+    let close = UIButton(
+      configuration: style, primaryAction: UIAction(title: Copy.close) { [weak self] _ in self?.closeRefused?() })
+    let stack = UIStackView(arrangedSubviews: [reason, close])
+    stack.axis = .vertical
+    stack.spacing = UIStackView.spacingUseSystem
+    stack.translatesAutoresizingMaskIntoConstraints = false
+
+    let page = UIView(frame: bounds)
+    page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    page.backgroundColor = UIColor(Palette.canvas)
+    page.addSubview(stack)
+    addSubview(page)
+    NSLayoutConstraint.activate([
+      stack.centerYAnchor.constraint(equalTo: page.centerYAnchor),
+      stack.leadingAnchor.constraint(equalTo: page.layoutMarginsGuide.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: page.layoutMarginsGuide.trailingAnchor),
+      close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    ])
+    page.layoutIfNeeded()
+    refusal = page
+    accessibilityElements = [page]
   }
 
   #if targetEnvironment(simulator)
@@ -114,14 +176,16 @@ final class SecureContainerView: UIView {
     guard !isLayerSecured else { return }
     field.layoutIfNeeded()
     #if targetEnvironment(simulator)
-      if Self.wantsPlainCanvas { return }
+      if Self.wantsPlainCanvas {
+        contentView.isHidden = false
+        return
+      }
     #endif
-    guard let secureLayer = field.layer.sublayers?.first,
-      let canvas = field.subviews.first(where: { $0.layer === secureLayer })
-    else { return }
+    guard let canvas = findCanvas(field) else { return }
     canvas.isUserInteractionEnabled = true
     canvas.addSubview(contentView)
     isLayerSecured = true
+    contentView.isHidden = false
     setNeedsLayout()
   }
 }
@@ -135,6 +199,8 @@ final class SecureHostingController<Content: View>: UIViewController {
 
   /// Called after the system dismisses the view, for example by an interactive swipe down.
   var onDismissed: (() -> Void)?
+  /// Called when the person leaves the screen because it could not be protected from capture.
+  var onRefused: (() -> Void)?
 
   /// A sheet is clear, so the app shows through the scrim behind it; a page covers the screen.
   private let backdrop: UIColor
@@ -156,6 +222,7 @@ final class SecureHostingController<Content: View>: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     guard let container = view as? SecureContainerView else { return }
+    container.requireProtection { [weak self] in self?.onRefused?() }
     addChild(hosting)
     hosting.view.translatesAutoresizingMaskIntoConstraints = false
     hosting.view.backgroundColor = backdrop

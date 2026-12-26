@@ -186,6 +186,9 @@ enum Copy {
   static let emptySlot = "empty"
   static let screenshotTitle = "Screenshot taken"
   static let screenshotBody = "Screenshots can end up in your photo cloud. If you took one of your words, delete it from Photos and Recently Deleted."
+
+  static let captureUnprotected = "Vigil can't block screenshots on this iPhone, so it won't show this screen. Update Vigil, then try again."
+
   static let gotIt = "Got it"
   static let recordingHidden = "Hidden while your screen is being recorded."
   static let wordsKeyboardThirdParty = "Your keyboard app can see what you type here. Switch to your phone's own keyboard to enter your password."

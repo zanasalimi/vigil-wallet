@@ -49,6 +49,7 @@ final class Presenter {
         shown.dismiss(animated: true) { continuation.resume(returning: value) }
       }
       let controller = SecureHostingController(rootView: build(complete), sheet: sheet)
+      controller.onRefused = { complete(cancelValue) }
       host = controller
       closers[id] = { complete(cancelValue) }
       guard let top = topViewController() else {

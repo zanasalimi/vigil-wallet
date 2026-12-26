@@ -330,6 +330,11 @@
     "platform": "ios",
     "swift": "screenshotBody"
   },
+  "capture.unprotected": {
+    "text": "Vigil can't block screenshots on this iPhone, so it won't show this screen. Update Vigil, then try again.",
+    "platform": "ios",
+    "swift": "captureUnprotected"
+  },
   "words.got_it": {
     "text": "Got it",
     "platform": "ios",

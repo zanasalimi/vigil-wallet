@@ -29,6 +29,42 @@ final class SecureHostTests: XCTestCase {
     XCTAssertFalse(drawnIn === container.layer)
   }
 
+  func testWithoutAProtectedCanvasTheContentIsWithheldAndTheReasonShown() {
+    var closed = 0
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    let container = SecureContainerView(frame: window.bounds, findCanvas: { _ in nil })
+    container.requireProtection { closed += 1 }
+    XCTAssertTrue(container.contentView.isHidden)
+
+    window.addSubview(container)
+    window.isHidden = false
+    container.layoutIfNeeded()
+
+    XCTAssertFalse(container.isLayerSecured)
+    XCTAssertTrue(container.contentView.isHidden)
+    let refusal = container.refusal
+    XCTAssertNotNil(refusal)
+    XCTAssertTrue(container.accessibilityElements?.first as AnyObject === refusal)
+    let close = refusal?.descendants(of: UIButton.self).first
+    let hit = close.flatMap { button in
+      window.hitTest(button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: window), with: nil)
+    }
+    XCTAssertNotNil(close)
+    XCTAssertTrue(hit === close)
+    close?.sendActions(for: .touchUpInside)
+    XCTAssertEqual(closed, 1)
+  }
+
+  func testWithAProtectedCanvasTheContentShows() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+    let container = SecureContainerView(frame: window.bounds)
+    container.requireProtection {}
+    window.addSubview(container)
+    window.isHidden = false
+    XCTAssertFalse(container.contentView.isHidden)
+    XCTAssertNil(container.refusal)
+  }
+
   func testATouchOnAButtonInTheContentReachesTheButton() {
     let (window, container) = windowWithContainer()
     let button = UIButton(type: .system)
@@ -113,5 +149,11 @@ final class SecureHostTests: XCTestCase {
     let field = container.subviews.compactMap { $0 as? InertSecureField }.first
     XCTAssertNotNil(field)
     XCTAssertTrue((field?.gestureRecognizers ?? []).allSatisfy { !$0.isEnabled })
+  }
+}
+
+extension UIView {
+  fileprivate func descendants<View: UIView>(of type: View.Type) -> [View] {
+    subviews.flatMap { ($0 as? View).map { [$0] } ?? $0.descendants(of: type) }
   }
 }
