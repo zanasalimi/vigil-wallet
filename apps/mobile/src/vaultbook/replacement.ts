@@ -3,13 +3,13 @@ import { getAddress, isAddressEqual, type Address, type Hex } from 'viem';
 import type { SafeTxFields } from '../signing/native';
 import { coreRiskSubjects } from '../signing/riskSubjects';
 import { sameSafeTx } from '../signing/native';
+import { settled } from '../rpc/settled';
 import { updateVault } from '../store/persona';
 import {
   awaitReceipt,
   readHasCode,
   readSafeNonce,
   receiptPollMs,
-  settled,
   verifyVault,
 } from '../vaults/chainRead';
 import { sendCall } from '../vaults/operations';

@@ -4,6 +4,7 @@ import type { VerdictInput, VerdictResult } from '../api/simulate';
 import type { SupportedChain } from '../chains/chains';
 import type { ChainAccess } from '../rpc/access';
 import { readBalance } from '../rpc/crossCheck';
+import { settled } from '../rpc/settled';
 import { broadcastTransaction, type BroadcastFailure } from '../send/broadcast';
 import { prepareCall } from '../send/prepare';
 import type { Call } from '../send/transaction';
@@ -13,7 +14,6 @@ import {
   type SubjectLookup,
 } from '../signing/riskVerdicts';
 import type { WalletId, TransactionSigner } from '../signing/signer';
-import { settled } from './chainRead';
 import type { VaultCore } from './core';
 import type { ItemFields, VaultConfig } from './types';
 
