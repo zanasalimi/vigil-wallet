@@ -88,11 +88,12 @@ jobs:
 
       - run: just check
 
-  # The signer module's Kotlin logic has JVM unit tests that nothing else runs. The Android
-  # project does not exist in the repository, so it is generated first, as the iOS jobs do.
-  android-signer-tests:
+  # The signer module's Kotlin logic has JVM unit tests that nothing else runs, and only this job
+  # builds the Android release. The Android project does not exist in the repository, so it is
+  # generated first, as the iOS jobs do.
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,3 +148,23 @@ jobs:
       - name: Run the signer unit tests
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon :signer:testDebugUnitTest
+
+      # Signed with no release key; it exists to be checked, never to be shipped. The signer
+      # refuses a release without a certificate pin, so it gets one that matches no certificate.
+      # Only the shipped ABIs are built.
+      - name: Build the Android release
+        working-directory: apps/mobile/android
+        run: >
+          ./gradlew --no-daemon assembleRelease
+          -PreactNativeArchitectures=arm64-v8a,x86_64
+          "-PvigilReleaseCertSha256=$(printf '0%.0s' {1..64})"
+
+      # Gradle runs the same gate before packaging. This reads the APK itself, so the check
+      # still holds if that hook is ever lost from the generated project.
+      - name: Release gate
+        run: |
+          unzip -q apps/mobile/android/app/build/outputs/apk/release/app-release.apk 'lib/*/*.so' -d "$RUNNER_TEMP/apk"
+          test -f "$RUNNER_TEMP/apk/lib/arm64-v8a/libvigil_core_ffi.so"
+          test -f "$RUNNER_TEMP/apk/lib/x86_64/libvigil_core_ffi.so"
+          pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts \
+            src/generated cpp/generated android/src/main "$RUNNER_TEMP/apk/lib"
