@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseRecipient } from '../src/address/address';
+import { createClipboardGuard } from '../src/address/clipboard';
 import { parsePaymentCode } from '../src/address/eip681';
 import type { NetworkContext } from '../src/walletconnect/chains';
 import { findListedToken } from '../src/tokens/lists';
@@ -129,11 +130,27 @@ describe('address pairs', () => {
     },
   );
 
-  it('has no clipboard comparison yet: that check is scheduled for the next phase', () => {
-    const clipboardFixtures = pairs.filter(
-      (fixture) => (fixture.input as AddressPair).source === 'clipboard',
-    );
-    expect(clipboardFixtures.map((fixture) => fixture.id)).toEqual(['a2-clipboard-swapped']);
+  it.each(
+    pairs.filter((fixture) => (fixture.input as AddressPair).source === 'clipboard').map(label),
+  )('%s names the copied address and needs attention', (_id, fixture) => {
+    const pair = fixture.input as AddressPair;
+    const candidate = parseRecipient(pair.candidate);
+    if (candidate.kind !== 'address') throw new Error(`${fixture.id}: candidate does not parse`);
+    const guard = createClipboardGuard(() => nowOf(fixture) * 1000);
+    guard.remember(pair.known);
+    guard.notePaste(candidate.address);
+    const analysis = analyzeRecipient(candidate.address, {
+      contacts: [],
+      recents: [],
+      own: [],
+      tokenContracts: [],
+      code: { kind: 'agree', value: '0x' },
+      ens: null,
+      clipboardMismatch: guard.mismatchFor(candidate.address),
+      now: nowOf(fixture) * 1000,
+    });
+    expect(analysis.status).toEqual({ kind: 'clipboard-mismatch', copied: pair.known });
+    expect(analysis.cautions).toEqual(fixture.expected.reasons);
   });
 });
 
