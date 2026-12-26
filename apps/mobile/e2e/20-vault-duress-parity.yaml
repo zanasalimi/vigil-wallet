@@ -33,7 +33,17 @@ env:
     id: advanced-second-password
 - assertVisible: Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.
 - assertVisible: Nothing on this phone shows which password opened it
-- pressKey: back
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: nav-back
 - tapOn:
     id: nav-back
 - runFlow: subflows/assert-second-wallet-rows.yaml
@@ -74,5 +84,15 @@ env:
     id: advanced-second-password
 - assertVisible: Type it on the lock screen and Vigil opens a separate wallet, with its own money and history.
 - assertVisible: Nothing on this phone shows which password opened it
-- pressKey: back
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - pressKey: back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: nav-back
 - assertNotVisible: .*[Dd]ecoy.*
