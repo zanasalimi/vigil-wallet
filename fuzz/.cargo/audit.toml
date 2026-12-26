@@ -3,7 +3,8 @@
 # The fuzz targets run on developer machines and CI only and ship nowhere.
 [advisories]
 ignore = [
-    # AVX-512 backend of curve25519-dalek: the targets hash and parse, and sign nothing.
+    # The AVX-512 backend of curve25519-dalek only compiles on nightly, which the targets use on
+    # x86_64. They parse input and neither sign nor verify, so the affected code is never run.
     "RUSTSEC-2026-0620",
     # crypto-bigint 0.5 is in the lockfile but in no fuzz target's build.
     "RUSTSEC-2026-0387",

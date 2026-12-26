@@ -2,8 +2,9 @@
 # lists differ.
 [advisories]
 ignore = [
-    # The AVX-512 backend of curve25519-dalek only compiles on nightly. The toolchain is pinned
-    # to stable and the mobile targets are ARM, so the affected code is never built.
+    # The AVX-512 backend of curve25519-dalek only compiles on nightly. Every shipped binary,
+    # x86_64 Android and the server included, is built with the pinned stable toolchain, so the
+    # affected code is never built.
     "RUSTSEC-2026-0620",
     # crypto-bigint 0.5 reaches only the backend simulator, through revm's k256 0.13, where it
     # recovers signers from public data. On-device signing uses k256 0.14, and `just audit`
