@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { TopUpSheet, type TopUpSheetProps } from './TopUpSheet';
+import { copy } from '../../copy/copy';
 
 const eth = 10n ** 18n;
 const plan = { have: eth, need: eth / 100n, cap: eth / 10n, leftover: 0n };
@@ -99,6 +100,11 @@ describe('TopUpSheet', () => {
     expect(screen.getByText("Couldn't send. Nothing moved. Try again.")).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Try again'));
     expect(props.onRetry).toHaveBeenCalled();
+  });
+
+  it('says the network sources disagree when that is why nothing was sent', async () => {
+    await setup({ status: 'sources-disagree' });
+    expect(screen.getByRole('alert')).toHaveTextContent(copy.network.sourcesDisagreeBlocked);
   });
 
   it('disables the send while offline and says why', async () => {

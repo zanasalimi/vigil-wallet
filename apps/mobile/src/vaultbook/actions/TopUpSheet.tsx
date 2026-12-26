@@ -7,6 +7,7 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { Sheet } from '../../components/Sheet';
 import { Skeleton } from '../../components/Skeleton';
 import type { SlowOpPhase } from '../../components/slowOp';
+import { copy } from '../../copy/copy';
 import { vaultActionCopy } from '../../copy/vaultActions';
 import { formatTokenDetail } from '../../money/amount';
 import { theme } from '../../theme';
@@ -80,9 +81,9 @@ export function TopUpSheet(props: TopUpSheetProps) {
             {text.noFunds(symbol)}
           </AppText>
         ) : null}
-        {status === 'error' ? (
+        {status === 'error' || status === 'sources-disagree' ? (
           <AppText variant="callout" style={styles.danger} accessibilityRole="alert">
-            {text.error}
+            {status === 'error' ? text.error : copy.network.sourcesDisagreeBlocked}
           </AppText>
         ) : null}
         {plan.leftover > 0n ? (
