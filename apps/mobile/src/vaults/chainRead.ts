@@ -230,6 +230,25 @@ export async function verifyVault(
 /** How long the flows wait between two looks at a receipt. */
 export const receiptPollMs = 3_000;
 
+const readRetries = 3;
+
+/**
+ * Looks again after a pause while a read has no answer. A public node can turn bursts away for
+ * longer than a single request waits, and with two sources there is no other one to ask. Every
+ * look still needs both, so a failure that lasts stays no answer.
+ */
+export async function settled<T>(
+  sleep: (ms: number) => Promise<void>,
+  read: () => Promise<T | null>,
+): Promise<T | null> {
+  let value = await read();
+  for (let retry = 0; retry < readRetries && value === null; retry += 1) {
+    await sleep(receiptPollMs);
+    value = await read();
+  }
+  return value;
+}
+
 export type ReceiptLook =
   { kind: 'pending' } | { kind: 'reverted' } | { kind: 'success'; blockNumber: bigint };
 

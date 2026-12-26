@@ -80,6 +80,7 @@ function deps(options: {
     access: accessWith(options.readers ?? [reader(), reader()]),
     vaultCore: options.core ?? core(),
     signer,
+    sleep: () => Promise.resolve(),
     requests: signer.requests,
   };
 }
@@ -143,6 +144,35 @@ describe('sendVaultOperation', () => {
     expect(
       (await sendVaultOperation(d, { ...base, operation: { kind: 'execute', item } })).kind,
     ).toBe('would-fail');
+    expect(d.requests).toEqual([]);
+  });
+});
+
+describe('reads before the sheet', () => {
+  const refusedOnce = <T>(answer: T) => {
+    let asked = 0;
+    return () => {
+      asked += 1;
+      return asked === 1 ? Promise.reject(new Error('Too Many Requests')) : Promise.resolve(answer);
+    };
+  };
+  const queue = { ...base, operation: { kind: 'queue', item } } as const;
+
+  // A public node can refuse bursts for longer than one request waits for it.
+  it.each([
+    ['nonce', () => reader({ transactionCount: refusedOnce(4) })],
+    ['gas estimate', () => reader({ estimateGas: refusedOnce(100_000n) })],
+    ['balance', () => reader({ balance: refusedOnce(10n ** 17n) })],
+  ])('looks again when the %s is turned away once, and signs once', async (_read, busy) => {
+    const d = deps({ readers: [busy(), reader()] });
+    expect((await sendVaultOperation(d, queue)).kind).toBe('sent');
+    expect(d.requests).toHaveLength(1);
+  });
+
+  it('stays unreachable, with nothing signed, when one source never answers', async () => {
+    const dead = reader({ transactionCount: () => Promise.reject(new Error('down')) });
+    const d = deps({ readers: [dead, reader()] });
+    expect(await sendVaultOperation(d, queue)).toEqual({ kind: 'unreachable' });
     expect(d.requests).toEqual([]);
   });
 });

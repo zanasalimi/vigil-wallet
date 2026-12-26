@@ -2,10 +2,10 @@ import { getAddress, isAddressEqual, zeroAddress, type Address, type Hex } from 
 
 import type { ReplaceGuardianInput, SafeTxInput } from '../../modules/signer';
 import { guardianReplacementWire, sameSafeTx, type SafeTxFields } from '../signing/native';
-import { readHasCode, readSafeNonce } from '../vaults/chainRead';
+import { readHasCode, readSafeNonce, settled } from '../vaults/chainRead';
 import { readSafeLists } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
-import { settled, vaultPair } from './chain';
+import { vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { sameAddresses } from './safeTx';
 import type { FailReason } from './types';

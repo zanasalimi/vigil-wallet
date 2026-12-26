@@ -13,6 +13,7 @@ import {
   type SubjectLookup,
 } from '../signing/riskVerdicts';
 import type { WalletId, TransactionSigner } from '../signing/signer';
+import { settled } from './chainRead';
 import type { VaultCore } from './core';
 import type { ItemFields, VaultConfig } from './types';
 
@@ -24,9 +25,14 @@ export interface OperationDeps {
   verdict?: (query: VerdictInput) => Promise<VerdictResult>;
   risk?: RiskLookup;
   riskSubjects?: SubjectLookup;
+  /** Pause before reading again; a real timer unless a test replaces it. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
-type SendDeps = Pick<OperationDeps, 'access' | 'signer' | 'verdict' | 'risk' | 'riskSubjects'>;
+type SendDeps = Pick<
+  OperationDeps,
+  'access' | 'signer' | 'verdict' | 'risk' | 'riskSubjects' | 'sleep'
+>;
 
 export type VaultOperation =
   | { kind: 'queue'; item: ItemFields }
@@ -54,24 +60,35 @@ interface SendInput {
   plainRecipient: boolean;
 }
 
+const timer = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function send(deps: SendDeps, input: SendInput): Promise<OperationResult> {
   const pair = deps.access.signingPair(input.chain);
   if (pair === null) return { kind: 'unreachable' };
-  const prepared = await prepareCall(deps.access, {
-    chain: input.chain,
-    from: input.from,
-    call: input.call,
-    nativeToPlainAddress: input.plainRecipient,
-    assets: [],
-    cautions: [],
+  // Everything up to the sheet only reads, so it is safe to read again after a node turns it away.
+  const sleep = deps.sleep ?? timer;
+  const prepared = await settled(sleep, async () => {
+    const result = await prepareCall(deps.access, {
+      chain: input.chain,
+      from: input.from,
+      call: input.call,
+      nativeToPlainAddress: input.plainRecipient,
+      assets: [],
+      cautions: [],
+    });
+    return !result.ok && result.reason.kind === 'unreachable' ? null : result;
   });
+  if (prepared === null) return { kind: 'unreachable' };
   if (!prepared.ok) {
     return prepared.reason.kind === 'would-fail'
       ? { kind: 'would-fail', reason: prepared.reason.reason }
       : { kind: 'unreachable' };
   }
-  const balance = await readBalance(pair, input.from);
-  if (balance.kind === 'unavailable' || balance.kind === 'single') return { kind: 'unreachable' };
+  const balance = await settled(sleep, async () => {
+    const read = await readBalance(pair, input.from);
+    return read.kind === 'unavailable' || read.kind === 'single' ? null : read;
+  });
+  if (balance === null) return { kind: 'unreachable' };
   const needed = prepared.prepared.maxTotalFee + input.call.value;
   if (balance.value < needed) return { kind: 'short-of-fee', shortfall: needed - balance.value };
 

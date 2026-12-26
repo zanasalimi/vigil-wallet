@@ -6,7 +6,6 @@ import type { ChainAccess, ReadLane, ReaderPair } from '../rpc/access';
 import { readBalance, readFees, readNonce } from '../rpc/crossCheck';
 import { bufferL1Fee, maxFeePerGas as feeCap } from '../send/fees';
 import { buildUnsignedTransaction } from '../send/transaction';
-import { receiptPollMs } from '../vaults/chainRead';
 import { vaultChainId } from './network';
 
 export function vaultChain(): SupportedChain {
@@ -38,25 +37,6 @@ export async function agreedCalls(
   } catch {
     return null;
   }
-}
-
-const readRetries = 3;
-
-/**
- * Looks again after a pause while a read has no answer. A public node can turn bursts away for
- * longer than a single request waits, and with two sources there is no other one to ask. Every
- * look still needs both, so a failure that lasts stays no answer.
- */
-export async function settled<T>(
-  sleep: (ms: number) => Promise<void>,
-  read: () => Promise<T | null>,
-): Promise<T | null> {
-  let value = await read();
-  for (let retry = 0; retry < readRetries && value === null; retry += 1) {
-    await sleep(receiptPollMs);
-    value = await read();
-  }
-  return value;
 }
 
 // A free node turning a burst away fails one read; the pool rests it, so a fresh pair avoids it.

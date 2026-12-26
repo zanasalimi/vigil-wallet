@@ -61,6 +61,7 @@ export function createOwnerActions(deps: AdapterDeps, snap: Pick<Snapshotter, 'c
     verdict: deps.backend.verdict,
     risk: deps.backend.risk,
     riskSubjects: coreRiskSubjects,
+    sleep,
   });
   let pending: PendingRelease | null = null;
   // The last early release sent for each vault, kept so a second one cannot start while the first

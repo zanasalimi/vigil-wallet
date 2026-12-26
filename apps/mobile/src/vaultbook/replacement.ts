@@ -9,12 +9,13 @@ import {
   readHasCode,
   readSafeNonce,
   receiptPollMs,
+  settled,
   verifyVault,
 } from '../vaults/chainRead';
 import { sendCall } from '../vaults/operations';
 import { readSafeLists, verifyRecoveryCandidate } from '../vaults/recovery';
 import type { VaultConfig } from '../vaults/types';
-import { settled, vaultChain, vaultPair } from './chain';
+import { vaultChain, vaultPair } from './chain';
 import { sleeper, type AdapterDeps } from './deps';
 import { failReasonOf, signingFailure } from './failures';
 import { heldVault, ownerSigner, type Held } from './held';
@@ -191,6 +192,7 @@ export function createReplacement(
         verdict: deps.backend.verdict,
         risk: deps.backend.risk,
         riskSubjects: coreRiskSubjects,
+        sleep,
       },
       { chain: vaultChain(), from: config.owner, walletId: signer, call },
     );
