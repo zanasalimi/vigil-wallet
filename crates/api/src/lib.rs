@@ -106,6 +106,7 @@ pub struct AppState {
     redis: ConnectionManager,
     ip_hasher: Arc<rate_limit::IpHasher>,
     simulations: Arc<tokio::sync::Semaphore>,
+    requests: Arc<tokio::sync::Semaphore>,
     simulation_health: simulation_health::SimulationHealth,
     services: Arc<Services>,
 }
@@ -117,9 +118,17 @@ impl AppState {
             redis,
             ip_hasher: Arc::default(),
             simulations: Arc::new(tokio::sync::Semaphore::new(busy::MAX_SIMULATIONS)),
+            requests: Arc::new(tokio::sync::Semaphore::new(busy::MAX_REQUESTS)),
             simulation_health: simulation_health::SimulationHealth::default(),
             services: Arc::new(services),
         }
+    }
+
+    /// Replaces the cap on requests worked on at once, so that a test can fill the server.
+    #[must_use]
+    pub fn with_requests_in_flight(mut self, limit: usize) -> Self {
+        self.requests = Arc::new(tokio::sync::Semaphore::new(limit));
+        self
     }
 
     /// The record the liveness probe writes and the flag feed reads.

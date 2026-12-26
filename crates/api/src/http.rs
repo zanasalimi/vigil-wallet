@@ -117,7 +117,7 @@ pub fn router(state: AppState) -> Router {
                             body_limit: usize,
                             extra_difficulty: u8,
                             method: MethodRouter<AppState>| {
-        method.route_layer(middleware::from_fn_with_state(
+        let protection = middleware::from_fn_with_state(
             RouteGuard {
                 limiter: limiter(&state, route, limit, false),
                 body_limit,
@@ -130,7 +130,15 @@ pub fn router(state: AppState) -> Router {
                 clock: Arc::clone(&state.services.clock),
             },
             protect::protect,
-        ))
+        );
+        // Added last, so it runs first: a request at the cap is turned away before it costs
+        // anything. The open routes stay outside it, so a full server still says it is alive.
+        method
+            .route_layer(protection)
+            .route_layer(middleware::from_fn_with_state(
+                Arc::clone(&state.requests),
+                busy::limit,
+            ))
     };
     let protected =
         |route: &'static str, limit: Limit, body_limit: usize, method: MethodRouter<AppState>| {
