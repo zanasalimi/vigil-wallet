@@ -60,6 +60,9 @@ test: bindings
     pnpm -r --if-present run test
     node --test fixtures/attacks/validate.test.mjs
     if [ "{{ rust }}" = yes ]; then cargo test --workspace --all-features --locked; else echo "No Rust crates; skipping cargo test."; fi
+    # `--all-features` turns on `dev-key`, so only a build without it shows that the server
+    # refuses the development key.
+    if [ "{{ rust }}" = yes ]; then cargo test --locked -p vigil-api --lib signing::; fi
 
 # Builds the canceller, checks the build against the bytecode lock the core embeds, and runs the
 # vault tests: the Safe, the Delay and the factories at their pinned addresses, driven with the
