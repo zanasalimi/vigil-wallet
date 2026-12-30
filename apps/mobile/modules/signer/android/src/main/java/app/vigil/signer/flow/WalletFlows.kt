@@ -39,12 +39,13 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
    * Seals this persona's section of the backup. The existing file goes in whenever there is
    * one, because the core refuses to begin a second file for a slot that already wrote to the
    * first. The slot and the file are stored in one step: one without the other would leave a
-   * file whose section key the slot no longer holds.
+   * file whose section key the slot no longer holds. A backup file leaves the phone, so its key
+   * derivation is stronger than the one that guards a slot.
    */
   fun sealBackup(
+    core: KeyCore,
     session: CoreSession,
     passphrase: ByteArray,
-    params: KdfParams,
     wallets: ByteArray,
     hardware: HardwareDevice,
   ) {
@@ -52,7 +53,7 @@ class WalletFlows(private val vault: Vault, private val counter: AttemptCounter)
     val (storeA, storeB) = vault.stores()
     val written = session.backupSeal(
       passphrase,
-      params,
+      core.calibrateBackupKdf(),
       vault.backupFile(),
       if (slot == SlotLetter.A) storeA else storeB,
       wallets,

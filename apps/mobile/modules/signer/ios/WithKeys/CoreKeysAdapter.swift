@@ -31,6 +31,13 @@ final class CoreKeysAdapter: KeyCore {
     } catch { throw keyFailure(error) }
   }
 
+  func calibrateBackupKdf() throws -> KdfParams {
+    do {
+      let params = try CoreFfi.calibrateBackupKdf()
+      return KdfParams(memoryKib: params.memoryKib, iterations: params.iterations, parallelism: params.parallelism)
+    } catch { throw keyFailure(error) }
+  }
+
   func provision(
     seed: CoreSeed, password: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice

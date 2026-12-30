@@ -16,7 +16,11 @@ interface KeyCore : WakeCore {
   /** Throws [KeyFailure] with [KeyFailureCode.InvalidChecksum] for a phrase that is not valid. */
   fun seedFromWordIndices(packed: ByteArray): CoreSeed
 
+  /** Parameters for a slot on this phone. */
   fun calibrateKdf(): KdfParams
+
+  /** Parameters for a new backup file. The core refuses anything weaker, slot parameters included. */
+  fun calibrateBackupKdf(): KdfParams
 
   fun provision(
     seed: CoreSeed,
