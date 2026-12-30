@@ -71,11 +71,12 @@ enough for a second person to stop it.
 | A stolen phone or recovery phrase | A vault delays withdrawals by 24 or 48 hours, and a guardian can stop them |
 | Being forced to unlock | A second password opens a different wallet with the same look, size and timing |
 
-[![A fake airdrop asks for unlimited USDC and Vigil blocks it](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/drainer.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/drainer.mp4)
+[![A fake airdrop asks for unlimited USDC and Vigil blocks it](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/drainer.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/drainer.gif)
 
-More recordings: [a hidden permit](https://github.com/zanasalimi/vigil-wallet/blob/media/permit.mp4), [a look-alike address](https://github.com/zanasalimi/vigil-wallet/blob/media/send.mp4),
-[revoking an approval](https://github.com/zanasalimi/vigil-wallet/blob/media/revoke.mp4), [a guardian stopping a withdrawal](https://github.com/zanasalimi/vigil-wallet/blob/media/vault.mp4),
-[creating a wallet](https://github.com/zanasalimi/vigil-wallet/blob/media/wallet.mp4), [the trailer](https://github.com/zanasalimi/vigil-wallet/blob/media/trailer.mp4).
+More recordings: [a hidden permit](https://github.com/zanasalimi/vigil-wallet/blob/media/permit.gif), [a look-alike address](https://github.com/zanasalimi/vigil-wallet/blob/media/send.gif),
+[revoking an approval](https://github.com/zanasalimi/vigil-wallet/blob/media/revoke.gif), [a guardian stopping a withdrawal](https://github.com/zanasalimi/vigil-wallet/blob/media/vault.gif),
+[creating a wallet](https://github.com/zanasalimi/vigil-wallet/blob/media/wallet.gif), [the trailer](https://github.com/zanasalimi/vigil-wallet/raw/media/trailer.mp4)
+(46 seconds, a 10 MB download).
 
 ## Architecture
 
