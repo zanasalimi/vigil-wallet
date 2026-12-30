@@ -5,8 +5,9 @@
 A self-custody wallet for Ethereum and other EVM chains, on iOS and Android, that works out what a
 signature would do before it lets you give one.
 
-> **Status: testnet only.** The security work described here is the project's own. No outside party
-> has audited Vigil, there is no published release, and it must not hold real funds.
+> **Status: a portfolio project, testnet only.** The security work described here is the project's
+> own. No outside party has audited Vigil, and it must not hold real funds. It has no website and no
+> published app, and it is not affiliated with any other wallet or product of the same name.
 
 **Contents:** [Overview](#overview) · [What it defends against](#what-it-defends-against) ·
 [Architecture](#architecture) · [Design decisions](#design-decisions) ·
@@ -277,7 +278,7 @@ reads it up front, before the run starts.
 - **Test networks only:** Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia and Polygon Amoy. Vaults
   work on Base Sepolia. A mainnet mode exists behind a switch in Settings; do not use it with real
   funds.
-- **No outside audit, and no published release.** Both come before real funds.
+- **No outside audit, and no published release.** Vigil is not meant to hold real funds.
 - **iOS** is tested with unit tests and on simulators. Face ID, Secure Enclave prompts, the camera
   permission and pairing two phones have not been run on a physical iPhone. Push is not set up there,
   so alerts arrive about 20 seconds later, by polling.
