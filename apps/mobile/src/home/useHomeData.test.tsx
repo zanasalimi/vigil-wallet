@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react-native';
+import { act, render, renderHook } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import {
@@ -8,6 +8,7 @@ import {
   testServices,
 } from '../../test/fakes/services';
 import { fakeReader } from '../../test/fakes/reader';
+import { useSlowOp } from '../components/useSlowOp';
 import { balanceKey } from '../store/persona';
 import { WalletProvider } from '../wallet/context';
 import type { WalletServices } from '../wallet/services';
@@ -129,6 +130,55 @@ describe('useHomeData', () => {
       await jest.advanceTimersByTimeAsync(12_000);
     });
     expect(calls.length - first).toBe(2);
+  });
+
+  it('settles on offline when Send opens over Home and no network answers', async () => {
+    const services = testServices({
+      device: controllableDevice(true),
+      access: accessWith([fakeReader('a')]),
+    });
+    const shown: { home?: string; send?: string } = {};
+    function Home() {
+      shown.home = useHomeData(testAccount.address).status;
+      // Home times the first load, so each change of status is also a change of its own state.
+      useSlowOp({ running: shown.home === 'loading' });
+      return null;
+    }
+    function Send() {
+      shown.send = useHomeData(testAccount.address).status;
+      return null;
+    }
+    const screens = (sendOpen: boolean) => (
+      <WalletProvider services={services}>
+        <Home />
+        {sendOpen ? <Send /> : null}
+      </WalletProvider>
+    );
+    const { rerender } = await render(screens(false));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(shown).toEqual({ home: 'offline' });
+    await rerender(screens(true));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    expect(shown).toEqual({ home: 'offline', send: 'offline' });
+  });
+
+  it('does not listen to the connection again on every render', async () => {
+    const device = controllableDevice(true);
+    const subscribe = jest.spyOn(device, 'subscribe');
+    const services = testServices({ device, access: accessWith([node('a', 1n), node('b', 1n)]) });
+    const { rerender } = await renderHook(() => useHomeData(testAccount.address), {
+      wrapper: wrapper(services),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(10);
+    });
+    const before = subscribe.mock.calls.length;
+    await rerender(undefined);
+    expect(subscribe.mock.calls.length).toBe(before);
   });
 
   it('pull to refresh reloads every network', async () => {

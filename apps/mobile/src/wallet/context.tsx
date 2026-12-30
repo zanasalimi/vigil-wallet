@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useStore } from '../store/store';
 import { activeChain, enabledChains, type WalletSettings } from './settings';
@@ -30,8 +30,10 @@ export function useActiveChain() {
   return activeChain(useSettings());
 }
 
+/** The same list until the settings change, so an effect that depends on it does not run every render. */
 export function useEnabledChains() {
-  return enabledChains(useSettings());
+  const settings = useSettings();
+  return useMemo(() => enabledChains(settings), [settings]);
 }
 
 export type AccountsState =

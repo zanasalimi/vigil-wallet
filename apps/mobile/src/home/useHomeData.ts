@@ -23,17 +23,24 @@ export interface HomeData {
 }
 
 // Home and Send both mount this hook. They share when each network was last read, so a second
-// screen on top of the first adds a view of the same balances, not a second polling loop.
-const lastRuns = new WeakMap<object, Map<string, number>>();
+// screen on top of the first adds a view of the same balances, not a second polling loop. They
+// also share which networks did not answer: with a record each, the two screens would keep
+// overwriting each other's answer to whether the wallet is offline.
+interface Reads {
+  lastRun: Map<string, number>;
+  unreachable: Set<number>;
+}
+
+const readsByWallet = new WeakMap<object, Reads>();
 
 const runKey = (chainId: number, account: Address): string =>
   `${String(chainId)}|${account.toLowerCase()}`;
 
-function lastRunsOf(wallet: object): Map<string, number> {
-  const existing = lastRuns.get(wallet);
+function readsOf(wallet: object): Reads {
+  const existing = readsByWallet.get(wallet);
   if (existing !== undefined) return existing;
-  const created = new Map<string, number>();
-  lastRuns.set(wallet, created);
+  const created: Reads = { lastRun: new Map(), unreachable: new Set() };
+  readsByWallet.set(wallet, created);
   return created;
 }
 
@@ -45,10 +52,9 @@ export function useHomeData(account: Address): HomeData {
   const persona = useStore(wallet.persona, (value) => value);
   const prices = useStore(wallet.prices, (value) => value);
   const offline = useStore(wallet.connectivity, (value) => value.offline);
-  const [unreachable, setUnreachable] = useState<readonly number[]>([]);
+  const { lastRun, unreachable: silent } = readsOf(wallet);
+  const [unreachable, setUnreachable] = useState<readonly number[]>(() => [...silent]);
   const [refreshing, setRefreshing] = useState(false);
-  const lastRun = lastRunsOf(wallet);
-  const unreachableRef = useRef(new Set<number>());
   const deviceOnline = useRef(true);
   const personaRef = useRef(persona);
   personaRef.current = persona;
@@ -64,27 +70,26 @@ export function useHomeData(account: Address): HomeData {
         nowMs: wallet.nowMs(),
       });
       if (result.ok) {
-        unreachableRef.current.delete(chain.id);
+        silent.delete(chain.id);
         wallet.persona.set((data) => ({
           ...data,
           balances: { ...data.balances, [balanceKey(chain.id, account)]: result.snapshot },
         }));
       } else {
-        unreachableRef.current.add(chain.id);
+        silent.add(chain.id);
       }
-      setUnreachable([...unreachableRef.current]);
+      setUnreachable([...silent]);
     },
-    [account, lastRun, wallet],
+    [account, lastRun, silent, wallet],
   );
 
   // A phone that reports no connection is offline at once; waiting for every read to time out
   // would leave the screen looking live for the length of the slowest request.
   const publishConnectivity = useCallback(() => {
     wallet.connectivity.set({
-      offline:
-        !deviceOnline.current || chains.every((chain) => unreachableRef.current.has(chain.id)),
+      offline: !deviceOnline.current || chains.every((chain) => silent.has(chain.id)),
     });
-  }, [chains, wallet.connectivity]);
+  }, [chains, silent, wallet.connectivity]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
