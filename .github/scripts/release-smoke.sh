@@ -24,6 +24,8 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 
-adb logcat -d | grep -E 'AndroidRuntime|ReactNativeJS|FATAL' | tail -50 || true
+echo 'Text on screen:'
+adb shell cat /sdcard/ui.xml 2> /dev/null | grep -o 'text="[^"]*"' | head -20 || true
+adb logcat -d | grep -E 'FATAL|ReactNativeJS|AndroidRuntime: (FATAL|Process)' | tail -50 || true
 echo '::error::The release build did not reach its first screen or closed after it.'
 exit 1

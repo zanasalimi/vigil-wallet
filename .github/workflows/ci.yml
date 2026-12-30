@@ -149,15 +149,18 @@ jobs:
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon :signer:testDebugUnitTest
 
-      # Signed with no release key; it exists to be checked, never to be shipped. The signer
-      # refuses a release without a certificate pin, so it gets one that matches no certificate.
-      # Only the shipped ABIs are built.
+      # Signed with the generated project's debug key; it exists to be checked and started, never
+      # to be shipped. The signer refuses a release without a certificate pin, so it pins that
+      # key, and the started app sees itself as genuine. Only the shipped ABIs are built.
       - name: Build the Android release
         working-directory: apps/mobile/android
-        run: >
-          ./gradlew --no-daemon assembleRelease
-          -PreactNativeArchitectures=arm64-v8a,x86_64
-          "-PvigilReleaseCertSha256=$(printf '0%.0s' {1..64})"
+        run: |
+          pin=$(keytool -list -v -keystore app/debug.keystore -storepass android \
+            | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)
+          test -n "$pin"
+          ./gradlew --no-daemon assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a,x86_64 \
+            "-PvigilReleaseCertSha256=$pin"
 
       # Gradle runs the same gate before packaging. This reads the APK itself, so the check
       # still holds if that hook is ever lost from the generated project.
@@ -182,7 +185,8 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          target: google_apis
+          # Not rooted, so the app opens on its welcome screen rather than the rooted-phone notice.
+          target: google_apis_playstore
           disable-animations: true
           script: bash .github/scripts/release-smoke.sh apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 
