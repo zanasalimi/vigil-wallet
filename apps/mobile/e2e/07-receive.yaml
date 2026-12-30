@@ -12,7 +12,10 @@ env:
       MNEMONIC: ${MNEMONIC}
       WORD_COUNT: '12'
       PASSWORD: ${PASSWORD}
-- tapOn: Receive
+- runFlow:
+    file: subflows/open-from-home.yaml
+    env:
+      TILE: tile-receive
 - assertVisible:
     id: receive-qr
 # The note under the code says the address works on every network. A short screen scrolls to it.
@@ -41,7 +44,10 @@ env:
     id: receive-copy
 - tapOn:
     id: nav-back
-- tapOn: Send
+- runFlow:
+    file: subflows/open-from-home.yaml
+    env:
+      TILE: tile-send
 - tapOn:
     id: send-recipient-input
 - tapOn: Paste
@@ -52,7 +58,10 @@ env:
     id: nav-back
 
 # Share hands the system sheet the address text and nothing else.
-- tapOn: Receive
+- runFlow:
+    file: subflows/open-from-home.yaml
+    env:
+      TILE: tile-receive
 - tapOn:
     id: receive-share
 # The Android chooser is titled Share (Sharing text on newer images); the iOS sheet has no title but a Close button. The iOS
