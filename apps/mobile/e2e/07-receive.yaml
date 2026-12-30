@@ -64,10 +64,10 @@ env:
       TILE: tile-receive
 - tapOn:
     id: receive-share
-# The Android chooser is titled Share (Sharing text on newer images); the iOS sheet has no title but a Close button. The iOS
-# sheet draws in a separate process and on a busy runner it takes well over the default wait.
+# Wait for the address itself. The screen behind has its own Share and Close buttons, so their names say nothing about the
+# sheet, and it breaks the address into parts, so the whole address on one line can only come from the sheet. The iOS sheet
+# draws in a separate process, and on a busy runner that takes well over the default wait.
 - extendedWaitUntil:
-    visible: Share|Sharing text|Close
+    visible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
     timeout: 90000
-- assertVisible: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94'
 - assertNotVisible: .*https?://.*
