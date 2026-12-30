@@ -14,7 +14,7 @@ on purpose. This page is about evidence.
 
 | | |
 | --- | --- |
-| Full audits of the codebase | 2, plus a re-check of each fix |
+| Internal audits | 2: the vault, guardian and alert work, then the whole codebase. Each fix was checked again |
 | Findings rated critical | 0 |
 | Findings rated high | 4 in the first audit, 0 in the second, 1 in the review of its fixes. All fixed |
 | Open critical or high findings | 0 |
@@ -37,7 +37,7 @@ Kotlin, 476 in Swift, 40 for the contracts and 100 for the scripts.
 3. **Harmless twins.** A wallet that blocks everything is useless, so attack fixtures have benign
    counterparts: an exact approval to a known router, a normal sign-in message, a plain transfer.
    They must stay clean.
-4. **Whole-codebase audits.** The auditor's task was to break the system end to end and to turn
+4. **Audits.** The auditor's task was to break the system end to end and to turn
    every finding into a failing test. A release gate stayed closed while any critical or high
    finding was open, and every fix was attacked again.
 5. **Testing the tests.** Mutation testing changes the code on purpose and checks that a test
