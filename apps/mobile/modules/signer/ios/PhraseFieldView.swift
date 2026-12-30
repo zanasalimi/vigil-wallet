@@ -337,7 +337,9 @@ struct PhraseEntryField: UIViewRepresentable {
     field.font = .systemFont(ofSize: 16)
     field.delegate = context.coordinator
     field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-    field.onBackspaceWhenEmpty = { [weak model] in model?.pullBack() }
+    field.onBackspaceWhenEmpty = { [weak field, weak coordinator = context.coordinator] in
+      if let field { coordinator?.pullBack(field) }
+    }
     field.accessibilityIdentifier = "phrase-entry"
     return field
   }
@@ -363,12 +365,31 @@ struct PhraseEntryField: UIViewRepresentable {
     init(model: PhraseFieldModel) { self.model = model }
 
     @objc func changed(_ field: UITextField) {
-      MainActor.assumeIsolated { model.typed(field.text ?? "") }
+      MainActor.assumeIsolated {
+        model.typed(field.text ?? "")
+        settle(field)
+      }
+    }
+
+    func pullBack(_ field: UITextField) {
+      MainActor.assumeIsolated {
+        model.pullBack()
+        settle(field)
+      }
     }
 
     func textFieldShouldReturn(_ field: UITextField) -> Bool {
-      MainActor.assumeIsolated { model.commit() }
+      MainActor.assumeIsolated {
+        model.commit()
+        settle(field)
+      }
       return false
+    }
+
+    /// The next key can arrive before SwiftUI updates the field. A committed word still in it
+    /// would then be read, and committed, a second time.
+    @MainActor private func settle(_ field: UITextField) {
+      if field.text != model.fieldText { field.text = model.fieldText }
     }
   }
 }
