@@ -1,6 +1,6 @@
 # 0023. Pairing book in the core and twelve vault slots
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Amends: [0017](0017-vault-architecture.md) (four vault slots), [0021](0021-two-phone-pairing-and-frames.md) (one peer per persona, record in native code)
 

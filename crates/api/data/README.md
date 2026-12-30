@@ -64,7 +64,10 @@ an address and an `id` of at most 64 characters of `[a-z0-9-]` that the flag car
 `reference`. A test validates the committed file on every run, and a file that fails validation
 adds nothing at start, so the flags already published stay.
 
-The watcher reads the file named by `hacked_list_path` in its configuration,
-`crates/watcher/config/watcher.json` by default, which also holds the burst thresholds and the
-confirmations and block time of each chain. Point `VIGIL_WATCHER_CONFIG` at it. Set
+The committed list is empty: no contract has been reviewed for it yet.
+
+The watcher reads the file named by `hacked_list_path` in its configuration. The production
+configuration is `crates/watcher/config/watcher.json`, which also holds the burst thresholds and
+the confirmations and block time of each chain. There is no default, so point
+`VIGIL_WATCHER_CONFIG` at it. Set
 `EXPO_ACCESS_TOKEN` when the push project requires an access token.

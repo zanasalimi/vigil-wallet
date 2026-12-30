@@ -1,6 +1,6 @@
 # 0030. Moving vault ownership to a new phone
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-18
 - Amends: [0017](0017-vault-architecture.md) (owner key and recovery)
 

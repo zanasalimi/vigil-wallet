@@ -91,8 +91,10 @@ It reads:
 - `DATABASE_URL`: when set, flags go to Postgres where the API reads them; otherwise they are
   kept in memory and lost on exit.
 
-The repository has no example configuration file. A minimal one for the recorded fixture in
-`crates/watcher/tests/fixtures/global.json`, which holds chain 1 up to block 1000:
+`crates/watcher/config/watcher.json` is the configuration for the supported test networks. It needs
+`ALCHEMY_API_KEY` or an `rpc_url` for each chain. To try the watcher without a provider, use this
+minimal file for the recorded fixture in `crates/watcher/tests/fixtures/global.json`, which holds
+chain 1 up to block 1000:
 
 ```json
 {
@@ -165,16 +167,36 @@ Sepolia (chain 11155111). Simulation, approvals and risk verdicts then work agai
 state. Set `COINGECKO_API_KEY` as well if you want fiat prices.
 
 Set `ETHERSCAN_API_KEY` (a free key is enough) to make the first approvals scan fast on Ethereum,
-Arbitrum and Polygon networks: a long history then comes from Etherscan's log index and only the
-last few minutes of blocks are read through the RPC. Short ranges are always read through the RPC.
-Without it those chains scan every block through the RPC, which takes hours on a test network with a
-large head. Base and OP chains use Blockscout and need no key, but a keyless Blockscout allows only
-about ten calls per window of many minutes, after which scans use the RPC until it opens again.
+Arbitrum, Polygon and all supported test networks: a long history then comes from Etherscan's log
+index and only the last few minutes of blocks are read through the RPC. Short ranges are always read
+through the RPC. Without it those chains scan every block through the RPC, which takes hours on a
+test network with a large head. Base and OP mainnet use Blockscout and need no key, but a keyless
+Blockscout allows only about ten calls per window of many minutes, after which scans use the RPC
+until it opens again.
+
+## Push alerts
+
+The watcher wakes phones through Expo's push service. Set `EXPO_ACCESS_TOKEN` for it when the Expo
+project requires one. The app needs `EAS_PROJECT_ID`, and on Android a Firebase file named by
+`GOOGLE_SERVICES_JSON`, when the native project is made. Without them the app reads the flag feed
+while it is open, and nothing else changes. Push is not set up for iOS.
+
+## Inert vaults
+
+Every wallet reads four vault slots, and unused ones point at inert vaults, so having a vault does
+not change the traffic. Four of them are deployed on Base Sepolia. `just pads-deploy` put them
+there and is safe to run again; the recipe in the `justfile` lists what it needs.
 
 ## What CI runs
 
-CI runs `just check` on every pull request: formatting, lint, type checks, tests, the release
-gate, the query data check and the dependency audits. The iOS workflow runs on `main` and on
-pull requests that touch the app or the crates; it builds for the simulator and runs a subset
-of the flows. No workflow runs the Android end-to-end flows. Run them locally against an
-emulator with `just e2e`, as described in `apps/mobile/e2e/README.md`.
+- **Main workflow, on every pull request.** `just check`: formatting, lint, type checks, tests,
+  contracts, the release gate, the query data check and the dependency audits. A second job builds
+  the native libraries, runs the Kotlin signer tests, builds the Android release, scans it for
+  development keys and starts it on an emulator.
+- **Fuzzing.** One minute per target on pull requests that touch the core, and a longer run every
+  week.
+- **iOS, on `main` and on pull requests that touch the app or the crates.** Builds for the
+  simulator, runs the Swift tests and a subset of the flows.
+
+No workflow runs the Android end-to-end flows. Run them locally against an emulator with
+`just e2e`, as described in `apps/mobile/e2e/README.md`.

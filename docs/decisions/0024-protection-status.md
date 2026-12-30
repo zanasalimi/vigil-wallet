@@ -1,6 +1,6 @@
 # 0024. One protection status
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

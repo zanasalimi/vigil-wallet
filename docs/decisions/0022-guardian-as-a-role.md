@@ -1,6 +1,6 @@
 # 0022. Guardian as a role, with its own recovery words
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Supersedes: the install mode in [0018](0018-shared-flag-cache-and-install-mode.md) (the flag cache and cursor decisions stand)
 - Amends: [0004](0004-key-storage-and-persona-partitioning.md) (slot plaintext), [0017](0017-vault-architecture.md), [0021](0021-two-phone-pairing-and-frames.md)

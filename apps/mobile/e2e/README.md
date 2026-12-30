@@ -55,7 +55,8 @@ with `-e` and never committed:
 ```
 just e2e                                  # every flow
 just e2e --include-tags=onboarding        # one group (tags: onboarding, backup, lock, duress,
-                                          #   receive, send, signing, walletconnect, settings)
+                                          #   receive, send, signing, walletconnect, settings,
+                                          #   vault, alerts, guardian, recovery, approvals)
 just e2e -e FUNDED_MNEMONIC="..." apps/mobile/e2e/08-send-sepolia.yaml
 ```
 

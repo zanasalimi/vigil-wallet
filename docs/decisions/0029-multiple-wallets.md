@@ -1,6 +1,6 @@
 # 0029. Several wallets per persona in a fixed-size list
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-16
 - Amends: [0004](0004-key-storage-and-persona-partitioning.md) (what a persona stores), [0014](0014-backup-format.md) (lists in the backup), [0023](0023-pairing-book-and-vault-slots.md) (the sealed native section)
 
