@@ -1,0 +1,11 @@
+# Taps one of the buttons on Home. Notices stand above the buttons, and with several of them (no
+# network answering, for one) the buttons start below the fold on an iPhone. Pass TILE.
+appId: app.vigil.wallet
+---
+# Centred, because a button just inside the screen can still be under the tab bar.
+- scrollUntilVisible:
+    element:
+      id: ${TILE}
+    centerElement: true
+- tapOn:
+    id: ${TILE}
