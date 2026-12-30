@@ -104,8 +104,10 @@ env:
       id: lock-screen
 - tapOn:
     id: tab-home
+# The chip sits above the banners. The token rows can start below the fold on an iPhone.
 - extendedWaitUntil:
-    visible: Sepolia.*
+    visible:
+      id: test-mode-chip
     timeout: 30000
 
 # Forgot password: the sheet says nobody can reset it and offers to keep trying or to erase.
