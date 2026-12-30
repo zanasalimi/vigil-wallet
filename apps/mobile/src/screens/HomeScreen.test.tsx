@@ -336,6 +336,33 @@ describe('HomeScreen', () => {
     expect(screen.getByTestId('home-tiles')).not.toHaveStyle({ marginTop: 0 });
   });
 
+  it('keeps only the notice about the service above the tiles and lists the rest below them', async () => {
+    setProtectionSource(
+      createProtectionSource({
+        ...checkingStatus,
+        level: 'limited',
+        reasons: [{ reason: 'backend_unreachable', chainId: null }],
+      }),
+    );
+    try {
+      await show(testServices({ access: accessWith([funded(1n)]) }));
+      await screen.findByText(homeCopy.banners.backup.title);
+      const order = screen
+        .getAllByTestId(
+          /^(home-tiles|banner-(protection-backend_unreachable-all|backup|delay-note))$/,
+        )
+        .map((node) => node.props['testID'] as string);
+      expect(order).toEqual([
+        'banner-protection-backend_unreachable-all',
+        'home-tiles',
+        'banner-backup',
+        'banner-delay-note',
+      ]);
+    } finally {
+      setProtectionSource(createProtectionSource(checkingStatus));
+    }
+  });
+
   it('puts a warning that arrives after first paint below the tiles, so they never move under a finger', async () => {
     const source = createProtectionSource(checkingStatus);
     setProtectionSource(source);

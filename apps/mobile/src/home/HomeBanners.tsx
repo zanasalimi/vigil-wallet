@@ -97,7 +97,7 @@ function stacked(
   }
 }
 
-/** The one banner Home shows at a time, plus the sheet that turns notifications on. */
+/** Home's notices on both sides of the tiles, plus the sheet that turns notifications on. */
 export const HomeBanners = memo(function HomeBanners({
   unreachable,
   offline,
@@ -144,24 +144,30 @@ export const HomeBanners = memo(function HomeBanners({
     onOpenVault,
   ]);
 
-  const first = orderBanners(items)[0];
+  const ordered = orderBanners(items);
+  const first = ordered[0];
   // The status sources answer after the tiles are on screen. A notice that arrives then goes below them, because
   // one above would push the tiles down while a finger is already aiming at them. Only a notice present on the
   // first render of this stack sits above, where the kit draws it.
   const mountedWithAbove = useRef(first !== undefined && sitsAboveTiles(first));
   const above = mountedWithAbove.current && first !== undefined && sitsAboveTiles(first);
-  const stack =
-    items.length === 0 ? null : (
-      <View style={above ? styles.stackAbove : styles.stackBelow}>
-        <BannerStack banners={items} />
-      </View>
-    );
+  // Only that one goes above: with every notice there, an iPhone showed the tiles only after a scroll.
+  const top = above ? ordered.slice(0, 1) : [];
+  const rest = above ? ordered.slice(1) : ordered;
 
   return (
     <>
-      {above ? stack : null}
+      {top.length === 0 ? null : (
+        <View style={styles.stackAbove}>
+          <BannerStack banners={top} testID="banner-stack-above" />
+        </View>
+      )}
       {children(above)}
-      {above ? null : stack}
+      {rest.length === 0 ? null : (
+        <View style={styles.stackBelow}>
+          <BannerStack banners={rest} buzz={!above} />
+        </View>
+      )}
       <NotificationPermissionSheet
         visible={asking}
         permission={permission}
