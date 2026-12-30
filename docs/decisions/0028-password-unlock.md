@@ -1,6 +1,6 @@
 # 0028. Password unlock, native entry and the second password
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Amends: [0004](0004-key-storage-and-persona-partitioning.md) (secret format, attempts, duress setup)
 

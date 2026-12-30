@@ -1,6 +1,6 @@
 # 0027. Native tokens and copy generated from one source
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context
