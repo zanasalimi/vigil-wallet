@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @testable import VigilSigner
@@ -49,6 +50,42 @@ final class PhraseFieldModelTests: XCTestCase {
     model.typed("")
     model.typed(word(1) + " ")
     XCTAssertEqual(model.fieldText, "")
+  }
+
+  /// Sends one key the way the keyboard does, with no SwiftUI update in between.
+  private func press(_ key: String, in field: UITextField, _ coordinator: PhraseEntryField.Coordinator) {
+    field.text = (field.text ?? "") + key
+    coordinator.changed(field)
+  }
+
+  func testKeysFasterThanTheScreenDoNotRepeatAWord() {
+    let model = model()
+    let coordinator = PhraseEntryField.Coordinator(model: model)
+    let field = UITextField()
+    for key in (0..<12).map(word).joined(separator: " ") + " " { press(String(key), in: field, coordinator) }
+    XCTAssertEqual(model.entry.chipCount, 12)
+    XCTAssertEqual(model.takeWords(), Array(0..<12))
+  }
+
+  func testReturnThenAKeyBeforeTheScreenUpdatesStartsANewWord() {
+    let model = model()
+    let coordinator = PhraseEntryField.Coordinator(model: model)
+    let field = UITextField()
+    press(word(0), in: field, coordinator)
+    _ = coordinator.textFieldShouldReturn(field)
+    press("a", in: field, coordinator)
+    XCTAssertEqual(model.entry.chipText(0), word(0))
+    XCTAssertEqual(model.fieldText, "a")
+  }
+
+  func testBackspaceThenAKeyBeforeTheScreenUpdatesKeepsTheWord() {
+    let model = model()
+    let coordinator = PhraseEntryField.Coordinator(model: model)
+    let field = UITextField()
+    press(word(0) + " ", in: field, coordinator)
+    coordinator.pullBack(field)
+    press("a", in: field, coordinator)
+    XCTAssertEqual(model.fieldText, word(0) + "a")
   }
 
   func testAWordOutsideTheListShowsTheSpellingMessage() {
