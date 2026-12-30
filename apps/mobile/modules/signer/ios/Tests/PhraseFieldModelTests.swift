@@ -52,40 +52,61 @@ final class PhraseFieldModelTests: XCTestCase {
     XCTAssertEqual(model.fieldText, "")
   }
 
-  /// Sends one key the way the keyboard does, with no SwiftUI update in between.
-  private func press(_ key: String, in field: UITextField, _ coordinator: PhraseEntryField.Coordinator) {
-    field.text = (field.text ?? "") + key
-    coordinator.changed(field)
+  /// The field with its model, and keys sent with no SwiftUI update in between.
+  private func typing(_ model: PhraseFieldModel) -> (String) -> Void {
+    let coordinator = PhraseEntryField.Coordinator(model: model)
+    let field = UITextField()
+    PhraseEntryField.connect(model, to: field)
+    return { key in
+      field.text = (field.text ?? "") + key
+      coordinator.changed(field)
+    }
   }
 
   func testKeysFasterThanTheScreenDoNotRepeatAWord() {
     let model = model()
-    let coordinator = PhraseEntryField.Coordinator(model: model)
-    let field = UITextField()
-    for key in (0..<12).map(word).joined(separator: " ") + " " { press(String(key), in: field, coordinator) }
+    let press = typing(model)
+    for key in (0..<12).map(word).joined(separator: " ") + " " { press(String(key)) }
     XCTAssertEqual(model.entry.chipCount, 12)
     XCTAssertEqual(model.takeWords(), Array(0..<12))
   }
 
   func testReturnThenAKeyBeforeTheScreenUpdatesStartsANewWord() {
     let model = model()
-    let coordinator = PhraseEntryField.Coordinator(model: model)
-    let field = UITextField()
-    press(word(0), in: field, coordinator)
-    _ = coordinator.textFieldShouldReturn(field)
-    press("a", in: field, coordinator)
+    let press = typing(model)
+    press(word(0))
+    model.commit()
+    press("a")
     XCTAssertEqual(model.entry.chipText(0), word(0))
     XCTAssertEqual(model.fieldText, "a")
   }
 
   func testBackspaceThenAKeyBeforeTheScreenUpdatesKeepsTheWord() {
     let model = model()
-    let coordinator = PhraseEntryField.Coordinator(model: model)
-    let field = UITextField()
-    press(word(0) + " ", in: field, coordinator)
-    coordinator.pullBack(field)
-    press("a", in: field, coordinator)
+    let press = typing(model)
+    press(word(0) + " ")
+    model.pullBack()
+    press("a")
     XCTAssertEqual(model.fieldText, word(0) + "a")
+  }
+
+  func testTappingAWordThenAKeyBeforeTheScreenUpdatesKeepsTheWord() {
+    let model = model()
+    let press = typing(model)
+    press(word(0) + " ")
+    model.edit(0)
+    press("a")
+    XCTAssertEqual(model.fieldText, word(0) + "a")
+  }
+
+  func testASuggestionThenAKeyBeforeTheScreenUpdatesStartsANewWord() {
+    let model = model()
+    let press = typing(model)
+    press("wa")
+    model.choose(0)
+    press("b")
+    XCTAssertEqual(model.entry.chipText(0), word(0))
+    XCTAssertEqual(model.fieldText, "b")
   }
 
   func testAWordOutsideTheListShowsTheSpellingMessage() {

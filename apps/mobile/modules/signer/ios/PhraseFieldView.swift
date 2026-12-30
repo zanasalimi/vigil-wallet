@@ -28,7 +28,10 @@ final class PhraseFieldModel: ObservableObject {
   let lookup: WordLookup
   /// Raised on every change so the views redraw; the entry itself is not observable.
   @Published private(set) var revision = 0
-  @Published private(set) var fieldText = ""
+  @Published private(set) var fieldText = "" { didSet { showText(fieldText) } }
+  /// Puts the entry in the field at once. The next key can arrive before SwiftUI updates the
+  /// field, and would then be read together with a word that is already committed.
+  var showText: (String) -> Void = { _ in }
   @Published private(set) var notice: String?
   @Published private(set) var focusRequests = 0
   /// Set when the field cannot be kept out of screenshots: no word is drawn after that.
@@ -337,9 +340,7 @@ struct PhraseEntryField: UIViewRepresentable {
     field.font = .systemFont(ofSize: 16)
     field.delegate = context.coordinator
     field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-    field.onBackspaceWhenEmpty = { [weak field, weak coordinator = context.coordinator] in
-      if let field { coordinator?.pullBack(field) }
-    }
+    field.onBackspaceWhenEmpty = { [weak model] in model?.pullBack() }
     field.accessibilityIdentifier = "phrase-entry"
     return field
   }
@@ -349,11 +350,18 @@ struct PhraseEntryField: UIViewRepresentable {
     if field.isSecureTextEntry != model.masked { field.isSecureTextEntry = model.masked }
     field.attributedPlaceholder = NSAttributedString(
       string: placeholder, attributes: [.foregroundColor: UIColor(Palette.textTertiary)])
-    if field.text != model.fieldText { field.text = model.fieldText }
+    Self.connect(model, to: field)
     if context.coordinator.focusRequests != model.focusRequests {
       context.coordinator.focusRequests = model.focusRequests
       DispatchQueue.main.async { field.becomeFirstResponder() }
     }
+  }
+
+  static func connect(_ model: PhraseFieldModel, to field: UITextField) {
+    model.showText = { [weak field] text in
+      if let field, field.text != text { field.text = text }
+    }
+    model.showText(model.fieldText)
   }
 
   func makeCoordinator() -> Coordinator { Coordinator(model: model) }
@@ -365,31 +373,12 @@ struct PhraseEntryField: UIViewRepresentable {
     init(model: PhraseFieldModel) { self.model = model }
 
     @objc func changed(_ field: UITextField) {
-      MainActor.assumeIsolated {
-        model.typed(field.text ?? "")
-        settle(field)
-      }
-    }
-
-    func pullBack(_ field: UITextField) {
-      MainActor.assumeIsolated {
-        model.pullBack()
-        settle(field)
-      }
+      MainActor.assumeIsolated { model.typed(field.text ?? "") }
     }
 
     func textFieldShouldReturn(_ field: UITextField) -> Bool {
-      MainActor.assumeIsolated {
-        model.commit()
-        settle(field)
-      }
+      MainActor.assumeIsolated { model.commit() }
       return false
-    }
-
-    /// The next key can arrive before SwiftUI updates the field. A committed word still in it
-    /// would then be read, and committed, a second time.
-    @MainActor private func settle(_ field: UITextField) {
-      if field.text != model.fieldText { field.text = model.fieldText }
     }
   }
 }
