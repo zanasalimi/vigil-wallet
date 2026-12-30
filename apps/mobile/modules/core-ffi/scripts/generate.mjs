@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { nativeBuildArgs } from './native-build.mts';
+import { nativeBuildArgs, withReleaseKeepRules } from './native-build.mts';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(packageDir, '../../../..');
@@ -84,6 +84,11 @@ function hidePodHeaders() {
   writeFileSync(podspec, patched);
 }
 
+function keepNativeBindings() {
+  const rules = join(packageDir, 'android', 'proguard-rules.pro');
+  writeFileSync(rules, withReleaseKeepRules(readFileSync(rules, 'utf8'), namespace));
+}
+
 if (platform === 'android' || platform === 'ios') {
   ubrn(nativeBuildArgs(platform, config, process.argv.slice(3)));
 }
@@ -117,6 +122,7 @@ ubrn(
 ubrn(['generate', 'jsi', 'turbo-module', '--config', config, '--native-bindings', namespace]);
 if (platform === 'android') {
   pinCmake();
+  keepNativeBindings();
 } else if (platform === 'ios') {
   hidePodHeaders();
 }
