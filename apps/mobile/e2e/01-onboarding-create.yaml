@@ -1,4 +1,4 @@
-# A new user creates a wallet, chooses a password and reaches Home on Sepolia.
+# A new user creates a wallet, chooses a password and reaches Home in test mode.
 appId: app.vigil.wallet
 tags:
   - onboarding
@@ -100,8 +100,10 @@ env:
 - extendedWaitUntil:
     visible:
       id: home-balance
+# The chip sits above the banners. The token rows can start below the fold on an iPhone.
 - extendedWaitUntil:
-    visible: Sepolia.*
+    visible:
+      id: test-mode-chip
     timeout: 30000
 - assertVisible:
     id: banner-backup
