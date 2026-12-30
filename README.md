@@ -1,159 +1,157 @@
+![Vigil, a wallet that reads the request before you sign it](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/cover.jpg)
+
 # Vigil
 
-Vigil is a self-custody wallet for Ethereum and other EVM chains, for iOS and Android.
-Phishing rarely needs your keys; it needs one signature: an unlimited approval, a permit, a
-marketplace listing for nothing, or a transaction that does something other than what the
-screen says. Vigil decodes every request from the exact bytes it is about to sign, simulates
-it, checks it against what you said you wanted to do, and makes signing harder, never easier,
-when it cannot be sure. A small backend helps with simulation, risk data and contract
-flags, but it is built so that a fully compromised server can cause a wrong or missing
-warning, never a theft.
+Vigil is a self-custody wallet for Ethereum and other EVM chains, on iOS and Android.
 
-> **Status: testnet only.** Vigil has not been audited and must not hold real funds. See
-> [Project status](#project-status).
+Emptying a wallet rarely takes its keys. It takes one signature: an unlimited approval, a permit, a
+listing for nothing. Vigil reads the exact bytes it is about to sign, runs the transaction on a
+copy of the chain, says what would happen in plain words, and gives a known trap no button to
+press. It has a small backend, built so that a fully compromised server can cause a wrong or
+missing warning, but never a theft.
+
+> **Status: testnet only.** Vigil has not been audited by an outside party and must not hold real
+> funds. See [project status](#project-status).
+
+[How it works](docs/how-it-works.md) · [Security testing](docs/security-testing.md) ·
+[Architecture](docs/architecture.md) · [Threat model](THREAT_MODEL.md) ·
+[Watch the trailer](https://github.com/zanasalimi/vigil-wallet/blob/media/trailer.mp4)
 
 ## What it does
 
-- **Shows what it signs.** The summary on the signing sheet is produced by the Rust core from
-  the exact transaction or typed-data bytes it signs, and drawn by a native sheet (Jetpack
-  Compose, SwiftUI), not by JavaScript. Each signature needs device user presence or the Vigil
-  PIN. Keys, the seed and the PIN never reach JavaScript.
-- **Fails closed.** `eth_sign` does not exist. Blind `personal_sign` of a hash or unreadable
-  bytes, typed data without a chain or verifying contract, unknown chains and EIP-7702
-  delegations to unlisted contracts are refused in the core. When a simulation or risk answer
-  is missing, invalid or expired, the sheet says it could not check and asks for a hold instead
-  of a tap. A red result shows no confirm button at all.
-- **Trusts the server only as far as it can verify it.** Every answer that influences signing
-  is signed with Ed25519, bound to the request, chain, block and a lifetime of at most five
-  minutes, and verified inside the core against a pinned public key. An answer that does not
-  verify counts as no answer. A server verdict can make signing stricter, never looser.
-- **Simulates twice.** Transactions run on `revm` at the next block and again fifty blocks
-  later, so a contract that pays out only after a delay or reads the block environment shows
-  a different result. Balance changes come from the simulation, not from the calldata. Proxy
-  implementations are read again just before broadcast.
-- **Checks intent.** Before a dapp request is signed, you say what you meant to do: send, swap,
-  approve or sign in. The core compares that with the decoded request and the simulated
-  balance changes; a mismatch blocks signing.
-- **Reads approvals, permits and orders.** Unlimited and collection-wide approvals, EIP-2612
-  and Permit2 permits, and Seaport orders are decoded into plain language. Spenders and
-  recipients are checked against risk data (contract age, Sourcify verification), and a
-  spender with no contract code is red. Unlimited approvals can be narrowed to an exact amount
-  before signing.
-- **Revokes.** The Approvals screen lists token and NFT approvals. Revokes are built only by
-  the core, and a one-tap revoke is offered only when the simulation shows exactly that one
-  permission removed.
-- **No accounts, no tracking.** Requests to the backend carry no identity, only a nonce and a
-  proof of work. There is no analytics SDK, and logs never contain IPs, addresses, keys or
-  request bodies.
+### A drainer gets no button to press
 
-## In progress
+A site offers a free claim. The request behind it gives a scam address unlimited USDC. Vigil shows
+what the bytes say, not what the site says, and the sheet has no way to confirm it.
 
-These parts of the design are unfinished and are not described as working anywhere else in
-this document:
+[![A fake airdrop asks for unlimited USDC and Vigil blocks it](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/drainer.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/drainer.mp4)
 
-- **Vault with a guardian.** A Safe owned by the phone and a second "guardian" phone, with
-  delayed withdrawals the guardian can cancel.
-- **Post-signing alerts.** The watcher already publishes a signed flag feed, and the API
-  accepts anonymous push tokens and registrations of vaults to watch. Matching the feed
-  against the user's own approvals on the phone, registering the phone's token and the alert
-  screens are still being built.
-- **Duress PIN verification.** The second PIN exists: it is set during onboarding or in
-  Settings and opens a decoy wallet. Proving on both platforms and on hardware that the decoy
-  cannot be told from the real wallet is still in progress.
+Every spender, recipient and contract in the request is checked for age, verified source and known
+scams. Checks on the phone work without the server. [How a request is
+judged](docs/how-it-works.md#signing-a-sites-request)
 
-## Architecture
+### Signatures are read, and your intent is checked
 
-```mermaid
-flowchart LR
-  subgraph phone["Phone"]
-    js["App<br/>Expo, React Native, TypeScript"]
-    native["Native signer module<br/>Kotlin, Swift<br/>PIN pad, signing sheet"]
-    hw["Secure hardware<br/>Android Keystore, Secure Enclave"]
-    core["Rust core via uniffi<br/>decode, policy, verify, sign"]
-    js -- "request, signed verdicts" --> native
-    native -- "prepare, sign" --> core
-    native --- hw
-    js -. "TypeScript bindings,<br/>no secret-handling functions" .-> core
-  end
+A permit costs no fee and moves nothing when you sign it, which is why phishing sites like it.
+Vigil decodes permits, Permit2 and marketplace orders, then asks what you were trying to do. If
+your answer and the request do not match, it stops.
 
-  subgraph backend["Backend, Rust"]
-    api["API, Axum<br/>request protection, response signing"]
-    sim["Simulator, revm"]
-    risk["Risk engine"]
-    watcher["Watcher"]
-    db[("Postgres, Redis")]
-    api --> sim
-    api --> risk
-    api --> db
-    watcher --> db
-  end
+[![A sign-in that is really a permit is caught by the intent question](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/permit.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/permit.mp4)
 
-  rpc["RPC endpoints"]
+### Look-alike addresses are caught
 
-  js -- "anonymous requests" --> api
-  api -- "Ed25519-signed answers" --> js
-  js -- "nonce, fees, broadcast" --> rpc
-  api --> rpc
-  watcher --> rpc
-```
+Attackers make addresses with the same first and last characters as one you use. Vigil lines both
+up, marks every group that differs and waits for you to read them.
 
-- **What never leaves the device:** the seed, private keys, PINs and decrypted wallet data. Keys live in
-  encrypted slots sealed under a key derived from the PIN together with the phone's secure
-  hardware, so a guess at the PIN is only possible on that phone.
-- **The signing path** runs from the native module into the Rust core and back. JavaScript can
-  ask for a signature and pass the server's signed answers along, but it cannot obtain a
-  signature by itself, lower a verdict, or set the pinned server key.
-- **The backend** simulates, scores risk and serves the signed flag feed. It holds no
-  user keys and no user addresses. It stores only anonymous push tokens (provider, token and
-  the day it was registered, with no link to an address) and a public 30-day set of vaults to
-  watch. The app keeps working without it, with the "could not check" caution on every
-  signature.
-- **The app talks to RPC nodes directly** for balances, nonces, fees and broadcast, and
-  cross-checks values that affect signing, such as the nonce, across two independent
-  endpoints. The nonce always comes from the chain, never from app state.
+[![A look-alike address is caught while sending](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/send.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/send.mp4)
 
-[docs/architecture.md](docs/architecture.md) has the signing flow step by step.
+Clipboard swaps, names that point somewhere new and wallets that forward their money are caught on
+the same screen. [How sending works](docs/how-it-works.md#sending)
+
+### Old permissions can be taken back
+
+Every contract that can still spend your tokens, with the risky ones first. Each grant is read from
+the chain again before it is shown. The phone builds the revoke, so the server cannot
+slip in a different call.
+
+[![A risky approval is revoked](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/revoke.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/revoke.mp4)
+
+### Savings that cannot leave in a hurry
+
+A vault makes a withdrawal wait 24 or 48 hours. A person you trust sees it on their own phone and
+can stop it, but can never take the money. For something urgent, both of you can sign and send at
+once.
+
+[![A guardian stops a withdrawal from a vault](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/vault.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/vault.mp4)
+
+[How the vault and the guardian work](docs/how-it-works.md#the-vault)
+
+### Keys that stay on the phone
+
+The words are made on the phone and sealed with your password and the phone's secure hardware
+together, so a copy of its storage is useless anywhere else. No part of the app's JavaScript ever
+sees them.
+
+[![Creating a wallet and its recovery words](https://raw.githubusercontent.com/zanasalimi/vigil-wallet/media/wallet.gif)](https://github.com/zanasalimi/vigil-wallet/blob/media/wallet.mp4)
+
+### And also
+
+- **Alerts after signing.** If a contract you approved is upgraded, changes hands or starts draining
+  people, the phone tells you. The server sends the same public feed to everyone and does not know
+  whom a warning concerns.
+- **A second password for being forced to unlock.** It opens a different wallet with the same
+  screens, storage size and unlock time.
+- **An encrypted backup file** with its own password, next to the usual 12 words.
+- **Up to eight wallets**, imported keys and watch-only addresses.
+- **No accounts and no tracking.** Requests carry no identity. There is no analytics code, and the
+  server does not log IPs or addresses.
+
+## How a signature happens
+
+![A request goes from the site through the app and the backend to the signer on the phone, and only a signed transaction comes out](docs/architecture.svg)
+
+1. The app reads the nonce and fees from two independent nodes. If they disagree on the nonce,
+   signing waits.
+2. The backend runs the transaction on the next block and on later ones, to catch contracts that
+   behave well only once. Its answer is signed and names the exact transaction it is about.
+3. The Rust core decodes the bytes, checks every answer against a key built into the app, and takes
+   the most severe result. A missing or forged answer counts as no answer, never as safe.
+4. A native sheet shows what the core read and asks what you meant to do.
+5. You hold to sign. The phone's hardware confirms it is you, and the core signs only if nothing on
+   the sheet has changed.
+
+JavaScript is treated as if it could be compromised. It can ask for a signature, but cannot make
+one, lower a warning or replace the server's key.
+
+## Security testing
+
+| | |
+| --- | --- |
+| Internal audits of the whole codebase | 2. No critical findings, and no high finding left open |
+| Attack fixtures | 46 attacks, 33 harmless twins that must stay clean |
+| Tests | About 6,500 for the app, 2,300 in Rust, 1,100 in Kotlin and Swift |
+| Fuzzing | 11 parsers, 30 minutes each, no crashes |
+| Mutation testing | Risk engine, simulator, decoders, policy and pairing: every surviving change tested or explained |
+| Vault contracts | Invariant tests, and the pinned Safe code rebuilt from source and compared byte for byte |
+
+[Security testing](docs/security-testing.md) lists each attack, what happened, the test that proves
+it, what the audits found and what has not been tested yet. These audits are the project's own; an
+outside review has not taken place.
+
+The rules every change is held to:
+
+1. Private keys and recovery words never leave the device.
+2. The backend cannot move funds.
+3. An unverifiable server answer counts as unavailable, never as safe.
+4. When the app is unsure, signing gets harder, and it says why.
+5. Amounts are integers from end to end.
+
+To report a vulnerability, follow [SECURITY.md](SECURITY.md).
+
+## What is in the repository
 
 | Path | What |
 | --- | --- |
-| `apps/mobile` | Expo app, the native signer module, Maestro E2E flows |
-| `crates/core` | Decoders, key derivation, signing policy, signed-response checks |
-| `crates/core-ffi` | Thin uniffi layer exposing the core to the app |
-| `crates/api` | Axum HTTP API, response signer, request protection, migrations |
+| `apps/mobile` | Expo app, the native signer module in Kotlin and Swift, end-to-end flows |
+| `crates/core` | Decoders, key derivation, signing policy, vault and pairing rules, server answer checks |
+| `crates/core-ffi` | Thin uniffi layer that exposes the core to the app |
+| `crates/api` | Axum API, answer signing, request protection, migrations, and the `vigil-watcher` binary |
 | `crates/simulator` | Transaction simulation on `revm` |
-| `crates/risk` | Risk rules, intent comparison, address-poisoning similarity |
-| `crates/watcher` | Contract monitoring that produces the public flags |
+| `crates/risk` | Risk rules for spenders, recipients and contracts |
+| `crates/watcher` | Contract and vault monitoring |
+| `crates/pads` | Deploys the inert vaults that make vault traffic look the same for everyone |
+| `contracts` | The canceller contract, and tests against the real Safe and Delay code |
 | `fixtures/attacks` | Attack and control inputs shared by every layer's tests |
 | `fuzz` | `cargo fuzz` targets |
-| `design-system` | Brand, tokens, components and motion guidelines |
-| `docs` | Architecture, API and FFI contracts, decision records |
-
-## Security model
-
-The full analysis is in [THREAT_MODEL.md](THREAT_MODEL.md): assets, trust boundaries,
-adversaries from phishing dapps to a malicious backend operator and a coercer, every threat
-with its mitigation and status, and the residual risks accepted on purpose. Each design choice
-behind it, with the alternatives that were rejected, is recorded in the
-[architecture decision records](docs/decisions/README.md). The rules every change is reviewed
-against are in [AGENTS.md](AGENTS.md#non-negotiable-invariants).
-
-In short:
-
-1. Private keys and seed phrases never leave the device.
-2. The backend cannot move funds.
-3. Server responses that influence signing are signed and checked against a pinned key; an
-   unverifiable response counts as unavailable, never as safe.
-4. When the app is unsure, signing gets harder, and the reason is shown in plain language.
-5. Amounts are integers end to end. No floating point touches a value.
-
-Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+| `design-system` | Brand, tokens, components and motion |
 
 ## Building and running
 
 Requirements: Git, [Rust](https://rustup.rs) (the toolchain in `rust-toolchain.toml` installs
 itself), Node.js 24 with pnpm 12 (`corepack enable`), [just](https://just.systems) and Docker.
-`just check` also uses `sqlx-cli` 0.9.1, `cargo-deny` and `cargo-audit`. The Android app needs the
-Android SDK and NDK and `cargo-ndk`; the iOS app builds on macOS with Xcode.
+`just check` also uses `sqlx-cli` 0.9.1, `cargo-deny` and `cargo-audit`, and Foundry for the
+contracts (skipped locally when it is not installed). The Android app needs the Android SDK and NDK
+and `cargo-ndk`; the iOS app builds on macOS with Xcode.
 
 ```sh
 pnpm install
@@ -202,33 +200,41 @@ has a development build that trusts a local API.
 
 | Layer | How |
 | --- | --- |
-| Unit | `cargo test` across the workspace, Jest on the app, Kotlin and Swift tests in the signer module |
-| Property | `proptest` and `fast-check` on decoders, input parsers, key derivation, signed responses, intent comparison and address handling |
-| Attack fixtures | [`fixtures/attacks`](fixtures/attacks/README.md): drainers, permits, Seaport orders, EIP-7702, blind signing, address poisoning, clipboard swaps, malicious links and QR codes, each paired with benign controls that must stay clean. The Rust risk tests and the app tests load the same files |
-| Simulation | Recorded chain state replayed in `revm`; a read outside the recording fails the test instead of reading zeros |
-| Integration | The API against real Postgres and Redis in containers, configured as in `docker-compose.yml` |
-| Fuzzing | `cargo fuzz` on calldata, EIP-712 typed data, EIP-7702 authorizations and transactions, `personal_sign` payloads, EIP-681 links, WalletConnect pairing links, deep links and displayed text |
-| Mutation | `cargo mutants` on the core, simulator and risk engine; Stryker (`just mutation`) on the app's amount, address and WalletConnect parsing |
-| End to end | Maestro flows for onboarding, backup, lock and lockout, send, signing and WalletConnect, driven by a test dapp (`just e2e`) |
+| Unit | `cargo test`, Jest, and Kotlin and Swift tests in the signer module |
+| Property | `proptest` and `fast-check` on decoders, parsers, key derivation, signed answers and addresses |
+| Attack fixtures | [`fixtures/attacks`](fixtures/attacks/README.md), read by the Rust and the app tests alike |
+| Simulation | Recorded chain state replayed in `revm`. A read outside the recording fails the test instead of returning zero |
+| Integration | The API against real Postgres and Redis in containers |
+| Contracts | Foundry unit, fuzz and invariant tests (`just contracts`) |
+| Fuzzing | `cargo fuzz`: one minute per target on pull requests that touch the core, longer every week |
+| Mutation | `just mutants` for Rust, `just mutation` for the app's parsing. Run locally, not on every push |
+| End to end | 21 Maestro flows and 3 with two phones, driven by a test site (`just e2e`) |
 
-Unit, property, fixture and integration tests are deterministic: no live network, no sleeps,
-seeded randomness. The E2E send and WalletConnect flows use Sepolia and the public relay.
-Mutation testing is slow and runs locally rather than on every push. CI runs a 60 second fuzz
-smoke test per target on pull requests that touch the core, and a longer run every week.
+Apart from the end-to-end flows, tests use no live network, no sleeps and seeded randomness.
 
 ## Project status
 
-- **Testnets only.** The app supports Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia and
-  Polygon Amoy. A mainnet mode exists behind a switch in Settings; do not use it with real
-  funds.
-- **Not audited.** No external security review has taken place. There is no production server
-  key and no release build.
-- **Android** is the primary platform: the E2E flows run on the Android emulator.
-- **iOS** builds in CI for the simulator, where the Swift unit tests and a subset of the E2E
-  flows run. Nothing iOS-specific that depends on hardware (Secure Enclave, Face ID, capture
-  blocking, push delivery) has been tested on a physical iPhone yet.
-- Mitigations still marked Planned in the [threat model](THREAT_MODEL.md) are design
-  commitments without a test that proves them.
+- **Test networks only.** Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia and Polygon Amoy.
+  Vaults work on Base Sepolia. A mainnet mode exists behind a switch in Settings; do not use it
+  with real funds.
+- **No outside audit** and no published release. CI builds the Android release and checks it.
+- **Android** has been tested end to end on emulators.
+- **iOS** has been tested with unit tests and on cloud simulators. Face ID, Secure Enclave prompts,
+  the camera permission and pairing between two phones have not been run on a physical iPhone.
+  Push is not set up there, so alerts arrive by polling, about 20 seconds later.
+
+## Documentation
+
+| Document | For |
+| --- | --- |
+| [How it works](docs/how-it-works.md) | Each flow, step by step |
+| [Security testing](docs/security-testing.md) | Attacks, results, audit findings, gaps |
+| [Architecture](docs/architecture.md) | Components, trust boundaries, the signing sequence |
+| [Threat model](THREAT_MODEL.md) | Threats, mitigations and accepted risks |
+| [Decision records](docs/decisions/README.md) | Why it is built this way, and what was rejected |
+| [API and FFI contracts](docs/api/contracts.md) | Exact formats and signatures |
+| [Development](docs/development.md) | Running the backend, the watcher and a local app |
+| [Working agreement](AGENTS.md) | Rules for every change |
 
 ## License
 

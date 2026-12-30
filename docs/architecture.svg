@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-labelledby="t d" font-family="Geist, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title id="t">How a request becomes a signature</title>
+  <desc id="d">A site sends a request to the app. The app asks the backend, which simulates it and returns a signed answer. The app passes both to the signer on the phone. The Rust core decodes the bytes, checks the answer and shows a sheet. After the person holds to sign, the hardware key confirms and the signed transaction goes to the chain. The keys stay inside the signer.</desc>
+  <style>
+    .bg { fill: #fff } .box { fill: #f4f4f6 } .safe { fill: #0b0b0c } .h { fill: #0b0b0c; font-size: 17px; font-weight: 600 } .p { fill: #66666e; font-size: 13.5px }
+    .hi { fill: #fff; font-size: 17px; font-weight: 600 } .pi { fill: #a9a9b2; font-size: 13.5px } .in { fill: #1d1d20 } .line { stroke: #c9c9d1; stroke-width: 1.5; fill: none } .l { fill: #66666e; font-size: 12.5px }
+    .dot { fill: #0b0b0c } .ok { fill: #1f9d4c }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117 } .box { fill: #191e26 } .safe { fill: #f4f4f6 } .h { fill: #f4f4f6 } .p, .l { fill: #9aa0aa } .hi { fill: #0b0b0c } .pi { fill: #5c5c65 } .in { fill: #e3e3e8 } .line { stroke: #3a414c } .dot { fill: #f4f4f6 } .ok { fill: #3fce6f }
+    }
+    .m { offset-rotate: 0deg; opacity: 0; animation: 9s linear infinite }
+    .a { offset-path: path('M200 215 H292'); animation-name: a } .b { offset-path: path('M385 158 V104'); animation-name: b } .c { offset-path: path('M425 104 V158'); animation-name: c } .d { offset-path: path('M500 215 H552'); animation-name: d } .e { offset-path: path('M660 330 V386 H400 V276'); animation-name: e } .f { offset-path: path('M300 245 H200'); animation-name: f }
+    @keyframes a { 0%,3% { offset-distance: 0%; opacity: 0 } 5% { opacity: 1 } 12% { offset-distance: 100%; opacity: 1 } 13%,100% { offset-distance: 100%; opacity: 0 } }
+    @keyframes b { 0%,15% { offset-distance: 0%; opacity: 0 } 17% { opacity: 1 } 23% { offset-distance: 100%; opacity: 1 } 24%,100% { offset-distance: 100%; opacity: 0 } }
+    @keyframes c { 0%,31% { offset-distance: 0%; opacity: 0 } 33% { opacity: 1 } 39% { offset-distance: 100%; opacity: 1 } 40%,100% { offset-distance: 100%; opacity: 0 } }
+    @keyframes d { 0%,42% { offset-distance: 0%; opacity: 0 } 44% { opacity: 1 } 49% { offset-distance: 100%; opacity: 1 } 50%,100% { offset-distance: 100%; opacity: 0 } }
+    @keyframes e { 0%,72% { offset-distance: 0%; opacity: 0 } 74% { opacity: 1 } 84% { offset-distance: 100%; opacity: 1 } 85%,100% { offset-distance: 100%; opacity: 0 } }
+    @keyframes f { 0%,86% { offset-distance: 0%; opacity: 0 } 88% { opacity: 1 } 95% { offset-distance: 100%; opacity: 1 } 96%,100% { offset-distance: 100%; opacity: 0 } }
+    @media (prefers-reduced-motion: reduce) { .m { animation: none } }
+  </style>
+  <rect class="bg" width="960" height="430" rx="20"/>
+  <path class="line" d="M200 215H300M385 158V104M425 104V158M500 215H560M660 322V386H400V272M300 245H200"/>
+  <rect class="box" x="30" y="170" width="170" height="104" rx="18"/>
+  <text class="h" x="50" y="207">Site or chain</text><text class="p" x="50" y="230">Sends the request,</text><text class="p" x="50" y="248">gets the result</text>
+  <rect class="box" x="300" y="24" width="210" height="80" rx="18"/>
+  <text class="h" x="320" y="56">Backend</text><text class="p" x="320" y="79">Simulates and warns, no keys</text>
+  <rect class="box" x="300" y="158" width="200" height="114" rx="18"/>
+  <text class="h" x="320" y="195">App</text><text class="p" x="320" y="218">Reads two nodes,</text><text class="p" x="320" y="236">passes answers on,</text><text class="p" x="320" y="254">never holds a key</text>
+  <rect class="safe" x="560" y="60" width="370" height="262" rx="22"/>
+  <text class="hi" x="584" y="96">Signer on the phone</text>
+  <rect class="in" x="584" y="114" width="322" height="54" rx="13"/><text class="hi" x="602" y="137" font-size="15">Rust core</text><text class="pi" x="602" y="156">Decodes the bytes, checks every answer</text>
+  <rect class="in" x="584" y="178" width="322" height="54" rx="13"/><text class="hi" x="602" y="201">Signing sheet</text><text class="pi" x="602" y="220">Shows what the core read, asks what you meant</text>
+  <rect class="in" x="584" y="242" width="322" height="54" rx="13"/><text class="hi" x="602" y="265">Secure hardware</text><text class="pi" x="602" y="284">Confirms it is you. Keys stay here</text>
+  <text class="l" x="374" y="136" text-anchor="end">request</text><text class="l" x="436" y="136">signed answer</text><text class="l" x="418" y="374">signed transaction</text>
+  <circle class="dot m a" r="6"/><circle class="dot m b" r="6"/><circle class="ok m c" r="6"/><circle class="dot m d" r="6"/><circle class="ok m e" r="6"/><circle class="ok m f" r="6"/>
+</svg>
