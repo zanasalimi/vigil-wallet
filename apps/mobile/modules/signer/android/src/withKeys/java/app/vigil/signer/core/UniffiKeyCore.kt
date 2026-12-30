@@ -128,6 +128,9 @@ class UniffiKeyCore : KeyCore {
   override fun calibrateKdf(): KdfParams =
     guardKey { uniffi.vigil_core_ffi.calibrateKdf().let { KdfParams(it.memoryKib, it.iterations, it.parallelism) } }
 
+  override fun calibrateBackupKdf(): KdfParams =
+    guardKey { uniffi.vigil_core_ffi.calibrateBackupKdf().let { KdfParams(it.memoryKib, it.iterations, it.parallelism) } }
+
   override fun provision(
     seed: CoreSeed,
     password: ByteArray,

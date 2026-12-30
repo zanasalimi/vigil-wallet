@@ -767,7 +767,7 @@ final class SignerController: SecretHost, PhraseHost {
       }
       defer { wipe(&passphrase) }
       do {
-        let params = try core.calibrateKdf()
+        let params = try core.calibrateBackupKdf()
         let slot = open.slot()
         guard let store = try storage.read(slot == .a ? .storeA : .storeB) else { throw SignerError.notProvisioned }
         try attempts.ensureOpen()

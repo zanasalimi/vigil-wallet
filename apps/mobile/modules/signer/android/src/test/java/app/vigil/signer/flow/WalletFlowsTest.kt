@@ -103,7 +103,7 @@ private object NoHardware : HardwareDevice {
   override fun derive(slot: SlotLetter, input: ByteArray) = ByteArray(32)
 }
 
-private val params = KdfParams(1024u, 1u, 1u.toUByte())
+private val backupParams = KdfParams(131_072u, 4u, 1u.toUByte())
 
 /** Only the calls these flows make are real; the rest fail loudly if a flow strays into them. */
 private class FakeSession(
@@ -120,6 +120,9 @@ private class FakeSession(
 
   var closed = false
 
+  /** What the last backup was sealed with. */
+  var sealedWith: KdfParams? = null
+
   /** The current password each call was given, as text, or null when none was. */
   val currents = mutableListOf<String?>()
 
@@ -132,7 +135,10 @@ private class FakeSession(
     store: ByteArray,
     wallets: ByteArray,
     hardware: HardwareDevice,
-  ) = onBackup(file, store, wallets)
+  ): BackupWritten {
+    sealedWith = params
+    return onBackup(file, store, wallets)
+  }
 
   override fun sealOther(current: ByteArray?, newPassword: ByteArray, presenceKey: ByteArray?, hardware: HardwareDevice): SealedPersona {
     currents += current?.let(::String)
@@ -300,6 +306,8 @@ private class FakeCore(private val settable: (String) -> Boolean = { it.length >
 
   override fun calibrateKdf(): KdfParams = error("unused")
 
+  override fun calibrateBackupKdf(): KdfParams = backupParams
+
   override fun provision(
     seed: CoreSeed,
     password: ByteArray,
@@ -401,12 +409,20 @@ class WalletFlowsTest {
       received = file to store
       BackupWritten(ByteArray(5) { 9 }, ByteArray(8) { 7 })
     })
-    flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware)
+    flows.sealBackup(FakeCore(), session, ByteArray(14), LIST, NoHardware)
     assertNull(received?.first)
     assertArrayEquals(ByteArray(8) { 3 }, received?.second)
     assertArrayEquals(ByteArray(5) { 9 }, vault.backupFile())
     assertArrayEquals(ByteArray(8) { 7 }, vault.slots().first)
     assertArrayEquals(ByteArray(8) { 2 }, vault.slots().second)
+  }
+
+  @Test
+  fun `a backup is sealed with the parameters made for backup files, not the ones for a slot`() {
+    provision()
+    val session = FakeSession(SlotLetter.A, onBackup = { _, _, _ -> BackupWritten(ByteArray(5) { 9 }, ByteArray(8) { 7 }) })
+    flows.sealBackup(FakeCore(), session, ByteArray(14), LIST, NoHardware)
+    assertEquals(backupParams, session.sealedWith)
   }
 
   @Test
@@ -417,7 +433,7 @@ class WalletFlowsTest {
       received = wallets
       BackupWritten(ByteArray(5) { 9 }, ByteArray(8) { 7 })
     })
-    flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware)
+    flows.sealBackup(FakeCore(), session, ByteArray(14), LIST, NoHardware)
     assertArrayEquals(LIST, received)
   }
 
@@ -430,7 +446,7 @@ class WalletFlowsTest {
       received = file to store
       BackupWritten(ByteArray(6) { 8 }, ByteArray(8) { 6 })
     })
-    flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware)
+    flows.sealBackup(FakeCore(), session, ByteArray(14), LIST, NoHardware)
     assertArrayEquals(ByteArray(5) { 9 }, received?.first)
     assertArrayEquals(ByteArray(8) { 4 }, received?.second)
     assertArrayEquals(ByteArray(6) { 8 }, vault.backupFile())
@@ -442,7 +458,7 @@ class WalletFlowsTest {
   fun `a refused backup leaves the stored slot and file as they were`() {
     provision()
     val session = FakeSession(SlotLetter.A, onBackup = { _, _, _ -> throw KeyFailure(KeyFailureCode.PassphraseInUse) })
-    val failure = assertThrows(KeyFailure::class.java) { flows.sealBackup(session, ByteArray(14), params, LIST, NoHardware) }
+    val failure = assertThrows(KeyFailure::class.java) { flows.sealBackup(FakeCore(), session, ByteArray(14), LIST, NoHardware) }
     assertEquals(KeyFailureCode.PassphraseInUse, failure.code)
     assertNull(vault.backupFile())
     assertArrayEquals(ByteArray(8) { 1 }, vault.slots().first)

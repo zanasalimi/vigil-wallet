@@ -46,7 +46,10 @@ protocol KeyCore: WakeCore {
   func generateSeed(_ wordCount: WordCount) throws -> CoreSeed
   /// Throws `KeyFailure` with `.invalidChecksum` for a phrase that is not valid.
   func seedFromWordIndices(_ packed: Data) throws -> CoreSeed
+  /// Parameters for a slot on this phone.
   func calibrateKdf() throws -> KdfParams
+  /// Parameters for a new backup file. The core refuses anything weaker, slot parameters included.
+  func calibrateBackupKdf() throws -> KdfParams
   func provision(
     seed: CoreSeed, password: Data, params: KdfParams, presenceKeyA: Data?, presenceKeyB: Data?,
     hardware: HardwareDevice

@@ -2028,10 +2028,9 @@ class SignerController(
         // The save page stages the password; a window asks only when nothing was staged or a retry is needed.
         val chosen = stage.take(StageKind.Backup) ?: askNewPassphrase(notice) ?: return BackupSealOutcome.Cancelled
         passphrase = chosen
-        val params = withContext(Dispatchers.Default) { core.calibrateKdf() }
         try {
           counter.ensureOpen()
-          withContext(Dispatchers.Default) { flows.sealBackup(open, chosen, params, backupList(), keys) }
+          withContext(Dispatchers.Default) { flows.sealBackup(core, open, chosen, backupList(), keys) }
           markBackedUp()
           return BackupSealOutcome.Sealed
         } catch (failure: SignFailure) {
