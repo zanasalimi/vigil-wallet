@@ -93,7 +93,7 @@ jobs:
   # generated first, as the iOS jobs do. The branch ruleset requires this job by its name.
   android-signer-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,15 +149,18 @@ jobs:
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon :signer:testDebugUnitTest
 
-      # Signed with no release key; it exists to be checked, never to be shipped. The signer
-      # refuses a release without a certificate pin, so it gets one that matches no certificate.
-      # Only the shipped ABIs are built.
+      # Signed with the generated project's debug key; it exists to be checked and started, never
+      # to be shipped. The signer refuses a release without a certificate pin, so it pins that
+      # key, and the started app sees itself as genuine. Only the shipped ABIs are built.
       - name: Build the Android release
         working-directory: apps/mobile/android
-        run: >
-          ./gradlew --no-daemon assembleRelease
-          -PreactNativeArchitectures=arm64-v8a,x86_64
-          "-PvigilReleaseCertSha256=$(printf '0%.0s' {1..64})"
+        run: |
+          pin=$(keytool -list -v -keystore app/debug.keystore -storepass android \
+            | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)
+          test -n "$pin"
+          ./gradlew --no-daemon assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a,x86_64 \
+            "-PvigilReleaseCertSha256=$pin"
 
       # Gradle runs the same gate before packaging. This reads the APK itself, so the check
       # still holds if that hook is ever lost from the generated project.
@@ -168,6 +171,24 @@ jobs:
           test -f "$RUNNER_TEMP/apk/lib/x86_64/libvigil_core_ffi.so"
           pnpm --filter @vigil/core-ffi exec node scripts/release-gate.mts \
             src/generated cpp/generated android/src/main "$RUNNER_TEMP/apk/lib"
+
+      # Hosted runners need this before the emulator can use hardware acceleration.
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start the release build
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          # Not rooted, so the app opens on its welcome screen rather than the rooted-phone notice.
+          target: google_apis_playstore
+          disable-animations: true
+          script: bash .github/scripts/release-smoke.sh apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 
       # Shows that the gate still recognises an optimised build with the development key. One ABI,
       # the one phones run; the second would add build time and test the same source.
