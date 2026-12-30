@@ -20,11 +20,15 @@ allowBuilds:
   # the platform binary comes from an optional dependency instead.
   '@parcel/watcher': false
 
-# viem pulls in ws through isows for its websocket transport. Versions before 8.23.0 can be
-# exhausted of memory by pong floods; the app never opens a websocket through viem, but the
-# audit gate is on the installed tree.
 overrides:
-  'ws@>=8.0.0 <8.23.0': 8.23.1
+  # viem pulls in ws through isows for its websocket transport, and Metro and the Expo tools use
+  # it for the development server. Older versions can be crashed or run out of memory by a peer.
+  # The app uses the platform's own WebSocket instead, but the audit gate is on the installed tree.
+  'ws@>=8.0.0 <8.23.2': 8.23.4
+  'ws@>=7.0.0 <7.5.15': 7.5.16
+  # Only build and test tools read YAML here. Older versions can be stalled by a crafted file.
+  'js-yaml@>=4.0.0 <4.3.3': 4.3.3
+  'js-yaml@>=3.0.0 <3.15.3': 3.15.3
   # Replaces a release that has no provenance attestation; 1.9.7 has one and is semver compatible.
   '@noble/curves@1.8.0': 1.9.7
   '@noble/hashes@1.7.0': 1.8.0
